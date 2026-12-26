@@ -1,0 +1,4586 @@
+; Calc: a spreadsheet, an app (see the manual's Apps), the second of NovaOS's office (after Write).
+;
+; Columns A to Z, rows 1 to 250. A cell holds a number (12.5, -3, 1E6, 15% …), a text, or a formula:
+; = and then numbers, cells (B3, or $B$3 kept as it is when copied), + - * / ^ (and × ÷ −), brackets,
+; comparisons (< <= > >= = <>, 1 if true, 0 if not) and functions: SUM, AVERAGE (AVG), MIN, MAX and
+; COUNT of ranges (A1:A9) and values, IF(test, then, else), ABS, INT, ROUND(x, places) and SQRT.
+; A formula gives #ERR (not a formula), #DIV/0, #REF (no such cell), #CIRC (it needs itself),
+; #VALUE (a text where a number must be) or #NUM (no such number). Every change works out all the
+; formulas again.
+;
+; A cell is typed in where the cursor is (the field at the top shows what is in it): typing starts,
+; Return ends (and goes down, Tab right, Shift back), Esc leaves it as it was; F2, a double-click or
+; a click in the field edits what is in it. The arrows move (Shift chooses a range, Cmd to the edge),
+; dragging chooses one, a click on a column's or a row's head all of it; Backspace and Delete empty
+; what is chosen. Cmd+C copies it (the formulas as they are typed, a tab between cells: what other
+; programs paste as a table), Cmd+V pastes, its formulas' cells moved as far as it was (one cell
+; pasted on a range fills it), Cmd+D fills down and Cmd+R right from the first row or column chosen,
+; Cmd+T sums the numbers above (or at the left). A column is made wider or narrower by dragging the
+; line at its head's right, or with Cmd+] and Cmd+[. A range chosen tells its count, sum and average
+; at the foot.
+;
+; Cmd+S saves (an .n68c keeps the formulas and the widths; any other name, such as a .csv, is saved
+; as CSV: the values as they are shown), Shift+Cmd+S saves as, Cmd+O opens an .n68c or a CSV (its
+; separator a comma, a semicolon or a tab, whichever its first line has most of; with semicolons
+; 1,5 is a number), Cmd+P prints the cells that have something in them on the dot matrix printer.
+; Unsaved changes are asked about when the window closes, and saved when NovaOS makes way for a
+; program (a sheet without a file in a new one at the drive's top, untitled.n68c …).
+;
+; An .n68c is text, a line each: "N68C 1", then "W C 14" for a column not 9 letters wide, then each
+; cell that has something in it, "B3", a tab, and what was typed in it.
+;
+; Build:  rmac -p -m68040 -i../../../sdk -o calc.app calc.s
+
+        include "nova68.i"
+
+W               equ     540                     ; its contents' size, at first
+H               equ     360
+PATH            equ     192
+NCOLS           equ     26                      ; A to Z
+NROWS           equ     250
+CELL_SIZE       equ     80                      ; a cell:
+CE_VALUE        equ     0                       ;   .d its number (a formula's result)
+CE_KIND         equ     8                       ;   .b K_…
+CE_STATE        equ     9                       ;   .b S_… (a formula's, as it is worked out)
+CE_ERR          equ     10                      ;   .b 0, or a formula's E_…
+CE_TEXT         equ     12                      ;   what was typed in it, and its 0
+TEXT_MAX        equ     66                      ; (its 0 too)
+CELLS_BYTES     equ     (NCOLS*NROWS*CELL_SIZE)
+K_EMPTY         equ     0
+K_NUMBER        equ     1
+K_TEXT          equ     2
+K_FORMULA       equ     3
+S_TODO          equ     0
+S_BUSY          equ     1                       ; being worked out (met again: it needs itself)
+S_DONE          equ     2
+S_WAIT          equ     3                       ; too deep for now: the next round
+E_ERR           equ     1
+E_DIV           equ     2
+E_REF           equ     3
+E_CIRC          equ     4
+E_VALUE         equ     5
+E_NUM           equ     6
+E_WAIT          equ     7                       ; (not shown: worked out in a later round)
+MAX_DEPTH       equ     120                     ; cells needing cells, so deep in one round at most
+FILE_MAX        equ     $A0000
+CLIP_MAX        equ     $10000
+LINE_MAX        equ     400
+DEF_W           equ     9                       ; a column's letters
+MIN_W           equ     2
+MAX_W           equ     40
+CELL            equ     6                       ; a letter's width (STYLE_FIXED)
+LINE_H          equ     14
+TOP_H           equ     30                      ; the cell's name and its field
+HEAD_H          equ     14                      ; the columns' letters
+ROWHEAD_W       equ     30                      ; the rows' numbers
+STATUS_H        equ     18
+SB_W            equ     10
+NAME_W          equ     52
+FIELD_X         equ     (NAME_W+8)
+PRN_MARGIN      equ     5                       ; printed: so many letters at the left
+PRN_WIDTH       equ     75                      ; … and so many for the columns
+PRN_TOP         equ     3
+PAGE_LINES      equ     54
+ASK_W           equ     300
+ASK_H           equ     92
+BTN_W           equ     82
+BTN_H           equ     22
+
+; the place in the keep block (APP_KEEP) of what NovaOS keeps: the file's path first, then
+KP_CUR          equ     PATH                    ; W W  the cursor's column and row
+KP_TOP          equ     (PATH+4)                ; W W  the first column and row shown
+
+; NovaOS's palette (system/assets.i)
+C_WHITE         equ     2
+C_BORDER        equ     5
+C_TEXT          equ     7
+C_TEXTDIM       equ     8
+C_ACCENT        equ     9
+C_ACCENTLIGHT   equ     10
+C_SEPARATOR     equ     12
+C_TRACK         equ     15
+C_THUMB         equ     16
+C_SILVER        equ     67                      ; (these stay, whatever the look)
+C_BLACK         equ     76
+C_RED           equ     (76+(4*30))             ; the colour cube's 4, 0, 0
+C_SEL           equ     220                     ; light blue (4, 4, 4)
+C_SNOW          equ     255
+
+; the keys it uses beyond nova68.i's
+KEY_HOME        equ     $4A
+KEY_PAGEUP      equ     $4B
+KEY_END         equ     $4D
+KEY_PAGEDOWN    equ     $4E
+KEY_TAB         equ     $2B
+KEY_P           equ     $13
+KEY_R           equ     $15
+
+; its menu's items
+M_OPEN          equ     1
+M_SAVE          equ     2
+M_SAVEAS        equ     3
+M_PRINT         equ     4
+M_FILLDOWN      equ     5
+M_FILLRIGHT     equ     6
+M_SUM           equ     7
+M_CLEAR         equ     8
+M_WIDER         equ     9
+M_NARROWER      equ     10
+M_CUT           equ     11                      ; (its menu at the pointer)
+M_COPY          equ     12
+M_PASTE         equ     13
+S_OPEN          equ     1                       ; what the file sheet is for
+S_SAVE          equ     2
+
+        text
+
+; The header NovaOS reads
+        dc.l    "NAPP"
+        dc.l    event
+        dc.w    W,H
+        dc.l    title
+        dc.l    CELLS_BYTES+FILE_MAX+(2*CLIP_MAX)       ; memory after its BSS
+        dc.l    exts                            ; the files it opens
+        dc.l    icon_pic                        ; its icon
+        dc.l    menu                            ; its menu
+        dc.l    keep                            ; what NovaOS keeps for it
+        dc.l    APPF_SIZE|APPF_DOCS|APPF_RIGHT|APPK_TOOLS
+
+; D0 = what happened, D1, D2, D3 its values → D0 = the answer
+event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
+        bne     fs_event
+fs_app: cmp.l   #EV_DRAW,d0
+        beq     draw
+        cmp.l   #EV_TICK,d0
+        beq     tick
+        cmp.l   #EV_KEY,d0
+        beq     key
+        cmp.l   #EV_PRESS,d0
+        beq     press
+        cmp.l   #EV_DRAG,d0
+        beq     drag
+        cmp.l   #EV_SCROLL,d0
+        beq     wheel
+        cmp.l   #EV_MENU,d0
+        beq     menu_chosen
+        cmp.l   #EV_FILE,d0
+        beq     file
+        cmp.l   #EV_CLOSE,d0
+        beq     close
+        cmp.l   #EV_LEAVE,d0
+        beq     leave
+        cmp.l   #EV_OPEN,d0
+        beq     open
+none:   moveq   #0,d0
+        rts
+redraw: bsr     changed
+redraw_only:
+        moveq   #APP_REDRAW,d0
+        rts
+
+; ── Opened, given a file, closed ───────────────────────────────────────────
+
+; Opened: its memory shared out; with what NovaOS kept (D1 = 1), its file read again
+open:   move.l  d1,d7
+        lea     room,a0                         ; (after its BSS: APP_MEMORY)
+        move.l  a0,cells
+        add.l   #CELLS_BYTES,a0
+        move.l  a0,fbuf
+        add.l   #FILE_MAX,a0
+        move.l  a0,clip
+        add.l   #CLIP_MAX,a0
+        move.l  a0,mine
+        move.w  #W,win_w
+        move.w  #H,win_h
+        bsr     geom
+        bsr     empty
+        tst.l   d7
+        beq     .new
+        tst.b   keep
+        beq     .new
+        bsr     load_doc
+        bne     .gone
+        move.w  keep+KP_CUR,d0                  ; where it was
+        cmp.w   #NCOLS,d0
+        bhs     .new
+        move.w  keep+KP_CUR+2,d1
+        cmp.w   #NROWS,d1
+        bhs     .new
+        move.w  d0,cur_c
+        move.w  d0,anc_c
+        move.w  d1,cur_r
+        move.w  d1,anc_r
+        move.w  keep+KP_TOP,d0
+        cmp.w   #NCOLS,d0
+        bhs     .new
+        move.w  keep+KP_TOP+2,d1
+        cmp.w   #NROWS,d1
+        bhs     .new
+        move.w  d0,lcol
+        move.w  d1,trow
+        bra     .new
+.gone:  clr.b   keep                            ; (no longer there)
+        bsr     empty
+.new:   bsr     make_title
+        bra     none
+
+; No cells: an empty sheet, no file
+empty:  movem.l d0/a0,-(sp)
+        move.l  cells,a0
+        move.l  #(CELLS_BYTES/4)-1,d0
+.clear: clr.l   (a0)+
+        subq.l  #1,d0
+        bpl.s   .clear
+        lea     widths,a0
+        moveq   #NCOLS-1,d0
+.width: move.b  #DEF_W,(a0)+
+        dbf     d0,.width
+        clr.w   cur_c
+        clr.w   cur_r
+        clr.w   anc_c
+        clr.w   anc_r
+        clr.w   lcol
+        clr.w   trow
+        clr.w   modified
+        clr.w   editing
+        clr.l   msg
+        clr.l   mine_len
+        movem.l (sp)+,d0/a0
+        rts
+
+; A file given (D1 its path, D2 = 1 dropped)
+file:   move.l  d1,a2
+        lea     keep,a0                         ; the one it has
+        move.l  a2,a1
+        bsr     same_text
+        beq     redraw_only
+        tst.l   d2                              ; dropped: only on a window without a file
+        beq.s   .take
+        tst.b   keep
+        bne     beep_none
+.take:  tst.w   modified
+        bne     beep_none
+        move.l  a2,a0
+        lea     keep,a1
+        bsr     copy
+        bsr     load_doc
+        beq.s   .read
+        clr.b   keep
+        bsr     empty
+        bsr     beep
+        move.l  #txt_notread,msg
+.read:  bsr     make_title
+        bra     redraw
+
+; Its window closes: with changes, asked first (and kept open)
+close:  bsr     commit_editing
+        tst.w   modified
+        beq     none
+        move.w  #1,asking
+        moveq   #APP_STAY|APP_REDRAW,d0
+        rts
+
+; NovaOS makes way for a program: the changes saved
+leave:  bsr     commit_editing
+        tst.w   modified
+        beq     none
+        tst.b   keep
+        bne.s   .save
+        bsr     used_extent                     ; no file: a new one, if it has something
+        tst.l   d0
+        bmi     none
+        bsr     free_name                       ; → keep
+        tst.b   keep
+        beq     none
+        bsr     save_doc
+        beq     none
+        clr.b   keep                            ; (not saved: no file after all)
+        bra     none
+.save:  bsr     save_doc
+        bra     none
+
+; keep: a name at the drive's top that no file has, /untitled.n68c, /untitled 2.n68c … (none, keep
+; empty, if they all are)
+free_name:
+        movem.l d0-d2/a0-a1,-(sp)
+        moveq   #1,d2
+.try:   lea     keep,a1
+        lea     txt_newname,a0
+        bsr     append
+        cmp.l   #1,d2
+        beq.s   .ext
+        move.b  #' ',(a1)+
+        move.l  d2,d0
+        bsr     number
+.ext:   lea     txt_dotn68c,a0
+        bsr     append
+        lea     keep,a0
+        moveq   #MODE_READ,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .done
+        move.l  d0,d1
+        rom     ROM_CLOSE
+        addq.l  #1,d2
+        cmp.l   #100,d2
+        blo.s   .try
+        clr.b   keep
+.done:  movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; Each frame: what NovaOS keeps, and the field's cursor blinking as a cell is typed in the window
+; in front (D1 = 1)
+tick:   addq.l  #1,frames
+        move.w  cur_c,keep+KP_CUR
+        move.w  cur_r,keep+KP_CUR+2
+        move.w  lcol,keep+KP_TOP
+        move.w  trow,keep+KP_TOP+2
+        move.w  d1,d2
+        cmp.w   infront,d2
+        beq.s   .same
+        move.w  d2,infront
+        move.l  frames,t0
+        clr.w   blink
+        bra     redraw_only
+.same:  tst.w   d2
+        beq     none
+        tst.w   editing
+        beq     none
+        move.l  frames,d0
+        sub.l   t0,d0
+        divu.l  #30,d0
+        and.w   #1,d0
+        cmp.w   blink,d0
+        beq     none
+        move.w  d0,blink
+        bra     redraw_only
+
+; ── Its places ───────────────────────────────────────────────────────────────
+
+; From its size (win_w, win_h): the grid's band and the rows it has room for
+geom:   movem.l d0-d1,-(sp)
+        move.w  #TOP_H+HEAD_H,grid_y0
+        move.w  win_h,d0
+        sub.w   #STATUS_H,d0
+        move.w  d0,grid_y1
+        sub.w   grid_y0,d0
+        ext.l   d0
+        divs.w  #LINE_H,d0
+        tst.w   d0
+        bgt.s   .rows
+        moveq   #1,d0
+.rows:  move.w  d0,rows
+        move.w  win_w,d0
+        sub.w   #SB_W,d0
+        move.w  d0,area_w
+        movem.l (sp)+,d0-d1
+        rts
+
+; Column D0's width → D1 (pixels)
+col_w:  moveq   #0,d1
+        move.l  a0,-(sp)
+        lea     widths,a0
+        move.b  (a0,d0.w),d1
+        move.l  (sp)+,a0
+        mulu.w  #CELL,d1
+        addq.l  #6,d1
+        rts
+
+; Column D0's left on the screen → D1 (from the first one shown; a column before it: its left)
+col_x:  movem.l d0/d2,-(sp)
+        move.w  d0,d2
+        moveq   #0,d0
+        move.w  lcol,d0
+        moveq   #ROWHEAD_W,d1
+        move.l  d1,-(sp)
+.each:  cmp.w   d2,d0
+        bhs.s   .done
+        bsr     col_w
+        add.l   d1,(sp)
+        addq.w  #1,d0
+        bra.s   .each
+.done:  move.l  (sp)+,d1
+        movem.l (sp)+,d0/d2
+        rts
+
+; The column at x D5 → D0 (−1 none: past the last; before the first shown: it)
+col_at: movem.l d1-d2,-(sp)
+        moveq   #0,d0
+        move.w  lcol,d0
+        moveq   #ROWHEAD_W,d2
+.each:  cmp.w   #NCOLS,d0
+        bhs.s   .none
+        bsr     col_w
+        add.l   d1,d2
+        cmp.w   d2,d5
+        blt.s   .done
+        addq.w  #1,d0
+        bra.s   .each
+.none:  moveq   #-1,d0
+.done:  movem.l (sp)+,d1-d2
+        rts
+
+; The row at y D6 → D0 (rows above the first shown, or below the last: as far as they go)
+row_at: moveq   #0,d0
+        move.w  d6,d0
+        sub.w   grid_y0,d0
+        bpl.s   .below
+        moveq   #0,d0
+        move.w  trow,d0
+        tst.w   d0
+        beq.s   .done
+        subq.w  #1,d0
+        rts
+.below: divu.w  #LINE_H,d0
+        and.l   #$FFFF,d0
+        add.w   trow,d0
+        cmp.w   #NROWS,d0
+        blo.s   .done
+        move.w  #NROWS-1,d0
+.done:  rts
+
+; The cursor in sight, scrolled to it as little as can be
+show_cur:
+        movem.l d0-d2,-(sp)
+        move.w  cur_r,d0
+        cmp.w   trow,d0
+        bhs.s   .low
+        move.w  d0,trow
+.low:   move.w  trow,d1
+        add.w   rows,d1
+        cmp.w   d1,d0
+        blo.s   .cols
+        sub.w   rows,d0
+        addq.w  #1,d0
+        move.w  d0,trow
+.cols:  move.w  cur_c,d0
+        cmp.w   lcol,d0
+        bhs.s   .right
+        move.w  d0,lcol
+        bra.s   .done
+.right: bsr     col_x                           ; its right past the grid's: on, a column at a time
+        move.l  d1,d2
+        bsr     col_w
+        add.l   d1,d2
+        cmp.w   area_w,d2
+        ble.s   .done
+        cmp.w   lcol,d0
+        beq.s   .done
+        addq.w  #1,lcol
+        bra.s   .right
+.done:  bsr     clamp_view
+        movem.l (sp)+,d0-d2
+        rts
+
+; The first row shown, as far as it may go
+clamp_view:
+        movem.l d0,-(sp)
+        move.w  #NROWS,d0
+        sub.w   rows,d0
+        bpl.s   .max
+        moveq   #0,d0
+.max:   cmp.w   trow,d0
+        bge.s   .low
+        move.w  d0,trow
+.low:   tst.w   trow
+        bpl.s   .done
+        clr.w   trow
+.done:  movem.l (sp)+,d0
+        rts
+
+; After a change: the cursor in sight, its title as it is
+changed:
+        move.l  frames,t0
+        clr.w   blink
+        bsr     make_title
+        bra     show_cur
+
+; What is chosen → sc0, sr0 (its top left), sc1, sr1 (its bottom right)
+sel_rect:
+        movem.l d0-d1,-(sp)
+        move.w  cur_c,d0
+        move.w  anc_c,d1
+        cmp.w   d1,d0
+        bls.s   .ccx
+        exg     d0,d1
+.ccx:     move.w  d0,sc0
+        move.w  d1,sc1
+        move.w  cur_r,d0
+        move.w  anc_r,d1
+        cmp.w   d1,d0
+        bls.s   .rrx
+        exg     d0,d1
+.rrx:     move.w  d0,sr0
+        move.w  d1,sr1
+        movem.l (sp)+,d0-d1
+        rts
+
+; Z clear if what is chosen is more than a cell
+is_range:
+        move.l  d0,-(sp)
+        move.w  cur_c,d0
+        cmp.w   anc_c,d0
+        bne.s   .done
+        move.w  cur_r,d0
+        cmp.w   anc_r,d0
+.done:  movem.l (sp)+,d0                        ; (the flags kept)
+        rts
+
+; ── Drawn ───────────────────────────────────────────────────────────────────
+
+draw:   move.w  d1,win_w
+        move.w  d2,win_h
+        bsr     geom
+        bsr     clamp_view
+        bsr     sel_rect
+        bsr     draw_top
+        bsr     draw_grid
+        bsr     draw_bar
+        bsr     draw_status
+        tst.w   asking
+        beq.s   .done
+        bsr     draw_ask
+.done:  moveq   #0,d0
+        rts
+
+; The cell's name (or the range's) and the field: what is typed, or what is in the cell
+draw_top:
+        lea     name_buf,a1
+        bsr     sel_name
+        lea     name_buf,a0
+        moveq   #8,d1
+        moveq   #10,d2
+        moveq   #C_TEXT,d3
+        moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+        tst.w   editing
+        beq.s   .cell
+        lea     field,a0
+        bsr     letters                         ; (the cursor no further than its end)
+        move.l  fcur,d5
+        bmi.s   .atend
+        cmp.l   d0,d5
+        bls.s   .blink
+.atend: move.l  d0,d5
+.blink: tst.w   infront                         ; (blinking, in the window in front)
+        beq.s   .hide
+        tst.w   blink
+        beq.s   .draw
+.hide:  moveq   #-1,d5
+        bra.s   .draw
+.cell:  move.w  cur_c,d0
+        move.w  cur_r,d1
+        bsr     cell_at
+        lea     CE_TEXT(a2),a0
+        moveq   #-1,d5
+.draw:  moveq   #FIELD_X,d1
+        moveq   #6,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        sub.w   #FIELD_X+8,d3
+        moveq   #18,d4
+        rom     ROM_GUIFIELD
+        moveq   #0,d1                           ; a line under it
+        moveq   #TOP_H-1,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #1,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        rts
+
+; The letters in the text A0 → D0
+letters:
+        movem.l d1/a0,-(sp)
+        moveq   #0,d0
+.each:  move.b  (a0)+,d1
+        beq.s   .done
+        and.b   #$C0,d1
+        cmp.b   #$80,d1
+        beq.s   .each
+        addq.l  #1,d0
+        bra.s   .each
+.done:  movem.l (sp)+,d1/a0
+        rts
+
+; The grid: the heads, what is chosen, the lines, the cells, the cursor's frame
+draw_grid:
+        bsr     grid_clip
+        moveq   #0,d1                           ; the heads' ground
+        moveq   #TOP_H,d2
+        moveq   #0,d3
+        move.w  area_w,d3
+        moveq   #HEAD_H,d4
+        moveq   #C_TRACK,d5
+        rom     ROM_GFXFILL
+        moveq   #0,d1
+        moveq   #0,d2
+        move.w  grid_y0,d2
+        moveq   #ROWHEAD_W,d3
+        moveq   #0,d4
+        move.w  grid_y1,d4
+        sub.w   d2,d4
+        rom     ROM_GFXFILL
+        moveq   #ROWHEAD_W,d1                   ; the cells' ground
+        move.w  area_w,d3
+        sub.w   #ROWHEAD_W,d3
+        move.l  #C_SNOW,d5
+        rom     ROM_GFXFILL
+        moveq   #0,d7                           ; each column shown: D7 it, D6 its left
+        move.w  lcol,d7
+        moveq   #ROWHEAD_W,d6
+.col:   cmp.w   area_w,d6
+        bge     .rows
+        cmp.w   #NCOLS,d7
+        bhs     .rows
+        move.l  d7,d0
+        bsr     col_w
+        move.l  d1,d5                           ; (its width)
+        cmp.w   sc0,d7                          ; chosen: its head lit, its rows chosen light
+        blo.s   .line
+        cmp.w   sc1,d7
+        bhi.s   .line
+        move.l  d6,d1
+        moveq   #TOP_H,d2
+        move.l  d5,d3
+        moveq   #HEAD_H,d4
+        move.l  d5,-(sp)
+        moveq   #C_ACCENTLIGHT,d5
+        rom     ROM_GFXFILL
+        move.l  (sp)+,d5
+        bsr     is_range
+        beq.s   .line
+        bsr     sel_rows                        ; → D2 its top, D4 its height (or D4 0)
+        tst.w   d4
+        beq.s   .line
+        move.l  d6,d1
+        move.l  d5,d3
+        move.l  d5,-(sp)
+        move.l  #C_SEL,d5
+        rom     ROM_GFXFILL
+        move.l  (sp)+,d5
+.line:  move.l  d6,d1                           ; the line at its right
+        add.w   d5,d1
+        subq.w  #1,d1
+        moveq   #TOP_H,d2
+        moveq   #1,d3
+        moveq   #HEAD_H,d4
+        move.l  d5,-(sp)
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        moveq   #0,d2
+        move.w  grid_y0,d2
+        moveq   #0,d4
+        move.w  grid_y1,d4
+        sub.w   d2,d4
+        moveq   #C_SILVER,d5
+        rom     ROM_GFXFILL
+        move.l  (sp)+,d5
+        lea     num_buf2,a0                     ; its letter, in the middle
+        move.b  d7,(a0)
+        add.b   #'A',(a0)
+        clr.b   1(a0)
+        moveq   #0,d1
+        rom     ROM_GFXTEXTW
+        move.l  d5,d1
+        sub.l   d0,d1
+        asr.l   #1,d1
+        add.l   d6,d1
+        moveq   #TOP_H+2,d2
+        moveq   #C_TEXT,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        add.w   d5,d6
+        addq.w  #1,d7
+        bra     .col
+.rows:  moveq   #0,d7                           ; each row shown: its head, the line under it
+.row:   cmp.w   rows,d7
+        bhi     .cells
+        moveq   #0,d6
+        move.w  trow,d6
+        add.w   d7,d6
+        cmp.w   #NROWS,d6
+        bhs     .cells
+        move.l  d7,d2
+        mulu.w  #LINE_H,d2
+        add.w   grid_y0,d2
+        cmp.w   sr0,d6                          ; chosen: lit
+        blo.s   .rline
+        cmp.w   sr1,d6
+        bhi.s   .rline
+        moveq   #0,d1
+        moveq   #ROWHEAD_W,d3
+        moveq   #LINE_H,d4
+        moveq   #C_ACCENTLIGHT,d5
+        rom     ROM_GFXFILL
+.rline: move.l  d2,-(sp)
+        add.w   #LINE_H-1,d2
+        moveq   #0,d1
+        moveq   #ROWHEAD_W,d3
+        moveq   #1,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        moveq   #ROWHEAD_W,d1
+        moveq   #0,d3
+        move.w  area_w,d3
+        sub.w   #ROWHEAD_W,d3
+        moveq   #C_SILVER,d5
+        rom     ROM_GFXFILL
+        move.l  (sp)+,d2
+        move.l  d6,d0                           ; its number, at the right
+        addq.l  #1,d0
+        lea     num_buf2,a1
+        bsr     number
+        lea     num_buf2,a0
+        moveq   #0,d1
+        rom     ROM_GFXTEXTW
+        moveq   #ROWHEAD_W-4,d1
+        sub.l   d0,d1
+        addq.w  #2,d2
+        moveq   #C_TEXT,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        addq.w  #1,d7
+        bra     .row
+.cells: bsr     draw_cells
+        bsr     draw_cursor
+        bra     all_clip
+
+; Column D7's rows chosen on the screen (sr0 to sr1) → D2 their top, D4 their height (0: none shown)
+sel_rows:
+        movem.l d0-d1,-(sp)
+        moveq   #0,d4
+        move.w  sr0,d0
+        move.w  sr1,d1
+        cmp.w   trow,d1
+        blo.s   .done
+        cmp.w   trow,d0
+        bhs.s   .top
+        move.w  trow,d0
+.top:   move.w  trow,d2
+        add.w   rows,d2
+        cmp.w   d2,d0
+        bhi.s   .done
+        cmp.w   d2,d1
+        bls.s   .bottom
+        move.w  d2,d1
+.bottom:
+        move.w  d1,d4                           ; rows d0 to d1: their place
+        sub.w   d0,d4
+        addq.w  #1,d4
+        mulu.w  #LINE_H,d4
+        moveq   #0,d2
+        move.w  d0,d2
+        sub.w   trow,d2
+        mulu.w  #LINE_H,d2
+        add.w   grid_y0,d2
+.done:  movem.l (sp)+,d0-d1
+        rts
+
+; Each cell shown that has something in it: a number at its right, a text at its left (on over
+; the cells after it that are empty), an error red
+draw_cells:
+        moveq   #0,d7                           ; D7 the row shown
+.row:   cmp.w   rows,d7
+        bhi     .done
+        moveq   #0,d6
+        move.w  trow,d6
+        add.w   d7,d6
+        cmp.w   #NROWS,d6
+        bhs     .done
+        moveq   #0,d5                           ; D5 the column, D4 its left
+        move.w  lcol,d5
+        moveq   #ROWHEAD_W,d4
+.col:   cmp.w   area_w,d4
+        bge     .next
+        cmp.w   #NCOLS,d5
+        bhs     .next
+        move.l  d5,d0
+        bsr     col_w
+        move.l  d1,d3                           ; D3 its width
+        move.l  d6,d1
+        bsr     cell_at
+        tst.b   CE_KIND(a2)
+        beq     .on
+        movem.l d3-d7,-(sp)
+        move.l  d3,d0                           ; its letters
+        subq.l  #6,d0
+        divu.w  #CELL,d0
+        and.l   #$FFFF,d0
+        bsr     cell_shown                      ; → A0, D0 its side, D1 its colour
+        move.l  d1,cs_colour
+        move.l  d4,d1                           ; its left …
+        tst.l   d0
+        bne.s   .right
+        move.l  d4,d2                           ; … its clip's right: on over the empty ones
+        add.l   d3,d2
+        move.l  d5,d0
+.over:  addq.w  #1,d0
+        cmp.w   #NCOLS,d0
+        bhs.s   .clip
+        cmp.w   area_w,d2
+        bge.s   .clip
+        movem.l d1/a0/a2,-(sp)
+        move.l  d6,d1
+        bsr     cell_at
+        tst.b   CE_KIND(a2)
+        movem.l (sp)+,d1/a0/a2                  ; (the flags kept)
+        bne.s   .clip
+        movem.l d1,-(sp)
+        bsr     col_w
+        add.l   d1,d2
+        movem.l (sp)+,d1
+        bra.s   .over
+.clip:  addq.l  #3,d1
+        bra.s   .text
+.right: movem.l d0/a0,-(sp)
+        bsr     letters
+        mulu.w  #CELL,d0
+        add.l   d3,d1
+        subq.l  #3,d1
+        sub.l   d0,d1
+        movem.l (sp)+,d0/a0
+        move.l  d4,d2
+        add.l   d3,d2
+.text:  move.l  d2,-(sp)                        ; the cell's band the clip
+        movem.l d1/a0,-(sp)
+        move.l  d4,d1
+        move.l  d7,d2
+        mulu.w  #LINE_H,d2
+        add.w   grid_y0,d2
+        move.l  8(sp),d3
+        subq.l  #1,d3
+        cmp.w   area_w,d3
+        ble.s   .cr
+        move.w  area_w,d3
+.cr:    move.l  d2,d4
+        add.l   #LINE_H-1,d4
+        cmp.w   grid_y1,d4
+        ble.s   .cb
+        move.w  grid_y1,d4
+.cb:    rom     ROM_GFXCLIP
+        movem.l (sp)+,d1/a0
+        addq.l  #4,sp
+        move.l  d7,d2
+        mulu.w  #LINE_H,d2
+        add.w   grid_y0,d2
+        addq.w  #2,d2
+        move.l  cs_colour,d3
+        moveq   #STYLE_FIXED,d4
+        rom     ROM_GFXTEXT
+        bsr     grid_clip
+        movem.l (sp)+,d3-d7
+.on:    add.w   d3,d4
+        addq.w  #1,d5
+        bra     .col
+.next:  addq.w  #1,d7
+        bra     .row
+.done:  rts
+
+; The cursor's cell framed in the accent (and kept white in what is chosen)
+draw_cursor:
+        move.w  cur_c,d0
+        cmp.w   lcol,d0
+        blo     .done
+        move.w  cur_r,d2
+        sub.w   trow,d2
+        bmi     .done
+        cmp.w   rows,d2
+        bhi     .done
+        bsr     col_x
+        cmp.w   area_w,d1
+        bge     .done
+        move.l  d1,d6
+        bsr     col_w
+        move.l  d1,d3
+        move.l  d6,d1
+        and.l   #$FFFF,d2
+        mulu.w  #LINE_H,d2
+        add.w   grid_y0,d2
+        subq.w  #1,d1
+        subq.w  #1,d2
+        addq.w  #1,d3
+        moveq   #LINE_H+1,d4
+        moveq   #C_ACCENT,d5
+        rom     ROM_GFXFRAME
+        addq.w  #1,d1
+        addq.w  #1,d2
+        subq.w  #2,d3
+        subq.w  #2,d4
+        rom     ROM_GFXFRAME
+.done:  rts
+
+; The grid the clip (no further than its scroll bar and its foot), or all the window
+grid_clip:
+        movem.l d0-d4,-(sp)
+        moveq   #0,d1
+        moveq   #TOP_H,d2
+        moveq   #0,d3
+        move.w  area_w,d3
+        moveq   #0,d4
+        move.w  grid_y1,d4
+        rom     ROM_GFXCLIP
+        movem.l (sp)+,d0-d4
+        rts
+all_clip:
+        movem.l d0-d4,-(sp)
+        moveq   #0,d1
+        moveq   #0,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #0,d4
+        move.w  win_h,d4
+        rom     ROM_GFXCLIP
+        movem.l (sp)+,d0-d4
+        rts
+
+; The cell A2 as it is shown, D0 letters wide → A0 its text, D0 its side (0 left, 1 right), D1 its
+; colour
+cell_shown:
+        move.b  CE_KIND(a2),d1
+        cmp.b   #K_TEXT,d1
+        beq.s   .text
+        cmp.b   #K_NUMBER,d1
+        beq.s   .number
+        cmp.b   #K_FORMULA,d1
+        beq.s   .formula
+        lea     txt_nothing,a0
+        moveq   #0,d0
+        moveq   #C_BLACK,d1
+        rts
+.text:  lea     CE_TEXT(a2),a0
+        cmp.b   #$27,(a0)                       ; (a ' first: a text, whatever it looks like)
+        bne.s   .ttx
+        addq.l  #1,a0
+.ttx:     moveq   #0,d0
+        moveq   #C_BLACK,d1
+        rts
+.formula:
+        moveq   #0,d1
+        move.b  CE_ERR(a2),d1
+        beq.s   .number
+        subq.w  #1,d1
+        lsl.w   #2,d1
+        lea     err_texts,a0
+        move.l  (a0,d1.w),a0
+        moveq   #1,d0
+        move.l  #C_RED,d1
+        rts
+.number:
+        fmove.d CE_VALUE(a2),fp0
+        bsr     fmt_num
+        moveq   #1,d0
+        moveq   #C_BLACK,d1
+        rts
+
+; The scroll bar at the right of the grid
+draw_bar:
+        moveq   #0,d1
+        move.w  area_w,d1
+        moveq   #0,d2
+        move.w  grid_y0,d2
+        moveq   #SB_W,d3
+        moveq   #0,d4
+        move.w  grid_y1,d4
+        sub.w   d2,d4
+        moveq   #C_WHITE,d5
+        rom     ROM_GFXFILL
+        moveq   #1,d3
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        bsr     thumb_place                     ; → D2 its top, D4 its height
+        moveq   #0,d1
+        move.w  area_w,d1
+        addq.w  #2,d1
+        moveq   #SB_W-4,d3
+        moveq   #C_THUMB,d5
+        rom     ROM_GFXFILL
+        rts
+
+; The thumb → D2 its top, D4 its height (the rows shown of all of them)
+thumb_place:
+        movem.l d0-d1/d3/d5-d6,-(sp)
+        moveq   #0,d6
+        move.w  grid_y1,d6
+        sub.w   grid_y0,d6                      ; the bar's height
+        moveq   #0,d5
+        move.w  rows,d5
+        move.l  #NROWS,d0
+        move.l  d6,d4
+        mulu.l  d5,d4
+        divul.l d0,d1:d4
+        cmp.l   #16,d4
+        bhs.s   .tall
+        moveq   #16,d4
+.tall:  cmp.l   d6,d4
+        bls.s   .fits
+        move.l  d6,d4
+.fits:  sub.l   d5,d0                           ; how far it may go
+        move.l  d6,d2
+        sub.l   d4,d2
+        tst.l   d0
+        ble.s   .top
+        moveq   #0,d1
+        move.w  trow,d1
+        mulu.l  d1,d2
+        divul.l d0,d1:d2
+        bra.s   .at
+.top:   moveq   #0,d2
+.at:    add.w   grid_y0,d2
+        movem.l (sp)+,d0-d1/d3/d5-d6
+        rts
+
+; The foot: a message; or what is chosen's count, sum and average; or what an error means
+draw_status:
+        moveq   #0,d1
+        moveq   #0,d2
+        move.w  grid_y1,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #1,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        lea     status_buf,a1
+        clr.b   (a1)
+        move.l  msg,d0
+        beq.s   .range
+        move.l  d0,a0
+        bsr     append
+        bra     .draw
+.range: bsr     is_range
+        beq     .error
+        bsr     sel_stats                       ; → D2 the count, FP0 the sum
+        lea     txt_count,a0
+        bsr     append
+        move.l  d2,d0
+        bsr     number
+        tst.l   d2
+        beq     .draw
+        lea     txt_sum,a0
+        bsr     append
+        fmove.x fp0,-(sp)
+        bsr     shown_number
+        lea     txt_average,a0
+        bsr     append
+        fmove.x (sp)+,fp0
+        fdiv.l  d2,fp0
+        bsr     shown_number
+        bra.s   .draw
+.error: move.w  cur_c,d0                        ; an error: what it means
+        move.w  cur_r,d1
+        bsr     cell_at
+        cmp.b   #K_FORMULA,CE_KIND(a2)
+        bne.s   .draw
+        moveq   #0,d0
+        move.b  CE_ERR(a2),d0
+        beq.s   .draw
+        subq.w  #1,d0
+        lsl.w   #2,d0
+        lea     err_means,a0
+        move.l  (a0,d0.w),a0
+        bsr     append
+.draw:  lea     status_buf,a0
+        moveq   #8,d1
+        moveq   #0,d2
+        move.w  grid_y1,d2
+        addq.w  #5,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        rts
+
+; FP0 after A1, as a cell 14 letters wide would show it
+shown_number:
+        move.l  a0,-(sp)
+        moveq   #14,d0
+        bsr     fmt_num
+        bsr     append
+        move.l  (sp)+,a0
+        rts
+
+; What is chosen: its numbers → D2 their count, FP0 their sum
+sel_stats:
+        movem.l d0-d1/d3-d7/a2,-(sp)
+        fmove.l #0,fp0
+        moveq   #0,d2
+        move.w  sr0,d7
+.row:   move.w  sc0,d6
+.col:   move.l  d6,d0
+        move.l  d7,d1
+        bsr     cell_at
+        move.b  CE_KIND(a2),d0
+        cmp.b   #K_NUMBER,d0
+        beq.s   .take
+        cmp.b   #K_FORMULA,d0
+        bne.s   .on
+        tst.b   CE_ERR(a2)
+        bne.s   .on
+.take:  fadd.d  CE_VALUE(a2),fp0
+        addq.l  #1,d2
+.on:    addq.w  #1,d6
+        cmp.w   sc1,d6
+        bls.s   .col
+        addq.w  #1,d7
+        cmp.w   sr1,d7
+        bls.s   .row
+        movem.l (sp)+,d0-d1/d3-d7/a2
+        rts
+
+; The question when it closes with changes: Save, Don't Save, Cancel
+draw_ask:
+        bsr     ask_box                         ; → D1, D2 its top left
+        movem.l d1-d2,-(sp)
+        move.l  #ASK_W,d3
+        moveq   #ASK_H,d4
+        moveq   #C_WHITE,d5
+        rom     ROM_GFXFILL
+        moveq   #C_BORDER,d5
+        rom     ROM_GFXFRAME
+        movem.l (sp),d1-d2
+        lea     txt_ask,a0
+        add.w   #16,d1
+        add.w   #18,d2
+        moveq   #C_TEXT,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        moveq   #0,d6
+.button:
+        movem.l (sp),d1-d2
+        bsr     ask_button                      ; → D1–D4 its place
+        lea     txt_save,a0
+        moveq   #1,d5
+        tst.w   d6
+        beq.s   .label
+        moveq   #0,d5
+        lea     txt_dontsave,a0
+        cmp.w   #1,d6
+        beq.s   .label
+        lea     txt_cancel,a0
+.label: rom     ROM_GUIBUTTON
+        addq.w  #1,d6
+        cmp.w   #3,d6
+        blo.s   .button
+        addq.l  #8,sp
+        rts
+
+; The question's box → D1, D2 its top left, in the middle
+ask_box:
+        moveq   #0,d1
+        move.w  win_w,d1
+        sub.w   #ASK_W,d1
+        asr.w   #1,d1
+        moveq   #0,d2
+        move.w  win_h,d2
+        sub.w   #ASK_H,d2
+        asr.w   #1,d2
+        rts
+
+; Its button D6 (0 Save, 1 Don't Save, 2 Cancel) in the box at D1, D2 → D1–D4 its place
+ask_button:
+        move.w  #ASK_W-(3*(BTN_W+8)),d0
+        add.w   d0,d1
+        move.w  d6,d0
+        mulu.w  #BTN_W+8,d0
+        add.w   d0,d1
+        add.w   #ASK_H-BTN_H-14,d2
+        moveq   #BTN_W,d3
+        moveq   #BTN_H,d4
+        rts
+
+; ── Pressed, dragged ─────────────────────────────────────────────────────────
+
+press:  tst.w   asking
+        bne     ask_press
+        move.l  d1,d5                           ; the point
+        move.l  d2,d6
+        move.l  d3,d7                           ; the keys held
+        clr.l   msg
+        btst    #5,d7                           ; the right button: its menu
+        beq.s   .left
+        bsr     commit_editing
+        lea     popup,a0
+        move.l  #APP_POPUP,d0
+        rts
+.left:  cmp.w   #TOP_H,d6
+        blt     top_press
+        cmp.w   grid_y1,d6
+        bge     none
+        cmp.w   area_w,d5
+        bge     bar_press
+        bsr     commit_editing
+        cmp.w   grid_y0,d6
+        blt     head_press
+        cmp.w   #ROWHEAD_W,d5
+        blt     row_press
+        bsr     col_at
+        tst.l   d0
+        bmi     redraw_only
+        move.w  d0,cur_c
+        bsr     row_at
+        move.w  d0,cur_r
+        btst    #0,d7                           ; Shift: from where it was chosen
+        bne.s   .held
+        move.w  cur_c,anc_c
+        move.w  cur_r,anc_r
+.held:  btst    #4,d7                           ; a double-click: what is in it edited
+        beq.s   .drag
+        moveq   #1,d0
+        bsr     begin_edit
+        bra     redraw
+.drag:  move.w  #1,dragging
+        bra     redraw
+
+; The band at the top pressed: in the field, what is in the cell edited, the cursor where it is pressed
+top_press:
+        cmp.w   #FIELD_X,d5
+        blt     none
+        tst.w   editing
+        bne.s   .at
+        moveq   #1,d0
+        bsr     begin_edit
+.at:    lea     field,a0
+        moveq   #FIELD_X,d1
+        move.l  d5,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        sub.w   #FIELD_X+8,d3
+        move.l  fcur,d5
+        bpl.s   .hit
+        move.l  #$7FFF,d5
+.hit:   rom     ROM_GUIFIELDHIT
+        move.l  d0,fcur
+        move.l  frames,t0
+        clr.w   blink
+        bra     redraw_only
+
+; A column's head pressed: at the line at its right, its width dragged; else all of it chosen
+head_press:
+        moveq   #0,d0
+        move.w  lcol,d0
+        moveq   #ROWHEAD_W,d2
+.each:  cmp.w   #NCOLS,d0
+        bhs.s   .choose
+        bsr     col_w
+        add.l   d1,d2
+        move.l  d5,d3
+        sub.l   d2,d3
+        addq.l  #3,d3
+        cmp.l   #5,d3
+        bls.s   .line
+        cmp.w   area_w,d2
+        bge.s   .choose
+        addq.w  #1,d0
+        bra.s   .each
+.line:  move.w  d0,rcol
+        move.w  #3,dragging
+        bra     redraw_only
+.choose:
+        bsr     col_at
+        tst.l   d0
+        bmi     none
+        move.w  d0,cur_c
+        move.w  d0,anc_c
+        clr.w   cur_r
+        move.w  #NROWS-1,anc_r
+        bsr     make_title
+        bra     redraw_only
+
+; A row's head pressed: all of it chosen
+row_press:
+        bsr     row_at
+        move.w  d0,cur_r
+        move.w  d0,anc_r
+        clr.w   cur_c
+        move.w  #NCOLS-1,anc_c
+        bra     redraw
+
+; The scroll bar pressed: on the thumb it is dragged, above or below it a page
+bar_press:
+        bsr     thumb_place
+        cmp.w   d2,d6
+        blt.s   .up
+        add.w   d2,d4
+        cmp.w   d4,d6
+        bge.s   .down
+        move.w  #2,dragging
+        sub.w   d2,d6
+        move.w  d6,grab
+        bra     redraw_only
+.up:    move.w  rows,d0
+        sub.w   d0,trow
+        bra.s   .clamp
+.down:  move.w  rows,d0
+        add.w   d0,trow
+.clamp: bsr     clamp_view
+        bra     redraw_only
+
+; Each frame the button is held: the cells chosen to the pointer (scrolled at the edges), the thumb,
+; or a column's width
+drag:   move.l  d1,d5
+        move.l  d2,d6
+        cmp.w   #2,dragging
+        beq     .thumb
+        cmp.w   #3,dragging
+        beq     .width
+        cmp.w   #1,dragging
+        bne     none
+        cmp.w   grid_y0,d6                      ; at the edges: scrolled
+        bge.s   .low
+        tst.w   trow
+        beq.s   .low
+        subq.w  #1,trow
+.low:   move.w  grid_y1,d0
+        subq.w  #2,d0
+        cmp.w   d0,d6
+        blt.s   .side
+        addq.w  #1,trow
+        bsr     clamp_view
+.side:  cmp.w   #ROWHEAD_W,d5
+        bge.s   .rightedge
+        tst.w   lcol
+        beq.s   .at
+        subq.w  #1,lcol
+        bra.s   .at
+.rightedge:
+        cmp.w   area_w,d5
+        blt.s   .at
+        cmp.w   #NCOLS-1,lcol
+        bhs.s   .at
+        addq.w  #1,lcol
+.at:    bsr     col_at
+        tst.l   d0
+        bpl.s   .col
+        move.w  #NCOLS-1,d0
+.col:   move.w  d0,cur_c
+        bsr     row_at
+        move.w  d0,cur_r
+        bsr     make_title
+        bra     redraw_only
+.thumb: sub.w   grab,d6                         ; the thumb's top where the pointer has it
+        sub.w   grid_y0,d6
+        bpl.s   .pos
+        moveq   #0,d6
+.pos:   bsr     thumb_place                     ; (D4 its height)
+        moveq   #0,d0
+        move.w  grid_y1,d0
+        sub.w   grid_y0,d0
+        sub.w   d4,d0                           ; how far it goes
+        ble     redraw_only
+        ext.l   d6
+        move.l  #NROWS,d1
+        sub.w   rows,d1
+        ble     redraw_only
+        mulu.l  d1,d6
+        divul.l d0,d2:d6
+        move.w  d6,trow
+        bsr     clamp_view
+        bra     redraw_only
+.width: move.w  rcol,d0                         ; its width: as far as the pointer, in letters
+        bsr     col_x
+        move.l  d5,d2
+        sub.l   d1,d2
+        subq.l  #6-3,d2
+        bpl.s   .wpos
+        moveq   #0,d2
+.wpos:  divu.w  #CELL,d2
+        cmp.w   #MIN_W,d2
+        bhs.s   .wmin
+        moveq   #MIN_W,d2
+.wmin:  cmp.w   #MAX_W,d2
+        bls.s   .wmax
+        moveq   #MAX_W,d2
+.wmax:  lea     widths,a0
+        cmp.b   (a0,d0.w),d2
+        beq     none
+        move.b  d2,(a0,d0.w)
+        move.w  #1,modified
+        bsr     make_title
+        bra     redraw_only
+
+; The wheel: three rows a step
+wheel:  muls.w  #3,d1
+        add.w   d1,trow
+        bsr     clamp_view
+        bra     redraw_only
+
+; The question pressed (D1, D2): Save, Don't Save or Cancel
+ask_press:
+        move.l  d1,d5
+        move.l  d2,d6
+        moveq   #0,d7
+.each:  bsr     ask_box
+        move.l  d6,-(sp)
+        move.w  d7,d6
+        bsr     ask_button
+        move.l  (sp)+,d6
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne.s   .hit
+        addq.w  #1,d7
+        cmp.w   #3,d7
+        blo.s   .each
+        bra     none
+.hit:   move.l  d7,d0
+; The answer D0: 0 saved (closed after), 1 not saved (closed), 2 not closed
+ask_answer:
+        clr.w   asking
+        tst.w   d0
+        bne.s   .other
+        tst.b   keep                            ; no file yet: its name asked first
+        beq.s   .sheet
+        bsr     save_doc
+        bne     redraw_only
+        moveq   #APP_CLOSE|APP_RELOAD,d0
+        rts
+.sheet: move.w  #1,closing
+        bra     save_sheet
+.other: cmp.w   #1,d0
+        bne     redraw_only
+        clr.w   modified
+        moveq   #APP_CLOSE,d0
+        rts
+
+; ── Keys ─────────────────────────────────────────────────────────────────────
+
+key:    clr.w   dragging
+        tst.w   asking
+        beq.s   .keys
+        cmp.w   #KEY_RETURN,d2                  ; Return saves, Esc cancels
+        bne.s   .esc
+        moveq   #0,d0
+        bra     ask_answer
+.esc:   cmp.w   #KEY_ESC,d2
+        bne     none
+        moveq   #2,d0
+        bra     ask_answer
+.keys:  clr.l   msg
+        tst.w   editing
+        bne     edit_key
+        btst    #3,d3                           ; Cmd
+        bne     cmd_key
+        btst    #1,d3                           ; (Ctrl: not typed)
+        bne     none
+        cmp.w   #KEY_F2,d2
+        bne.s   .ret
+        moveq   #1,d0
+        bsr     begin_edit
+        bra     redraw
+.ret:   cmp.w   #KEY_RETURN,d2
+        beq.s   .down
+        cmp.w   #KEY_ENTER,d2
+        bne.s   .tab
+.down:  moveq   #0,d0                           ; down (Shift: up)
+        moveq   #1,d1
+        btst    #0,d3
+        beq.s   .go
+        moveq   #-1,d1
+.go:    bsr     step
+        bra     redraw
+.tab:   cmp.w   #KEY_TAB,d2
+        bne.s   .clear
+        moveq   #1,d0
+        btst    #0,d3
+        beq.s   .tgo
+        moveq   #-1,d0
+.tgo:   moveq   #0,d1
+        bra.s   .go
+.clear: cmp.w   #KEY_BACKSPACE,d2
+        beq.s   .empty
+        cmp.w   #KEY_DELETE,d2
+        bne.s   .escape
+.empty: bsr     clear_range
+        bra     redraw
+.escape:
+        cmp.w   #KEY_ESC,d2
+        bne.s   .move
+        move.w  cur_c,anc_c
+        move.w  cur_r,anc_r
+        bra     redraw
+.move:  bsr     move_key                        ; Z set if it was one
+        beq     redraw
+        tst.l   d1                              ; a letter: a cell typed, from nothing
+        beq     none
+        cmp.l   #32,d1
+        blo     none
+        cmp.l   #127,d1
+        beq     none
+        moveq   #0,d0
+        bsr     begin_edit
+; A key while a cell is typed in: the field's (letters, Left, Right, Backspace …); Return, Tab,
+; Up and Down put it in the cell and move on, Esc leaves the cell as it was
+edit_key:
+        movem.l d1-d3,-(sp)
+        lea     field,a0
+        moveq   #TEXT_MAX,d4
+        move.l  fcur,d5
+        rom     ROM_GUIFIELDKEY
+        movem.l (sp)+,d1-d3
+        tst.l   d0
+        bmi.s   .other
+        and.l   #$FFFF,d0
+        move.l  d0,fcur
+        move.l  frames,t0
+        clr.w   blink
+        bra     redraw_only
+.other: cmp.w   #KEY_ESC,d2
+        bne.s   .ret
+        clr.w   editing
+        bra     redraw
+.ret:   btst    #3,d3                           ; Cmd: it put in, then the Cmd key
+        beq.s   .keys
+        bsr     commit_editing
+        bra     cmd_key
+.keys:  cmp.w   #KEY_RETURN,d2
+        beq.s   .down
+        cmp.w   #KEY_ENTER,d2
+        bne.s   .tab
+.down:  moveq   #0,d0
+        moveq   #1,d1
+        btst    #0,d3
+        beq.s   .go
+        moveq   #-1,d1
+.go:    bsr     commit_editing
+        bsr     step
+        bra     redraw
+.tab:   cmp.w   #KEY_TAB,d2
+        bne.s   .up
+        moveq   #1,d0
+        btst    #0,d3
+        beq.s   .tgo
+        moveq   #-1,d0
+.tgo:   moveq   #0,d1
+        bra.s   .go
+.up:    moveq   #0,d0
+        moveq   #-1,d1
+        cmp.w   #KEY_UP,d2
+        beq.s   .go
+        moveq   #1,d1
+        cmp.w   #KEY_DOWN,d2
+        beq.s   .go
+        bra     none
+
+; The cursor a step D0 columns, D1 rows on (as far as it may go), nothing chosen
+step:   movem.l d0-d1,-(sp)
+        add.w   cur_c,d0
+        bpl.s   .c0
+        moveq   #0,d0
+.c0:    cmp.w   #NCOLS,d0
+        blo.s   .c1
+        move.w  #NCOLS-1,d0
+.c1:    move.w  d0,cur_c
+        move.w  d0,anc_c
+        add.w   cur_r,d1
+        bpl.s   .r0
+        moveq   #0,d1
+.r0:    cmp.w   #NROWS,d1
+        blo.s   .r1
+        move.w  #NROWS-1,d1
+.r1:    move.w  d1,cur_r
+        move.w  d1,anc_r
+        movem.l (sp)+,d0-d1
+        rts
+
+; The moving keys (D2, D3 those held), Shift choosing → Z set if it was one
+move_key:
+        movem.l d0-d1/d4-d7,-(sp)
+        move.l  d3,d7
+        move.w  cur_c,d5
+        move.w  cur_r,d6
+        cmp.w   #KEY_LEFT,d2
+        bne.s   .right
+        subq.w  #1,d5
+        btst    #3,d7
+        beq     .moved
+        moveq   #0,d5
+        bra     .moved
+.right: cmp.w   #KEY_RIGHT,d2
+        bne.s   .up
+        addq.w  #1,d5
+        btst    #3,d7
+        beq     .moved
+        bsr     used_extent                     ; Cmd: to the last column used (or Z)
+        move.l  d1,d5
+        bpl     .moved
+        move.w  #NCOLS-1,d5
+        bra     .moved
+.up:    cmp.w   #KEY_UP,d2
+        bne.s   .down
+        subq.w  #1,d6
+        btst    #3,d7
+        beq     .moved
+        moveq   #0,d6
+        bra     .moved
+.down:  cmp.w   #KEY_DOWN,d2
+        bne.s   .home
+        addq.w  #1,d6
+        btst    #3,d7
+        beq     .moved
+        bsr     used_extent                     ; Cmd: to the last row used
+        move.l  d0,d6
+        bpl     .moved
+        moveq   #0,d6
+        bra     .moved
+.home:  cmp.w   #KEY_HOME,d2
+        bne.s   .end
+        moveq   #0,d5
+        btst    #3,d7
+        beq     .moved
+        moveq   #0,d6
+        bra     .moved
+.end:   cmp.w   #KEY_END,d2
+        bne.s   .pgup
+        bsr     used_extent
+        move.l  d1,d5
+        bpl.s   .endrow
+        moveq   #0,d5
+.endrow:
+        btst    #3,d7
+        beq     .moved
+        move.l  d0,d6
+        bpl     .moved
+        moveq   #0,d6
+        bra     .moved
+.pgup:  cmp.w   #KEY_PAGEUP,d2
+        bne.s   .pgdn
+        sub.w   rows,d6
+        move.w  rows,d0
+        sub.w   d0,trow
+        bra     .moved
+.pgdn:  cmp.w   #KEY_PAGEDOWN,d2
+        bne     .not
+        add.w   rows,d6
+        move.w  rows,d0
+        add.w   d0,trow
+.moved: tst.w   d5                              ; as far as they may go
+        bpl.s   .c0
+        moveq   #0,d5
+.c0:    cmp.w   #NCOLS,d5
+        blt.s   .c1
+        move.w  #NCOLS-1,d5
+.c1:    tst.w   d6
+        bpl.s   .r0
+        moveq   #0,d6
+.r0:    cmp.w   #NROWS,d6
+        blt.s   .r1
+        move.w  #NROWS-1,d6
+.r1:    move.w  d5,cur_c
+        move.w  d6,cur_r
+        btst    #0,d7                           ; Shift: chosen from where it was
+        bne.s   .shift
+        move.w  d5,anc_c
+        move.w  d6,anc_r
+.shift: bsr     clamp_view
+        movem.l (sp)+,d0-d1/d4-d7
+        cmp.w   d0,d0                           ; (Z set: it was one)
+        rts
+.not:   movem.l (sp)+,d0-d1/d4-d7
+        moveq   #1,d0
+        rts
+
+; Keys with Cmd (D2 the key, D3 those held)
+cmd_key:
+        cmp.w   #KEY_S,d2
+        bne.s   .oox
+        btst    #0,d3
+        bne     save_sheet
+        bra     do_save
+.oox:     cmp.w   #KEY_O,d2
+        beq     open_sheet
+        cmp.w   #KEY_P,d2
+        beq     print_doc
+        cmp.w   #KEY_A,d2
+        beq     do_all
+        cmp.w   #KEY_X,d2
+        beq     do_cut
+        cmp.w   #KEY_C,d2
+        beq     do_copy
+        cmp.w   #KEY_V,d2
+        beq     do_paste
+        cmp.w   #KEY_D,d2
+        beq     fill_down
+        cmp.w   #KEY_R,d2
+        beq     fill_right
+        cmp.w   #KEY_T,d2
+        beq     auto_sum
+        cmp.w   #KEY_RBRACKET,d2
+        beq     wider
+        cmp.w   #KEY_LBRACKET,d2
+        beq     narrower
+        bsr     move_key                        ; Cmd and the arrows: to the edges
+        bne     none
+        bra     redraw
+
+; An item of its menu
+menu_chosen:
+        clr.l   msg
+        bsr     commit_editing
+        cmp.w   #M_OPEN,d1
+        beq     open_sheet
+        cmp.w   #M_SAVE,d1
+        beq     do_save
+        cmp.w   #M_SAVEAS,d1
+        beq     save_sheet
+        cmp.w   #M_PRINT,d1
+        beq     print_doc
+        cmp.w   #M_FILLDOWN,d1
+        beq     fill_down
+        cmp.w   #M_FILLRIGHT,d1
+        beq     fill_right
+        cmp.w   #M_SUM,d1
+        beq     auto_sum
+        cmp.w   #M_CLEAR,d1
+        beq.s   .clear
+        cmp.w   #M_WIDER,d1
+        beq     wider
+        cmp.w   #M_NARROWER,d1
+        beq     narrower
+        cmp.w   #M_CUT,d1
+        beq     do_cut
+        cmp.w   #M_COPY,d1
+        beq     do_copy
+        cmp.w   #M_PASTE,d1
+        beq     do_paste
+        bra     none
+.clear: bsr     clear_range
+        bra     redraw
+
+; ── What is done ─────────────────────────────────────────────────────────────
+
+; A cell typed in where the cursor is: from nothing (D0 = 0) or from what is in it (D0 = 1)
+begin_edit:
+        movem.l d0-d1/a0-a2,-(sp)
+        clr.b   field
+        clr.l   fcur
+        tst.l   d0
+        beq.s   .on
+        move.w  cur_c,d0
+        move.w  cur_r,d1
+        bsr     cell_at
+        lea     CE_TEXT(a2),a0
+        lea     field,a1
+        bsr     copy
+        move.l  #-1,fcur                        ; (at its end)
+.on:    move.w  #1,editing
+        move.l  frames,t0
+        clr.w   blink
+        movem.l (sp)+,d0-d1/a0-a2
+        rts
+
+; What is typed put in the cell (if a cell is typed in)
+commit_editing:
+        tst.w   editing
+        beq.s   .done
+        movem.l d0-d1/a0,-(sp)
+        clr.w   editing
+        move.w  cur_c,d0
+        move.w  cur_r,d1
+        lea     field,a0
+        bsr     set_cell
+        bsr     recalc
+        move.w  #1,modified
+        movem.l (sp)+,d0-d1/a0
+.done:  rts
+
+; What is chosen emptied
+clear_range:
+        movem.l d0-d1/a0,-(sp)
+        bsr     sel_rect
+        lea     txt_nothing,a0
+        move.w  sr0,d1
+.row:   move.w  sc0,d0
+.col:   bsr     set_cell
+        addq.w  #1,d0
+        cmp.w   sc1,d0
+        bls.s   .col
+        addq.w  #1,d1
+        cmp.w   sr1,d1
+        bls.s   .row
+        bsr     recalc
+        move.w  #1,modified
+        movem.l (sp)+,d0-d1/a0
+        rts
+
+; All chosen
+do_all: move.w  #NCOLS-1,anc_c
+        move.w  #NROWS-1,anc_r
+        clr.w   cur_c
+        clr.w   cur_r
+        bra     redraw
+
+; Cut, copy: what is chosen onto the host's clipboard, the cells as they are typed, a tab between
+; them and a line each row; and kept, to know them again when they are pasted (their cells moved)
+do_cut: bsr     do_copy
+        bsr     clear_range
+        bra     redraw
+do_copy:
+        bsr     sel_rect
+        move.l  clip,a1
+        move.l  clip,a3
+        add.l   #CLIP_MAX-TEXT_MAX-4,a3         ; (as much as there is room for)
+        move.w  sr0,d1
+.row:   move.w  sc0,d0
+.col:   cmp.l   a3,a1
+        bhs.s   .full
+        bsr     cell_at
+        lea     CE_TEXT(a2),a0
+.text:  move.b  (a0)+,(a1)+
+        bne.s   .text
+        subq.l  #1,a1
+        cmp.w   sc1,d0
+        beq.s   .eol
+        move.b  #9,(a1)+
+        addq.w  #1,d0
+        bra.s   .col
+.eol:   move.b  #10,(a1)+
+        addq.w  #1,d1
+        cmp.w   sr1,d1
+        bls.s   .row
+.full:  move.l  a1,d0
+        sub.l   clip,d0
+        move.l  d0,mine_len                     ; kept: the text, and where it came from
+        move.l  clip,a0
+        move.l  mine,a1
+        move.l  d0,d1
+        bra.s   .kn
+.keep:  move.b  (a0)+,(a1)+
+.kn:    subq.l  #1,d1
+        bpl.s   .keep
+        move.w  sc0,copy_c
+        move.w  sr0,copy_r
+        move.l  clip,HOST+HOST_ARG0
+        move.l  d0,HOST+HOST_ARG1
+        move.l  #HOST_CLIPPUT,HOST+HOST_CMD
+        bra     redraw_only
+
+; Paste: the clipboard's text into the cells from the cursor, a tab between cells and a line each
+; row (as Calc copies, and other programs copy a table); what Calc copied has its formulas' cells
+; moved as far as it is from where it was copied. One cell pasted on a range fills it.
+do_paste:
+        move.l  clip,HOST+HOST_ARG0
+        move.l  #CLIP_MAX,HOST+HOST_ARG1
+        move.l  #HOST_CLIPGET,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d7
+        ble     beep_none
+        cmp.l   #CLIP_MAX,d7
+        blo.s   .some
+        move.l  #CLIP_MAX-1,d7
+.some:  move.l  clip,a0
+        clr.b   (a0,d7.l)                       ; (a 0 after it)
+        clr.w   shifting                        ; Calc's own: the same as was copied
+        cmp.l   mine_len,d7
+        bne.s   .size
+        move.l  clip,a0
+        move.l  mine,a1
+        move.l  d7,d0
+        subq.l  #1,d0
+.cmp:   cmpm.b  (a0)+,(a1)+
+        bne.s   .size
+        subq.l  #1,d0
+        bpl.s   .cmp
+        move.w  #1,shifting
+.size:  move.l  clip,a0                         ; its rows and columns
+        bsr     table_size                      ; → D0 columns, D1 rows
+        bsr     sel_rect
+        cmp.w   #1,d0                           ; one cell on a range: each of its cells
+        bne.s   .table
+        cmp.w   #1,d1
+        bne.s   .table
+        bsr     is_range
+        beq.s   .table
+        move.w  sr0,d6
+.frow:  move.w  sc0,d5
+.fcol:  move.w  d5,d0                           ; (each moved as far as it is from where it came)
+        sub.w   copy_c,d0
+        move.w  d0,move_c
+        move.w  d6,d0
+        sub.w   copy_r,d0
+        move.w  d0,move_r
+        move.l  clip,a0
+        bsr     paste_cell
+        addq.w  #1,d5
+        cmp.w   sc1,d5
+        bls.s   .fcol
+        addq.w  #1,d6
+        cmp.w   sr1,d6
+        bls.s   .frow
+        bra     .done
+.table: move.l  d0,d2                           ; the cells from the cursor: chosen after
+        move.l  d1,d3
+        move.w  sc0,d0                          ; (all moved as far as the cursor is from where
+        sub.w   copy_c,d0                       ; they came)
+        move.w  d0,move_c
+        move.w  sr0,d0
+        sub.w   copy_r,d0
+        move.w  d0,move_r
+        move.w  sc0,d5
+        move.w  sr0,d6
+        move.l  clip,a0
+.cell:  tst.b   (a0)
+        beq.s   .chosen
+        bsr     paste_cell                      ; (A0 after it, at its tab or its line's end)
+        move.b  (a0),d0
+        beq.s   .chosen
+        addq.l  #1,a0
+        cmp.b   #9,d0
+        bne.s   .line
+        addq.w  #1,d5
+        bra.s   .cell
+.line:  move.w  sc0,d5                          ; (a CR before the line's end: in the text, cut)
+        addq.w  #1,d6
+        bra.s   .cell
+.chosen:
+        move.w  sc0,cur_c
+        move.w  sr0,cur_r
+        move.w  sc0,d0
+        add.w   d2,d0
+        subq.w  #1,d0
+        cmp.w   #NCOLS,d0
+        blo.s   .ac
+        move.w  #NCOLS-1,d0
+.ac:    move.w  d0,anc_c
+        move.w  sr0,d0
+        add.w   d3,d0
+        subq.w  #1,d0
+        cmp.w   #NROWS,d0
+        blo.s   .ar
+        move.w  #NROWS-1,d0
+.ar:    move.w  d0,anc_r
+.done:  bsr     recalc
+        move.w  #1,modified
+        bra     redraw
+
+; The cell's text at A0 (up to a tab, a line's end or the end) into the cell D5, D6 (if there is
+; one), its formula's cells moved if it is Calc's own (shifting) → A0 at its end
+paste_cell:
+        movem.l d0-d4/a1-a2,-(sp)
+        lea     line_buf,a1
+        lea     line_buf+TEXT_MAX-1,a2
+.take:  move.b  (a0),d0
+        beq.s   .taken
+        cmp.b   #9,d0
+        beq.s   .taken
+        cmp.b   #10,d0
+        beq.s   .taken
+        addq.l  #1,a0
+        cmp.b   #13,d0
+        beq.s   .take
+        cmp.l   a2,a1
+        bhs.s   .take
+        move.b  d0,(a1)+
+        bra.s   .take
+.taken: clr.b   (a1)
+        bsr     cut_utf8                        ; (no letter cut in two)
+        cmp.w   #NCOLS,d5
+        bhs.s   .done
+        cmp.w   #NROWS,d6
+        bhs.s   .done
+        move.l  a0,-(sp)
+        lea     line_buf,a0
+        tst.w   shifting
+        beq.s   .put
+        move.w  move_c,d0                       ; moved as far as it is from where it was copied
+        ext.l   d0
+        move.w  move_r,d1
+        ext.l   d1
+        lea     shift_buf,a1
+        bsr     shift_refs
+        lea     shift_buf,a0
+.put:   move.l  d5,d0
+        move.l  d6,d1
+        bsr     set_cell
+        move.l  (sp)+,a0
+.done:  movem.l (sp)+,d0-d4/a1-a2
+        rts
+
+; The text in line_buf: a letter its end cuts in two taken away
+cut_utf8:
+        movem.l d0-d2/a0-a1,-(sp)
+        lea     line_buf,a1
+        move.l  a1,a0
+.end:   tst.b   (a0)+
+        bne.s   .end
+        subq.l  #1,a0                           ; (its 0)
+        move.l  a0,d2
+.back:  cmp.l   a1,a0                           ; back over the later bytes to the letter's first
+        beq.s   .done
+        move.b  -1(a0),d0
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        bne.s   .lead
+        subq.l  #1,a0
+        bra.s   .back
+.lead:  move.b  -1(a0),d0                       ; its first byte: how many it needs
+        cmp.b   #$C0,d0
+        blo.s   .done
+        moveq   #2,d1
+        cmp.b   #$E0,d0
+        blo.s   .need
+        moveq   #3,d1
+        cmp.b   #$F0,d0
+        blo.s   .need
+        moveq   #4,d1
+.need:  sub.l   a0,d2                           ; how many it has
+        addq.l  #1,d2
+        cmp.l   d1,d2
+        bhs.s   .done
+        clr.b   -1(a0)                          ; cut: it goes
+.done:  movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; The table's size in the text A0 → D0 its columns (the most a row has), D1 its rows
+table_size:
+        movem.l d2-d3/a0,-(sp)
+        moveq   #0,d0
+        moveq   #0,d1
+        moveq   #1,d2                           ; this row's
+.each:  move.b  (a0)+,d3
+        beq.s   .end
+        cmp.b   #9,d3
+        bne.s   .line
+        addq.l  #1,d2
+        bra.s   .each
+.line:  cmp.b   #10,d3
+        bne.s   .each
+        addq.l  #1,d1
+        cmp.l   d2,d0
+        bhs.s   .row
+        move.l  d2,d0
+.row:   moveq   #1,d2
+        tst.b   (a0)
+        bne.s   .each
+        bra.s   .done
+.end:   addq.l  #1,d1                           ; the last row, without its line's end
+        cmp.l   d2,d0
+        bhs.s   .done
+        move.l  d2,d0
+.done:  movem.l (sp)+,d2-d3/a0
+        rts
+
+; Fill down: each column's first row chosen into the rows under it, its formula's cells moved as
+; far down; fill right, the first column into those at its right
+fill_down:
+        bsr     sel_rect
+        move.w  sr0,d0
+        cmp.w   sr1,d0
+        beq     beep_none
+        move.w  sc0,d5
+.col:   move.w  sr0,d6
+.row:   addq.w  #1,d6
+        cmp.w   sr1,d6
+        bhi.s   .next
+        move.l  d5,d0
+        move.w  sr0,d1
+        bsr     cell_at
+        lea     CE_TEXT(a2),a0
+        lea     shift_buf,a1
+        moveq   #0,d0
+        move.l  d6,d1
+        sub.w   sr0,d1
+        ext.l   d1
+        bsr     shift_refs
+        lea     shift_buf,a0
+        move.l  d5,d0
+        move.l  d6,d1
+        bsr     set_cell
+        bra.s   .row
+.next:  addq.w  #1,d5
+        cmp.w   sc1,d5
+        bls.s   .col
+        bra     filled
+fill_right:
+        bsr     sel_rect
+        move.w  sc0,d0
+        cmp.w   sc1,d0
+        beq     beep_none
+        move.w  sr0,d6
+.row:   move.w  sc0,d5
+.col:   addq.w  #1,d5
+        cmp.w   sc1,d5
+        bhi.s   .next
+        move.w  sc0,d0
+        move.l  d6,d1
+        bsr     cell_at
+        lea     CE_TEXT(a2),a0
+        lea     shift_buf,a1
+        move.l  d5,d0
+        sub.w   sc0,d0
+        ext.l   d0
+        moveq   #0,d1
+        bsr     shift_refs
+        lea     shift_buf,a0
+        move.l  d5,d0
+        move.l  d6,d1
+        bsr     set_cell
+        bra.s   .col
+.next:  addq.w  #1,d6
+        cmp.w   sr1,d6
+        bls.s   .row
+filled: bsr     recalc
+        move.w  #1,modified
+        bra     redraw
+
+; AutoSum: =SUM( ) of the numbers right above the cursor (or, with none, right at its left) put in it
+auto_sum:
+        move.w  cur_c,d5
+        move.w  cur_r,d6
+        move.l  d6,d7                           ; above: the first row with a number, up from it
+.up:    tst.w   d7
+        beq.s   .upend
+        move.l  d5,d0
+        move.l  d7,d1
+        subq.w  #1,d1
+        bsr     cell_at
+        bsr     has_number
+        bne.s   .upend
+        subq.w  #1,d7
+        bra.s   .up
+.upend: cmp.w   d6,d7
+        beq.s   .left
+        lea     line_buf,a1                     ; =SUM(B2:B5)
+        lea     txt_sumof,a0
+        bsr     append
+        move.l  d5,d0
+        move.l  d7,d1
+        bsr     ref_name
+        move.b  #':',(a1)+
+        move.l  d5,d0
+        move.l  d6,d1
+        subq.w  #1,d1
+        bsr     ref_name
+        bra.s   .put
+.left:  move.l  d5,d7
+.lloop: tst.w   d7
+        beq.s   .lend
+        move.l  d7,d0
+        subq.w  #1,d0
+        move.l  d6,d1
+        bsr     cell_at
+        bsr     has_number
+        bne.s   .lend
+        subq.w  #1,d7
+        bra.s   .lloop
+.lend:  cmp.w   d5,d7
+        beq     beep_none
+        lea     line_buf,a1
+        lea     txt_sumof,a0
+        bsr     append
+        move.l  d7,d0
+        move.l  d6,d1
+        bsr     ref_name
+        move.b  #':',(a1)+
+        move.l  d5,d0
+        subq.w  #1,d0
+        move.l  d6,d1
+        bsr     ref_name
+.put:   move.b  #')',(a1)+
+        clr.b   (a1)
+        lea     line_buf,a0
+        move.l  d5,d0
+        move.l  d6,d1
+        bsr     set_cell
+        move.w  d5,anc_c
+        move.w  d6,anc_r
+        bsr     recalc
+        move.w  #1,modified
+        bra     redraw
+
+; Z set if the cell A2 has a number (a formula's too)
+has_number:
+        cmp.b   #K_NUMBER,CE_KIND(a2)
+        beq.s   .done
+        cmp.b   #K_FORMULA,CE_KIND(a2)
+.done:  rts
+
+; The columns chosen a letter wider, or narrower
+wider:  moveq   #1,d2
+        bra.s   widths_by
+narrower:
+        moveq   #-1,d2
+widths_by:
+        bsr     sel_rect
+        lea     widths,a0
+        move.w  sc0,d0
+.each:  move.b  (a0,d0.w),d1
+        add.b   d2,d1
+        cmp.b   #MIN_W,d1
+        blt.s   .next
+        cmp.b   #MAX_W,d1
+        bgt.s   .next
+        move.b  d1,(a0,d0.w)
+.next:  addq.w  #1,d0
+        cmp.w   sc1,d0
+        bls.s   .each
+        move.w  #1,modified
+        bra     redraw
+
+; ── The cells ────────────────────────────────────────────────────────────────
+
+; Column D0, row D1 → A2 its cell
+cell_at:
+        movem.l d0-d1,-(sp)
+        and.l   #$FFFF,d0
+        and.l   #$FFFF,d1
+        mulu.w  #NCOLS,d1
+        add.l   d0,d1
+        mulu.l  #CELL_SIZE,d1
+        move.l  cells,a2
+        add.l   d1,a2
+        movem.l (sp)+,d0-d1
+        rts
+
+; The text A0 typed in cell D0, D1: kept as it is (65 bytes at most), and what it is: nothing, a
+; number, a text (a ' first: whatever it looks like) or a formula (= first)
+set_cell:
+        movem.l d0-d2/a0-a2,-(sp)
+        bsr     cell_at
+        lea     CE_TEXT(a2),a1
+        moveq   #TEXT_MAX-2,d0
+.copy:  move.b  (a0)+,d1
+        beq.s   .copied
+        cmp.b   #9,d1                           ; (no tab or line's end in a cell)
+        beq.s   .space
+        cmp.b   #10,d1
+        beq.s   .copied
+        cmp.b   #13,d1
+        beq.s   .copied
+        bra.s   .put
+.space: moveq   #' ',d1
+.put:   move.b  d1,(a1)+
+        dbf     d0,.copy
+.copied:
+        clr.b   (a1)
+        lea     CE_TEXT(a2),a0                  ; (a letter cut in two at its end: away)
+        move.l  a1,d0
+.utf:   cmp.l   a0,a1
+        beq.s   .whole
+        move.b  -1(a1),d1
+        and.b   #$C0,d1
+        cmp.b   #$80,d1
+        bne.s   .lead
+        subq.l  #1,a1
+        bra.s   .utf
+.lead:  move.b  -1(a1),d1
+        cmp.b   #$C0,d1                         ; its first byte: how many it is
+        blo.s   .whole
+        moveq   #2,d2
+        cmp.b   #$E0,d1
+        blo.s   .need
+        moveq   #3,d2
+        cmp.b   #$F0,d1
+        blo.s   .need
+        moveq   #4,d2
+.need:  move.l  d0,d1                           ; it has from a1−1 to the end
+        sub.l   a1,d1
+        addq.l  #1,d1
+        cmp.l   d2,d1
+        bhs.s   .whole
+        clr.b   -1(a1)                          ; cut: it goes
+.whole: clr.b   CE_STATE(a2)
+        clr.b   CE_ERR(a2)
+        lea     CE_TEXT(a2),a0
+.lead1: cmp.b   #' ',(a0)
+        bne.s   .first
+        addq.l  #1,a0
+        bra.s   .lead1
+.first: tst.b   (a0)
+        bne.s   .some
+        move.b  #K_EMPTY,CE_KIND(a2)            ; only spaces: nothing
+        clr.b   CE_TEXT(a2)
+        bra.s   .done
+.some:  move.b  #K_FORMULA,CE_KIND(a2)
+        cmp.b   #'=',(a0)
+        beq.s   .done
+        move.b  #K_TEXT,CE_KIND(a2)
+        cmp.b   #$27,(a0)
+        beq.s   .done
+        bsr     parse_entry                     ; a number: all of it
+        bne.s   .done
+        move.b  #K_NUMBER,CE_KIND(a2)
+        fmove.d fp0,CE_VALUE(a2)
+.done:  movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; Every formula worked out again, in rounds: a formula whose cells need cells too deep for this
+; round waits for the next; one that needs itself (or a formula that does) is #CIRC
+recalc: movem.l d0-d7/a0-a6,-(sp)
+        move.l  cells,a2
+        move.w  #(NCOLS*NROWS)-1,d7
+.mark:  move.b  #S_DONE,CE_STATE(a2)
+        cmp.b   #K_FORMULA,CE_KIND(a2)
+        bne.s   .marked
+        move.b  #S_TODO,CE_STATE(a2)
+.marked:
+        lea     CELL_SIZE(a2),a2
+        dbf     d7,.mark
+.round: moveq   #0,d5                           ; worked out
+        moveq   #0,d6                           ; waiting
+        move.l  cells,a2
+        move.w  #(NCOLS*NROWS)-1,d7
+.each:  cmp.b   #K_FORMULA,CE_KIND(a2)
+        bne.s   .on
+        cmp.b   #S_DONE,CE_STATE(a2)
+        beq.s   .on
+        clr.w   depth
+        bsr     eval_cell
+        cmp.b   #S_DONE,CE_STATE(a2)
+        bne.s   .wait
+        addq.l  #1,d5
+        bra.s   .on
+.wait:  addq.l  #1,d6
+.on:    lea     CELL_SIZE(a2),a2
+        dbf     d7,.each
+        tst.l   d6
+        beq.s   .done
+        tst.l   d5
+        bne.s   .round
+        move.l  cells,a2                        ; none worked out: those left need themselves
+        move.w  #(NCOLS*NROWS)-1,d7
+.circ:  cmp.b   #K_FORMULA,CE_KIND(a2)
+        bne.s   .cn
+        cmp.b   #S_DONE,CE_STATE(a2)
+        beq.s   .cn
+        move.b  #S_DONE,CE_STATE(a2)
+        move.b  #E_CIRC,CE_ERR(a2)
+.cn:    lea     CELL_SIZE(a2),a2
+        dbf     d7,.circ
+.done:  movem.l (sp)+,d0-d7/a0-a6
+        rts
+
+; The cell A2's value → FP0, D0 0 (or an error: E_…; E_WAIT, not worked out in this round). An
+; empty cell is 0, a text #VALUE.
+eval_cell:
+        move.b  CE_KIND(a2),d0
+        cmp.b   #K_NUMBER,d0
+        bne.s   .notnum
+        fmove.d CE_VALUE(a2),fp0
+        moveq   #0,d0
+        rts
+.notnum:
+        cmp.b   #K_EMPTY,d0
+        bne.s   .some
+        fmove.l #0,fp0
+        moveq   #0,d0
+        rts
+.some:  cmp.b   #K_TEXT,d0
+        bne.s   .formula
+        moveq   #E_VALUE,d0
+        rts
+.formula:
+        move.b  CE_STATE(a2),d0
+        cmp.b   #S_DONE,d0
+        bne.s   .notdone
+        fmove.d CE_VALUE(a2),fp0
+        moveq   #0,d0
+        move.b  CE_ERR(a2),d0
+        rts
+.notdone:
+        cmp.b   #S_BUSY,d0
+        bne.s   .work
+        moveq   #E_CIRC,d0
+        rts
+.work:  cmp.w   #MAX_DEPTH,depth
+        blo.s   .deep
+        moveq   #E_WAIT,d0
+        rts
+.deep:  movem.l d1-d7/a0-a6,-(sp)
+        move.w  perr,-(sp)
+        move.b  #S_BUSY,CE_STATE(a2)
+        addq.w  #1,depth
+        lea     CE_TEXT(a2),a4
+        bsr     skip_sp
+        addq.l  #1,a4                           ; (past its =)
+        bsr     formula
+        subq.w  #1,depth
+        moveq   #0,d0
+        move.w  perr,d0
+        cmp.w   #E_WAIT,d0
+        bne.s   .result
+        move.b  #S_WAIT,CE_STATE(a2)
+        bra.s   .back
+.result:
+        move.b  d0,CE_ERR(a2)
+        fmove.d fp0,CE_VALUE(a2)
+        move.b  #S_DONE,CE_STATE(a2)
+.back:  move.w  (sp)+,perr
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+; The cells used: D0 the last row with something in it, D1 the last column (−1, −1: none)
+used_extent:
+        movem.l d2-d3/a2,-(sp)
+        moveq   #-1,d0
+        moveq   #-1,d1
+        move.l  cells,a2
+        moveq   #0,d3                           ; the row
+.row:   moveq   #0,d2                           ; the column
+.col:   tst.b   CE_KIND(a2)
+        beq.s   .on
+        move.l  d3,d0
+        cmp.l   d2,d1
+        bge.s   .on
+        move.l  d2,d1
+.on:    lea     CELL_SIZE(a2),a2
+        addq.l  #1,d2
+        cmp.l   #NCOLS,d2
+        blo.s   .col
+        addq.l  #1,d3
+        cmp.l   #NROWS,d3
+        blo.s   .row
+        movem.l (sp)+,d2-d3/a2
+        rts
+
+; Cell D0, D1's name after A1 (B3), A1 at its end
+ref_name:
+        movem.l d0,-(sp)
+        add.b   #'A',d0
+        move.b  d0,(a1)+
+        moveq   #0,d0
+        move.w  d1,d0
+        addq.l  #1,d0
+        bsr     number
+        movem.l (sp)+,d0
+        rts
+
+; What is chosen's name at A1: B3, or B3:D7
+sel_name:
+        movem.l d0-d1,-(sp)
+        move.w  cur_c,d0
+        move.w  cur_r,d1
+        bsr     is_range
+        beq.s   .one
+        move.w  sc0,d0
+        move.w  sr0,d1
+        bsr     ref_name
+        move.b  #':',(a1)+
+        move.w  sc1,d0
+        move.w  sr1,d1
+.one:   bsr     ref_name
+        clr.b   (a1)
+        movem.l (sp)+,d0-d1
+        rts
+
+; The text A0 copied to A1 (TEXT_MAX bytes at most), a formula's cells moved D0 columns and D1 rows
+; on (not those with $: $B$3 stays, B$3 moves only its column); a cell moved off the sheet is #REF
+shift_refs:
+        movem.l d0-d7/a0-a4,-(sp)
+        move.l  d0,d6
+        move.l  d1,d7
+        lea     TEXT_MAX-8(a1),a3               ; (room for a name after it)
+        move.l  a0,a2                           ; a formula?
+.sp:    cmp.b   #' ',(a2)
+        bne.s   .is
+        addq.l  #1,a2
+        bra.s   .sp
+.is:    cmp.b   #'=',(a2)
+        beq.s   .formula
+.plain: move.b  (a0)+,(a1)+                     ; not: as it is
+        bne.s   .plain
+        bra     .done
+.formula:
+        moveq   #0,d5                           ; in a word (no name starts there)
+.each:  tst.b   (a0)
+        beq     .end
+        cmp.l   a3,a1
+        bhs     .end
+        tst.l   d5
+        bne.s   .copy
+        move.l  a0,a4
+        bsr     scan_ref                        ; → D0 column, D1 row, D2 its $s, A4 after it
+        bne.s   .copy
+        move.l  a4,a0
+        btst    #0,d2                           ; its column moved
+        bne.s   .colkept
+        add.l   d6,d0
+.colkept:
+        btst    #1,d2
+        bne.s   .rowkept
+        add.l   d7,d1
+.rowkept:
+        cmp.l   #NCOLS,d0
+        bhs.s   .off
+        cmp.l   #NROWS,d1
+        bhs.s   .off
+        btst    #0,d2
+        beq.s   .ccx
+        move.b  #'$',(a1)+
+.ccx:     add.b   #'A',d0
+        move.b  d0,(a1)+
+        btst    #1,d2
+        beq.s   .rrx
+        move.b  #'$',(a1)+
+.rrx:     move.l  d1,d0
+        addq.l  #1,d0
+        bsr     number
+        moveq   #1,d5
+        bra.s   .each
+.off:   lea     txt_refword,a4                  ; #REF
+.offc:  move.b  (a4)+,(a1)+
+        bne.s   .offc
+        subq.l  #1,a1
+        moveq   #1,d5
+        bra.s   .each
+.copy:  move.b  (a0)+,d0                        ; a byte as it is: in a word after it?
+        move.b  d0,(a1)+
+        moveq   #1,d5
+        cmp.b   #'$',d0
+        beq.s   .each
+        cmp.b   #'_',d0
+        beq     .each
+        cmp.b   #'.',d0
+        beq     .each
+        cmp.b   #'0',d0
+        blo.s   .out
+        cmp.b   #'9',d0
+        bls     .each
+        cmp.b   #'A',d0
+        blo.s   .out
+        cmp.b   #'Z',d0
+        bls     .each
+        cmp.b   #'a',d0
+        blo.s   .out
+        cmp.b   #'z',d0
+        bls     .each
+        cmp.b   #$80,d0
+        bhs     .each
+.out:   moveq   #0,d5
+        bra     .each
+.end:   clr.b   (a1)
+.done:  movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; ── Formulas ─────────────────────────────────────────────────────────────────
+;
+; Read at A4 (moved on as they are), each giving its value in FP0; the first error found is kept in
+; perr, and from then on nothing more is worked out. Every FP register may be changed by them.
+
+; A formula (after its =) → FP0, perr
+formula:
+        clr.w   perr
+        bsr     cond
+        tst.w   perr
+        bne.s   .done
+        bsr     skip_sp
+        tst.b   (a4)
+        beq.s   .finite
+        moveq   #E_ERR,d0                       ; more after it: not a formula
+        bra     set_err
+.finite:
+        fcmp.x  fp0,fp0                         ; no number, or too large: #NUM
+        fbun    .num
+        fmove.x fp0,fp1
+        fabs.x  fp1,fp1
+        fcmp.d  #1.0e300,fp1
+        fbgt    .num
+.done:  rts
+.num:   moveq   #E_NUM,d0
+        bra     set_err
+
+; The error D0, if none was found before
+set_err:
+        tst.w   perr
+        bne.s   .kept
+        move.w  d0,perr
+.kept:  rts
+
+; A test: two values compared (1 or 0), or one value
+cond:   bsr     expr
+        tst.w   perr
+        bne     .done
+        bsr     skip_sp
+        bsr     relop                           ; → D0 0 (none), 1 < 2 <= 3 > 4 >= 5 = 6 <>
+        tst.w   d0
+        beq     .done
+        move.w  d0,-(sp)
+        fmove.x fp0,-(sp)
+        bsr     expr
+        fmove.x (sp)+,fp1
+        move.w  (sp)+,d0
+        tst.w   perr
+        bne     .done
+        moveq   #0,d1
+        fcmp.x  fp0,fp1                         ; the left (FP1) against the right (FP0)
+        cmp.w   #1,d0
+        bne.s   .le
+        fblt    .true
+        bra.s   .set
+.le:    cmp.w   #2,d0
+        bne.s   .gt
+        fble    .true
+        bra.s   .set
+.gt:    cmp.w   #3,d0
+        bne.s   .ge
+        fbgt    .true
+        bra.s   .set
+.ge:    cmp.w   #4,d0
+        bne.s   .eq
+        fbge    .true
+        bra.s   .set
+.eq:    cmp.w   #5,d0
+        bne.s   .ne
+        fbeq    .true
+        bra.s   .set
+.ne:    fbne    .true
+        bra.s   .set
+.true:  moveq   #1,d1
+.set:   fmove.l d1,fp0
+.done:  rts
+
+; A comparison at A4 → D0 (0 none; A4 past it)
+relop:  move.b  (a4),d1
+        cmp.b   #'<',d1
+        bne.s   .more
+        cmp.b   #'=',1(a4)
+        bne.s   .lessmore
+        addq.l  #2,a4
+        moveq   #2,d0
+        rts
+.lessmore:
+        cmp.b   #'>',1(a4)
+        bne.s   .less
+        addq.l  #2,a4
+        moveq   #6,d0
+        rts
+.less:  addq.l  #1,a4
+        moveq   #1,d0
+        rts
+.more:  cmp.b   #'>',d1
+        bne.s   .same
+        cmp.b   #'=',1(a4)
+        bne.s   .greater
+        addq.l  #2,a4
+        moveq   #4,d0
+        rts
+.greater:
+        addq.l  #1,a4
+        moveq   #3,d0
+        rts
+.same:  cmp.b   #'=',d1
+        bne.s   .wide
+        addq.l  #1,a4
+        moveq   #5,d0
+        rts
+.wide:  cmp.b   #$E2,d1                         ; ≤ ≥ ≠
+        bne.s   .none
+        cmp.b   #$89,1(a4)
+        bne.s   .none
+        move.b  2(a4),d1
+        moveq   #2,d0
+        cmp.b   #$A4,d1
+        beq.s   .three
+        moveq   #4,d0
+        cmp.b   #$A5,d1
+        beq.s   .three
+        moveq   #6,d0
+        cmp.b   #$A0,d1
+        bne.s   .none
+.three: addq.l  #3,a4
+        rts
+.none:  moveq   #0,d0
+        rts
+
+; Terms added and taken away
+expr:   bsr     term
+.loop:  tst.w   perr
+        bne.s   .done
+        bsr     skip_sp
+        bsr     peek_op
+        cmp.b   #'+',d0
+        beq.s   .add
+        cmp.b   #'-',d0
+        beq.s   .sub
+.done:  rts
+.add:   add.l   d1,a4
+        fmove.x fp0,-(sp)
+        bsr     term
+        fmove.x (sp)+,fp1
+        fadd.x  fp1,fp0
+        bra.s   .loop
+.sub:   add.l   d1,a4
+        fmove.x fp0,-(sp)
+        bsr     term
+        fmove.x (sp)+,fp1
+        fsub.x  fp0,fp1
+        fmove.x fp1,fp0
+        bra.s   .loop
+
+; Powers multiplied and divided
+term:   bsr     power
+.loop:  tst.w   perr
+        bne.s   .done
+        bsr     skip_sp
+        bsr     peek_op
+        cmp.b   #'*',d0
+        beq.s   .mul
+        cmp.b   #'/',d0
+        beq.s   .div
+.done:  rts
+.mul:   add.l   d1,a4
+        fmove.x fp0,-(sp)
+        bsr     power
+        fmove.x (sp)+,fp1
+        fmul.x  fp1,fp0
+        bra.s   .loop
+.div:   add.l   d1,a4
+        fmove.x fp0,-(sp)
+        bsr     power
+        fmove.x (sp)+,fp1
+        tst.w   perr
+        bne.s   .done
+        ftst.x  fp0
+        fbeq    .zero
+        fdiv.x  fp0,fp1
+        fmove.x fp1,fp0
+        bra.s   .loop
+.zero:  moveq   #E_DIV,d0
+        bra     set_err
+
+; A value to a power (2^3^2 is 2^9)
+power:  bsr     unary
+        tst.w   perr
+        bne.s   .done
+        bsr     skip_sp
+        cmp.b   #'^',(a4)
+        bne.s   .done
+        addq.l  #1,a4
+        fmove.x fp0,-(sp)
+        bsr     power
+        fmove.x (sp)+,fp1
+        tst.w   perr
+        bne.s   .done
+        bsr     raise
+.done:  rts
+
+; FP1 to the power FP0 → FP0: a whole power up to 1024 multiplied out (exact, and a negative number
+; may have it), any other by logarithms
+raise:  fintrz.x fp0,fp2
+        fcmp.x  fp0,fp2
+        fbne    .real
+        fmove.x fp2,fp3
+        fabs.x  fp3,fp3
+        fcmp.d  #1024.0,fp3
+        fbgt    .real
+        fmove.l fp3,d1
+        fmove.l #1,fp3
+        bra.s   .mn
+.mul:   fmul.x  fp1,fp3
+.mn:    dbf     d1,.mul
+        ftst.x  fp0
+        fbge    .whole
+        ftst.x  fp3
+        fbeq    .divz
+        fmove.l #1,fp2
+        fdiv.x  fp3,fp2
+        fmove.x fp2,fp0
+        rts
+.whole: fmove.x fp3,fp0
+        rts
+.real:  ftst.x  fp1
+        fbgt    .pos
+        fbeq    .zero
+        moveq   #E_NUM,d0
+        bra     set_err
+.pos:   flogn.x fp1,fp1
+        fmul.x  fp0,fp1
+        fetox.x fp1,fp0
+        rts
+.zero:  ftst.x  fp0
+        fbgt    .z0
+.divz:  moveq   #E_DIV,d0
+        bra     set_err
+.z0:    fmove.l #0,fp0
+        rts
+
+; A value with a sign before it, or without
+unary:  bsr     skip_sp
+        bsr     peek_op
+        cmp.b   #'-',d0
+        bne.s   .plus
+        add.l   d1,a4
+        bsr     unary
+        fneg.x  fp0,fp0
+        rts
+.plus:  cmp.b   #'+',d0
+        bne.s   primary
+        add.l   d1,a4
+        bra.s   unary
+
+; A number, a cell, a function, or a formula in brackets
+primary:
+        bsr     skip_sp
+        move.b  (a4),d0
+        cmp.b   #'(',d0
+        bne.s   .num
+        addq.l  #1,a4
+        bsr     cond
+        tst.w   perr
+        bne.s   .done
+        bsr     skip_sp
+        cmp.b   #')',(a4)
+        bne.s   .syntax
+        addq.l  #1,a4
+.done:  rts
+.num:   cmp.b   #'.',d0
+        beq.s   .number
+        cmp.b   #'#',d0                         ; #REF (a cell moved off the sheet)
+        beq.s   .ref
+        cmp.b   #'0',d0
+        blo.s   .name
+        cmp.b   #'9',d0
+        bhi.s   .name
+.number:
+        bsr     read_number
+        bne.s   .syntax
+        rts
+.name:  bsr     try_ref
+        bne     function
+        bra     ref_value
+.ref:   moveq   #E_REF,d0
+        bra     set_err
+.syntax:
+        moveq   #E_ERR,d0
+        bra     set_err
+
+; Cell D0, D1's value → FP0 (no such cell: #REF)
+ref_value:
+        cmp.l   #NCOLS,d0
+        bhs.s   .ref
+        cmp.l   #NROWS,d1
+        bhs.s   .ref
+        move.l  a2,-(sp)
+        bsr     cell_at
+        bsr     eval_cell
+        move.l  (sp)+,a2
+        tst.l   d0
+        bne     set_err
+        rts
+.ref:   moveq   #E_REF,d0
+        bra     set_err
+
+; A cell's name at A4 → Z set and D0 its column, D1 its row (from 0), A4 past it; Z clear if not
+try_ref:
+        movem.l d2/a0,-(sp)
+        move.l  a4,a0
+        move.l  a4,-(sp)
+        bsr     scan_ref                        ; (on A4)
+        bne.s   .no
+        addq.l  #4,sp
+        movem.l (sp)+,d2/a0
+        cmp.l   d0,d0
+        rts
+.no:    move.l  (sp)+,a4
+        movem.l (sp)+,d2/a0
+        moveq   #-1,d0
+        rts
+
+; A cell's name at A4: [$]letter[$]digits, not followed by a letter, a digit or ( → Z set, D0 its
+; column, D1 its row (from 0; a row of none: past the last), D2 bit 0 its column kept ($), bit 1 its
+; row, A4 past it; Z clear if not (A4 changed)
+scan_ref:
+        move.l  d3,-(sp)
+        moveq   #0,d2
+        cmp.b   #'$',(a4)
+        bne.s   .col
+        bset    #0,d2
+        addq.l  #1,a4
+.col:   moveq   #0,d0
+        move.b  (a4)+,d0
+        cmp.b   #'a',d0
+        blo.s   .upper
+        sub.b   #'a'-'A',d0
+.upper: sub.b   #'A',d0
+        cmp.b   #NCOLS-1,d0
+        bhi.s   .no
+        cmp.b   #'$',(a4)
+        bne.s   .row
+        bset    #1,d2
+        addq.l  #1,a4
+.row:   moveq   #0,d1
+        move.b  (a4),d3
+        sub.b   #'0',d3
+        cmp.b   #9,d3
+        bhi.s   .no                             ; (no digit)
+.digit: move.b  (a4),d3
+        sub.b   #'0',d3
+        cmp.b   #9,d3
+        bhi.s   .end
+        addq.l  #1,a4
+        cmp.l   #6000,d1
+        bhs.s   .digit
+        mulu.w  #10,d1
+        and.l   #$FF,d3
+        add.l   d3,d1
+        bra.s   .digit
+.end:   move.b  (a4),d3                         ; a letter, digit or ( after it: a name, not a cell
+        cmp.b   #'(',d3
+        beq.s   .no
+        cmp.b   #'_',d3
+        beq.s   .no
+        or.b    #$20,d3
+        cmp.b   #'a',d3
+        blo.s   .yes
+        cmp.b   #'z',d3
+        bls.s   .no
+.yes:   subq.l  #1,d1                           ; (row 0: past the last, as unsigned)
+        move.l  (sp)+,d3
+        cmp.l   d0,d0
+        rts
+.no:    move.l  (sp)+,d3
+        moveq   #-1,d0
+        rts
+
+; A range at A4 (B2:D9) → Z set, D0, D1 its top left, D2, D3 its bottom right; Z clear if not (A4
+; where it was)
+try_range:
+        move.l  a4,-(sp)
+        bsr     try_ref
+        bne.s   .no
+        cmp.b   #':',(a4)
+        bne.s   .no
+        addq.l  #1,a4
+        move.l  d0,d2
+        move.l  d1,d3
+        bsr     try_ref
+        bne.s   .no
+        exg     d0,d2
+        exg     d1,d3
+        cmp.l   d2,d0
+        bls.s   .ccx
+        exg     d0,d2
+.ccx:     cmp.l   d3,d1
+        bls.s   .rrx
+        exg     d1,d3
+.rrx:     addq.l  #4,sp
+        cmp.l   d0,d0
+        rts
+.no:    move.l  (sp)+,a4
+        moveq   #-1,d0
+        rts
+
+; A function: its name, ( , its values, )
+function:
+        lea     fname,a0
+        moveq   #10,d1
+.name:  move.b  (a4),d0
+        cmp.b   #'a',d0
+        blo.s   .up
+        cmp.b   #'z',d0
+        bhi.s   .up
+        sub.b   #'a'-'A',d0
+.up:    cmp.b   #'A',d0
+        blo.s   .digit
+        cmp.b   #'Z',d0
+        bls.s   .take
+.digit: cmp.b   #'0',d0
+        blo.s   .named
+        cmp.b   #'9',d0
+        bhi.s   .named
+.take:  move.b  d0,(a0)+
+        addq.l  #1,a4
+        dbf     d1,.name
+        bra     .syntax
+.named: clr.b   (a0)
+        bsr     skip_sp
+        cmp.b   #'(',(a4)
+        bne     .syntax
+        addq.l  #1,a4
+        lea     fnames,a1                       ; which it is → D0
+        moveq   #0,d0
+.find:  tst.b   (a1)
+        beq     .syntax
+        lea     fname,a0
+.cmp:   move.b  (a0)+,d1
+        cmp.b   (a1)+,d1
+        bne.s   .other
+        tst.b   d1
+        bne.s   .cmp
+        cmp.w   #5,d0                           ; 0–5: of ranges and values
+        bls     aggregate
+        sub.w   #6,d0
+        beq     fn_if
+        subq.w  #1,d0
+        beq     fn_abs
+        subq.w  #1,d0
+        beq     fn_int
+        subq.w  #1,d0
+        beq     fn_round
+        bra     fn_sqrt
+.other: tst.b   -1(a1)                          ; the next name
+        beq.s   .next
+.skip:  tst.b   (a1)+
+        bne.s   .skip
+.next:  addq.w  #1,d0
+        bra.s   .find
+.syntax:
+        moveq   #E_ERR,d0
+        bra     set_err
+
+; SUM, AVERAGE, AVG, MIN, MAX, COUNT (D0 0 to 5) of ranges and values, a comma (or ;) between them
+; → FP0; a range's empty cells and texts are left out
+aggregate:
+        link    a6,#-24                         ; -2 which, -6 how many, -14 the sum, -22 the least or most
+        move.w  d0,-2(a6)
+        clr.l   -6(a6)
+        fmove.l #0,fp0
+        fmove.d fp0,-14(a6)
+        fmove.d fp0,-22(a6)
+        bsr     skip_sp
+        cmp.b   #')',(a4)
+        beq     .close
+.item:  bsr     skip_sp
+        bsr     try_range
+        bne     .single
+        cmp.l   #NCOLS,d2
+        bhs     .ref
+        cmp.l   #NROWS,d3
+        bhs     .ref
+        movem.l d4-d5/a2,-(sp)
+        move.l  d1,d5
+.rrow:  move.l  d0,d4
+.rcol:  movem.l d0-d3,-(sp)
+        move.l  d4,d0
+        move.l  d5,d1
+        bsr     cell_at
+        move.b  CE_KIND(a2),d0
+        beq.s   .rskip
+        cmp.b   #K_TEXT,d0
+        beq.s   .rskip
+        bsr     eval_cell
+        tst.l   d0
+        bne.s   .rerr
+        bsr     agg_add
+.rskip: movem.l (sp)+,d0-d3
+        addq.l  #1,d4
+        cmp.l   d2,d4
+        bls.s   .rcol
+        addq.l  #1,d5
+        cmp.l   d3,d5
+        bls.s   .rrow
+        movem.l (sp)+,d4-d5/a2
+        bra.s   .sep
+.rerr:  bsr     set_err
+        movem.l (sp)+,d0-d3
+        movem.l (sp)+,d4-d5/a2
+        bra     .done
+.single:
+        bsr     cond
+        tst.w   perr
+        bne     .done
+        bsr     agg_add
+.sep:   tst.w   perr
+        bne     .done
+        bsr     skip_sp
+        move.b  (a4),d0
+        cmp.b   #',',d0
+        beq.s   .next
+        cmp.b   #';',d0
+        beq.s   .next
+        cmp.b   #')',d0
+        bne.s   .syntax
+.close: addq.l  #1,a4
+        move.w  -2(a6),d0                       ; the result
+        fmove.d -14(a6),fp0
+        tst.w   d0                              ; SUM
+        beq.s   .done
+        cmp.w   #2,d0                           ; AVERAGE, AVG
+        bhi.s   .minmax
+        move.l  -6(a6),d1
+        beq.s   .div0
+        fdiv.l  d1,fp0
+        bra.s   .done
+.minmax:
+        cmp.w   #5,d0                           ; COUNT
+        beq.s   .count
+        fmove.d -22(a6),fp0                     ; MIN, MAX (0 of nothing)
+        bra.s   .done
+.count: fmove.l -6(a6),fp0
+        bra.s   .done
+.next:  addq.l  #1,a4
+        bra     .item
+.div0:  moveq   #E_DIV,d0
+        bsr     set_err
+        bra.s   .done
+.ref:   moveq   #E_REF,d0
+        bsr     set_err
+        bra.s   .done
+.syntax:
+        moveq   #E_ERR,d0
+        bsr     set_err
+.done:  unlk    a6
+        rts
+
+; FP0 taken into the aggregate whose frame A6 is
+agg_add:
+        fmove.d -14(a6),fp1
+        fadd.x  fp0,fp1
+        fmove.d fp1,-14(a6)
+        tst.l   -6(a6)
+        beq.s   .take
+        fmove.d -22(a6),fp1
+        cmp.w   #3,-2(a6)
+        bne.s   .max
+        fcmp.x  fp1,fp0
+        fblt    .take
+        bra.s   .count
+.max:   cmp.w   #4,-2(a6)
+        bne.s   .count
+        fcmp.x  fp1,fp0
+        fbgt    .take
+        bra.s   .count
+.take:  fmove.d fp0,-22(a6)
+.count: addq.l  #1,-6(a6)
+        rts
+
+; IF(test, then, else): the value it chooses (the other is not worked out)
+fn_if:  bsr     cond
+        tst.w   perr
+        bne.s   .done
+        bsr     arg_sep
+        bne.s   .done
+        ftst.x  fp0
+        fbeq    .false
+        bsr     cond
+        tst.w   perr
+        bne.s   .done
+        bsr     arg_sep
+        bne.s   .done
+        bsr     skip_arg
+        bra.s   .close
+.false: bsr     skip_arg
+        bsr     arg_sep
+        bne.s   .done
+        bsr     cond
+        tst.w   perr
+        bne.s   .done
+.close: bsr     close_bracket
+.done:  rts
+
+; ABS, INT (the whole number at or below it), SQRT (of a number not below 0)
+fn_abs: bsr     one_arg
+        fabs.x  fp0,fp0
+        rts
+fn_int: bsr     one_arg
+        fintrz.x fp0,fp1
+        fcmp.x  fp1,fp0
+        fbge    .whole
+        fsub.l  #1,fp1
+.whole: fmove.x fp1,fp0
+        rts
+fn_sqrt:
+        bsr     one_arg
+        tst.w   perr
+        bne.s   .done
+        ftst.x  fp0
+        fblt    .num
+        fsqrt.x fp0,fp0
+.done:  rts
+.num:   moveq   #E_NUM,d0
+        bra     set_err
+
+; ROUND(x) or ROUND(x, places): halves away from 0
+fn_round:
+        bsr     cond
+        tst.w   perr
+        bne     .done
+        fmove.l #0,fp1
+        bsr     skip_sp
+        move.b  (a4),d0
+        cmp.b   #',',d0
+        beq.s   .places
+        cmp.b   #';',d0
+        bne.s   .round
+.places:
+        addq.l  #1,a4
+        fmove.x fp0,-(sp)
+        bsr     cond
+        fmove.x fp0,fp1
+        fmove.x (sp)+,fp0
+        tst.w   perr
+        bne     .done
+        fint.x  fp1,fp1
+.round: fmove.x fp1,-(sp)
+        bsr     close_bracket
+        fmove.x (sp)+,fp1
+        tst.w   perr
+        bne.s   .done
+        ftentox.x fp1,fp1                       ; m = 10^places: |x|·m + ½, down, ÷ m
+        moveq   #0,d1
+        ftst.x  fp0
+        fbge    .pos
+        moveq   #1,d1
+        fneg.x  fp0,fp0
+.pos:   fmul.x  fp1,fp0
+        fadd.d  #0.5,fp0
+        fintrz.x fp0,fp0
+        fdiv.x  fp1,fp0
+        tst.l   d1
+        beq.s   .done
+        fneg.x  fp0,fp0
+.done:  rts
+
+; A function's one value and its ) → FP0
+one_arg:
+        bsr     cond
+        tst.w   perr
+        bne.s   .done
+        fmove.x fp0,-(sp)
+        bsr     close_bracket
+        fmove.x (sp)+,fp0
+.done:  rts
+
+; ) expected at A4 (#ERR if not)
+close_bracket:
+        bsr     skip_sp
+        cmp.b   #')',(a4)
+        bne.s   .syntax
+        addq.l  #1,a4
+        rts
+.syntax:
+        moveq   #E_ERR,d0
+        bra     set_err
+
+; A comma (or ;) between values expected at A4 → Z set; #ERR and Z clear if not
+arg_sep:
+        bsr     skip_sp
+        move.b  (a4),d0
+        cmp.b   #',',d0
+        beq.s   .yes
+        cmp.b   #';',d0
+        beq.s   .yes
+        moveq   #E_ERR,d0
+        bsr     set_err
+        moveq   #1,d0
+        rts
+.yes:   addq.l  #1,a4
+        cmp.l   d0,d0
+        rts
+
+; A value not worked out: A4 past it, to the comma, ; or ) after it, outside brackets
+skip_arg:
+        moveq   #0,d1
+.each:  move.b  (a4),d0
+        beq.s   .done
+        cmp.b   #'(',d0
+        bne.s   .close
+        addq.l  #1,d1
+        bra.s   .on
+.close: cmp.b   #')',d0
+        bne.s   .sep
+        tst.l   d1
+        beq.s   .done
+        subq.l  #1,d1
+        bra.s   .on
+.sep:   tst.l   d1
+        bne.s   .on
+        cmp.b   #',',d0
+        beq.s   .done
+        cmp.b   #';',d0
+        beq.s   .done
+.on:    addq.l  #1,a4
+        bra.s   .each
+.done:  rts
+
+; A4 past the spaces at it
+skip_sp:
+        cmp.b   #' ',(a4)
+        bne.s   .done
+        addq.l  #1,a4
+        bra.s   skip_sp
+.done:  rts
+
+; The operator at A4 → D0 + - * / ^ (× ÷ − as * / -) or 0, D1 its bytes
+peek_op:
+        moveq   #1,d1
+        moveq   #0,d0
+        move.b  (a4),d0
+        cmp.b   #'+',d0
+        beq.s   .yes
+        cmp.b   #'-',d0
+        beq.s   .yes
+        cmp.b   #'*',d0
+        beq.s   .yes
+        cmp.b   #'/',d0
+        beq.s   .yes
+        cmp.b   #'^',d0
+        beq.s   .yes
+        cmp.b   #$C3,d0
+        bne.s   .minus
+        moveq   #2,d1
+        move.b  1(a4),d0
+        cmp.b   #$97,d0
+        bne.s   .div
+        moveq   #'*',d0
+        rts
+.div:   cmp.b   #$B7,d0
+        bne.s   .none
+        moveq   #'/',d0
+        rts
+.minus: cmp.b   #$E2,d0
+        bne.s   .none
+        cmp.b   #$88,1(a4)
+        bne.s   .none
+        cmp.b   #$92,2(a4)
+        bne.s   .none
+        moveq   #3,d1
+        moveq   #'-',d0
+        rts
+.none:  moveq   #0,d0
+.yes:   rts
+
+; ── Numbers ─────────────────────────────────────────────────────────────────
+
+; A number at A4: digits, a point and decimals, an exponent (E5, e-3) → Z set, FP0, A4 past it;
+; Z clear if there is none (A4 where it was)
+read_number:
+        movem.l d1-d4/a0,-(sp)
+        move.l  a4,a0
+        fmove.l #0,fp0
+        moveq   #0,d2                           ; its digits
+        moveq   #0,d3                           ; its decimals
+        moveq   #0,d4                           ; past the point
+.dig:   moveq   #0,d1
+        move.b  (a0),d1
+        cmp.b   #'.',d1
+        bne.s   .digit
+        tst.l   d4
+        bne.s   .end
+        moveq   #1,d4
+        addq.l  #1,a0
+        bra.s   .dig
+.digit: sub.b   #'0',d1
+        cmp.b   #9,d1
+        bhi.s   .end
+        fmul.l  #10,fp0
+        fadd.l  d1,fp0
+        add.l   d4,d3
+        addq.l  #1,d2
+        addq.l  #1,a0
+        bra.s   .dig
+.end:   tst.l   d2
+        beq     .no
+        move.b  (a0),d1                         ; an exponent: only with digits
+        or.b    #$20,d1
+        cmp.b   #'e',d1
+        bne.s   .scale
+        lea     1(a0),a1
+        moveq   #0,d4                           ; its sign
+        cmp.b   #'-',(a1)
+        bne.s   .eplus
+        moveq   #1,d4
+        addq.l  #1,a1
+        bra.s   .edig
+.eplus: cmp.b   #'+',(a1)
+        bne.s   .edig
+        addq.l  #1,a1
+.edig:  moveq   #0,d1
+        move.b  (a1),d1
+        sub.b   #'0',d1
+        cmp.b   #9,d1
+        bhi.s   .scale                          ; (none: the E not the number's)
+        moveq   #0,d2
+.eloop: moveq   #0,d1
+        move.b  (a1),d1
+        sub.b   #'0',d1
+        cmp.b   #9,d1
+        bhi.s   .eend
+        addq.l  #1,a1
+        cmp.l   #10000,d2
+        bhs.s   .eloop
+        mulu.w  #10,d2
+        add.l   d1,d2
+        bra.s   .eloop
+.eend:  move.l  a1,a0
+        tst.l   d4
+        beq.s   .epos
+        neg.l   d2
+.epos:  sub.l   d2,d3                           ; decimals − exponent: divided by 10 so many times
+.scale: tst.l   d3
+        beq.s   .ok
+        fmove.l d3,fp1
+        ftentox.x fp1,fp1
+        fdiv.x  fp1,fp0
+.ok:    move.l  a0,a4
+        movem.l (sp)+,d1-d4/a0
+        cmp.l   d0,d0
+        rts
+.no:    movem.l (sp)+,d1-d4/a0
+        moveq   #1,d0
+        rts
+
+; Whether the text A0 is a number, all of it (spaces around it, a sign, a % after it) → Z set and FP0
+parse_entry:
+        movem.l d1/a4,-(sp)
+        move.l  a0,a4
+        bsr     skip_sp
+        moveq   #0,d1
+        cmp.b   #'-',(a4)
+        bne.s   .plus
+        moveq   #1,d1
+        addq.l  #1,a4
+        bra.s   .num
+.plus:  cmp.b   #'+',(a4)
+        bne.s   .num
+        addq.l  #1,a4
+.num:   bsr     read_number
+        bne.s   .no
+        cmp.b   #'%',(a4)
+        bne.s   .sp
+        addq.l  #1,a4
+        fdiv.l  #100,fp0
+.sp:    bsr     skip_sp
+        tst.b   (a4)
+        bne.s   .no
+        tst.l   d1
+        beq.s   .yes
+        fneg.x  fp0,fp0
+.yes:   movem.l (sp)+,d1/a4
+        cmp.l   d0,d0
+        rts
+.no:    movem.l (sp)+,d1/a4
+        moveq   #1,d0
+        rts
+
+; FP0 as text at most D0 letters long (as many digits as fit, ten at most; #### if it cannot) →
+; A0 the text, D0 its length
+fmt_num:
+        movem.l d1-d7/a1,-(sp)
+        fmove.x fp0,-(sp)
+        move.l  d0,d7
+        moveq   #10,d6
+.try:   fmove.x (sp),fp0
+        lea     num_out,a1
+        bsr     format
+        move.l  a1,d0
+        sub.l   #num_out,d0
+        cmp.l   d7,d0
+        bls.s   .fits
+        subq.l  #1,d6
+        bne.s   .try
+        lea     num_out,a1                      ; none fits: #s
+        move.l  d7,d0
+        bra.s   .hn
+.hash:  move.b  #'#',(a1)+
+.hn:    subq.l  #1,d0
+        bpl.s   .hash
+        clr.b   (a1)
+        move.l  d7,d0
+.fits:  fmove.x (sp)+,fp0
+        lea     num_out,a0
+        movem.l (sp)+,d1-d7/a1
+        rts
+
+; FP0 as text at A1 with D6 digits at most (1 to 15; powers of ten for the very large and small),
+; A1 left at its 0
+format: movem.l d0-d6/a0,-(sp)
+        fmove.x fp2,-(sp)
+        fmove.x fp3,-(sp)
+        fmove.x fp4,-(sp)
+        fmove.x fp0,fp2
+        ftst.x  fp2
+        fbne    .notzero
+        move.b  #'0',(a1)+
+        bra     .made
+.notzero:
+        fboge   .positive
+        move.b  #'-',(a1)+
+        fneg.x  fp2,fp2
+.positive:
+        flog10.x fp2,fp1                        ; e = floor(log10 v), m = round(v · 10^(digits−1−e))
+        fintrz.x fp1,fp0
+        fcmp.x  fp0,fp1
+        fbge    .eok
+        fsub.l  #1,fp0
+.eok:   fmove.l fp0,d4
+        move.l  d6,d0
+        subq.l  #1,d0
+        fmove.l d0,fp4
+        ftentox.x fp4,fp4                       ; 10^(digits−1): the least m may be
+        sub.l   d4,d0
+        fmove.l d0,fp1
+        ftentox.x fp1,fp1
+        fmul.x  fp2,fp1
+        fint.x  fp1,fp3
+        fmove.x fp4,fp1
+        fmul.l  #10,fp1
+        fcmp.x  fp1,fp3
+        fblt    .mlow
+        addq.l  #1,d4                           ; rounded up to 10^digits
+        fdiv.l  #10,fp3
+        fint.x  fp3,fp3
+        bra.s   .mok
+.mlow:  fcmp.x  fp4,fp3
+        fbge    .mok
+        subq.l  #1,d4
+        fmul.l  #10,fp3
+.mok:   lea     num_digits,a0                   ; its digits, the last first
+        add.l   d6,a0
+        move.l  d6,d1
+        subq.l  #1,d1
+.dig:   fmove.x fp3,fp1
+        fdiv.l  #10,fp1
+        fintrz.x fp1,fp1
+        fmove.x fp1,fp0
+        fmul.l  #10,fp0
+        fsub.x  fp0,fp3
+        fmove.l fp3,d2
+        add.b   #'0',d2
+        move.b  d2,-(a0)
+        fmove.x fp1,fp3
+        dbf     d1,.dig
+        move.l  d6,d5                           ; D5: those that count (no 0s at the end)
+        lea     num_digits,a0
+.trim:  cmp.w   #1,d5
+        beq.s   .trimmed
+        cmp.b   #'0',-1(a0,d5.w)
+        bne.s   .trimmed
+        subq.w  #1,d5
+        bra.s   .trim
+.trimmed:
+        cmp.l   d6,d4                           ; 10^digits and more, or below 10^-6: 1.5E+20
+        bge.s   .sci
+        cmp.l   #-6,d4
+        blt.s   .sci
+        tst.l   d4
+        bmi.s   .small
+        move.l  d4,d0                           ; 1 ≤ v: e + 1 digits before the point
+.ip:    move.b  (a0)+,(a1)+
+        subq.w  #1,d5
+        dbf     d0,.ip
+        tst.w   d5
+        ble.s   .made
+        move.b  #'.',(a1)+
+        subq.w  #1,d5
+.fp:    move.b  (a0)+,(a1)+
+        dbf     d5,.fp
+        bra.s   .made
+.small: move.b  #'0',(a1)+                      ; v < 1: 0.000ddd
+        move.b  #'.',(a1)+
+        move.l  d4,d0
+        not.l   d0
+        bra.s   .zt
+.zl:    move.b  #'0',(a1)+
+.zt:    dbf     d0,.zl
+        subq.w  #1,d5
+.sl:    move.b  (a0)+,(a1)+
+        dbf     d5,.sl
+        bra.s   .made
+.sci:   move.b  (a0)+,(a1)+                     ; d.dddE+xx
+        subq.w  #1,d5
+        ble.s   .exp
+        move.b  #'.',(a1)+
+        subq.w  #1,d5
+.sc:    move.b  (a0)+,(a1)+
+        dbf     d5,.sc
+.exp:   move.b  #'E',(a1)+
+        move.b  #'+',(a1)+
+        move.l  d4,d0
+        bpl.s   .ep
+        move.b  #'-',-1(a1)
+        neg.l   d0
+.ep:    cmp.l   #100,d0
+        blo.s   .two
+        divu.w  #100,d0
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+        clr.w   d0
+        swap    d0
+.two:   divu.w  #10,d0
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+        swap    d0
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+.made:  clr.b   (a1)
+        fmove.x (sp)+,fp4
+        fmove.x (sp)+,fp3
+        fmove.x (sp)+,fp2
+        movem.l (sp)+,d0-d6/a0
+        rts
+
+; ── Files ────────────────────────────────────────────────────────────────────
+
+do_save:
+        tst.b   keep
+        beq     save_sheet
+        bsr     save_doc
+        bne     redraw_only
+        moveq   #APP_REDRAW|APP_RELOAD,d0
+        rts
+
+; Save As: a sheet, to name it and choose its folder
+save_sheet:
+        lea     keep,a0
+        tst.b   (a0)
+        bne.s   .file
+        lea     txt_untitled_path,a0
+.file:  moveq   #FS_SAVE,d0
+        moveq   #S_SAVE,d1
+        lea     save_kinds,a1
+        lea     txt_t_saveas,a2
+        bsr     fs_start
+        bra     redraw_only
+
+; Open: a sheet, in its file's folder
+open_sheet:
+        lea     keep,a0
+        tst.b   (a0)
+        bne.s   .file
+        sub.l   a0,a0
+.file:  moveq   #FS_OPEN,d0
+        moveq   #S_OPEN,d1
+        lea     open_kinds,a1
+        lea     txt_t_open,a2
+        bsr     fs_start
+        bra     redraw_only
+
+; The sheet's file chosen (A0, D1 what for): opened (here if this one is empty and has no file, an
+; .n68c in a window of its own otherwise); or the cells saved as it
+fs_chosen:
+        cmp.w   #S_OPEN,d1
+        bne.s   .save
+        tst.w   modified
+        bne.s   .other
+        tst.b   keep
+        bne.s   .other
+        move.l  a0,a2
+        lea     keep,a1
+        bsr     copy
+        bsr     load_doc
+        beq.s   .read
+        clr.b   keep
+        bsr     empty
+        bsr     beep
+        move.l  #txt_notread,msg
+.read:  bsr     make_title
+        bsr     changed
+        moveq   #APP_REDRAW,d0
+        rts
+.other: bsr     is_n68c                         ; an .n68c: NovaOS opens it in a window of its own
+        bne.s   .not
+        moveq   #APP_OPEN|APP_REDRAW,d0
+        rts
+.not:   bsr     beep
+        move.l  #txt_savefirst,msg
+        moveq   #APP_REDRAW,d0
+        rts
+.save:  lea     new_path,a1
+        bsr     copy
+        bra     save_to
+
+; The cells saved as new_path, its file from now on (or the one it had, if it cannot be)
+save_to:
+        lea     keep,a0
+        lea     old_path,a1
+        bsr     copy
+        lea     new_path,a0
+        lea     keep,a1
+        bsr     copy
+        bsr     save_doc
+        beq.s   .saved
+        lea     old_path,a0
+        lea     keep,a1
+        bsr     copy
+        bsr     make_title
+        bra     redraw_only
+.saved: tst.w   closing
+        bne.s   .close
+        bsr     changed
+        moveq   #APP_REDRAW|APP_RELOAD,d0
+        rts
+.close: clr.w   closing
+        moveq   #APP_CLOSE|APP_RELOAD,d0
+        rts
+
+; Whether the path A0 ends with .n68c → Z set if it does
+is_n68c:
+        movem.l d0/a0-a1,-(sp)
+        move.l  a0,a1
+.end:   tst.b   (a1)+
+        bne.s   .end
+        subq.l  #1,a1
+        move.l  a1,d0
+        sub.l   a0,d0
+        cmp.l   #5,d0
+        blo.s   .no
+        lea     -5(a1),a0
+        lea     txt_dotn68c,a1
+.cmp:   move.b  (a0)+,d0
+        beq.s   .yes
+        cmp.b   #'A',d0
+        blo.s   .low
+        cmp.b   #'Z',d0
+        bhi.s   .low
+        add.b   #'a'-'A',d0
+.low:   cmp.b   (a1)+,d0
+        beq.s   .cmp
+.no:    moveq   #1,d0
+        bra.s   .done
+.yes:   tst.b   (a1)
+        bne.s   .no
+        moveq   #0,d0
+.done:  movem.l (sp)+,d0/a0-a1
+        rts
+
+; The file keep names read: an .n68c (N68C first) as it is, any other as CSV → Z set if it was
+load_doc:
+        movem.l d1-d7/a0-a4,-(sp)
+        lea     keep,a0
+        move.l  fbuf,a1
+        move.l  #FILE_MAX-1,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        bmi     .fail
+        move.l  fbuf,a0
+        clr.b   (a0,d0.l)                       ; (its end a 0)
+        bsr     empty
+        move.l  fbuf,a0
+        cmp.l   #"N68C",(a0)
+        beq.s   .ours
+        bsr     read_csv
+        bra.s   .read
+.ours:  bsr     read_n68c
+.read:  bsr     recalc
+        clr.w   modified
+        clr.w   cur_c
+        clr.w   cur_r
+        clr.w   anc_c
+        clr.w   anc_r
+        moveq   #0,d0
+        bra.s   .done
+.fail:  moveq   #1,d0
+.done:  movem.l (sp)+,d1-d7/a0-a4
+        tst.l   d0
+        rts
+
+; An .n68c at A0 (ending with 0): its widths and its cells
+read_n68c:
+.line:  bsr     next_line                       ; → line_buf, A0 after it (Z set at the end)
+        beq     .done
+        lea     line_buf,a4
+        cmp.b   #'W',(a4)                       ; W C 14: a column's width
+        bne.s   .cell
+        cmp.b   #' ',1(a4)
+        bne.s   .cell
+        moveq   #0,d0
+        move.b  2(a4),d0
+        sub.b   #'A',d0
+        cmp.b   #NCOLS-1,d0
+        bhi.s   .line
+        lea     3(a4),a4
+        movem.l d0/a0,-(sp)
+        bsr     skip_sp
+        bsr     read_number
+        fmove.l fp0,d1
+        movem.l (sp)+,d0/a0
+        cmp.l   #MIN_W,d1
+        blt.s   .line
+        cmp.l   #MAX_W,d1
+        bgt.s   .line
+        lea     widths,a1
+        move.b  d1,(a1,d0.w)
+        bra.s   .line
+.cell:  move.l  a0,-(sp)                        ; B3, a tab, what is in it
+        bsr     scan_ref
+        bne.s   .skip
+        cmp.b   #9,(a4)
+        bne.s   .skip
+        cmp.l   #NROWS,d1
+        bhs.s   .skip
+        lea     1(a4),a0
+        bsr     set_cell
+.skip:  move.l  (sp)+,a0
+        bra     .line
+.done:  rts
+
+; The line at A0 into line_buf (its CR left out, cut at LINE_MAX), A0 after its line's end → Z set
+; if there was none (the end)
+next_line:
+        tst.b   (a0)
+        beq.s   .end
+        movem.l d0/a1-a2,-(sp)
+        lea     line_buf,a1
+        lea     line_buf+LINE_MAX-1,a2
+.each:  move.b  (a0),d0
+        beq.s   .ended
+        addq.l  #1,a0
+        cmp.b   #10,d0
+        beq.s   .ended
+        cmp.b   #13,d0
+        beq.s   .each
+        cmp.l   a2,a1
+        bhs.s   .each
+        move.b  d0,(a1)+
+        bra.s   .each
+.ended: clr.b   (a1)
+        movem.l (sp)+,d0/a1-a2
+        moveq   #1,d0                           ; (Z clear)
+        rts
+.end:   moveq   #0,d0
+        rts
+
+; A CSV at A0 (ending with 0): its separator a comma, a semicolon or a tab, whichever its first line
+; has most of (outside quotes); a field in quotes may have the separator, "" for a quote, and line
+; ends (spaces here). With semicolons a number may have a decimal comma (1,5).
+read_csv:
+        movem.l d0-d7/a0-a4,-(sp)
+        move.l  a0,a1                           ; the separator
+        moveq   #0,d2                           ; commas
+        moveq   #0,d3                           ; semicolons
+        moveq   #0,d4                           ; tabs
+        moveq   #0,d5                           ; in quotes
+.count: move.b  (a1)+,d0
+        beq.s   .counted
+        cmp.b   #10,d0
+        beq.s   .counted
+        cmp.b   #'"',d0
+        bne.s   .cq
+        eor.b   #1,d5
+        bra.s   .count
+.cq:    tst.b   d5
+        bne.s   .count
+        cmp.b   #',',d0
+        bne.s   .c1
+        addq.l  #1,d2
+.c1:    cmp.b   #';',d0
+        bne.s   .c2
+        addq.l  #1,d3
+.c2:    cmp.b   #9,d0
+        bne.s   .count
+        addq.l  #1,d4
+        bra.s   .count
+.counted:
+        moveq   #',',d7
+        cmp.l   d2,d3
+        bls.s   .ntab
+        moveq   #';',d7
+        move.l  d3,d2
+.ntab:  cmp.l   d2,d4
+        bls.s   .sep
+        moveq   #9,d7
+.sep:   move.b  d7,csv_sep
+        moveq   #0,d5                           ; D5 the column, D6 the row
+        moveq   #0,d6
+.field: tst.b   (a0)
+        beq     .done
+        lea     line_buf,a1
+        lea     line_buf+TEXT_MAX-1,a2
+        cmp.b   #'"',(a0)
+        bne.s   .bare
+        addq.l  #1,a0                           ; in quotes
+.quoted:
+        move.b  (a0)+,d0
+        beq.s   .end
+        cmp.b   #'"',d0
+        bne.s   .qput
+        cmp.b   #'"',(a0)
+        bne.s   .qend
+        addq.l  #1,a0                           ; "": a quote
+.qput:  cmp.b   #10,d0
+        beq.s   .qsp
+        cmp.b   #13,d0
+        bne.s   .qc
+.qsp:   moveq   #' ',d0
+.qc:    cmp.l   a2,a1
+        bhs.s   .quoted
+        move.b  d0,(a1)+
+        bra.s   .quoted
+.qend:  move.b  (a0),d0                         ; (to its separator, the rest left out)
+        beq.s   .end
+        cmp.b   d7,d0
+        beq.s   .end
+        cmp.b   #10,d0
+        beq.s   .end
+        addq.l  #1,a0
+        bra.s   .qend
+.bare:  move.b  (a0),d0
+        beq.s   .end
+        cmp.b   d7,d0
+        beq.s   .end
+        cmp.b   #10,d0
+        beq.s   .end
+        addq.l  #1,a0
+        cmp.b   #13,d0
+        beq.s   .bare
+        cmp.l   a2,a1
+        bhs.s   .bare
+        move.b  d0,(a1)+
+        bra.s   .bare
+.end:   clr.b   (a1)
+        bsr     cut_utf8
+        cmp.w   #NCOLS,d5
+        bhs.s   .next
+        cmp.w   #NROWS,d6
+        bhs.s   .next
+        cmp.b   #';',d7                         ; 1,5 with semicolons: 1.5
+        bne.s   .put
+        bsr     decimal_comma
+.put:   move.l  a0,-(sp)
+        lea     line_buf,a0
+        move.l  d5,d0
+        move.l  d6,d1
+        bsr     set_cell
+        move.l  (sp)+,a0
+.next:  move.b  (a0),d0
+        beq.s   .done
+        addq.l  #1,a0
+        cmp.b   d7,d0
+        bne.s   .row
+        addq.l  #1,d5
+        bra     .field
+.row:   moveq   #0,d5                           ; a line's end
+        addq.l  #1,d6
+        bra     .field
+.done:  movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; line_buf: a number with a decimal comma (1,5 or -12,25) has a point instead
+decimal_comma:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     line_buf,a0
+        sub.l   a1,a1                           ; the comma
+        moveq   #0,d1                           ; digits
+        cmp.b   #'-',(a0)
+        bne.s   .each
+        addq.l  #1,a0
+.each:  move.b  (a0)+,d0
+        beq.s   .end
+        cmp.b   #',',d0
+        bne.s   .digit
+        cmp.l   #0,a1
+        bne.s   .not
+        lea     -1(a0),a1
+        bra.s   .each
+.digit: sub.b   #'0',d0
+        cmp.b   #9,d0
+        bhi.s   .not
+        addq.l  #1,d1
+        bra.s   .each
+.end:   cmp.l   #0,a1
+        beq.s   .not
+        tst.l   d1
+        beq.s   .not
+        move.b  #'.',(a1)
+.not:   movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; The cells saved as keep names it: an .n68c with its formulas and widths, any other name as CSV
+; (the values as they are shown) → Z set if they were (a beep and a message if not)
+save_doc:
+        movem.l d1-d7/a0-a4,-(sp)
+        lea     keep,a0
+        bsr     is_n68c
+        bne.s   .csv
+        bsr     make_n68c                       ; → D7 its bytes in fbuf
+        clr.l   msg
+        bra.s   .write
+.csv:   bsr     make_csv
+        move.l  #txt_csv,msg
+.write: lea     keep,a0
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .fail
+        move.l  d0,d3
+        move.l  d3,d1
+        move.l  fbuf,a0
+        move.l  d7,d2
+        rom     ROM_WRITE
+        move.l  d0,d4
+        move.l  d3,d1
+        rom     ROM_CLOSE
+        tst.l   d0                              ; (a full drive may be told of first now)
+        bmi.s   .fail
+        cmp.l   d7,d4
+        bne.s   .fail
+        clr.w   modified
+        tst.l   msg
+        bne.s   .saved
+        move.l  #txt_saved,msg
+.saved: bsr     make_title
+        moveq   #0,d0
+        bra.s   .done
+.fail:  bsr     beep
+        move.l  #txt_notsaved,msg
+        moveq   #-1,d0
+.done:  movem.l (sp)+,d1-d7/a0-a4
+        tst.l   d0
+        rts
+
+; An .n68c in fbuf → D7 its bytes
+make_n68c:
+        move.l  fbuf,a1
+        lea     txt_head,a0
+        bsr     append
+        lea     widths,a2                       ; W C 14
+        moveq   #0,d0
+.width: moveq   #0,d1
+        move.b  (a2,d0.w),d1
+        cmp.b   #DEF_W,d1
+        beq.s   .wnext
+        move.b  #'W',(a1)+
+        move.b  #' ',(a1)+
+        move.b  d0,(a1)
+        add.b   #'A',(a1)+
+        move.b  #' ',(a1)+
+        movem.l d0,-(sp)
+        move.l  d1,d0
+        bsr     number
+        movem.l (sp)+,d0
+        move.b  #10,(a1)+
+.wnext: addq.w  #1,d0
+        cmp.w   #NCOLS,d0
+        blo.s   .width
+        move.l  fbuf,a3                         ; (no further than its room)
+        add.l   #FILE_MAX-200,a3
+        moveq   #0,d6                           ; each cell with something in it: B3, a tab, it
+.row:   moveq   #0,d5
+.col:   cmp.l   a3,a1
+        bhs.s   .full
+        move.l  d5,d0
+        move.l  d6,d1
+        bsr     cell_at
+        tst.b   CE_KIND(a2)
+        beq.s   .on
+        bsr     ref_name
+        move.b  #9,(a1)+
+        lea     CE_TEXT(a2),a0
+        bsr     append
+        move.b  #10,(a1)+
+.on:    addq.w  #1,d5
+        cmp.w   #NCOLS,d5
+        blo.s   .col
+        addq.w  #1,d6
+        cmp.w   #NROWS,d6
+        blo.s   .row
+.full:  move.l  a1,d7
+        sub.l   fbuf,d7
+        rts
+
+; A CSV in fbuf (commas; the values as they are shown, a number with all its digits; a text in
+; quotes if it has a comma, a quote or a line's end) → D7 its bytes
+make_csv:
+        move.l  fbuf,a1
+        move.l  fbuf,a3                         ; (no further than its room)
+        add.l   #FILE_MAX-200,a3
+        bsr     used_extent                     ; → D0 the last row, D1 the last column
+        move.l  d0,d4
+        bmi.s   .end
+        move.l  d1,d3
+        moveq   #0,d6
+.row:   moveq   #0,d5
+.col:   cmp.l   a3,a1
+        bhs.s   .end
+        move.l  d5,d0
+        move.l  d6,d1
+        bsr     cell_at
+        bsr     csv_field
+        cmp.l   d3,d5
+        beq.s   .eol
+        move.b  #',',(a1)+
+        addq.l  #1,d5
+        bra.s   .col
+.eol:   move.b  #10,(a1)+
+        addq.l  #1,d6
+        cmp.l   d4,d6
+        bls.s   .row
+.end:   move.l  a1,d7
+        sub.l   fbuf,d7
+        rts
+
+; The cell A2 as a CSV field after A1
+csv_field:
+        move.b  CE_KIND(a2),d0
+        beq.s   .done
+        cmp.b   #K_TEXT,d0
+        beq.s   .text
+        cmp.b   #K_FORMULA,d0
+        bne.s   .number
+        moveq   #0,d0
+        move.b  CE_ERR(a2),d0
+        beq.s   .number
+        subq.w  #1,d0
+        lsl.w   #2,d0
+        lea     err_texts,a0
+        move.l  (a0,d0.w),a0
+        bra     append
+.number:
+        fmove.d CE_VALUE(a2),fp0
+        movem.l d6,-(sp)
+        moveq   #15,d6
+        bsr     format
+        movem.l (sp)+,d6
+        rts
+.text:  lea     CE_TEXT(a2),a0
+        cmp.b   #$27,(a0)
+        bne.s   .ttx
+        addq.l  #1,a0
+.ttx:     move.l  a0,a4                           ; quotes needed?
+.need:  move.b  (a4)+,d0
+        beq.s   .plain
+        cmp.b   #',',d0
+        beq.s   .quote
+        cmp.b   #'"',d0
+        bne.s   .need
+.quote: move.b  #'"',(a1)+
+.qqx:     move.b  (a0)+,d0
+        beq.s   .qend
+        move.b  d0,(a1)+
+        cmp.b   #'"',d0
+        bne.s   .qqx
+        move.b  d0,(a1)+
+        bra.s   .qqx
+.qend:  move.b  #'"',(a1)+
+.done:  rts
+.plain: bra     append
+
+; Its title: its file's name, a star after it when it has changes
+make_title:
+        movem.l d0/a0-a1,-(sp)
+        lea     keep,a0
+        move.l  a0,a1
+.find:  move.b  (a0)+,d0
+        beq.s   .found
+        cmp.b   #'/',d0
+        bne.s   .find
+        move.l  a0,a1
+        bra.s   .find
+.found: tst.b   (a1)
+        bne.s   .named
+        lea     txt_calc,a1
+.named: move.l  a1,a0
+        lea     title,a1
+        bsr     copy
+        tst.w   modified
+        beq.s   .done
+        lea     txt_star,a0
+        bsr     append
+.done:  movem.l (sp)+,d0/a0-a1
+        rts
+
+; ── Printed ──────────────────────────────────────────────────────────────────
+
+; The cells used on the printer, as wide as the screen has them (the columns that fit on the paper),
+; numbers at their right; a few lines over each page, its number under it, and fed out
+print_doc:
+        bsr     commit_editing
+        bsr     used_extent
+        move.l  d0,d7                           ; D7 the last row
+        bmi     beep_none
+        move.l  d1,d6                           ; D6 the last column printed: as many as fit
+        lea     widths,a0
+        moveq   #0,d0
+        moveq   #0,d2
+.fit:   moveq   #0,d1
+        move.b  (a0,d0.w),d1
+        add.l   d1,d2
+        addq.l  #1,d2
+        cmp.l   #PRN_WIDTH+1,d2
+        bhi.s   .cut
+        addq.l  #1,d0
+        cmp.l   d6,d0
+        bls.s   .fit
+        bra.s   .fits
+.cut:   subq.l  #1,d0
+        bmi     beep_none
+        move.l  d0,d6
+        move.l  #txt_cut,msg
+.fits:  move.l  d6,print_cols
+        lea     prn_reset,a0
+        bsr     prn_str
+        moveq   #0,d5                           ; the row
+.page:  moveq   #PRN_TOP-1,d1
+.over:  lea     prn_crlf,a0
+        bsr     prn_str
+        dbf     d1,.over
+        moveq   #0,d4                           ; its rows
+.line:  cmp.l   d7,d5
+        bhi.s   .foot
+        cmp.w   #PAGE_LINES,d4
+        bhs.s   .foot
+        move.l  d5,d0
+        bsr     prn_row
+        addq.l  #1,d5
+        addq.w  #1,d4
+        bra.s   .line
+.foot:  lea     prn_crlf,a0                     ; its number, in the middle under it
+        bsr     prn_str
+        bsr     prn_str
+        lea     prn_buf,a1
+        moveq   #PRN_MARGIN+(PRN_WIDTH/2)-3,d0
+.pad:   move.b  #' ',(a1)+
+        dbf     d0,.pad
+        move.b  #'-',(a1)+
+        move.b  #' ',(a1)+
+        move.l  d5,d0
+        subq.l  #1,d0
+        divu.w  #PAGE_LINES,d0
+        and.l   #$FFFF,d0
+        addq.l  #1,d0
+        bsr     number
+        move.b  #' ',(a1)+
+        move.b  #'-',(a1)+
+        move.b  #12,(a1)+                       ; (fed out)
+        clr.b   (a1)
+        lea     prn_buf,a0
+        bsr     prn_str
+        cmp.l   d7,d5
+        bls     .page
+        lea     keep,a0                         ; printed under its name
+        move.l  a0,a2
+.last:  tst.b   (a0)
+        beq.s   .name
+        cmp.b   #'/',(a0)+
+        bne.s   .last
+        move.l  a0,a2
+        bra.s   .last
+.name:  tst.b   (a2)
+        bne.s   .named
+        lea     txt_untitled,a2
+.named: move.l  a2,HOST+HOST_ARG0
+        move.l  #prn_path,HOST+HOST_ARG1
+        move.l  #HOST_PRNEND,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .none
+        lea     prn_path,a0                     ; its .prn beside the PDF: opened, in the Printer
+.end:   tst.b   (a0)+
+        bne.s   .end
+        move.b  #'n',-2(a0)
+        move.b  #'r',-3(a0)
+        move.b  #'p',-4(a0)
+        lea     prn_path,a0
+        move.l  #APP_OPEN|APP_RELOAD|APP_REDRAW,d0
+        rts
+.none:  move.l  #txt_noprinter,msg
+        bra     redraw_only
+
+; Row D0 to the printer: the margin, each column printed as wide as it is (a number at its right, a
+; text at its left, cut at its width), a space between them
+prn_row:
+        movem.l d0-d7/a0-a3,-(sp)
+        move.l  d0,d7
+        lea     prn_buf,a1
+        moveq   #PRN_MARGIN-1,d1
+.margin:
+        move.b  #' ',(a1)+
+        dbf     d1,.margin
+        moveq   #0,d6                           ; the column
+.col:   cmp.l   print_cols,d6
+        bhi     .done
+        lea     widths,a0
+        moveq   #0,d5
+        move.b  (a0,d6.w),d5                    ; D5 its letters
+        move.l  d6,d0
+        move.l  d7,d1
+        bsr     cell_at
+        move.l  d5,d0
+        movem.l a1,-(sp)
+        bsr     cell_shown                      ; → A0, D0 its side
+        movem.l (sp)+,a1
+        move.l  d0,d4
+        bsr     letters                         ; → D0
+        move.l  d0,d3
+        cmp.l   d5,d3                           ; (no wider than its column)
+        bls.s   .wwx
+        move.l  d5,d3
+.wwx:     move.l  d5,d2                           ; the spaces before it (at the right) or after it
+        sub.l   d3,d2
+        tst.l   d4
+        beq.s   .text
+        bra.s   .pn
+.pad:   move.b  #' ',(a1)+
+.pn:    subq.l  #1,d2
+        bpl.s   .pad
+        moveq   #0,d2
+.text:  move.l  d3,d1                           ; its letters (UTF-8: each with its bytes)
+        bra.s   .ln
+.letter:
+        move.b  (a0)+,(a1)+
+.more:  move.b  (a0),d0
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        bne.s   .ln
+        move.b  (a0)+,(a1)+
+        bra.s   .more
+.ln:    subq.l  #1,d1
+        bpl.s   .letter
+        bra.s   .an
+.after: move.b  #' ',(a1)+
+.an:    subq.l  #1,d2
+        bpl.s   .after
+        move.b  #' ',(a1)+                      ; between the columns
+        addq.l  #1,d6
+        bra     .col
+.done:  move.b  #13,(a1)+
+        move.b  #10,(a1)+
+        clr.b   (a1)
+        lea     prn_buf,a0
+        bsr     prn_str
+        movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; The text A0 (ending with 0) to the printer
+prn_str:
+        movem.l d0/a0-a1,-(sp)
+        move.l  a0,a1
+.len:   tst.b   (a1)+
+        bne.s   .len
+        sub.l   a0,a1
+        subq.l  #1,a1
+        move.l  a0,HOST+HOST_ARG0
+        move.l  a1,HOST+HOST_ARG1
+        move.l  #HOST_PRNWRITE,HOST+HOST_CMD
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; ── Small things ─────────────────────────────────────────────────────────────
+
+; Z set if the texts A0 and A1 are the same
+same_text:
+        movem.l d0/a0-a1,-(sp)
+.cmp:   move.b  (a0)+,d0
+        cmp.b   (a1)+,d0
+        bne.s   .done
+        tst.b   d0
+        bne.s   .cmp
+.done:  movem.l (sp)+,d0/a0-a1
+        rts
+
+; The text A0 into A1, PATH bytes at most: A1 left at its end (its 0)
+copy:   move.l  d0,-(sp)
+        move.l  #PATH-2,d0
+.cp:    move.b  (a0)+,(a1)+
+        dbeq    d0,.cp
+        clr.b   (a1)
+        tst.b   -1(a1)
+        bne.s   .done
+        subq.l  #1,a1
+.done:  move.l  (sp)+,d0
+        rts
+
+; The text A0 after A1: A1 left at its end
+append: move.b  (a0)+,(a1)+
+        bne.s   append
+        subq.l  #1,a1
+        rts
+
+; The number D0 after A1
+number: movem.l d0-d1/a0,-(sp)
+        lea     num_buf+10,a0
+        clr.b   (a0)
+.digit: divul.l #10,d1:d0
+        add.b   #'0',d1
+        move.b  d1,-(a0)
+        tst.l   d0
+        bne.s   .digit
+        bsr.s   append
+        movem.l (sp)+,d0-d1/a0
+        rts
+
+; A beep, and nothing more to do
+beep_none:
+        bsr     beep
+        bra     redraw_only
+
+; A short sound: something cannot be done
+beep:   movem.l d0/a0,-(sp)
+        lea     AUD+(31*AUD_VOICE),a0
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #WAVE_TRIANGLE,AUD_WAVE(a0)
+        clr.l   AUD_OSC2(a0)
+        clr.l   AUD_FILTER(a0)
+        move.l  #64<<16,AUD_PITCH(a0)
+        move.l  #30<<16,AUD_VOLUME(a0)
+        clr.l   AUD_ATTACK(a0)
+        move.l  #180<<16,AUD_DECAY(a0)
+        clr.l   AUD_SUSTAIN(a0)
+        move.l  #60<<16,AUD_RELEASE(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+        movem.l (sp)+,d0/a0
+        rts
+
+; Open and Save As: the file sheet
+        include "../files.s"
+
+        data
+
+menu:   dc.l    txt_menu
+        dc.w    M_OPEN
+        dc.l    txt_m_open
+        dc.w    M_SAVE
+        dc.l    txt_m_save
+        dc.w    M_SAVEAS
+        dc.l    txt_m_saveas
+        dc.w    M_PRINT
+        dc.l    txt_m_print
+        dc.w    0
+        dc.l    0
+        dc.w    M_FILLDOWN
+        dc.l    txt_m_filldown
+        dc.w    M_FILLRIGHT
+        dc.l    txt_m_fillright
+        dc.w    M_SUM
+        dc.l    txt_m_sum
+        dc.w    M_CLEAR
+        dc.l    txt_m_clear
+        dc.w    0
+        dc.l    0
+        dc.w    M_WIDER
+        dc.l    txt_m_wider
+        dc.w    M_NARROWER
+        dc.l    txt_m_narrower
+        dc.w    -1
+
+; Its menu at the pointer (APP_POPUP)
+popup:  dc.w    M_CUT
+        dc.l    txt_m_cut
+        dc.w    M_COPY
+        dc.l    txt_m_copy
+        dc.w    M_PASTE
+        dc.l    txt_m_paste
+        dc.w    M_CLEAR
+        dc.l    txt_m_clear
+        dc.w    0
+        dc.l    0
+        dc.w    M_FILLDOWN
+        dc.l    txt_m_filldown
+        dc.w    M_FILLRIGHT
+        dc.l    txt_m_fillright
+        dc.w    M_SUM
+        dc.l    txt_m_sum
+        dc.w    -1
+
+err_texts:
+        dc.l    txt_e_err,txt_e_div,txt_e_ref,txt_e_circ,txt_e_value,txt_e_num,txt_e_err
+err_means:
+        dc.l    txt_m_err,txt_m_div,txt_m_ref,txt_m_circ,txt_m_value,txt_m_num,txt_m_err
+
+txt_menu:       dc.b    "Calc",0
+txt_m_open:     dc.b    "Open",9,"Cmd+O",0
+txt_m_save:     dc.b    "Save",9,"Cmd+S",0
+txt_m_saveas:   dc.b    "Save As",9,"Shift+Cmd+S",0
+txt_m_print:    dc.b    "Print",9,"Cmd+P",0
+txt_m_filldown: dc.b    "Fill Down",9,"Cmd+D",0
+txt_m_fillright:
+                dc.b    "Fill Right",9,"Cmd+R",0
+txt_m_sum:      dc.b    "AutoSum",9,"Cmd+T",0
+txt_m_clear:    dc.b    "Clear",9,"Delete",0
+txt_m_wider:    dc.b    "Wider Column",9,"Cmd+]",0
+txt_m_narrower: dc.b    "Narrower Column",9,"Cmd+[",0
+txt_m_cut:      dc.b    "Cut",9,"Cmd+X",0
+txt_m_copy:     dc.b    "Copy",9,"Cmd+C",0
+txt_m_paste:    dc.b    "Paste",9,"Cmd+V",0
+txt_e_err:      dc.b    "#ERR",0
+txt_e_div:      dc.b    "#DIV/0",0
+txt_e_ref:      dc.b    "#REF",0
+txt_e_circ:     dc.b    "#CIRC",0
+txt_e_value:    dc.b    "#VALUE",0
+txt_e_num:      dc.b    "#NUM",0
+txt_m_err:      dc.b    "#ERR: not a formula Calc knows",0
+txt_m_div:      dc.b    "#DIV/0: divided by 0, or the average of nothing",0
+txt_m_ref:      dc.b    "#REF: a cell that is not on the sheet",0
+txt_m_circ:     dc.b    "#CIRC: it needs itself, through its cells",0
+txt_m_value:    dc.b    "#VALUE: a text where a number must be",0
+txt_m_num:      dc.b    "#NUM: no such number (too large, or the root of one below 0)",0
+txt_refword:    dc.b    "#REF",0
+txt_nothing:    dc.b    0
+txt_count:      dc.b    "Count ",0
+txt_sum:        dc.b    "   Sum ",0
+txt_average:    dc.b    "   Average ",0
+txt_sumof:      dc.b    "=SUM(",0
+txt_head:       dc.b    "N68C 1",10,0
+txt_calc:       dc.b    "Calc",0
+txt_star:       dc.b    " *",0
+txt_untitled:   dc.b    "untitled.n68c",0
+txt_untitled_path:
+                dc.b    "/untitled.n68c",0
+txt_newname:    dc.b    "/untitled",0
+txt_dotn68c:    dc.b    ".n68c",0
+txt_t_open:     dc.b    "Open a Sheet",0
+txt_t_saveas:   dc.b    "Save the Sheet As",0
+txt_saved:      dc.b    "Saved",0
+txt_csv:        dc.b    "Saved as CSV: the values as they are shown (no formulas or widths)",0
+txt_notsaved:   dc.b    "Could not be saved",0
+txt_notread:    dc.b    "Could not be read",0
+txt_savefirst:  dc.b    "Save this one first, or open it in a new window",0
+txt_cut:        dc.b    "Only the columns that fit on the paper were printed",0
+txt_noprinter:  dc.b    "No printer here",0
+txt_ask:        dc.b    "Save the changes before it closes?",0
+txt_save:       dc.b    "Save",0
+txt_cancel:     dc.b    "Cancel",0
+txt_dontsave:   dc.b    "Don't Save",0
+fnames:         dc.b    "SUM",0,"AVERAGE",0,"AVG",0,"MIN",0,"MAX",0,"COUNT",0
+                dc.b    "IF",0,"ABS",0,"INT",0,"ROUND",0,"SQRT",0,0
+prn_reset:      dc.b    27,"@",0
+prn_crlf:       dc.b    13,10,0
+exts:           dc.b    "n68c",0,0
+save_kinds:     dc.b    ".n68c",0,".csv",0,0
+open_kinds:     dc.b    ".n68c",0,".csv",0,".txt",0,0
+        even
+icon_pic:       incbin  "calc_icon.bin"
+
+        bss
+
+keep:       ds.b    APP_KEEPSIZE                ; what NovaOS keeps: its file's path first
+prn_path:   ds.b    264                         ; a printout's path
+cells:      ds.l    1                           ; the cells (in room) …
+fbuf:       ds.l    1                           ; … a file, as it is read or written …
+clip:       ds.l    1                           ; … what is copied or pasted …
+mine:       ds.l    1                           ; … and what Calc copied last
+mine_len:   ds.l    1
+msg:        ds.l    1
+frames:     ds.l    1
+t0:         ds.l    1
+fcur:       ds.l    1                           ; the field's cursor (letters; −1 its end)
+cs_colour:  ds.l    1
+print_cols: ds.l    1
+cur_c:      ds.w    1                           ; the cursor's cell
+cur_r:      ds.w    1
+anc_c:      ds.w    1                           ; where what is chosen starts (the cursor: one cell)
+anc_r:      ds.w    1
+sc0:        ds.w    1                           ; what is chosen, its corners
+sr0:        ds.w    1
+sc1:        ds.w    1
+sr1:        ds.w    1
+lcol:       ds.w    1                           ; the first column and row shown
+trow:       ds.w    1
+copy_c:     ds.w    1                           ; where what Calc copied came from
+copy_r:     ds.w    1
+shifting:   ds.w    1                           ; (what is pasted is what Calc copied)
+move_c:     ds.w    1                           ; … and how far its cells move
+move_r:     ds.w    1
+depth:      ds.w    1                           ; cells needing cells, as a formula is worked out
+perr:       ds.w    1                           ; its first error
+editing:    ds.w    1
+modified:   ds.w    1
+asking:     ds.w    1
+closing:    ds.w    1
+dragging:   ds.w    1                           ; 1 cells, 2 the thumb, 3 a column's width
+grab:       ds.w    1
+rcol:       ds.w    1                           ; the column whose width is dragged
+blink:      ds.w    1
+infront:    ds.w    1
+win_w:      ds.w    1
+win_h:      ds.w    1
+grid_y0:    ds.w    1
+grid_y1:    ds.w    1
+rows:       ds.w    1
+area_w:     ds.w    1
+csv_sep:    ds.b    1
+            even
+widths:     ds.b    NCOLS
+            even
+title:      ds.b    80
+new_path:   ds.b    PATH
+old_path:   ds.b    PATH
+field:      ds.b    TEXT_MAX+2
+name_buf:   ds.b    16
+fname:      ds.b    16
+num_buf:    ds.b    12
+num_buf2:   ds.b    12
+num_out:    ds.b    48
+num_digits: ds.b    24
+status_buf: ds.b    200
+line_buf:   ds.b    LINE_MAX+4
+shift_buf:  ds.b    TEXT_MAX+8
+prn_buf:    ds.b    400
+        even
+room:                                           ; APP_MEMORY from here: the cells and the rest

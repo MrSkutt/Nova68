@@ -4,7 +4,8 @@ colours that stay whatever the look (the colour cube: 76 + r*30 + g*5 + b, r and
 
     python3 tools/assets/system/make_office_icons.py
 
-writes HD/system/apps/write_icon.bin: a page of text, a pencil across it."""
+writes HD/system/apps/write_icon.bin (a page of text, a pencil across it) and calc_icon.bin (a sheet
+of cells, a bar chart over it)."""
 import os
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
@@ -71,4 +72,34 @@ def save(name, p):
     print(path)
 
 
+def calc_icon():
+    p = [[0] * 32 for _ in range(32)]
+    head, grid, green, greendark = cube(4, 4, 4), cube(3, 3, 3), cube(1, 4, 1), cube(0, 3, 0)
+    for y in range(4, 29):                      # the sheet
+        for x in range(3, 29):
+            p[y][x] = PAPER
+    for x in range(3, 29):                      # its head row, its first column
+        for y in range(4, 9):
+            p[y][x] = head
+    for y in range(4, 29):
+        for x in range(3, 8):
+            p[y][x] = head
+    for y in range(4, 29):                      # its lines
+        for x in (3, 8, 15, 22, 28):
+            p[y][x] = grid
+    for x in range(3, 29):
+        for y in (4, 9, 14, 19, 24, 28):
+            p[y][x] = grid
+    for x0, y0 in ((9, 11), (16, 11), (23, 11), (9, 16), (16, 16), (9, 21)):    # numbers in cells
+        for k in range(4):
+            if (x0 + k) % 3 != 2:
+                p[y0][x0 + 1 + k] = INK
+    for x0, h in ((17, 6), (21, 10), (25, 4)):  # the bars, over the lower right
+        for y in range(27 - h, 27):
+            for x in range(x0, x0 + 3):
+                p[y][x] = green if x < x0 + 2 else greendark
+    return p
+
+
 save("write_icon.bin", write_icon())
+save("calc_icon.bin", calc_icon())

@@ -1,0 +1,173 @@
+using Nova68.Core;
+
+namespace Nova68.Tests;
+
+/// <summary>Calc, NovaOS's spreadsheet (HD/system/apps/calc.s): cells typed, formulas worked out (the cells they need
+/// first, in rounds when they need cells deep, #CIRC when they need themselves), copied with their cells moved, saved as
+/// an .n68c or a CSV, CSVs read, and printed as the screen shows them.</summary>
+[Collection(nameof(CpuCollection))]
+public class CalcTests
+{
+    private static string Root()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        return root.FullName;
+    }
+
+    private const int Cmd = 0xE3, Shift = 0xE1, Return = 0x28, Tab = 0x2B, Up = 0x52, Down = 0x51, Left = 0x50, Right = 0x4F;
+    private const int KeyC = 0x06, KeyD = 0x07, KeyO = 0x12, KeyP = 0x13, KeyR = 0x15, KeyS = 0x16, KeyT = 0x17, KeyV = 0x19;
+
+    private static string Drive()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-calc-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" })
+            File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        foreach (var f in new[] { "calc.app", "printer.app" })
+            File.Copy(Path.Combine(Root(), "HD", "system", "apps", f), Path.Combine(dir, "system", "apps", f));
+        return dir;
+    }
+
+    private sealed class Session : IDisposable
+    {
+        public readonly Machine M = new();
+        public Session(string dir)
+        {
+            M.LoadRom(SystemRom.Load());
+            M.Host.Mount(dir);
+            M.Host.Printer = new Nova68.Printer.DotMatrixPrinter();
+            M.Host.BootPath = "system/apps/calc.app";
+            M.Reset();
+            Frames(90);
+        }
+        public void Frames(int n) { for (var i = 0; i < n; i++) M.RunFrame(); }
+        public void Key(int code, params int[] held)
+        {
+            foreach (var k in held) M.Input.KeyDown(k);
+            M.Input.KeyDown(code); Frames(2); M.Input.KeyUp(code); Frames(3);
+            foreach (var k in held) M.Input.KeyUp(k);
+            Frames(2);
+        }
+        public void Type(string text) { foreach (var ch in text) { M.Input.Text(ch.ToString()); Frames(1); } Frames(3); }
+        // A row of cells typed from the cursor, Tab between them, Return after it: back to where it started, a row down
+        public void Row(params string[] cells)
+        {
+            foreach (var c in cells) { Type(c); Key(Tab); }
+            Key(Return);
+            for (var i = 0; i < cells.Length; i++) Key(Left);
+        }
+        public void SaveAs(string name) { Key(KeyS, Cmd, Shift); Frames(10); Type(name); Key(Return); Frames(20); }
+        public void Open(string start) { Key(KeyO, Cmd); Frames(10); Type(start); Key(Return); Frames(20); }
+        public void Dispose() => M.Dispose();
+    }
+
+    [Fact]
+    public void A_sheet_is_typed_summed_filled_saved_and_printed_its_errors_told()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Row("Item", "Price", "Count", "Total");
+            s.Row("Candles", "2.5", "12", "=B2*C2");
+            s.Row("Batteries", "4.75", "6");
+            s.Row("Radio", "39", "1");
+            s.Row("Bread", "1,2", "3");                                        // (not a number here: a text)
+            s.Key(Up); s.Key(Right); s.Type("1.2"); s.Key(Return);             // B5 again
+            for (var i = 0; i < 4; i++) s.Key(Up);                             // D2 to D5: filled down
+            s.Key(Right); s.Key(Right);
+            for (var i = 0; i < 3; i++) s.Key(Down, Shift);
+            s.Key(KeyD, Cmd);
+            s.Key(Down);                                                       // D6: AutoSum of those above it
+            s.Key(KeyT, Cmd);
+            s.Key(Down); s.Key(Left); s.Key(Left); s.Key(Left);
+            s.Row("Mean", "=average(b2:b5)", "=MAX(C2:C5)-MIN(C2:C5)", "=IF(D6>100, D6*0.9, D6)");
+            s.Row("More", "=2^10", "=ROUND(2/3,2)", "=-2^2", "=(1+2)*3-4/8", "=COUNT(A1:D5)", "=12%*50", "=3>2", "=SUM(B2:B3,10;C2)");
+            s.Row("Errors", "=1/0", "=Z999", "=A1+1", "=SQRT(-1)", "=1+", "=FOO(1)", "=E8", "=AVG(E8:E9)");
+            s.SaveAs("shop");
+            Assert.Equal(
+                "N68C 1\nA1\tItem\nB1\tPrice\nC1\tCount\nD1\tTotal\nA2\tCandles\nB2\t2.5\nC2\t12\nD2\t=B2*C2\n"
+                + "A3\tBatteries\nB3\t4.75\nC3\t6\nD3\t=B3*C3\nA4\tRadio\nB4\t39\nC4\t1\nD4\t=B4*C4\nA5\tBread\nB5\t1.2\nC5\t3\nD5\t=B5*C5\n"
+                + "D6\t=SUM(D2:D5)\n"
+                + "A7\tMean\nB7\t=average(b2:b5)\nC7\t=MAX(C2:C5)-MIN(C2:C5)\nD7\t=IF(D6>100, D6*0.9, D6)\n"
+                + "A8\tMore\nB8\t=2^10\nC8\t=ROUND(2/3,2)\nD8\t=-2^2\nE8\t=(1+2)*3-4/8\nF8\t=COUNT(A1:D5)\nG8\t=12%*50\nH8\t=3>2\nI8\t=SUM(B2:B3,10;C2)\n"
+                + "A9\tErrors\nB9\t=1/0\nC9\t=Z999\nD9\t=A1+1\nE9\t=SQRT(-1)\nF9\t=1+\nG9\t=FOO(1)\nH9\t=E8\nI9\t=AVG(E8:E9)\n",
+                File.ReadAllText(Path.Combine(dir, "shop.n68c")));
+            s.SaveAs("shop.csv");                                              // the values, as they are shown
+            Assert.Equal(
+                "Item,Price,Count,Total,,,,,\nCandles,2.5,12,30,,,,,\nBatteries,4.75,6,28.5,,,,,\nRadio,39,1,39,,,,,\nBread,1.2,3,3.6,,,,,\n"
+                + ",,,101.1,,,,,\nMean,11.8625,11,90.99,,,,,\nMore,1024,0.67,4,8.5,12,#ERR,1,29.25\n"
+                + "Errors,#DIV/0,#REF,#VALUE,#NUM,#ERR,#ERR,8.5,#NUM\n",
+                File.ReadAllText(Path.Combine(dir, "shop.csv")));
+            s.Key(KeyP, Cmd); s.Frames(60);                                    // printed: the columns that fit
+            var printed = File.ReadAllText(Directory.GetFiles(Path.Combine(dir, "Printouts"), "*.prn").Single());
+            var lines = printed.Split("\r\n");
+            Assert.Equal("\u001b@", lines[0]);
+            Assert.Equal(5 + 7 * 10, lines[3].Length);                      // (a margin, seven columns of 9 and a space)
+            Assert.Equal("     Item      Price     Count     Total", lines[3].TrimEnd());
+            Assert.Equal("     Candles         2.5        12        30", lines[4].TrimEnd());
+            Assert.Equal("     More           1024      0.67         4       8.5        12      #ERR", lines[10].TrimEnd());
+            Assert.EndsWith("- 1 -\f", printed);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Copied_cells_are_pasted_with_their_cells_moved_and_one_cell_pasted_on_a_range_fills_it()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Row("1", "=A1*2", "=$A$1+A1", "=A$1+$A1");
+            s.Key(Up); s.Key(Right); s.Key(Right, Shift); s.Key(Right, Shift); // B1:D1 copied
+            s.Key(KeyC, Cmd);
+            s.Key(Left); s.Key(Down); s.Key(Down); s.Key(Down);                // pasted at C4
+            s.Key(KeyV, Cmd);
+            s.Key(Left); s.Key(Left); s.Key(Up); s.Key(Up); s.Key(Up);         // A1, then A2:A6 filled with A1 + 1
+            s.Key(Down); s.Type("=A1+1"); s.Key(Return); s.Key(Up);
+            s.Key(KeyC, Cmd);
+            s.Key(Down); s.Key(Down, Shift); s.Key(Down, Shift); s.Key(Down, Shift);
+            s.Key(KeyV, Cmd);
+            s.Key(Up, Cmd); s.Key(Right); s.Key(Right, Shift); s.Key(Right, Shift); s.Key(Right, Shift);   // B1:E1: filled right
+            s.Key(KeyR, Cmd);
+            s.SaveAs("moved");
+            Assert.Equal(
+                "N68C 1\nA1\t1\nB1\t=A1*2\nC1\t=B1*2\nD1\t=C1*2\nE1\t=D1*2\nA2\t=A1+1\nA3\t=A2+1\nA4\t=A3+1\n"
+                + "C4\t=B4*2\nD4\t=$A$1+B4\nE4\t=B$1+$A4\nA5\t=A4+1\nA6\t=A5+1\n",
+                File.ReadAllText(Path.Combine(dir, "moved.n68c")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_CSV_is_read_with_its_separator_and_a_chain_deeper_than_a_round_is_worked_out_and_a_circle_told()
+    {
+        var dir = Drive();
+        // semicolons (so 1,5 is a number), a field in quotes with a semicolon and a quote in it
+        File.WriteAllText(Path.Combine(dir, "a.csv"), "Name;Value\r\n\"Bob; \"\"the\"\" builder\";1,5\r\nAnn;2\r\n;=SUM(B2:B3)\r\n");
+        var chain = string.Concat(Enumerable.Range(1, 249).Select(i => $"A{i}\t=A{i + 1}+1\n"));
+        File.WriteAllText(Path.Combine(dir, "b.n68c"), $"N68C 1\nW B 14\n{chain}A250\t1\nB1\t=C1\nC1\t=B1+1\nD1\t=B1*0+5\n");
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                s.Open("a");
+                s.SaveAs("a2.csv");
+            }
+            Assert.Equal("Name,Value\n\"Bob; \"\"the\"\" builder\",1.5\nAnn,2\n,3.5\n", File.ReadAllText(Path.Combine(dir, "a2.csv")));
+            File.Delete(Path.Combine(dir, "system", "novaos.cfg"));             // (NovaOS afresh: not the windows it had)
+            using (var s = new Session(dir))
+            {
+                s.Open("b");
+                s.SaveAs("b2.csv");
+            }
+            var rows = File.ReadAllLines(Path.Combine(dir, "b2.csv"));
+            Assert.Equal("250,#CIRC,#CIRC,#CIRC", rows[0]);
+            Assert.Equal("249,,,", rows[1]);
+            Assert.Equal("1,,,", rows[249]);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}
