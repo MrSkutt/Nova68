@@ -171,6 +171,21 @@ public class LittleHoursTests
     }
 
     [Fact]
+    public void At_the_turn_of_the_year_it_clears_up_and_there_are_fireworks()
+    {
+        using var v = new Village();
+        int Alive() => Enumerable.Range(0, 84).Count(k => v.Word("sparks", k * 24 + 16) != 0);
+        v.Set(new DateTime(2027, 12, 30, 23, 59, 30)); v.Frames(600);
+        Assert.Equal(0, Alive());                                                       // another night: none
+        v.Set(new DateTime(2027, 12, 31, 23, 59, 57)); v.Late = 0; v.Frames(400);
+        Assert.InRange(Alive(), 20, 84);                                                // twelve: three at once, and soon more
+        Assert.Equal(0f, v.Single("snowing"));                                          // (it has cleared up)
+        Assert.Equal(0, v.Late);
+        v.Set(new DateTime(2028, 1, 1, 1, 30, 0)); v.Frames(400);
+        Assert.Equal(0, Alive());                                                       // over
+    }
+
+    [Fact]
     public void Without_a_seasons_files_it_stays_as_it_is()
     {
         using var v = new Village();
@@ -229,6 +244,7 @@ public class LittleHoursTests
 
         private uint At(string name, int offset = 0) => 0x100000 + (uint)_symbols[name] + (uint)offset;
         public int Word(string name) => (short)_m.Bus.Read16(At(name));
+        public int Word(string name, int offset) => (short)_m.Bus.Read16(At(name, offset));
         public int Byte(string name) => _m.Bus.Read8(At(name));
         public float Single(string name) => BitConverter.Int32BitsToSingle((int)_m.Bus.Read32(At(name)));
         private void SetWord(string name, int value) => _m.Bus.Write16(At(name), (ushort)value);

@@ -37,8 +37,11 @@ struct Almanac {
     var weather: (cloudy: Double, snowing: Double) {
         if let wanted { return wanted }; let from = [0.45, 0.56, 0.68, 0.50][season.rawValue]; let date = date, eve = date.month == 12 && date.day == 24, slot = Int(seconds / 7200), t = seconds / 7200 - Double(slot)
         func hour(_ h: Int) -> (Double, Double) { var x = UInt32(truncatingIfNeeded: h) &* 0x9E3779B1; x ^= x >> 15; x = x &* 0x85EBCA77; var c = Double(x >> 16 & 255) * 0.0082 - 0.62; if eve && h % 12 >= 7 { c = 0.72 }; c = min(1, max(0, c)); return (c, max(0, (c - from) * 1.9)) }
-        let a = hour(days * 12 + slot), b = hour(days * 12 + slot + 1); return (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+        let a = hour(days * 12 + slot), b = hour(days * 12 + slot + 1), clear = turn.map { min(1, max(0, (7200 - abs($0)) / 3600)) } ?? 0      // (at the turn of the year it clears up, for the fireworks)
+        return ((a.0 + (b.0 - a.0) * t) * (1 - clear) + 0.12 * clear, (a.1 + (b.1 - a.1) * t) * (1 - clear))
     }
+    // Seconds from the turn of the year (less than 0 before it) on New Year's Eve and New Year's Day; nil on other days
+    var turn: Double? { let d = date; if d.month == 12 && d.day == 31 { return seconds - 86400 }; if d.month == 1 && d.day == 1 { return seconds }; return nil }
 
     // Mist over the pond, some mornings and evenings: after a clear night, but not in the winter
     var mist: Double { if season == .winter { return 0 }; var x = UInt32(truncatingIfNeeded: days &* 3 + (seconds < 43200 ? 0 : 1)) &* 0x9E3779B1; x ^= x >> 15; x = x &* 0x85EBCA77; let much = Double(x >> 16 & 255) / 255; guard much > (seconds < 43200 ? 0.35 : 0.7) else { return 0 }; let up = sun.up; return min(1, max(0, 1 - abs(up - 1) / 9)) * (0.5 + 0.5 * much) * max(0, 1 - weather.snowing * 3) }

@@ -175,6 +175,22 @@ C_DIM           equ     50
 REST_N          equ     15
 C_FLY           equ     51                      ; three: leaves that fall, or butterflies
 C_BIRD          equ     54
+C_SPARK         equ     56                      ; the fireworks: six colours, each a core and two glows round it
+
+; The turn of the year: the rockets and their sparks (they borrow the snow's sprites, from the last one down)
+SPARKS          equ     SNOW
+FW_X            equ     0                       ; L  16.16
+FW_Y            equ     4
+FW_VX           equ     8                       ; L  16.16 a frame
+FW_VY           equ     12
+FW_LIFE         equ     16                      ; W  frames left, 0 = free
+FW_KIND         equ     18                      ; W  KIND_SPARK, KIND_ROCKET, KIND_EMBER
+FW_COLOUR       equ     20                      ; W  0 – 5
+FW_SIZE         equ     24
+KIND_SPARK      equ     0
+KIND_ROCKET     equ     1
+KIND_EMBER      equ     2                       ; (what a rocket leaves behind it)
+BOOMS           equ     8                       ; bangs on their way here
 
 WINTER          equ     0                       ; the seasons
 SPRING          equ     1
@@ -280,6 +296,7 @@ loop:   rom     ROM_WAITVBL
         bsr     bulbs
         bsr     birds
         bsr     snow
+        bsr     fireworks
         tst.w   service                         ; (the drawer is where the words are)
         bne.s   .drawer
         bsr     point
@@ -1230,6 +1247,7 @@ weather:
         fmul.x  fp0,fp3
         fadd.x  fp5,fp3
         fmove.s fp3,snowing
+        bsr     fw_clear                        ; (at the turn of the year it clears up, for the fireworks)
         moveq   #0,d0                           ; or as the drawer has it
         move.b  opts+OPT_WEATHER,d0
         beq.s   .asis
@@ -3185,6 +3203,11 @@ make_colours:
         moveq   #REST_N-1,d0
 .rest:  move.l  (a1)+,(a0)+
         dbf     d0,.rest
+        lea     VID+VID_PALETTE+(C_SPARK*4),a0  ; the fireworks shine by their own light
+        lea     spark_colours,a1
+        moveq   #6*3-1,d0
+.spark: move.l  (a1)+,(a0)+
+        dbf     d0,.spark
         rts
 
 ; What the sprites look like in this light: smoke and snow
@@ -3650,6 +3673,390 @@ bulbs:  lea     VID+VID_SPRITE+(SPR_BULBS*VID_SPRITE_SIZE),a0
         addq.w  #1,d7
         cmp.w   #SHINES,d7
         bne     .shine
+        rts
+
+; ── The turn of the year ─────────────────────────────────────────
+; Fireworks from a quarter to twelve on New Year's Eve till a quarter to one: now and then a rocket before twelve, at twelve
+; three at once and then many, fewer after a while. Each goes up, leaves embers behind it and bursts into a ball or a ring
+; of sparks, one colour or two; the bang comes a few seconds after the light, from where it burst.
+
+; → D0 = seconds from the turn of the year (less than 0 before it), or $7FFFFFFF on other days
+fw_when:
+        fmove.d now_sec,fp0
+        fmove.l fp0,d0
+        cmp.w   #1,month_is
+        bne.s   .dec
+        cmp.w   #1,day_is
+        bne.s   .far
+        rts
+.dec:   cmp.w   #12,month_is
+        bne.s   .far
+        cmp.w   #31,day_is
+        bne.s   .far
+        sub.l   #86400,d0
+        rts
+.far:   move.l  #$7FFFFFFF,d0
+        rts
+
+; Within two hours of twelve the snow and the clouds go: all of them within one hour
+fw_clear:
+        bsr     fw_when
+        tst.l   d0
+        bpl.s   .after
+        neg.l   d0
+.after: cmp.l   #7200,d0
+        bhs.s   .rts
+        sub.l   #7200,d0
+        neg.l   d0                              ; 1 – 7200: how near
+        fmove.l d0,fp0
+        fdiv.s  #3600.0,fp0
+        fcmp.s  #1.0,fp0
+        fble    .some
+        fmove.s #1.0,fp0
+.some:  fmove.s #1.0,fp1
+        fsub.x  fp0,fp1                         ; how much of the weather is left
+        fmove.s snowing,fp2
+        fmul.x  fp1,fp2
+        fmove.s fp2,snowing
+        fmove.s cloudy,fp2
+        fmul.x  fp1,fp2
+        fmul.s  #0.12,fp0                       ; (a few clouds stay)
+        fadd.x  fp0,fp2
+        fmove.s fp2,cloudy
+.rts:   rts
+
+fireworks:
+        bsr     fw_when
+        cmp.l   #-900,d0
+        blt     .move
+        cmp.l   #2700,d0
+        bge     .move
+        tst.l   d0                              ; twelve: three at once
+        bpl.s   .twelve
+        clr.w   fw_volley
+        bra.s   .wait
+.twelve: tst.w  fw_volley
+        bne.s   .wait
+        move.w  #1,fw_volley
+        move.w  #40,fw_wait                     ; (and then the rest come soon)
+        move.l  d0,-(sp)
+        bsr     fw_launch
+        bsr     fw_launch
+        bsr     fw_launch
+        move.l  (sp)+,d0
+.wait:  subq.w  #1,fw_wait
+        bgt.s   .move
+        lea     fw_paces,a0                     ; the next one: how soon, by the time
+.pace:  cmp.l   (a0),d0
+        blt.s   .this
+        addq.l  #8,a0
+        bra.s   .pace
+.this:  bsr     random
+        and.l   #$FFFF,d0
+        mulu.w  6(a0),d0
+        swap    d0
+        add.w   4(a0),d0
+        move.w  d0,fw_wait
+        bsr     fw_launch
+.move:  bsr     fw_bangs
+        lea     sparks,a1
+        lea     VID+VID_SPRITE+((SPR_SNOW+SNOW-1)*VID_SPRITE_SIZE),a0
+        moveq   #SPARKS-1,d7
+.each:  move.w  FW_LIFE(a1),d6
+        beq     .next
+        subq.w  #1,d6
+        move.w  d6,FW_LIFE(a1)
+        move.w  FW_KIND(a1),d5
+        cmp.w   #KIND_ROCKET,d5
+        beq     .rocket
+        ; a spark or an ember: slowed by the air, pulled down
+        move.l  FW_VX(a1),d1
+        move.l  d1,d2
+        asr.l   #6,d2
+        sub.l   d2,d1
+        move.l  d1,FW_VX(a1)
+        add.l   d1,FW_X(a1)
+        move.l  FW_VY(a1),d1
+        move.l  d1,d2
+        asr.l   #6,d2
+        sub.l   d2,d1
+        add.l   #$0600,d1
+        move.l  d1,FW_VY(a1)
+        add.l   d1,FW_Y(a1)
+        tst.w   d6
+        beq     .out
+        ; large while it is young, smaller as it dies; clearer and clearer at the end, and it twinkles
+        move.w  FW_COLOUR(a1),d0
+        mulu.w  #83,d0
+        lea     dots_spark,a2
+        add.l   d0,a2
+        moveq   #7,d1
+        cmp.w   #KIND_EMBER,d5
+        beq.s   .small
+        cmp.w   #70,d6
+        bhs.s   .big
+        lea     49(a2),a2
+        moveq   #5,d1
+        cmp.w   #30,d6
+        bhs.s   .big
+.small: lea     83-9-49(a2),a2
+        cmp.w   #KIND_EMBER,d5
+        bne.s   .three
+        lea     49+25(a2),a2
+.three: moveq   #3,d1
+.big:   move.l  a2,SPR_IMAGE(a0)
+        move.w  d1,SPR_W(a0)
+        move.w  d1,SPR_H(a0)
+        swap    d1
+        clr.w   d1
+        lsr.l   #1,d1                           ; (where it is: its middle)
+        move.l  FW_X(a1),d0
+        sub.l   d1,d0
+        move.l  d0,SPR_X(a0)
+        move.l  FW_Y(a1),d0
+        sub.l   d1,d0
+        move.l  d0,SPR_Y(a0)
+        move.w  d6,d0
+        lsl.w   #3,d0
+        cmp.w   #KIND_EMBER,d5
+        bne.s   .seen
+        move.w  d6,d0
+        lsl.w   #4,d0
+.seen:  cmp.w   #255,d0
+        bls.s   .much
+        move.w  #255,d0
+.much:  eor.w   #255,d0                         ; (how clear: 0 is not at all)
+        cmp.w   #28,d6
+        bhs.s   .steady
+        move.w  frame,d1
+        add.w   d7,d1
+        and.w   #3,d1
+        bne.s   .steady
+        move.w  #210,d0
+.steady: move.w d0,SPR_ALPHA(a0)
+        clr.l   SPR_SCALEX(a0)
+        clr.l   SPR_SCALEY(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        bra.s   .next
+.rocket: move.l FW_VX(a1),d1                     ; a rocket: up, ever slower
+        add.l   d1,FW_X(a1)
+        move.l  FW_VY(a1),d1
+        add.l   #$0A00,d1
+        move.l  d1,FW_VY(a1)
+        add.l   d1,FW_Y(a1)
+        tst.w   d6
+        beq.s   .burst
+        move.w  d6,d0
+        and.w   #3,d0
+        bne.s   .trail
+        bsr     fw_ember
+.trail: move.l  #dots_rocket,SPR_IMAGE(a0)
+        move.w  #1,SPR_W(a0)
+        move.w  #3,SPR_H(a0)
+        move.l  FW_X(a1),SPR_X(a0)
+        move.l  FW_Y(a1),SPR_Y(a0)
+        move.w  #40,SPR_ALPHA(a0)
+        clr.l   SPR_SCALEX(a0)
+        clr.l   SPR_SCALEY(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        bra.s   .next
+.burst: move.w  #-1,FW_LIFE(a1)                 ; (not free while its sparks are given out)
+        bsr     fw_burst
+.out:   clr.w   FW_LIFE(a1)
+        clr.w   SPR_CTRL(a0)
+.next:  lea     FW_SIZE(a1),a1
+        lea     -VID_SPRITE_SIZE(a0),a0
+        dbf     d7,.each
+        rts
+
+; → A2 = a free spark, and NE; EQ when there is none. Changes D0
+fw_free:
+        lea     sparks,a2
+        moveq   #SPARKS-1,d0
+.look:  tst.w   FW_LIFE(a2)
+        beq.s   .found
+        lea     FW_SIZE(a2),a2
+        dbf     d0,.look
+        moveq   #0,d0
+        rts
+.found: moveq   #1,d0
+        rts
+
+; A rocket goes up, from somewhere over the roofs
+fw_launch:
+        movem.l d0-d2/a2,-(sp)
+        bsr     fw_free
+        beq     .none
+        bsr     random
+        and.l   #$FFFF,d0
+        mulu.l  #520,d0
+        add.l   #60<<16,d0
+        move.l  d0,FW_X(a2)
+        move.l  #212<<16,FW_Y(a2)
+        bsr     random
+        and.l   #$7FFF,d0                       ; a little aslant: -0.25 – 0.25 pixels a frame
+        sub.l   #$4000,d0
+        asr.l   #1,d0
+        move.l  d0,FW_VX(a2)
+        bsr     random
+        and.l   #$FFFF,d0
+        mulu.w  #3,d0
+        lsr.l   #2,d0
+        add.l   #$36666,d0                      ; 3.4 – 4.15 up
+        neg.l   d0
+        move.l  d0,FW_VY(a2)
+        bsr     random
+        and.w   #15,d0
+        add.w   #44,d0
+        move.w  d0,FW_LIFE(a2)
+        move.w  #KIND_ROCKET,FW_KIND(a2)
+        bsr     random
+        and.l   #$FFFF,d0
+        mulu.w  #6,d0
+        swap    d0
+        move.w  d0,FW_COLOUR(a2)
+.none:  movem.l (sp)+,d0-d2/a2
+        rts
+
+; A1 = a rocket: an ember where it is
+fw_ember:
+        movem.l d0/a2,-(sp)
+        bsr     fw_free
+        beq.s   .none
+        move.l  FW_X(a1),FW_X(a2)
+        move.l  FW_Y(a1),d0
+        add.l   #2<<16,d0
+        move.l  d0,FW_Y(a2)
+        clr.l   FW_VX(a2)
+        clr.l   FW_VY(a2)
+        move.w  #14,FW_LIFE(a2)
+        move.w  #KIND_EMBER,FW_KIND(a2)
+        move.w  #1,FW_COLOUR(a2)
+.none:  movem.l (sp)+,d0/a2
+        rts
+
+; A1 = a rocket that bursts: 30 sparks round it, a ball (each as fast as it happens to be) or a ring (all alike)
+fw_burst:
+        movem.l d0-d7/a2-a3,-(sp)
+        move.l  FW_X(a1),d3
+        move.l  FW_Y(a1),d4
+        move.w  FW_COLOUR(a1),d5
+        bsr     random
+        move.l  d0,d6                           ; bit 8: a second colour; bit 9: a ring
+        lea     sines,a3
+        moveq   #29,d7
+.each:  bsr     fw_free
+        beq     .done
+        move.l  d3,FW_X(a2)
+        move.l  d4,FW_Y(a2)
+        move.w  #KIND_SPARK,FW_KIND(a2)
+        move.w  d5,d0
+        btst    #8,d6
+        beq.s   .one
+        btst    #0,d7
+        beq.s   .one
+        addq.w  #2,d0
+        cmp.w   #6,d0
+        blo.s   .one
+        subq.w  #6,d0
+.one:   move.w  d0,FW_COLOUR(a2)
+        bsr     random
+        move.l  d0,d2
+        and.l   #$FFFF,d2
+        btst    #9,d6
+        beq.s   .ball
+        lsr.l   #4,d2
+        add.l   #$12000,d2                      ; a ring: 1.12 – 1.19
+        bra.s   .fast
+.ball:  lsr.l   #1,d2
+        add.l   #$A000,d2                       ; a ball: 0.62 – 1.12
+.fast:  move.w  d7,d1                           ; which way: round in 30, a little off each
+        mulu.w  #32,d1
+        divu.w  #15,d1
+        swap    d0
+        and.w   #1,d0
+        add.w   d0,d1
+        and.w   #63,d1
+        move.b  (a3,d1.w),d0
+        ext.w   d0
+        ext.l   d0
+        muls.l  d2,d0
+        asr.l   #7,d0
+        move.l  d0,FW_VY(a2)
+        add.w   #16,d1
+        and.w   #63,d1
+        move.b  (a3,d1.w),d0
+        ext.w   d0
+        ext.l   d0
+        muls.l  d2,d0
+        asr.l   #7,d0
+        move.l  d0,FW_VX(a2)
+        bsr     random
+        and.w   #31,d0
+        add.w   #92,d0
+        move.w  d0,FW_LIFE(a2)
+        dbf     d7,.each
+.done:  swap    d3                              ; the bang, on its way
+        move.w  d3,d0
+        bsr     fw_bang
+        movem.l (sp)+,d0-d7/a2-a3
+        rts
+
+; D0 = where it burst (x): its bang comes a second or two later
+fw_bang:
+        movem.l d0-d1/a2,-(sp)
+        sub.w   #320,d0
+        muls.w  #5,d0
+        asr.w   #4,d0                           ; -100 – 100
+        lea     fw_booms,a2
+        moveq   #BOOMS-1,d1
+.find:  tst.w   (a2)
+        beq.s   .free
+        addq.l  #4,a2
+        dbf     d1,.find
+        bra.s   .rts
+.free:  move.w  d0,2(a2)
+        bsr     random
+        and.w   #63,d0
+        add.w   #50,d0
+        move.w  d0,(a2)
+.rts:   movem.l (sp)+,d0-d1/a2
+        rts
+
+; The bangs that come now
+fw_bangs:
+        lea     fw_booms,a2
+        moveq   #BOOMS-1,d1
+.each:  tst.w   (a2)
+        beq     .next
+        subq.w  #1,(a2)
+        bne     .next
+        tst.b   opts+OPT_SOUND
+        beq     .next
+        lea     AUD+((VOICE+V_BANG)*AUD_VOICE),a0
+        bchg    #0,fw_voice+1
+        beq.s   .this
+        lea     AUD_VOICE(a0),a0
+.this:  move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #WAVE_NOISE,AUD_WAVE(a0)
+        move.l  #62<<16,AUD_PITCH(a0)
+        move.l  #FILTER_LOW,AUD_FILTER(a0)
+        move.l  #420<<16,AUD_CUTOFF(a0)
+        clr.l   AUD_RESONANCE(a0)
+        move.l  #24<<16,AUD_VOLUME(a0)
+        move.l  #2<<16,AUD_ATTACK(a0)
+        move.l  #620<<16,AUD_DECAY(a0)
+        clr.l   AUD_SUSTAIN(a0)
+        move.l  #300<<16,AUD_RELEASE(a0)
+        move.w  2(a2),d0
+        ext.l   d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,AUD_PAN(a0)
+        move.l  #60<<16,AUD_REVERB_SEND(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+.next:  addq.l  #4,a2
+        dbf     d1,.each
         rts
 
 ; What falls: snow in the winter, rain in the rest of the year; and when it does not, what flies there
@@ -5125,7 +5532,7 @@ random: move.l  seed,d0
 ; --- Sounds ---------------------------------------------------------------------------------------------------------------------------
 
 VOICE           equ     0
-VOICES          equ     11
+VOICES          equ     13
 V_WIND          equ     0
 V_BELL          equ     1                       ; three
 V_CHUFF         equ     4
@@ -5133,6 +5540,7 @@ V_WHISTLE       equ     5                       ; two
 V_TICK          equ     7                       ; (the drawer's)
 V_RAIN          equ     8
 V_BIRD          equ     9                       ; two
+V_BANG          equ     11                      ; two: the fireworks
 
 sounds: tst.b   opts+OPT_SOUND
         bne.s   .heard
@@ -5593,6 +6001,41 @@ part_scene: dc.b    ".scene",0
 part_people: dc.b   ".people",0
 part_text:  dc.b    ".txt",0
             even
+; The fireworks: the colours (a core, a glow, a fainter glow), how they look young (7 x 7), then 5 x 5 and 3 x 3, a rocket
+spark_colours: dc.l $FFFFB090,$E8FF4830,$70E82010,  $FFFFF0A0,$E8FFC040,$70F09010,  $FFC8FFC0,$E850F060,$7020C040
+            dc.l    $FFC8D8FF,$E86890FF,$703858F8,  $FFF8C0FF,$E8D060FF,$70A030F0,  $FFFFFFFF,$E8FFF0C8,$70FFD890
+dots_spark:
+            dc.b    0,0,C_SPARK+2,C_SPARK+2,C_SPARK+2,0,0,0,C_SPARK+2,C_SPARK+1,C_SPARK+1,C_SPARK+1,C_SPARK+2,0,C_SPARK+2,C_SPARK+1,C_SPARK+0,C_SPARK+0,C_SPARK+0,C_SPARK+1,C_SPARK+2,C_SPARK+2,C_SPARK+1,C_SPARK+0,C_SPARK+0,C_SPARK+0,C_SPARK+1,C_SPARK+2,C_SPARK+2,C_SPARK+1,C_SPARK+0,C_SPARK+0,C_SPARK+0,C_SPARK+1,C_SPARK+2,0,C_SPARK+2,C_SPARK+1,C_SPARK+1,C_SPARK+1,C_SPARK+2,0,0,0,C_SPARK+2,C_SPARK+2,C_SPARK+2,0,0
+            dc.b    0,C_SPARK+2,C_SPARK+1,C_SPARK+2,0,C_SPARK+2,C_SPARK+1,C_SPARK+0,C_SPARK+1,C_SPARK+2,C_SPARK+1,C_SPARK+0,C_SPARK+0,C_SPARK+0,C_SPARK+1,C_SPARK+2,C_SPARK+1,C_SPARK+0,C_SPARK+1,C_SPARK+2,0,C_SPARK+2,C_SPARK+1,C_SPARK+2,0
+            dc.b    0,C_SPARK+1,0,C_SPARK+1,C_SPARK+0,C_SPARK+1,0,C_SPARK+1,0
+            dc.b    0,0,C_SPARK+5,C_SPARK+5,C_SPARK+5,0,0,0,C_SPARK+5,C_SPARK+4,C_SPARK+4,C_SPARK+4,C_SPARK+5,0,C_SPARK+5,C_SPARK+4,C_SPARK+3,C_SPARK+3,C_SPARK+3,C_SPARK+4,C_SPARK+5,C_SPARK+5,C_SPARK+4,C_SPARK+3,C_SPARK+3,C_SPARK+3,C_SPARK+4,C_SPARK+5,C_SPARK+5,C_SPARK+4,C_SPARK+3,C_SPARK+3,C_SPARK+3,C_SPARK+4,C_SPARK+5,0,C_SPARK+5,C_SPARK+4,C_SPARK+4,C_SPARK+4,C_SPARK+5,0,0,0,C_SPARK+5,C_SPARK+5,C_SPARK+5,0,0
+            dc.b    0,C_SPARK+5,C_SPARK+4,C_SPARK+5,0,C_SPARK+5,C_SPARK+4,C_SPARK+3,C_SPARK+4,C_SPARK+5,C_SPARK+4,C_SPARK+3,C_SPARK+3,C_SPARK+3,C_SPARK+4,C_SPARK+5,C_SPARK+4,C_SPARK+3,C_SPARK+4,C_SPARK+5,0,C_SPARK+5,C_SPARK+4,C_SPARK+5,0
+            dc.b    0,C_SPARK+4,0,C_SPARK+4,C_SPARK+3,C_SPARK+4,0,C_SPARK+4,0
+            dc.b    0,0,C_SPARK+8,C_SPARK+8,C_SPARK+8,0,0,0,C_SPARK+8,C_SPARK+7,C_SPARK+7,C_SPARK+7,C_SPARK+8,0,C_SPARK+8,C_SPARK+7,C_SPARK+6,C_SPARK+6,C_SPARK+6,C_SPARK+7,C_SPARK+8,C_SPARK+8,C_SPARK+7,C_SPARK+6,C_SPARK+6,C_SPARK+6,C_SPARK+7,C_SPARK+8,C_SPARK+8,C_SPARK+7,C_SPARK+6,C_SPARK+6,C_SPARK+6,C_SPARK+7,C_SPARK+8,0,C_SPARK+8,C_SPARK+7,C_SPARK+7,C_SPARK+7,C_SPARK+8,0,0,0,C_SPARK+8,C_SPARK+8,C_SPARK+8,0,0
+            dc.b    0,C_SPARK+8,C_SPARK+7,C_SPARK+8,0,C_SPARK+8,C_SPARK+7,C_SPARK+6,C_SPARK+7,C_SPARK+8,C_SPARK+7,C_SPARK+6,C_SPARK+6,C_SPARK+6,C_SPARK+7,C_SPARK+8,C_SPARK+7,C_SPARK+6,C_SPARK+7,C_SPARK+8,0,C_SPARK+8,C_SPARK+7,C_SPARK+8,0
+            dc.b    0,C_SPARK+7,0,C_SPARK+7,C_SPARK+6,C_SPARK+7,0,C_SPARK+7,0
+            dc.b    0,0,C_SPARK+11,C_SPARK+11,C_SPARK+11,0,0,0,C_SPARK+11,C_SPARK+10,C_SPARK+10,C_SPARK+10,C_SPARK+11,0,C_SPARK+11,C_SPARK+10,C_SPARK+9,C_SPARK+9,C_SPARK+9,C_SPARK+10,C_SPARK+11,C_SPARK+11,C_SPARK+10,C_SPARK+9,C_SPARK+9,C_SPARK+9,C_SPARK+10,C_SPARK+11,C_SPARK+11,C_SPARK+10,C_SPARK+9,C_SPARK+9,C_SPARK+9,C_SPARK+10,C_SPARK+11,0,C_SPARK+11,C_SPARK+10,C_SPARK+10,C_SPARK+10,C_SPARK+11,0,0,0,C_SPARK+11,C_SPARK+11,C_SPARK+11,0,0
+            dc.b    0,C_SPARK+11,C_SPARK+10,C_SPARK+11,0,C_SPARK+11,C_SPARK+10,C_SPARK+9,C_SPARK+10,C_SPARK+11,C_SPARK+10,C_SPARK+9,C_SPARK+9,C_SPARK+9,C_SPARK+10,C_SPARK+11,C_SPARK+10,C_SPARK+9,C_SPARK+10,C_SPARK+11,0,C_SPARK+11,C_SPARK+10,C_SPARK+11,0
+            dc.b    0,C_SPARK+10,0,C_SPARK+10,C_SPARK+9,C_SPARK+10,0,C_SPARK+10,0
+            dc.b    0,0,C_SPARK+14,C_SPARK+14,C_SPARK+14,0,0,0,C_SPARK+14,C_SPARK+13,C_SPARK+13,C_SPARK+13,C_SPARK+14,0,C_SPARK+14,C_SPARK+13,C_SPARK+12,C_SPARK+12,C_SPARK+12,C_SPARK+13,C_SPARK+14,C_SPARK+14,C_SPARK+13,C_SPARK+12,C_SPARK+12,C_SPARK+12,C_SPARK+13,C_SPARK+14,C_SPARK+14,C_SPARK+13,C_SPARK+12,C_SPARK+12,C_SPARK+12,C_SPARK+13,C_SPARK+14,0,C_SPARK+14,C_SPARK+13,C_SPARK+13,C_SPARK+13,C_SPARK+14,0,0,0,C_SPARK+14,C_SPARK+14,C_SPARK+14,0,0
+            dc.b    0,C_SPARK+14,C_SPARK+13,C_SPARK+14,0,C_SPARK+14,C_SPARK+13,C_SPARK+12,C_SPARK+13,C_SPARK+14,C_SPARK+13,C_SPARK+12,C_SPARK+12,C_SPARK+12,C_SPARK+13,C_SPARK+14,C_SPARK+13,C_SPARK+12,C_SPARK+13,C_SPARK+14,0,C_SPARK+14,C_SPARK+13,C_SPARK+14,0
+            dc.b    0,C_SPARK+13,0,C_SPARK+13,C_SPARK+12,C_SPARK+13,0,C_SPARK+13,0
+            dc.b    0,0,C_SPARK+17,C_SPARK+17,C_SPARK+17,0,0,0,C_SPARK+17,C_SPARK+16,C_SPARK+16,C_SPARK+16,C_SPARK+17,0,C_SPARK+17,C_SPARK+16,C_SPARK+15,C_SPARK+15,C_SPARK+15,C_SPARK+16,C_SPARK+17,C_SPARK+17,C_SPARK+16,C_SPARK+15,C_SPARK+15,C_SPARK+15,C_SPARK+16,C_SPARK+17,C_SPARK+17,C_SPARK+16,C_SPARK+15,C_SPARK+15,C_SPARK+15,C_SPARK+16,C_SPARK+17,0,C_SPARK+17,C_SPARK+16,C_SPARK+16,C_SPARK+16,C_SPARK+17,0,0,0,C_SPARK+17,C_SPARK+17,C_SPARK+17,0,0
+            dc.b    0,C_SPARK+17,C_SPARK+16,C_SPARK+17,0,C_SPARK+17,C_SPARK+16,C_SPARK+15,C_SPARK+16,C_SPARK+17,C_SPARK+16,C_SPARK+15,C_SPARK+15,C_SPARK+15,C_SPARK+16,C_SPARK+17,C_SPARK+16,C_SPARK+15,C_SPARK+16,C_SPARK+17,0,C_SPARK+17,C_SPARK+16,C_SPARK+17,0
+            dc.b    0,C_SPARK+16,0,C_SPARK+16,C_SPARK+15,C_SPARK+16,0,C_SPARK+16,0
+dots_rocket: dc.b   C_SPARK+15,C_SPARK+4,C_SPARK+5
+            even
+; How soon the next rocket: up to which second from twelve, then frames at least and frames more by chance
+fw_paces:   dc.l    -120
+            dc.w    600,900
+            dc.l    0
+            dc.w    150,300
+            dc.l    600
+            dc.w    24,66
+            dc.l    1500
+            dc.w    100,280
+            dc.l    $7FFFFFFF
+            dc.w    500,1300
 bulb_colours: dc.l  $FFFF6050,$FFFFD060,$FF70E880,$FF78B0FF,$FFFF98CC
 rest_colours: dc.l  $E0FFFFFF,$FFFFF4DC,$F0FFF6DC,$38C8D4F0,$D8080A14,$FFF4F0E4,$FFFFD884,$F0FFFFFF
             dc.l    $CC10121E,$F05A4628,$FFA8A498
@@ -5747,6 +6190,11 @@ call_voice: ds.w    1
 strike_in:  ds.w    1
 stars:      ds.w    STARS*2
 flakes:     ds.l    SNOW*2
+sparks:     ds.b    SPARKS*FW_SIZE
+fw_booms:   ds.w    BOOMS*2                     ; frames till it is heard, and from where
+fw_wait:    ds.w    1                           ; frames till the next rocket
+fw_volley:  ds.w    1                           ; (twelve has been greeted)
+fw_voice:   ds.w    1
 moon:       ds.b    13*13+1
 soft16:     ds.b    16*16
 soft64:     ds.b    64*64
