@@ -18,7 +18,7 @@ public static class BasicSyntax
         "STOP", "POKE", "DOKE", "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT", "REM", "YM", "MSGBOX", "FORM", "DIALOG", "REDRAW", "POPUP",
         "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE", "FONT",
         "OFF", "POS", "MOVE", "FRAME", "ZOOM", "ROTATE", "ALPHA", "HANDLE", "PRIORITY", "SCREEN", "DOUBLE", "BUFFER",
-        "WIDTH", "HEIGHT", "TILE", "SCROLL", "MAP", "SET", "DRAW", "OBJECTS", "KEEP", "GROUP", "UNGROUP", "CLEARGROUP", "BOB", "PASTE", "GET", "OPEN", "CLOSE", "APPEND", "OUT", "IN", "NET", "ERROR", "RESUME", "SAM", "SAY", "LASER", "EXPLOSION", "COIN", "BLIP", "HIT", "POWERUP", "JUMP",
+        "WIDTH", "HEIGHT", "TILE", "SCROLL", "MAP", "SET", "DRAW", "OBJECTS", "KEEP", "GROUP", "UNGROUP", "CLEARGROUP", "BOB", "PASTE", "GET", "OPEN", "CLOSE", "APPEND", "OUT", "IN", "NET", "ERROR", "RESUME", "SAM", "SAY", "VOICE", "LASER", "EXPLOSION", "COIN", "BLIP", "HIT", "POWERUP", "JUMP",
     };
 
     private static readonly HashSet<string> Functions = new(StringComparer.OrdinalIgnoreCase)

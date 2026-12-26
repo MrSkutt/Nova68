@@ -1251,6 +1251,33 @@ public sealed class CodeGen
                 Args(c, (BType.Str, "a0"));
                 Emit("        bsr     rt_say");
                 break;
+            case "SAY VOICE":
+            {
+                // pitch (Hz), speed, throat, melody as 16.16 in SAY's speech block; those left out 0, the default
+                if (c.Args.Count > 4) Error(c.Line, "SAY VOICE takes at most four values: pitch, speed, throat, melody");
+                string[] fields = ["SPK_PITCH", "SPK_SPEED", "SPK_THROAT", "SPK_MELODY"];
+                for (var i = 0; i < fields.Length; i++)
+                {
+                    if (i >= c.Args.Count)
+                    {
+                        Emit($"        clr.l   rt_saytalk+{fields[i]}");
+                        continue;
+                    }
+                    EvalAs(c.Args[i], BType.Float);
+                    Emit("        fmul.d  #65536,fp0");
+                    Emit("        fmove.l fp0,d0");
+                    if (fields[i] == "SPK_MELODY")
+                    {
+                        // a melody of 0 (or less) is none, a robot's: −1 in the block, whose 0 is the default
+                        Emit("        tst.l   d0");
+                        Emit("        sle     d1");
+                        Emit("        extb.l  d1");
+                        Emit("        or.l    d1,d0");
+                    }
+                    Emit($"        move.l  d0,rt_saytalk+{fields[i]}");
+                }
+                break;
+            }
             case "SAM STOP":
                 Emit(_soundOf.TryGetValue(c, out var stop) ? $"        lea     nb_sound_{stop},a0" : "        sub.l   a0,a0");
                 Emit("        bsr     rt_sfx_stop");

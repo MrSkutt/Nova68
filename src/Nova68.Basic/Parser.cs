@@ -583,6 +583,12 @@ public sealed class Parser
             }
             case "SAY":
                 _p++;
+                if (Cur.Kind == Tok.Ident && Cur.Is("VOICE"))
+                {
+                    _p++;
+                    list.Add(new CommandStmt(line, "SAY VOICE", AtEnd || At("ELSE") ? [] : Arguments(null)));
+                    break;
+                }
                 list.Add(new CommandStmt(line, "SAY", AtEnd || At("ELSE") ? [] : Arguments(null)));
                 break;
             case "SCROLL":

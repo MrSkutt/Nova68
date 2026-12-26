@@ -418,6 +418,14 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_SFXINST` | `56` | ARG0 = a path (.amosinst), ARG1 = a bank's image, ARG2 = an effect (from |
 | `HOST_ALIGNASM` | `57` | ARG0 = assembler (UTF-8), ARG1 = its length, ARG2 = a buffer, ARG3 = |
 | `HOST_TRACKMAKE` | `58` | ARG0 = an image (TRK_SIZE of room), ARG1 = a 303's line or a drum |
+| `HOST_SAY` | `59` | ARG0 = a speech block (SPK_SIZE), ARG1 = a buffer, ARG2 = its size → |
+| `SPK_TEXT` | `0` | L  the words (UTF-8) |
+| `SPK_LENGTH` | `4` | L  their length in bytes |
+| `SPK_PITCH` | `8` | L  16.16 Hz, 0: 110 |
+| `SPK_SPEED` | `12` | L  16.16, 0: 1 |
+| `SPK_THROAT` | `16` | L  16.16, 0: 1 (above: a smaller throat, a child's or a woman's) |
+| `SPK_MELODY` | `20` | L  16.16, 0: 1, below 0: none (a robot's flat voice) |
+| `SPK_SIZE` | `32` |  |
 | `HOST_APPRELOAD` | `50` | ARG0 = a buffer, ARG1 = its size → 0, or the length of the path |
 | `HOST_BUILDINFO` | `47` | ARG0 = a buffer, ARG1 = its size → the length of what is in it: the |
 | `HOST_NETSIZE` | `46` | ARG0 = a connection's handle, ARG1 = columns, ARG2 = rows → 0: the |

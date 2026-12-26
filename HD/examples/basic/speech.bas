@@ -1,6 +1,7 @@
 ; Speech: SAY speaks English words, with the rules of 1976 that the old speech programs
 ; used; words it reads wrong can be written as phonemes in brackets: SAY "[HH EH L OW]".
-; The words can be any string, made as the program runs. Each SAY plays on one of
+; The words can be any string, made as the program runs. SAY VOICE pitch, speed, throat,
+; melody changes the voice (SAY VOICE alone: the default one). Each SAY plays on one of
 ; voices 24–31.
 
 PROC Menu
@@ -14,6 +15,8 @@ PROC Menu
   PRINT "  5  Count to ten"
   PRINT "  6  In phonemes"
   PRINT "  T  Type something to say"
+  PRINT
+  PRINT "  Voices:  N normal   D deep   C child   R robot   S slow"
 END PROC
 
 INK 15
@@ -33,6 +36,11 @@ DO
     NEXT
   ENDIF
   IF K$ = "6" THEN SAY "[DH IH S _ IH Z _ AX _ R OW B AA T]"
+  IF K$ = "N" THEN SAY VOICE : SAY "This is my own voice."
+  IF K$ = "D" THEN SAY VOICE 70, 0.9, 0.9 : SAY "I am the voice from the cellar."
+  IF K$ = "C" THEN SAY VOICE 260, 1.1, 1.25, 1.4 : SAY "Can we go to the hill?"
+  IF K$ = "R" THEN SAY VOICE 100, 1, 1, 0 : SAY "I am a robot. Take me to your leader."
+  IF K$ = "S" THEN SAY VOICE 110, 0.6 : SAY "Very, slowly, now."
   IF K$ = "T" THEN
     PRINT
     INPUT "Say: ", A$

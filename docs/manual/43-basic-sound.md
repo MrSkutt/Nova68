@@ -14,6 +14,24 @@
 
 The effects, the WAV files and the bank's sounds are made into samples **when the program is compiled**, so the names and notes must be written out. A `TRACK SFX` sound is recorded by playing the note with the ROM's tracker player in a machine of its own, so it sounds exactly as in the tracker; how long it lasts is as in AMOS Like Basic (a sound with sustain 0 until it fades, one with a table until the table ends, otherwise a quarter of a second). A fourth value, the channel, is accepted and not needed. `HD/examples/basic/sounds/sfx.amostrk` is AMOS Like Basic's bank of eleven sounds. WAV files can be 8 or 16 bits, mono or stereo (made mono), at any rate. Up to eight sounds play at once, on the sound chip's voices 24–31; a ninth takes the voice of the oldest. Songs use the voices from 0, so effects play over the music.
 
+## Speech
+
+`SAY` speaks English, as the speech programs of the 1980s did: the words become phonemes by the letter-to-sound rules of the Naval Research Laboratory (1976), and a formant synthesizer speaks them, with a voice that falls at the end of a sentence and rises before a question mark.
+
+```basic
+SAY "Hello. I am Nova sixty eight."
+SAY "Score " + STR$(S)
+SAY VOICE 100, 1, 1, 0 : SAY "I am a robot."
+SAY "[HH EH L OW]"
+```
+
+| Command | Does |
+|---|---|
+| `SAY words$` | Speaks the words: any string, made into speech as the program runs |
+| `SAY VOICE [pitch [, speed [, throat [, melody]]]]` | The voice of the next ones: its pitch in Hz (110), its speed (1; 0.5 half as fast), the size of its throat (1; 1.2 a smaller one, a child's or a woman's), and how much its pitch moves (1; 0 none, a robot's). Those left out are as they were at the start; `SAY VOICE` alone gives the whole default voice back |
+
+Numbers are read as words (`1986` as a year, *nineteen eighty six*), and punctuation makes pauses. A word the rules read wrong can be written as phonemes in brackets, separated by spaces: the vowels `IY IH EH AE AA AO AH UH UW ER AX` and `EY AY OW AW OY`, the consonants `P B T D K G F V TH DH S Z SH ZH HH M N NG L R W WH Y CH JH`, and `_` for the space between words. The speech plays on the voices of the sound effects (24–31) and is made by the host into one of two buffers of 512 KB in the free RAM, taken at the first `SAY`, almost 12 seconds each: a `SAY` stops the one before the one before it. In assembler the same is HOST_SAY ([The system](26-system.md)). `HD/examples/basic/speech.bas` speaks in five voices and says what you type.
+
 ## Music with the synth
 
 Eight channels play melodies written as notes in text, as in AMOS Like Basic. Channel n is the sound chip's voice 15 + n (16–23), beside songs (from voice 0) and sound effects (24–31).

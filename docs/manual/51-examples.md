@@ -78,6 +78,7 @@ In `HD/examples/basic`, with their pictures in `pictures` and sounds in `sounds`
 | [level](../../HD/examples/basic/level.bas) | A level from AMOS Like Basic's map editor with MAP LOAD, and MAP OBJECTS turning marker tiles into stars |
 | [bobs](../../HD/examples/basic/bobs.bas) | 24 bobs moving over a drawn picture, a ball made with GET IMAGE, and PASTE IMAGE stamps |
 | [sounds](../../HD/examples/basic/sounds.bas) | PLAY's sound effects, a drum loop from a WAV file with SAM LOOP, and a tracker sound bank with TRACK SFX |
+| [speech](../../HD/examples/basic/speech.bas) | SAY: English words spoken as by the speech programs of the 1980s, in five voices with SAY VOICE, and what you type |
 | [files](../../HD/examples/basic/files.bas) | A high score list kept in a file, with OPEN, PRINT #, INPUT #, EOF and ON ERROR |
 | [collide](../../HD/examples/basic/collide.bas) | Pixel-exact collisions with a rotating rocket, and sprite groups for planets and stars |
 | [fonts](../../HD/examples/basic/fonts.bas) | Fonts of your own, made with the font editor: a title put in the middle with TEXT WIDTH, a word waving a letter at a time, and PRINT with a bold 8 × 8 font (`fonts/big.n68f`, `fonts/bold8.n68f`) |

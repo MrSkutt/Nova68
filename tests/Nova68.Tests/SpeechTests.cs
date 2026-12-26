@@ -199,4 +199,33 @@ public class SpeechTests
         Call(0, 0, 4);
         Assert.Equal(HostInterface.ErrBadArgument, Result());
     }
+
+    [Fact]
+    public void Say_voice_changes_the_voice_and_with_nothing_gives_the_default_back()
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-say").FullName;
+        try
+        {
+            using var m = Run($"""
+                SAY VOICE 200, 1.5, 1.2, 0
+                SAY "Hello there"
+                SAY VOICE
+                SAY "Hello there"
+                LOKE {Mailbox}, 1
+                DO : WAIT VBL : LOOP
+                """, dir);
+            Assert.Equal(1u, m.Bus.Read32(Mailbox));
+            var lengths = Enumerable.Range(24, 8).Where(v => (Reg(m, v, Audio.VCmd) & 1) == 1)
+                .Select(v => (int)Reg(m, v, Audio.VSampleLength)).Order().ToList();
+            var robot = Speech.Say("Hello there", new Speech.Voice(200, 1.5, 1.2, 0));
+            Assert.Equal([robot.Length, Speech.Say("Hello there").Length], lengths);
+            var voice = Enumerable.Range(24, 8).First(v => Reg(m, v, Audio.VSampleLength) == robot.Length);
+            var addr = Reg(m, voice, Audio.VSampleAddr);
+            Assert.Equal(robot[2000], (short)m.Bus.Read16(addr + 4000));       // the very same voice
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
 }

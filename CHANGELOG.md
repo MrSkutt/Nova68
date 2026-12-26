@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Speech
+
+- `SAY "Hello"` in Basic speaks English, as the speech programs of the 1980s did: the letter-to-sound rules of 1976, a formant synthesizer, numbers and years read as words, phonemes in brackets (`SAY "[HH EH L OW]"`) for the words it reads wrong. Any string, made as the program runs: `SAY "Score " + STR$(S)`.
+- `SAY VOICE pitch, speed, throat, melody`: deep, a child's, slow, or a robot's flat voice.
+- HOST_SAY gives the same to assembler: a speech block in, a sound out, ready for a voice of the sound chip.
+- `HD/examples/basic/speech.bas` speaks in five voices and says what you type.
+
 ## 0.15.0 (preview)
 
 A silver box, and a village. The tracker has a TB-303 and a drum machine: lines that slide and accent, by chance or drawn by hand, and grooves whose volumes and shifts are played with until they are right, all heard with the song before anything is written in it, in the editor's tracker and in NovaOS's own. A song for two of them and two demos to it. Little Hours, a small village that lives by the clock and by the year, in the machine and on a Mac's screen saver and desktop. And a third level in Updraft.
