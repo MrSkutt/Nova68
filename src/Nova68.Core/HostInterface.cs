@@ -78,6 +78,8 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdSfxInst = 56;    // Arg0 = a path (.amosinst), Arg1 = a bank's image, Arg2 = an effect (from 0) → 0: saved as an instrument
     public const uint CmdAlignAsm = 57;   // Arg0 = assembler (UTF-8), Arg1 = its length, Arg2 = a buffer, Arg3 = its room → it in Devpac's columns there (AsmColumns, the editor's Align Columns), its whole length
     public const uint CmdTrackMake = 58;  // Arg0 = an image (room for the largest), Arg1 = a 303 line's or a drum groove's block, Arg2 = what to do (TMK_…), Arg3 = its value → what that gives, or an error
+    public const uint CmdSay = 59;        // Arg0 = a speech block (SpeechBlockSize: text, its length, pitch, speed, throat, melody), Arg1 = a buffer, Arg2 = its size → the speech's frames: [frames.l][rate.l][16-bit samples] there (as many as fit)
+    public const int SpeechBlockSize = 32;
     public const uint CmdSfxMake = 54;    // Arg0 = an effect's block (EFX_SIZE), Arg1 = a kind (0 Coin … 7 Random, 8 its own changed a little), Arg2 = a seed → 0: its new numbers there
     public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
@@ -781,6 +783,36 @@ public sealed class HostInterface : IDevice, IDisposable
 
     // Assembler put in Devpac's columns, as the editor's Align Columns puts it (UTF-8; a text that is not, byte
     // for byte as Latin-1: what is not space stays as it was)
+    /// <summary>
+    /// SAY: the words of a speech block spoken into a buffer, as a sound Basic's SAY plays:
+    /// [frames.l][rate.l][16-bit samples, big endian]. Its pitch (Hz), speed, throat and melody
+    /// are 16.16, 0 for the default voice's (a melody below 0: none, a robot's). → the speech's whole length in frames (as many as fit written).
+    /// </summary>
+    private int Say(uint block, uint buffer, uint size)
+    {
+        if (block > _ram.Length - SpeechBlockSize || buffer > _ram.Length || size > _ram.Length - buffer || size < 8) return ErrBadArgument;
+        uint R32(uint at) => BinaryPrimitives.ReadUInt32BigEndian(_ram.AsSpan((int)at));
+        var text = R32(block);
+        var length = R32(block + 4);
+        if (text > _ram.Length || length > _ram.Length - text || length > 64 * 1024) return ErrBadArgument;
+        double Fixed(uint at, double otherwise) => R32(at) is var v and > 0 ? v / 65536.0 : otherwise;
+        var d = Speech.Voice.Default;
+        var voice = new Speech.Voice(Fixed(block + 8, d.Pitch), Fixed(block + 12, d.Speed), Fixed(block + 16, d.Throat),
+            (int)R32(block + 20) < 0 ? 0 : Fixed(block + 20, d.Melody));
+        var words = System.Text.Encoding.UTF8.GetString(_ram, (int)text, (int)length);
+        var samples = Speech.Say(words, voice);
+        var frames = (int)Math.Min(samples.Length, (size - 8) / 2);
+        BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan((int)buffer), (uint)frames);
+        BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan((int)buffer + 4), Speech.Rate);
+        for (var i = 0; i < frames; i++)
+        {
+            _ram[buffer + 8 + i * 2] = (byte)(samples[i] >> 8);
+            _ram[buffer + 9 + i * 2] = (byte)samples[i];
+        }
+        Wrote(buffer, 8 + frames * 2);
+        return samples.Length;
+    }
+
     private int AlignAsm(uint text, uint length, uint buffer, uint room)
     {
         if (text > _ram.Length || length > _ram.Length - text || buffer > _ram.Length || room > _ram.Length - buffer) return ErrBadArgument;
@@ -1128,6 +1160,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdSfxCurve => SfxCurve(_arg0, _arg1, _arg2, _arg3),
                 CmdSfxInst => SfxInst(_arg0, _arg1, _arg2),
                 CmdAlignAsm => AlignAsm(_arg0, _arg1, _arg2, _arg3),
+                CmdSay => Say(_arg0, _arg1, _arg2),
                 CmdTrackMake => TrackMake(_arg0, _arg1, _arg2, _arg3),
                 CmdDirEntry => DirEntry(_arg0, (int)_arg1, _arg2),
                 CmdSetDir => SetDir(_arg0),

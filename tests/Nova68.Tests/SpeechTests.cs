@@ -72,39 +72,59 @@ public class SpeechTests
         Assert.True(Rms(t, 0.14, 0.16) < Rms(t, 0.02, 0.08) / 5);          // the closure
     }
 
+    private static readonly string Root = FindRoot();
+
+    private static string FindRoot()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "Nova68.slnx"))) dir = Path.GetDirectoryName(dir)!;
+        return dir;
+    }
+
+    private const uint Mailbox = 0x03F0_0000;
+
+    /// <summary>A Basic program run for 20 frames → the machine (its mailbox 1 when it got there).</summary>
+    private static Machine Run(string source, string dir)
+    {
+        File.WriteAllText(Path.Combine(dir, "test.bas"), source);
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root, "sdk"));
+        var r = BasicCompiler.CompileFile(Path.Combine(dir, "test.bas"), options);
+        Assert.True(r.Success, string.Join("\n", r.Errors));
+        File.WriteAllBytes(Path.Combine(dir, "test.n68"), r.Assembly.Output);
+        var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(dir);
+        m.Host.BootPath = "test.n68";
+        m.Reset();
+        for (var i = 0; i < 20; i++) m.RunFrame();
+        return m;
+    }
+
+    private static uint Reg(Machine m, int voice, uint reg) => m.Audio.Read((uint)voice * Audio.VoiceStride + reg, 4);
+
     [Fact]
-    public void Say_in_basic_plays_the_words_on_a_voice()
+    public void Say_in_basic_speaks_a_string_made_as_the_program_runs()
     {
         var dir = Directory.CreateTempSubdirectory("nova68-say").FullName;
         try
         {
-            const uint mailbox = 0x03F0_0000;
-            File.WriteAllText(Path.Combine(dir, "test.bas"), $"""
-                SAY "Hello"
+            using var m = Run($"""
+                S = 68
+                A$ = "Score " + STR$(S)
+                SAY A$
                 WAIT VBL : WAIT VBL
-                LOKE {mailbox}, 1
+                LOKE {Mailbox}, 1
                 DO : WAIT VBL : LOOP
-                """);
-            var options = new AssemblerOptions();
-            var root = AppContext.BaseDirectory;
-            while (!File.Exists(Path.Combine(root, "Nova68.slnx"))) root = Path.GetDirectoryName(root)!;
-            options.IncludePaths.Add(Path.Combine(root, "sdk"));
-            var r = BasicCompiler.CompileFile(Path.Combine(dir, "test.bas"), options);
-            Assert.True(r.Success, string.Join("\n", r.Errors));
-            File.WriteAllBytes(Path.Combine(dir, "test.n68"), r.Assembly.Output);
-            using var m = new Machine();
-            m.LoadRom(SystemRom.Load());
-            m.Host.Mount(dir);
-            m.Host.BootPath = "test.n68";
-            m.Reset();
-            for (var i = 0; i < 20; i++) m.RunFrame();
-            Assert.Equal(1u, m.Bus.Read32(mailbox));
-            uint Reg(int voice, uint reg) => m.Audio.Read((uint)voice * Audio.VoiceStride + reg, 4);
-            var voice = Enumerable.Range(24, 8).First(v => Reg(v, Audio.VSampleLength) > 0);
-            Assert.Equal((uint)Speech.Say("Hello").Length, Reg(voice, Audio.VSampleLength));
-            Assert.Equal((uint)Speech.Rate, Reg(voice, Audio.VSampleRate));
+                """, dir);
+            Assert.Equal(1u, m.Bus.Read32(Mailbox));
+            var voice = Enumerable.Range(24, 8).First(v => Reg(m, v, Audio.VSampleLength) > 0);
+            Assert.Equal((uint)Speech.Say("Score 68").Length, Reg(m, voice, Audio.VSampleLength));
+            Assert.Equal((uint)Speech.Rate, Reg(m, voice, Audio.VSampleRate));
+            Assert.Equal(1u, Reg(m, voice, Audio.VCmd) & 1);
             m.RunFrame();
             Assert.True(m.Audio.FrameSamples.ToArray().Max(Math.Abs) > 0.05f);  // and it is heard
+            Assert.True(new FileInfo(Path.Combine(dir, "test.n68")).Length < 100_000);   // no speech in the program
         }
         finally
         {
@@ -113,10 +133,70 @@ public class SpeechTests
     }
 
     [Fact]
-    public void Say_needs_its_words_in_quotation_marks()
+    public void Say_takes_turns_with_two_buffers_and_says_nothing_for_nothing()
     {
-        var r = BasicCompiler.CompileText("A$ = \"Hi\"\nSAY A$\n", Path.Combine(Path.GetTempPath(), "say.bas"), new AssemblerOptions());
-        Assert.False(r.Success);
-        Assert.Contains(r.Errors, e => e.Line == 2 && e.Message.Contains("SAY"));
+        var dir = Directory.CreateTempSubdirectory("nova68-say").FullName;
+        try
+        {
+            using var m = Run($"""
+                SAY ""
+                SAY "One"
+                SAY "Two"
+                SAY "Three"
+                LOKE {Mailbox}, 1
+                DO : WAIT VBL : LOOP
+                """, dir);
+            Assert.Equal(1u, m.Bus.Read32(Mailbox));
+            var playing = Enumerable.Range(24, 8).Where(v => (Reg(m, v, Audio.VCmd) & 1) == 1).ToList();
+            Assert.Equal(2, playing.Count);                                  // "One" stopped: its buffer said "Three"
+            var addresses = playing.Select(v => Reg(m, v, Audio.VSampleAddr)).ToList();
+            Assert.Equal(512 * 1024, (int)Math.Abs((long)addresses[0] - addresses[1]));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void The_host_speaks_a_block_into_a_buffer()
+    {
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Reset();
+        const uint text = 0x10_0000, block = 0x10_1000, buffer = 0x20_0000;
+        var words = "Hello"u8.ToArray();
+        for (var i = 0; i < words.Length; i++) m.Bus.Write8(text + (uint)i, words[i]);
+        void Call(uint pitch, uint melody, uint size)
+        {
+            m.Bus.Write32(block, text);
+            m.Bus.Write32(block + 4, (uint)words.Length);
+            m.Bus.Write32(block + 8, pitch);
+            m.Bus.Write32(block + 20, melody);
+            m.Bus.Write32(MemoryMap.HostRegs + HostInterface.Arg0, block);
+            m.Bus.Write32(MemoryMap.HostRegs + HostInterface.Arg1, buffer);
+            m.Bus.Write32(MemoryMap.HostRegs + HostInterface.Arg2, size);
+            m.Bus.Write32(MemoryMap.HostRegs + HostInterface.Command, HostInterface.CmdSay);
+        }
+        int Result() => (int)m.Bus.Read32(MemoryMap.HostRegs + HostInterface.Result);
+
+        var hello = Speech.Say("Hello");
+        Call(0, 0, 1024 * 1024);
+        Assert.Equal(hello.Length, Result());
+        Assert.Equal((uint)hello.Length, m.Bus.Read32(buffer));
+        Assert.Equal((uint)Speech.Rate, m.Bus.Read32(buffer + 4));
+        Assert.Equal(hello[1000], (short)m.Bus.Read16(buffer + 8 + 2000));
+
+        Call(0, 0, 8 + 200);                                                 // only 100 frames fit
+        Assert.Equal(hello.Length, Result());
+        Assert.Equal(100u, m.Bus.Read32(buffer));
+
+        Call(200 << 16, 0xFFFF_FFFF, 1024 * 1024);                           // a robot's high voice
+        var robot = Speech.Say("Hello", new Speech.Voice(200, 1, 1, 0));
+        Assert.Equal(robot.Length, Result());
+        Assert.Equal(robot[1000], (short)m.Bus.Read16(buffer + 8 + 2000));
+
+        Call(0, 0, 4);
+        Assert.Equal(HostInterface.ErrBadArgument, Result());
     }
 }

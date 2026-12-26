@@ -531,6 +531,17 @@ HOST_TRACKMAKE  equ     58              ; ARG0 = an image (TRK_SIZE of room), AR
                                         ;   to do with it (TMK_…), ARG3 = its value → what that gives, or an
                                         ;   error: made by chance, a ready-made one taken, put in the image's
                                         ;   pattern, kept on the drive
+HOST_SAY        equ     59              ; ARG0 = a speech block (SPK_SIZE), ARG1 = a buffer, ARG2 = its size →
+                                        ;   the speech's length in frames: the block's English words (phonemes
+                                        ;   in brackets: "[HH EH L OW]") spoken into the buffer as a sound,
+                                        ;   [frames.l][rate.l][16-bit samples], as many frames as fit
+SPK_TEXT        equ     0               ; L  the words (UTF-8)
+SPK_LENGTH      equ     4               ; L  their length in bytes
+SPK_PITCH       equ     8               ; L  16.16 Hz, 0: 110
+SPK_SPEED       equ     12              ; L  16.16, 0: 1
+SPK_THROAT      equ     16              ; L  16.16, 0: 1 (above: a smaller throat, a child's or a woman's)
+SPK_MELODY      equ     20              ; L  16.16, 0: 1, below 0: none (a robot's flat voice)
+SPK_SIZE        equ     32
 HOST_APPRELOAD  equ     50              ; ARG0 = a buffer, ARG1 = its size → 0, or the length of the path
                                         ;   of an app the host asks to be opened again, rebuilt (the
                                         ;   editor's Run), put in the buffer: NovaOS asks each frame

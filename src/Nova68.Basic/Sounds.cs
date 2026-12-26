@@ -89,18 +89,6 @@ public sealed class SoundSet
         return _entries.Count - 1;
     }
 
-    /// <summary>Words as speech (SAY), in the speech synthesizer's default voice.</summary>
-    public int AddSpeech(string text)
-    {
-        var key = "say:" + text;
-        var found = _entries.FindIndex(e => e.Key == key);
-        if (found >= 0) return found;
-        var samples = Nova68.Core.Speech.Say(text);
-        if (samples.Length == 0) samples = new short[1];
-        _entries.Add(new Entry(key, samples, Nova68.Core.Speech.Rate, _entries.Count));
-        return _entries.Count - 1;
-    }
-
     /// <summary>A WAV file (PCM, 8 or 16 bits, mono or stereo), made mono.</summary>
     public int AddWav(string path, int line)
     {

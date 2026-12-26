@@ -1836,6 +1836,49 @@ rt_sfx_stop:
         dbra    d1,.l
         rts
 
+; SAY A0: the words of a string spoken by the host into one of two buffers in the free RAM
+; (taken the first time), and played as a sound; the sound that buffer held is stopped.
+RT_SAY_ROOM     equ     512*1024        ; a buffer: almost 12 s of speech
+
+rt_say: move.l  a0,d0
+        beq     .none                   ; "": nothing
+        tst.l   4(a0)
+        beq     .none
+        move.l  a0,-(sp)
+        tst.l   rt_saybuf
+        bne.s   .have
+        move.l  rt_perm,d0
+        move.l  d0,d1
+        add.l   #2*RT_SAY_ROOM,d1
+        bcs     rt_err_memory
+        cmp.l   rt_heap_base,d1
+        bhi     rt_err_memory
+        move.l  d1,rt_perm
+        move.l  d0,rt_saybuf
+.have:  eor.l   #1,rt_sayturn
+        move.l  rt_saybuf,a0
+        tst.l   rt_sayturn
+        beq.s   .buf
+        add.l   #RT_SAY_ROOM,a0
+.buf:   move.l  a0,-(sp)
+        bsr     rt_sfx_stop             ; what played from it
+        move.l  (sp)+,a1
+        move.l  (sp)+,a0
+        lea     rt_saytalk,a2
+        move.l  4(a0),SPK_LENGTH(a2)
+        addq.l  #8,a0
+        move.l  a0,SPK_TEXT(a2)
+        move.l  a2,HOST+HOST_ARG0
+        move.l  a1,HOST+HOST_ARG1
+        move.l  #RT_SAY_ROOM,HOST+HOST_ARG2
+        move.l  #HOST_SAY,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        ble.s   .none                   ; nothing to say (or an error)
+        move.l  a1,a0
+        moveq   #0,d0
+        bra     rt_sfx_play
+.none:  rts
+
 ; ── Tile layers ───────────────────────────────────────────────────
 ; Basic's layer 1 is the chip's tile layer 1 (behind), layer 2 its layer 0 (in front);
 ; layer 0 is the bitmap. A Basic tile (8–64 pixels) is made of k × k hardware tiles of
@@ -2322,6 +2365,9 @@ rt_stmtsp:      ds.l    1
 rt_stmtpc:      ds.l    1
 rt_stmtnext:    ds.l    1
 rt_sfxsound:    ds.l    8
+rt_saybuf:      ds.l    1               ; SAY's two buffers, 0 until the first SAY
+rt_sayturn:     ds.l    1               ; which of them is used next
+rt_saytalk:     ds.b    SPK_SIZE        ; SAY's speech block (the voice: 0, the default)
 rt_bobs:        ds.b    RT_BOBS*16      ; [x.l][y.l][image.l][picture.w][on.w]
 rt_bobsets:     ds.b    2*RT_BS_SIZE
 rt_ccol:        ds.l    1
