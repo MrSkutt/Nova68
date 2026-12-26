@@ -189,6 +189,17 @@ public sealed class ImageSet
                 pic = new Picture(pw, img.Height, all);
                 if (w <= 0) (w, h, count) = (img.Width, img.Height, img.Frames.Length);
             }
+            else if (Nova68.Core.AsepriteFile.IsAseprite(bytes))
+            {
+                // An Aseprite picture: its frames side by side, and their size unless the program gives one
+                var ase = Nova68.Core.AsepriteFile.Read(bytes);
+                var pw = ase.Width * ase.Frames.Count;
+                var all = new uint[pw * ase.Height];
+                for (var f = 0; f < ase.Frames.Count; f++)
+                    for (var y = 0; y < ase.Height; y++) Array.Copy(ase.Frames[f].Pixels, y * ase.Width, all, y * pw + f * ase.Width, ase.Width);
+                pic = new Picture(pw, ase.Height, all);
+                if (w <= 0) (w, h, count) = (ase.Width, ase.Height, ase.Frames.Count);
+            }
             else pic = Png.Decode(bytes);
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)

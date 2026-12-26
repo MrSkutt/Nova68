@@ -15,6 +15,9 @@
 - `dotnet run tools/pack.cs program.n68` packs a program, as Atomik and Pack-Ice did: a 68k unpacker of some 240 bytes in front of it squeezed, which unpacks it where it was loaded and starts it as the ROM would have. Neon Drive goes from 343 KB to 33 KB, Grand Slide from 4.9 MB to 0.95 MB.
 - In the editor *Build → Pack the Program*; in NovaOS *Pack* in a program's menu at the pointer (HOST_PACK).
 
+### Aseprite pictures
+- `SPRITE LOAD`, `IMAGE LOAD` and `TILE LOAD` read Aseprite pictures (`.aseprite`, `.ase`): RGBA, grayscale and indexed, each frame its visible layers put together (groups, opacity, linked cels). The sprite editor opens them as a new picture, the map editor as a tileset.
+
 ### Export for the Web
 - *File → Export for the Web…* in the editor (and `tools/export_web.cs`) puts a program on a web page of its own, as a zip for itch.io: only the machine, a click starts it, its folder's files as the drive, what it saves kept in the browser (apart from other games on the same site).
 

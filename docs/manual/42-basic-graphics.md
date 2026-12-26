@@ -84,11 +84,11 @@ The chip's tiles are 8 × 8 or 16 × 16 pixels; bigger tiles (32 × 32 is common
 
 ## Sprites
 
-Sprites are Nova 68's hardware sprites, numbered 0–255; a higher number is in front of a lower one. Their pictures are PNG files, read **when the program is compiled**, so the file name must be written in quotation marks. All the pictures (sprites and tiles) share one palette, colours 128–255 (128 colours; more are reduced with median cut), and see-through pixels stay see-through. A sprite picture is at most 64 × 64 pixels; `SPRITE ZOOM` makes it bigger.
+Sprites are Nova 68's hardware sprites, numbered 0–255; a higher number is in front of a lower one. Their pictures are PNG files (or `.n68i`, or Aseprite's `.aseprite` and `.ase`: its frames, each its visible layers put together), read **when the program is compiled**, so the file name must be written in quotation marks. All the pictures (sprites and tiles) share one palette, colours 128–255 (128 colours; more are reduced with median cut), and see-through pixels stay see-through. A sprite picture is at most 64 × 64 pixels; `SPRITE ZOOM` makes it bigger.
 
 | Command | Does |
 |---|---|
-| `SPRITE LOAD no, "file.png" [, width, height, count]` | The picture, or a sheet cut into pictures of width × height; a name like `hero_W32_H48_B8.png` gives the size and count |
+| `SPRITE LOAD no, "file.png" [, width, height, count]` | The picture, or a sheet cut into pictures of width × height; a name like `hero_W32_H48_B8.png` gives the size and count. An Aseprite file gives its frames, in order (its tags are not used yet) |
 | `IMAGE LOAD bank, "file.png" [, …]` | Loads into an image bank that many sprites can share |
 | `SPRITE IMAGE no, bank [, picture]` | Takes a picture from a bank |
 | `SPRITE no, x, y, bank` | The bank's first picture at x, y, and on |

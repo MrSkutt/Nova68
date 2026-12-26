@@ -93,7 +93,7 @@ In the palette formats colour 0 is see-through. A picture of its own palette may
 logo:   incbin  "logo.n68i"
 ```
 
-Basic's `SPRITE LOAD`, `IMAGE LOAD` and `TILE LOAD` read a `.n68i` as well as a PNG, with its frame size.
+Basic's `SPRITE LOAD`, `IMAGE LOAD` and `TILE LOAD` read a `.n68i` as well as a PNG (and an Aseprite picture), with its frame size.
 
 ## The same bytes as rmac
 

@@ -179,7 +179,23 @@ public sealed partial class SpriteSheet
             for (var f = 0; f < img.Frames.Length; f++) n68i.Frames.Add(img.ToArgb(f));
             return n68i;
         }
-        var pic = Nova68.Basic.Png.Decode(bytes);
+        Nova68.Basic.Picture pic;
+        string? source = null;
+        if (Nova68.Core.AsepriteFile.IsAseprite(bytes))
+        {
+            // An Aseprite picture, as a new one (Save keeps it beside it): its frames, or one frame cut as a sheet is
+            var ase = Nova68.Core.AsepriteFile.Read(bytes);
+            var tags = ase.Tags.Count == 0 ? null : $"its tags ({string.Join(", ", ase.Tags.Select(t => t.Name))}) and the frames' times";
+            if (ase.Frames.Count > 1 && w <= 0)
+            {
+                var frames = new SpriteSheet(ase.Width, ase.Height, 0, ase.Frames.Count) { Source = path, Lost = tags };
+                foreach (var f in ase.Frames) frames.Frames.Add((uint[])f.Pixels.Clone());
+                return frames;
+            }
+            pic = new Nova68.Basic.Picture(ase.Width, ase.Height, ase.Frames[0].Pixels);
+            source = path;
+        }
+        else pic = Nova68.Basic.Png.Decode(bytes);
         if (w <= 0 && SizeInName().Match(System.IO.Path.GetFileNameWithoutExtension(path)) is { Success: true } m)
         {
             w = int.Parse(m.Groups[1].Value);
@@ -191,7 +207,7 @@ public sealed partial class SpriteSheet
         var across = Math.Max(1, pic.Width / w);
         var max = across * Math.Max(1, pic.Height / h);
         if (count <= 0 || count > max) count = max;
-        var sheet = new SpriteSheet(w, h, 0, across) { Path = path };
+        var sheet = source is null ? new SpriteSheet(w, h, 0, across) { Path = path } : new SpriteSheet(w, h, 0, across) { Source = source };
         for (var f = 0; f < count; f++)
         {
             int fx = f % across * w, fy = f / across * h;

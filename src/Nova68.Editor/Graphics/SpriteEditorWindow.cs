@@ -403,7 +403,8 @@ public sealed class SpriteEditorWindow : Window
             Title = "Open a Picture",
             FileTypeFilter =
             [
-                new FilePickerFileType("Pictures") { Patterns = ["*.png", "*.n68i", .. OldPatterns] },
+                new FilePickerFileType("Pictures") { Patterns = ["*.png", "*.n68i", "*.aseprite", "*.ase", .. OldPatterns] },
+                new FilePickerFileType("Aseprite") { Patterns = ["*.aseprite", "*.ase"] },
                 new FilePickerFileType("Atari ST and Amiga pictures (DEGAS, NEOchrome, Spectrum 512, IFF)") { Patterns = OldPatterns },
             ],
         });
@@ -416,7 +417,7 @@ public sealed class SpriteEditorWindow : Window
 
     private static string? DroppedPicture(DragEventArgs e) =>
         e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>()
-            .FirstOrDefault(p => System.IO.Path.GetExtension(p).ToLowerInvariant() is ".png" or ".n68i" || Nova68.Core.OldPictures.Known(p));
+            .FirstOrDefault(p => System.IO.Path.GetExtension(p).ToLowerInvariant() is ".png" or ".n68i" or ".aseprite" or ".ase" || Nova68.Core.OldPictures.Known(p));
 
     // The old computers' pictures the sprite editor opens, as NovaOS's Paint does (Nova68.Core.OldPictures)
     private static readonly string[] OldPatterns = ["*.pi1", "*.pi2", "*.pi3", "*.pc1", "*.pc2", "*.pc3", "*.neo", "*.spu", "*.spc", "*.iff", "*.ilbm", "*.lbm"];
