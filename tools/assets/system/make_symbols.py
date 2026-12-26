@@ -469,6 +469,141 @@ def speaker():
 def headphones():
     return [(BLACK, S(band(50, 56, 42, 34, 180, 360), rrect(6, 52, 20, 36, 8), rrect(74, 52, 20, 36, 8)))]
 
+# ── Transport ──
+
+def wheels(*cs, r=10, hub=4):
+    return [(BLACK, S(*[circle(x, y, r) for x, y in cs])), (0, S(*[circle(x, y, hub) for x, y in cs]))]
+
+def car():
+    body = rrect(8, 44, 84, 26, 8)
+    cabin = poly([(24, 46), (34, 26), (66, 26), (80, 46)])
+    return [(BLACK, S(body, cabin) + H(poly([(31, 42), (38, 30), (48, 30), (48, 42)]), poly([(52, 42), (52, 30), (63, 30), (72, 42)])))] + \
+        wheels((28, 72), (72, 72))
+
+def bus():
+    windows = [rect(x, 30, 15, 16) for x in (14, 33, 52, 71)]
+    return [(BLACK, S(rrect(8, 20, 84, 54, 8)) + H(*windows) + H(rect(14, 54, 72, 3)))] + wheels((26, 76), (74, 76), r=9)
+
+def bicycle():
+    rings = S(circle(24, 64, 18), circle(76, 64, 18)) + H(circle(24, 64, 14), circle(76, 64, 14))
+    frame = stroke([(24, 64), (48, 64), (68, 38)], 4) + stroke([(24, 64), (40, 38), (48, 64)], 4) + \
+        stroke([(40, 38), (68, 38)], 4) + stroke([(68, 38), (76, 64)], 4) + stroke([(34, 32), (46, 32)], 5) + stroke([(64, 28), (68, 38)], 4) + \
+        stroke([(60, 28), (72, 28)], 4)
+    return [(BLACK, rings), (BLACK, frame)]
+
+def train():
+    body = S(rrect(8, 38, 56, 28, 6), rect(58, 20, 30, 46), rect(54, 14, 38, 7), rect(16, 22, 11, 18), rect(4, 60, 90, 8))
+    return [(BLACK, body + H(rect(64, 27, 18, 13)))] + wheels((22, 76), (44, 76), r=9) + wheels((74, 74), r=12, hub=5)
+
+def airplane():
+    body = S(rrect(44, 4, 12, 90, 6), poly([(50, 34), (94, 58), (94, 66), (50, 56), (6, 66), (6, 58)]),
+             poly([(50, 78), (70, 90), (70, 96), (50, 90), (30, 96), (30, 90)]))
+    return [(BLACK, [turn(c, 45) for c in body])]
+
+def ship():
+    hull = poly([(4, 58), (96, 58), (82, 84), (18, 84)])
+    return [(BLACK, S(hull, rect(28, 42, 40, 18), rect(50, 22, 11, 22), rect(70, 46, 4, 12)) +
+             H(*[circle(x, 70, 3.5) for x in (30, 44, 58, 72)]))]
+
+def rocket():
+    body = [('M', (50, 4)), ('C', (66, 18), (68, 44), (64, 74)), ('L', (36, 74)), ('C', (32, 44), (34, 18), (50, 4))]
+    fins = S(poly([(37, 50), (20, 78), (22, 86), (38, 72)]), mirror(poly([(37, 50), (20, 78), (22, 86), (38, 72)])))
+    return [(50, S(poly([(40, 74), (50, 97), (60, 74)]))), (BLACK, S(body) + fins + H(circle(50, 36, 7)))]
+
+# ── Home ──
+
+def house():
+    walls = poly([(6, 50), (50, 12), (94, 50), (84, 50), (84, 90), (16, 90), (16, 50)])
+    return [(BLACK, S(walls, rect(66, 16, 10, 22)) + H(rect(43, 62, 15, 27), rect(23, 58, 13, 12), rect(65, 58, 13, 12)))]
+
+def key():
+    return [(BLACK, S(circle(26, 50, 20), rect(42, 45, 52, 10), rect(76, 54, 6, 14), rect(86, 54, 7, 18)) + H(circle(26, 50, 9)))]
+
+def lamp():
+    return [(BLACK, S(poly([(32, 12), (68, 12), (84, 50), (16, 50)]), rect(47, 49, 6, 32), rrect(26, 80, 48, 10, 4)))]
+
+def cup():
+    body = poly([(18, 32), (74, 32), (68, 80), (24, 80)])
+    steam = stroke([(36, 24), (32, 18), (36, 12), (32, 6)], 3) + stroke([(54, 24), (50, 18), (54, 12), (50, 6)], 3)
+    return [(60, steam), (BLACK, S(body, band(72, 50, 16, 9, -80, 80), rrect(8, 82, 84, 8, 4)))]
+
+def telephone():
+    return [(BLACK, S(rrect(16, 46, 68, 42, 10), band(50, 58, 40, 30, 200, 340), rrect(6, 36, 24, 14, 6), rrect(70, 36, 24, 14, 6)) +
+             H(circle(50, 67, 13)) + S(circle(50, 67, 6)))]
+
+# ── Food ──
+
+def apple():
+    leaf = turn(ellipse(66, 20, 13, 6), -30, 66, 20)
+    return [(BLACK, S(circle(37, 60, 27), circle(63, 60, 27), bar((50, 36), (53, 14), 5), leaf))]
+
+def pear():
+    return [(BLACK, S(circle(50, 68, 25), circle(50, 40, 15), poly([(36, 46), (64, 46), (74, 66), (26, 66)]), bar((50, 26), (54, 8), 5),
+                     turn(ellipse(64, 16, 10, 5), -25, 64, 16)))]
+
+def cherries():
+    return [(BLACK, S(circle(30, 72, 15), circle(70, 74, 15)) + stroke([(30, 58), (40, 34), (54, 16)], 3) +
+             stroke([(70, 60), (62, 34), (54, 16)], 3) + S(turn(ellipse(68, 18, 13, 6), 20, 68, 18)))]
+
+def carrot():
+    root = [('M', (24, 32)), ('L', (44, 24)), ('C', (60, 50), (76, 74), (86, 92)), ('C', (64, 82), (40, 62), (24, 32))]
+    tops = stroke([(32, 26), (22, 8)], 5) + stroke([(34, 26), (36, 6)], 5) + stroke([(30, 28), (10, 16)], 5)
+    return [(60, tops), (BLACK, S(root) + H(bar((40, 42), (50, 38), 2.5), bar((52, 60), (60, 56), 2.5)))]
+
+def cutlery():
+    fork = S(rect(17, 8, 4, 26), rect(24, 8, 4, 26), rect(31, 8, 4, 26), rrect(17, 28, 18, 14, 5), rrect(23, 38, 6, 54, 3))
+    knife = S(poly([(64, 56), (64, 8), (72, 8), (80, 22), (80, 56)]), rrect(65, 54, 14, 38, 5))
+    return [(BLACK, fork + knife)]
+
+def ice_cream():
+    return [(55, S(poly([(32, 46), (68, 46), (50, 96)]))), (BLACK, S(circle(50, 32, 20), circle(36, 42, 10), circle(64, 42, 10)))]
+
+# ── People ──
+
+def person_parts():
+    return [circle(50, 16, 11), rrect(32, 31, 36, 36, 9), rrect(18, 33, 11, 32, 5.5), rrect(71, 33, 11, 32, 5.5),
+            rrect(34, 62, 13, 34, 6), rrect(53, 62, 13, 34, 6)]
+
+def person():
+    return [(BLACK, S(*person_parts()))]
+
+def woman():
+    return [(BLACK, S(circle(50, 16, 11), poly([(39, 31), (61, 31), (76, 72), (24, 72)]), rrect(19, 32, 10, 30, 5),
+                     rrect(71, 32, 10, 30, 5), rrect(38, 68, 9, 28, 4), rrect(53, 68, 9, 28, 4)))]
+
+def people():
+    left = [move(scale(c, 0.78, 50, 96), -18, 0) for c in person_parts()]
+    right = [move(scale(c, 0.78, 50, 96), 18, 0) for c in person_parts()]
+    return [(55, S(*left)), (BLACK, S(*right))]
+
+def smiley():
+    return [(BLACK, S(circle(50, 50, 45)) + H(circle(35, 38, 6), circle(65, 38, 6), band(50, 52, 28, 20, 20, 160)))]
+
+# ── Sport ──
+
+def ball():
+    patches = [regular(50, 50, 13, 5)] + [regular(*at(50, 50, 36, -90 + 36 + 72 * i), 9, 5, turn=-90 + 36 + 72 * i + 180) for i in range(5)]
+    seams = []
+    for i in range(5):
+        seams += stroke([at(50, 50, 13, -90 + 72 * i), at(50, 50, 27, -90 + 72 * i)], 2.5)
+    return [(BLACK, S(circle(50, 50, 45))), (0, S(circle(50, 50, 41))), (BLACK, S(*patches) + seams)]
+
+def trophy():
+    cupc = S(rect(28, 10, 44, 22), ellipse(50, 30, 22, 26), band(28, 30, 15, 8, 90, 270), band(72, 30, 15, 8, -90, 90),
+             rect(46, 52, 8, 18), rrect(32, 68, 36, 8, 3), rrect(26, 76, 48, 12, 3))
+    return [(BLACK, cupc)]
+
+def medal():
+    straps = S(poly([(26, 4), (42, 4), (58, 44), (44, 46)]), mirror(poly([(26, 4), (42, 4), (58, 44), (44, 46)])))
+    return [(60, straps), (BLACK, S(circle(50, 66, 26)) + H(star(50, 67, 15, 6.5, 5)))]
+
+def flag():
+    squares = [rect(24 + i * 7.25, 14 + j * 9, 7.25, 9) for i in range(8) for j in range(4) if (i + j) % 2 == 0]
+    return [(BLACK, S(rect(14, 6, 7, 88), rect(21, 11, 64, 42))), (0, S(rect(24, 14, 58, 36))), (BLACK, S(*squares))]
+
+def dumbbell():
+    return [(BLACK, S(rect(20, 45, 60, 10), rrect(8, 28, 10, 44, 3), rrect(19, 34, 8, 32, 3), rrect(82, 28, 10, 44, 3), rrect(73, 34, 8, 32, 3)))]
+
 CATEGORIES = [
     ("Arrows", [("right", arrow_right), ("left", turned(arrow_right, 180)), ("up", turned(arrow_right, -90)),
                 ("down", turned(arrow_right, 90)), ("both ways", arrow_both), ("round", arrow_round),
@@ -486,6 +621,13 @@ CATEGORIES = [
     ("Festive", [("christmas tree", xmas_tree), ("gift", gift), ("candle", candle), ("bell", bell), ("snowman", snowman),
                  ("bauble", bauble), ("balloon", balloon), ("cake", cake), ("sparkle", sparkle)]),
     ("Music", [("note", note), ("notes", notes), ("speaker", speaker), ("headphones", headphones)]),
+    ("Transport", [("car", car), ("bus", bus), ("bicycle", bicycle), ("train", train), ("airplane", airplane),
+                   ("ship", ship), ("rocket", rocket)]),
+    ("Home", [("house", house), ("key", key), ("lamp", lamp), ("cup", cup), ("telephone", telephone)]),
+    ("Food", [("apple", apple), ("pear", pear), ("cherries", cherries), ("carrot", carrot), ("knife and fork", cutlery),
+              ("ice cream", ice_cream)]),
+    ("People", [("person", person), ("woman", woman), ("people", people), ("smiley", smiley)]),
+    ("Sport", [("ball", ball), ("trophy", trophy), ("medal", medal), ("finish flag", flag), ("dumbbell", dumbbell)]),
 ]
 
 # ── Writing them ──
