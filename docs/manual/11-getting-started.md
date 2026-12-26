@@ -283,6 +283,8 @@ The app is made for the computer the editor runs on. Exported from a downloaded 
 | F5 | Saves the machine's state |
 | F9 | Goes back to the saved state |
 | F8 (held) | Rewinds: the machine goes back in time while it is held, up to a minute |
+| Shift+F5 | Starts an input recording, and stops it |
+| Shift+F9 | Plays the input recording again, and stops it |
 | Cmd+Q / Ctrl+Q | Quit |
 
 Everything else, Esc included, goes to the program. The program's folder is the machine's drive: a program reads and writes files next to itself.
@@ -332,6 +334,20 @@ On the web page **Save state** and **Load state** do the same (F5 reloads a web 
 Hold F8 (on the web page also the **⏪ Rewind** button) and the machine goes back in time, twice as fast as it went, the picture with it; let go and it carries on from there, exactly as it would have: the jump that went wrong tried again, the moment before a crash looked at once more. It goes back up to a minute (less for a program that changes much of its memory every frame: what it keeps is at most 192 MB, 96 MB on the web page).
 
 The machine keeps a point every four frames. To keep it cheap, the CPU core marks the pages of memory it writes (4 KB each), as do the blitter and the host's calls, and a point holds only the pages that changed since the one before, with the chips' state: a few tenths of a millisecond a frame on a computer. What a program did outside the machine is not undone: a file it wrote stays written, a connection over the net is closed, and a sound the host decodes itself (an MP3 in the player) plays on from where it was.
+
+### Input recordings
+
+Shift+F5 starts recording what you give the machine: the keys, the text typed, the mouse and the controllers, each with the frame it came before, and the machine's state as it began. Shift+F5 again ends it. Shift+F9 puts the machine back as it was when the recording began and gives it all again at the same frames, so it does exactly what it did, picture for picture and sound for sound: a bug shown again as often as it takes, a level played by itself, a demo of a game. While it plays, your own keys and mouse are not given to the machine; Shift+F9 again stops it there, and the machine is yours from that point, as it is when the recording is over.
+
+What a program reads from outside the machine (the clock, the date) is recorded too and read again the same. A file the program wrote after the recording began stays written, as with a saved state, so a game that saves as it goes may go another way when played again; F12, F9, F8 and a program dropped on the window end a recording there (it is kept) or stop one playing.
+
+The recording is kept in a file for the program, beside its saved state (in `States`, as *program*`.n68tape`), so Shift+F9 plays it after the machine has been closed and started again; one is kept for each program. `tools/record.cs` makes a film of it, without a window:
+
+```text
+dotnet run tools/record.cs HD/examples/asm/wick/wick.n68 0 "Wick.mp4" --tape "wick.n68tape"
+```
+
+Seconds 0 there makes the film as long as the recording.
 
 ### The clipboard
 

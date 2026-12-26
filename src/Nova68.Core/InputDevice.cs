@@ -75,6 +75,9 @@ public sealed class InputDevice : IDevice
 
     public enum InputKind { Key, Text, Mouse, Button, Wheel, Pad, State }
 
+    /// <summary>An input recording that is being made (<see cref="InputTape"/>): what the host gives is written on it too.</summary>
+    internal InputTape? Taping { get; set; }
+
     public struct Pad
     {
         public bool Connected;
@@ -102,6 +105,7 @@ public sealed class InputDevice : IDevice
     {
         if (code is <= 0 or >= 256) return;
         Given?.Invoke(InputKind.Key, i => i.Key(code, down));
+        Taping?.Key(code, down);
         var bit = (byte)(1 << (code & 7));
         var wasDown = (_held[code >> 3] & bit) != 0;
         if (down) _held[code >> 3] |= bit;
@@ -114,6 +118,7 @@ public sealed class InputDevice : IDevice
     public void Text(string text)
     {
         Given?.Invoke(InputKind.Text, i => i.Text(text));
+        Taping?.Text(text);
         for (var i = 0; i < text.Length; i++)
         {
             var cp = char.ConvertToUtf32(text, i);
@@ -126,12 +131,14 @@ public sealed class InputDevice : IDevice
     public void Char(int codePoint)
     {
         Given?.Invoke(InputKind.Text, i => i.Char(codePoint));
+        Taping?.Char(codePoint);
         Push(_chars, (uint)codePoint);
     }
 
     public void MouseMove(int x, int y)
     {
         Given?.Invoke(InputKind.Mouse, i => i.MouseMove(x, y));
+        Taping?.Mouse(x, y);
         _mouseX = (short)Math.Clamp(x, short.MinValue, short.MaxValue);
         _mouseY = (short)Math.Clamp(y, short.MinValue, short.MaxValue);
     }
@@ -140,6 +147,7 @@ public sealed class InputDevice : IDevice
     {
         if (button is < 0 or > 2) return;
         Given?.Invoke(InputKind.Button, i => i.MouseButton(button, down));
+        Taping?.Button(button, down);
         if (down) _buttons |= (ushort)(1 << button);
         else _buttons &= (ushort)~(1 << button);
     }
@@ -147,6 +155,7 @@ public sealed class InputDevice : IDevice
     public void Wheel(int steps)
     {
         Given?.Invoke(InputKind.Wheel, i => i.Wheel(steps));
+        Taping?.Wheel(steps);
         _wheel = (short)Math.Clamp(_wheel + steps, short.MinValue, short.MaxValue);
     }
 
@@ -155,6 +164,7 @@ public sealed class InputDevice : IDevice
     {
         if (index is < 0 or >= Pads) return;
         Given?.Invoke(InputKind.Pad, i => i.SetPad(index, connected, buttons, leftX, leftY, rightX, rightY, leftTrigger, rightTrigger));
+        Taping?.Pad(index, connected, buttons, leftX, leftY, rightX, rightY, leftTrigger, rightTrigger);
         _pads[index] = new Pad
         {
             Connected = connected, Buttons = buttons, LeftX = leftX, LeftY = leftY,

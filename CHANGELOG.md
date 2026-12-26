@@ -15,6 +15,9 @@
 - `dotnet run tools/pack.cs program.n68` packs a program, as Atomik and Pack-Ice did: a 68k unpacker of some 240 bytes in front of it squeezed, which unpacks it where it was loaded and starts it as the ROM would have. Neon Drive goes from 343 KB to 33 KB, Grand Slide from 4.9 MB to 0.95 MB.
 - In the editor *Build → Pack the Program*; in NovaOS *Pack* in a program's menu at the pointer (HOST_PACK).
 
+### Input recordings
+- Shift+F5 in the machine's window records the input (keys, text, the mouse, the controllers) from the machine's state then; Shift+F9 plays it again exactly as it went, picture for picture. Kept as *program*`.n68tape` beside the saved state; `tools/record.cs --tape` makes a film of it.
+
 ### Wick
 
 - A frozen fourth floor, before the tower, in a cold light of its own: four rooms (the Frozen Hall, the Ice Cellar, the Frost Gallery and the Crypt) and nine braziers. On the ice Wick slides, and stops but slowly; only what stands on it gives him a hold. A crate pushed on the ice goes on by itself till something stops it, and a gust from a window drives him before it, unless he holds against it or stands in the lee of something.

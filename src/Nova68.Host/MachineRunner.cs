@@ -15,7 +15,8 @@ public static class MachineRunner
     /// A source file (.s or .bas) is assembled or compiled first, to a .n68 next to it.
     /// Without --rom the built-in system ROM is used. F12 resets; Cmd+S (Ctrl+S) saves a screenshot and Cmd+R (Ctrl+R)
     /// starts and stops a recording, Cmd+G (Ctrl+G) a GIF, in the pictures' and the films' folders;
-    /// F5 saves the machine's state and F9 goes back to it (kept in a file for the program too); Cmd+Q (Ctrl+Q) or closing the window quits.
+    /// F5 saves the machine's state and F9 goes back to it (kept in a file for the program too); Shift+F5 starts and stops an
+    /// input recording and Shift+F9 plays it again, exactly as it went (kept in a file too); Cmd+Q (Ctrl+Q) or closing the window quits.
     /// With --debug the machine connects to the editor's debugger and starts paused.
     public static int Run(string[] args)
     {
@@ -94,6 +95,8 @@ public static class MachineRunner
         var saving = new List<Task>();
         byte[]? state = null;                                   // the state F5 kept, for F9
         var rewind = new Rewind(machine);                       // a point every few frames, for F8
+        InputTape? tape = null;                                 // Shift+F5's input recording, being made or played
+        var aside = new InputDevice();                          // where the hands' input goes while it plays
         var rewound = false;                                    // F8 was held: on from where it went back to
         long rewindTick = 0;
         long shown = -1;                                        // the picture in the window (Machine.Pictures) …
@@ -110,6 +113,7 @@ public static class MachineRunner
         // F9: back to it, the picture and the clock with it
         void LoadNow()
         {
+            EndTape();
             state ??= ReadState(name);
             if (state is null)
             {
@@ -139,10 +143,68 @@ public static class MachineRunner
             debugger.LoadStateRequested += LoadNow;
         }
 
-        while (window.PollEvents(machine.Input) is var action && action != WindowAction.Quit)
+        // The machine changed from outside (reset, gone back, another program): a recording ends there (kept), a playing stops
+        void EndTape()
+        {
+            if (tape is { Recording: true }) TapeNow();
+            else tape?.Stop();
+        }
+
+        // Shift+F5: an input recording begun here, or ended and kept
+        void TapeNow()
+        {
+            if (tape is { Recording: true })
+            {
+                tape.Stop();
+                saving.Add(KeepTape(window, tape, name));
+                return;
+            }
+            tape?.Stop();
+            tape = InputTape.Record(machine);
+            window.ShowNotice("recording the input: Shift+F5 ends it", 3);
+        }
+
+        // Shift+F9: the recording played from its start (the hands' input aside meanwhile), or, playing, stopped there
+        void PlayNow()
+        {
+            if (tape is { Playing: true })
+            {
+                tape.Stop();
+                window.ShowNotice("yours from here", 3);
+                return;
+            }
+            if (tape is { Recording: true }) TapeNow();
+            try
+            {
+                tape ??= ReadTape(name);
+                if (tape is null)
+                {
+                    window.ShowNotice("no input recorded yet: Shift+F5 records it", 4);
+                    return;
+                }
+                tape.Play(machine);
+            }
+            catch (InvalidDataException e)
+            {
+                window.ShowNotice(e.Message, 8);
+                tape = null;
+                return;
+            }
+            rewind.Take();
+            window.ShowNotice($"playing the recording ({tape.Frames / (double)Timing.FrameRate:0.0} s): Shift+F9 stops it", 3);
+            window.Present(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight);
+            audio.Clear();
+            clock.Restart();
+            framesRun = 0;
+            debugger?.StateLoaded();
+        }
+
+        while (window.PollEvents(tape is { Playing: true } ? aside : machine.Input) is var action && action != WindowAction.Quit)
         {
             if (action == WindowAction.SaveState) SaveNow();
             if (action == WindowAction.LoadState) LoadNow();
+            if (action == WindowAction.TapeInput) TapeNow();
+            if (action == WindowAction.PlayTape) PlayNow();
             if (action == WindowAction.Screenshot)
                 saving.Add(SaveScreenshot(window, machine, name));
             if (action is WindowAction.Record or WindowAction.RecordGif)
@@ -167,6 +229,8 @@ public static class MachineRunner
                 // A program dropped on the window: its folder becomes the drive, and it starts
                 if (Prepare(dropped) is { } full)
                 {
+                    EndTape();
+                    tape = null;
                     machine.Host.Mount(Path.GetDirectoryName(full));
                     machine.Host.BootPath = Path.GetFileName(full);
                     UseNovaOS(machine, full);
@@ -180,6 +244,7 @@ public static class MachineRunner
             }
             if (action is WindowAction.Reset or WindowAction.HardReset)
             {
+                EndTape();
                 if (action == WindowAction.HardReset) machine.HardReset();
                 else machine.Reset(soft: true);
                 rewind.Take();                                  // (from outside: run again from before, it would not be)
@@ -224,6 +289,7 @@ public static class MachineRunner
                 var tick = (long)(clock.ElapsedTicks / frameTicks);
                 if (!rewound)
                 {
+                    EndTape();
                     rewound = true;
                     rewindTick = tick;
                     audio.Clear();
@@ -272,8 +338,11 @@ public static class MachineRunner
             var ran = false;
             for (; framesRun < due; framesRun++)
             {
+                if (tape is { Playing: true } && !tape.BeginFrame())
+                    window.ShowNotice("the recording is over: yours from here", 3);
                 if (debugger is null) machine.RunFrame();
                 else if (!debugger.RunFrame()) break; // stopped at a breakpoint
+                tape?.EndFrame();
                 rewind.Frame();
                 audio.Push(machine.Audio.FrameSamples);
                 recorder?.Add(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight,
@@ -409,6 +478,29 @@ public static class MachineRunner
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         });
+    }
+
+    private static string TapeFile(string name) => Path.ChangeExtension(StateFile(name), InputTape.Extension);
+
+    private static Task KeepTape(MachineWindow window, InputTape tape, string name)
+    {
+        window.ShowNotice($"input recorded ({tape.Frames / (double)Timing.FrameRate:0.0} s): Shift+F9 plays it", 4);
+        return Task.Run(() =>
+        {
+            try
+            {
+                var file = TapeFile(name);
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                SafeFile.WriteAllBytes(file, tape.Save());
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        });
+    }
+
+    private static InputTape? ReadTape(string name)
+    {
+        try { return File.Exists(TapeFile(name)) ? InputTape.Load(File.ReadAllBytes(TapeFile(name))) : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     private static byte[]? ReadState(string name)

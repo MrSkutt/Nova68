@@ -18,6 +18,8 @@ public enum WindowAction
     RecordGif,  // Cmd/Ctrl+G: a GIF starts or stops
     SaveState,  // F5: the machine's state kept
     LoadState,  // F9: and taken back
+    TapeInput,  // Shift+F5: an input recording starts or stops
+    PlayTape,   // Shift+F9: the input recording played again (or stopped)
 }
 
 /// <summary>
@@ -158,10 +160,14 @@ public sealed unsafe class MachineWindow : IDisposable
                         if (!e.key.repeat) result = WindowAction.RecordGif;
                         break;
                     }
-                    // The machine's state: F5 keeps it, F9 goes back to it
+                    // The machine's state: F5 keeps it, F9 goes back to it; with Shift an input recording, made and played
                     if (e.key.key is SDL_Keycode.SDLK_F5 or SDL_Keycode.SDLK_F9)
                     {
-                        if (!e.key.repeat) result = e.key.key == SDL_Keycode.SDLK_F5 ? WindowAction.SaveState : WindowAction.LoadState;
+                        var shifted = (e.key.mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0;
+                        if (!e.key.repeat)
+                            result = e.key.key == SDL_Keycode.SDLK_F5
+                                ? shifted ? WindowAction.TapeInput : WindowAction.SaveState
+                                : shifted ? WindowAction.PlayTape : WindowAction.LoadState;
                         break;
                     }
                     // Rewinding: while F8 is held

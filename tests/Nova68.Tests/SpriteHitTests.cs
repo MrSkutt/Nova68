@@ -2,6 +2,7 @@ using Nova68.Core;
 
 namespace Nova68.Tests;
 
+[Collection(nameof(CpuCollection))]
 public class SpriteHitTests
 {
     private static void Sprite(Machine m, int n, uint image, int w, int h, int x, int y, int angle = 0)
