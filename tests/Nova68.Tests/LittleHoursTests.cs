@@ -71,6 +71,30 @@ public class LittleHoursTests
     }
 
     [Fact]
+    public void Days_of_their_own_midsummer_lucia_and_a_wedding_come_on_their_days_only()
+    {
+        using var v = new Village();
+        v.Set(new DateTime(2027, 6, 24, 15, 30, 0)); v.Frames(200);        // the day before: an ordinary day
+        Assert.DoesNotContain("Alma, the baker", v.WhoIsAt("tree"));
+        v.Set(new DateTime(2027, 6, 25, 15, 30, 0)); v.Frames(200);        // Midsummer Eve: round the maypole
+        var round = v.WhoIsAt("tree");
+        foreach (var who in new[] { "Alma, the baker", "Otto, the clockmaker", "Ellen, the teacher", "Tilda, who is seven", "Gustav, from the farm", "the vicar" })
+            Assert.Contains(who, round);
+        Assert.Equal(1, v.Word("has_days"));
+        v.Set(new DateTime(2026, 6, 25, 15, 30, 0)); v.Frames(200);        // the 25th, but a Thursday: not then
+        Assert.DoesNotContain("Alma, the baker", v.WhoIsAt("tree"));
+        v.Set(new DateTime(2027, 7, 10, 14, 30, 0)); v.Frames(200);        // the wedding, in the church
+        Assert.Contains("Otto, the clockmaker", v.WhoIsAt("church"));
+        Assert.Contains("Ellen, the teacher", v.WhoIsAt("church"));
+        v.Set(new DateTime(2028, 7, 10, 14, 30, 0)); v.Frames(200);        // only in 2027
+        Assert.DoesNotContain("Otto, the clockmaker", v.WhoIsAt("church"));
+        v.Set(new DateTime(2027, 12, 13, 6, 40, 0)); v.Frames(200);        // Lucia: singing at the clockmaker's
+        Assert.Contains("Tilda, who is seven", v.WhoIsAt("clock"));
+        v.Set(new DateTime(2027, 12, 14, 6, 40, 0)); v.Frames(200);
+        Assert.DoesNotContain("Tilda, who is seven", v.WhoIsAt("clock"));
+    }
+
+    [Fact]
     public void The_code_opens_the_clockmakers_drawer_where_the_day_the_pace_and_the_weather_are_set()
     {
         using var v = new Village();

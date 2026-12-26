@@ -38,7 +38,7 @@ final class World {
     static private(set) var here: World?; private static var waiting: [(World?) -> Void] = [], reading = false, showing = 0
     private init(_ folder: URL, _ now: Almanac) throws {
         guard let d = MTLCreateSystemDefaultDevice() else { throw CocoaError(.featureUnsupported) }; device = d; shaders = try String(contentsOf: folder.appendingPathComponent("shaders.metal"), encoding: .utf8)
-        scenes = try Scenes(d, folder, now); life = Life(scenes, texts: folder); life.turn(now.season)
+        scenes = try Scenes(d, folder, now); life = Life(scenes, texts: folder); life.turn(now.season, now)
     }
     static func ask(_ folder: URL, _ now: Almanac, _ then: @escaping (World?) -> Void) {
         if let here { then(here); return }; waiting.append(then); if reading { return }; reading = true

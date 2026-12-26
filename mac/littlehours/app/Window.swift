@@ -6,7 +6,7 @@ import MetalKit
 final class Playing {
     let device: MTLDevice, scenes: Scenes, life: Life, renderer: Renderer, director: Director
     init(_ begins: Almanac, _ folder: URL, scenes other: URL? = nil) throws {
-        guard let d = MTLCreateSystemDefaultDevice() else { throw CocoaError(.featureUnsupported) }; device = d; scenes = try Scenes(d, other ?? folder, begins); life = Life(scenes, texts: folder); life.turn(begins.season)
+        guard let d = MTLCreateSystemDefaultDevice() else { throw CocoaError(.featureUnsupported) }; device = d; scenes = try Scenes(d, other ?? folder, begins); life = Life(scenes, texts: folder); life.turn(begins.season, begins)
         renderer = try Renderer(d, scenes, life, shaders: String(contentsOf: folder.appendingPathComponent("shaders.metal"), encoding: .utf8)); director = Director(life, renderer); renderer.now = begins; renderer.now.latitude = life.latitude
     }
 }

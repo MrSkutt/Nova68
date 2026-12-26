@@ -232,6 +232,244 @@ is = is out with the farmer. Or the other way round.
 16.30 ice swims : has got her pond back.
 22.00 shore stands : has them all beside her. They don't fit under her any more.
 
+# ---- Midsummer Eve: the Friday between the 19th and the 25th of June ----
+
+[baker on midsummer]
+03.10 bakery in : lights the oven. Today it's herring and strawberries, and both of them need her.
+06.00 bakery in : takes out the buns, and a cake shaped like a maypole. It leans.
+10.00 meadow strolls : is picking birch leaves for the maypole. And a few for her hat.
+11.00 tree works : is dressing the maypole with leaves and flowers. It's her turn to hold the ladder.
+12.30 bakery in : is making the strawberry cake. Nine layers, as always on this day.
+14.30 tree stands : has brought the cake. It arrived with eight layers.
+15.00 tree plays : is dancing round the maypole like a little frog. One does, today.
+17.30 jetty stands : has her feet in the water, and a garland on.
+19.30 tree stands : is singing the songs again. The second verse is anybody's.
+22.30 bakery sleep : sleeps with flowers in her hair.
+
+[clockmaker on midsummer]
+00.00 clock sleep : sleeps between two ticks.
+06.10 clock in : winds forty-one clocks, and stops one, for luck.
+10.00 meadow strolls : is picking birch leaves with the teacher. He holds the basket.
+11.00 tree works : raises the maypole with Gustav. On three. He was counting in his own way.
+13.00 clock in : polishes his best shoes. One dances in those.
+15.00 tree plays : is dancing round the maypole with the teacher. He keeps time; she keeps him.
+18.00 tree stands : eats herring and new potatoes, and looks at the teacher.
+21.00 jetty stands : watches the sun not go down, with the teacher. Neither of them is timing it.
+23.30 clock sleep : sleeps between two ticks, with a flower in his waistcoat.
+
+[teacher on midsummer]
+00.00 school sleep : sleeps above the classroom.
+08.00 school in : irons her summer dress. The one with the cornflowers.
+10.00 meadow strolls : is picking birch leaves with the clockmaker. He holds the basket.
+11.00 tree works : is binding garlands. Every flower in the parish has come.
+13.00 school in : puts a flower in her hair. Then another.
+15.00 tree plays : is dancing round the maypole with the clockmaker. He keeps time; she keeps him.
+18.00 tree stands : is eating strawberries, and smiling at nothing anybody can see.
+21.00 jetty stands : watches the sun not go down, with the clockmaker. Neither of them is timing it.
+23.30 school sleep : sleeps with seven flowers under her pillow, to dream of whom she'll marry. She knows already.
+
+[girl on midsummer]
+00.00 cottage sleep : sleeps. Tomorrow is the longest day, and she means to stay up all of it.
+07.00 cottage in : has a garland. It's too large, and sits on her ears.
+10.00 meadow plays : is picking flowers for the maypole, and a few for the calf.
+11.00 tree plays : is helping. She holds a flower.
+13.00 cottage in : eats a herring sandwich, bravely.
+15.00 tree plays : is dancing like a small frog round the maypole. Everybody is.
+17.00 ice swims : is swimming in her garland. It floats better than she does.
+18.00 tree stands : has strawberries in both hands, and on her chin.
+20.30 meadow plays : is picking seven kinds of flowers without saying a word. That's very hard.
+21.30 cottage sleep : has seven flowers under her pillow, and said nothing at all. She means to dream of a horse.
+
+[boy on midsummer]
+00.00 last sleep : sleeps without his boots on. They're standing by, though.
+08.00 last in : has been given a garland. He wears it like a crown, so that's all right.
+10.00 meadow plays : is fetching birch branches, the largest ones there are.
+11.00 tree works : is helping to raise the maypole. He pushes the wrong way, hard.
+13.00 last in : eats as if somebody were timing him.
+15.00 tree plays : is a little frog, but a fierce one.
+17.00 ice swims : dives for the girl's garland. She dropped it, nearly on purpose.
+18.00 tree stands : has eaten nine strawberries, and a herring by mistake.
+21.00 jetty stands : is staying up all night. It's light, so it doesn't count.
+22.00 last sleep : fell asleep on the jetty, and was carried home. He doesn't know.
+
+[farmer on midsummer]
+00.00 cottage sleep : sleeps like a log. He has checked.
+04.10 cottage in : drinks coffee standing up.
+04.30 barn in : says good morning to the cows, and tells them it's midsummer.
+06.00 meadow works : cuts birch branches, and a long straight spruce for the pole.
+11.00 tree works : raises the maypole. On three. It goes up on four.
+13.00 cottage in : puts on a clean shirt. It still smells of hay.
+15.00 tree plays : dances round the maypole, hat and all.
+17.30 barn in : says good evening to the cows. They saw the dancing from the pasture.
+18.00 tree stands : eats herring, and sings one song all through. Nobody knew he could.
+20.30 sauna in : is in the sauna. It's the right day for it.
+21.20 ice swims : is in the water, hat and all.
+22.00 cottage sleep : sleeps like a log, with a garland on.
+
+[old on midsummer]
+00.00 hill sleep : sleeps lightly. She'd hear a fiddle.
+06.30 hill works : picks the first strawberries of the year. She has waited for them since August.
+10.00 tree stands : tells them how to dress a maypole. They're doing it wrong, the same way she did.
+13.00 hill in : rests, in her best dress.
+15.00 tree stands : claps the time for the dancers. She danced here eighty summers ago.
+16.50 tree plays : is dancing one dance, with the station master. He asked at last.
+17.10 tree stands : remembers who danced with whom. All of them, and now two more.
+21.00 hill stands : is sitting up with the light. Tonight it sits up with her.
+23.00 hill sleep : sleeps lightly. She'd hear a fiddle.
+
+[vicar on midsummer]
+00.00 station sleep : lodges at the station, and sleeps like a train.
+08.40 church in : is tuning his fiddle. He tunes it every year, and it's the same tune.
+11.00 tree stands : blesses the maypole. Quietly, in case it isn't done.
+15.00 tree stands : plays for the dancers. He knows one tune, and today it's enough.
+18.00 tree stands : eats herring and strawberries, and plays the tune again for the old ones.
+21.00 church in : is writing a wedding sermon. Nobody has said anything. One can hope.
+23.40 station sleep : lodges at the station, and sleeps like a train.
+
+[station on midsummer]
+00.00 station sleep : sleeps with his cap on the bedpost.
+05.50 station in : ties a birch branch to the platform's lamp. It's the custom, he says.
+06.25 platform works : waters the pansies, according to the timetable.
+06.38 platform stands : looks at his watch, and then down the line.
+06.55 station in : writes it down: on time, with leaves.
+08.05 platform stands : looks at his watch, and then down the line.
+08.25 station in : writes it down: on time.
+12.00 platform stands : looks at his watch, and then down the line.
+12.20 station in : has a sandwich with herring, on time.
+15.00 tree plays : dances round the maypole between two trains, cap and all.
+16.50 tree plays : dances one dance with Hedda. He has been meaning to ask for some years.
+17.05 platform stands : looks at his watch, and then down the line. Out of breath, for once.
+17.30 station in : writes it down: on time. Nearly.
+19.10 tree stands : eats herring with the others, his cap in his lap.
+21.42 platform stands : waits for the last one.
+22.00 station in : puts out the signal, and says good night to it.
+22.50 station sleep : sleeps with his cap on the bedpost, and a flower in the cap.
+
+[writer on midsummer]
+00.00 writer in : is writing by the window. There's no need for a lamp.
+01.40 writer sleep : sleeps in the middle of a chapter.
+10.00 writer stands : is writing in the garden: midsummer, chapter ten.
+15.00 tree stands : watches the dancing, and dances too, a little, when nobody is looking. Everybody is looking.
+18.00 tree stands : writes down the songs. The second verses are anybody's.
+21.30 writer in : is writing by the window. Somebody marries somebody in chapter eleven. It's early days.
+
+# ---- A Saturday in July, 2027: the clockmaker and the teacher are married ----
+
+[clockmaker on 2027-07-10]
+00.00 clock sleep : lies listening to forty-one clocks counting the hours till two.
+06.10 clock in : winds forty-one clocks, and sets every one of them to the same time. For once it matters.
+09.00 clock in : is putting on his best suit. The waistcoat has a flower in it, and the flower has a bee.
+11.00 bakery in : has come to look at the cake. He's not allowed to. He's looking anyway.
+12.00 clock in : is practising "I will". He has it down to two seconds.
+13.40 church stands : waits at the church door, early. Of course.
+14.00 church in : is marrying Ellen. He said "I will" a little before he was asked.
+15.00 tree plays : dances the first dance round the maypole with his wife. He keeps time; she keeps him.
+17.00 tree stands : cuts the cake with her. Nine layers. Everybody counts them.
+20.00 tree plays : dances with Hedda, who saw it coming before anybody.
+22.30 jetty stands : watches the sun not go down, with his wife. Neither of them is timing it.
+23.40 clock sleep : sleeps between two ticks, and smiles at both of them.
+
+[teacher on 2027-07-10]
+00.00 school sleep : sleeps above the classroom, the dress hanging on the door like a cloud.
+07.00 school in : can't eat breakfast. She has eaten it anyway, twice.
+09.00 hill in : is being got ready by Hedda. There's a great deal of pinning.
+12.30 hill stands : is having flowers put in her hair. Seven kinds.
+13.50 church stands : comes to the church on Gustav's cart, a little late, on purpose.
+14.00 church in : is marrying Otto. She said "I will" exactly when she was asked.
+15.00 tree plays : dances the first dance round the maypole with her husband. He's counting under his breath.
+17.00 tree stands : cuts the cake with him. He counts the layers out loud.
+20.00 tree plays : dances with Gustav, who stepped on her foot, and said he was sorry in a song.
+22.30 jetty stands : watches the sun not go down, with her husband.
+23.40 school sleep : sleeps, married, and keeps looking at the ring in the light.
+
+[vicar on 2027-07-10]
+00.00 station sleep : lodges at the station, and sleeps like a train on time.
+08.40 church in : is putting flowers on every pew. He has practised this too.
+12.00 church works : rings the bell for the wedding. Two hours early, to be on the safe side.
+14.00 church in : marries the clockmaker and the teacher. Somebody said something at last.
+15.00 tree stands : plays for the dancers. He knows one tune, and this is what it was for.
+19.00 tree stands : eats cake, and tells everybody he knew all along.
+23.40 station sleep : lodges at the station, and sleeps like a train.
+
+[baker on 2027-07-10]
+03.10 bakery in : lights the oven at three. A wedding cake has nine layers, and every one has to be perfect.
+06.00 bakery in : takes out the buns. Nobody wants buns today. They're eaten anyway.
+11.00 bakery in : finishes the cake: nine layers, and two little sugar people on top. One of them has a watch.
+13.40 church stands : waits at the church, in a hat with cherries on.
+14.00 church in : cries all through the wedding, happily.
+15.00 tree plays : dances round the maypole with the farmer. It's like dancing with a barn door.
+17.00 tree stands : watches them cut her cake. It has nine layers when it arrives. Then it has crumbs.
+21.00 jetty stands : has her feet in the water, and her shoes in her hand.
+22.30 bakery sleep : sleeps. Tomorrow is a day without cake.
+
+[girl on 2027-07-10]
+00.00 cottage sleep : sleeps. She's going to carry the flowers, and has practised on the cat.
+08.00 cottage in : has a white dress on, and has been told twice not to go near the calf.
+10.00 meadow plays : is picking flowers for the bride. All of them.
+13.40 church stands : holds the flowers. Some of them are dandelions. They're the best ones.
+14.00 church in : walks before the bride, strewing petals very slowly, so that it lasts.
+15.00 tree plays : is dancing like a small frog. At a wedding too.
+17.00 tree stands : has cake on her dress. It's only one layer.
+21.30 cottage sleep : sleeps in the white dress. Nobody had the heart.
+
+[boy on 2027-07-10]
+00.00 last sleep : sleeps without his boots on. He's to carry the rings.
+08.00 last in : has the rings in a box, the box in his pocket, and his hand on the pocket.
+13.40 church stands : still has the rings. He has looked eleven times.
+14.00 church in : hands over the rings. The right ones, to the right people. Everybody breathes.
+15.00 tree plays : dances. He says it's jumping. It's dancing.
+17.00 tree stands : has had three pieces of cake, and wants it written down.
+22.00 last sleep : fell asleep under the table, and was carried home.
+
+[farmer on 2027-07-10]
+00.00 cottage sleep : sleeps like a log. He has checked.
+04.10 cottage in : drinks coffee standing up.
+04.30 barn in : says good morning to the cows, and tells them about the wedding.
+08.00 farm works : is dressing the cart with birch leaves and ribbons. The horse is having none of it.
+12.30 hill stands : has come for the bride with the cart. He has a tie on, and it's choking him with pride.
+13.50 church stands : brings the bride to church. They're late, on purpose.
+14.00 church in : sits at the back in his good jacket, and blows his nose like a trumpet.
+15.00 tree plays : dances round the maypole with the baker.
+17.30 barn in : says good evening to the cows.
+18.00 tree stands : sings a song for the two of them. All the verses. There are eleven.
+21.40 cottage sleep : sleeps like a log, in his tie.
+
+[old on 2027-07-10]
+00.00 hill sleep : sleeps lightly. She'd hear a ring drop.
+06.30 hill works : picks seven kinds of flowers for the bride's hair.
+09.00 hill in : is getting the bride ready. She knew it would be these two the first time they met by the tree.
+13.50 church stands : walks to the church on her best stick.
+14.00 church in : is the witness. She has seen it coming for years.
+15.00 tree stands : remembers who danced with whom. Now there are two more, for good.
+20.00 tree plays : dances one dance, with the clockmaker. He asked.
+21.30 hill sleep : sleeps lightly, very pleased with herself.
+
+[writer on 2027-07-10]
+00.00 writer in : is writing by the window. There's no need for a lamp.
+01.40 writer sleep : sleeps in the middle of a chapter.
+10.00 writer stands : can't write today. Somebody else's story has a better ending.
+14.00 church in : sits at the back with a notebook, and writes nothing down.
+15.00 tree stands : watches the dancing. Chapter nine was about this. It was nearly right.
+21.30 writer in : is writing the last chapter. Somebody marries somebody, by a tree.
+
+[station on 2027-07-10]
+00.00 station sleep : sleeps with his cap on the bedpost.
+05.50 station in : polishes his cap for the wedding. It looks just like the other one, but shinier.
+06.25 platform works : waters the pansies, according to the timetable.
+06.38 platform stands : looks at his watch, and then down the line.
+06.55 station in : writes it down: on time.
+08.05 platform stands : looks at his watch, and then down the line.
+08.25 station in : writes it down: on time.
+12.00 platform stands : looks at his watch, and then down the line.
+12.20 station in : has a sandwich, on time.
+13.45 church in : has the timetable in his pocket. The wedding first, and then the train.
+17.05 platform stands : looks at his watch, and then down the line. There's confetti in his cap.
+17.30 station in : writes it down. On time, and the passengers were given cake.
+18.30 tree stands : is at the wedding, with his cap in his lap.
+21.42 platform stands : waits for the last one.
+22.00 station in : puts out the signal, and says good night to it.
+22.50 station sleep : sleeps with his cap on the bedpost.
+
 [train]
 06.42 east : The morning train. It has the post with it, and a smell of the sea.
 08.12 west : The eight o'clock. It's never eight o'clock.
@@ -280,3 +518,12 @@ is = It strikes the hours. Two seconds late. In the summer nobody counts.
 [the tree]
 name = the maypole
 is = The Christmas tree stood in the same hole. The hole gets about.
+
+[church on 2027-07-10]
+is = The clockmaker and the teacher are married today. The bell has been rung since noon.
+
+[the tree on midsummer]
+is = Midsummer Eve. They have dressed it in birch leaves and flowers, and everybody is round it.
+
+[the tree on 2027-07-10]
+is = It has ribbons on for the wedding. It looks as if it had known.

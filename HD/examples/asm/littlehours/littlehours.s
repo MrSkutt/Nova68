@@ -32,6 +32,7 @@
 
         include "nova68.i"
 
+DAYS_MOST       equ     24                      ; days of their own in the files ([girl on 12-13])
 SW              equ     640
 SH              equ     360
 PIXELS          equ     (SW*SH)
@@ -272,7 +273,19 @@ loop:   rom     ROM_WAITVBL
         tst.w   two_seasons
         bne.s   .season
         bsr     take_season
-.season: bsr    mix_some
+.season: tst.w  has_days                        ; another day: read again if it, or the one before, has lines of its own
+        beq.s   .days
+        move.l  today,d0
+        cmp.l   read_today,d0
+        beq.s   .days
+        move.l  d0,read_today
+        tst.w   day_hit
+        bne.s   .again
+        bsr     today_listed
+        tst.w   d0
+        beq.s   .days
+.again: bsr     read_village
+.days:  bsr     mix_some
         tst.w   anew                            ; (at once, when it is another time altogether)
         beq.s   .slowly
         subq.w  #1,anew
@@ -2606,6 +2619,10 @@ find_name:
 
 ; village.txt: everybody's names, and how far north it all is; then the season's: their days, the trains, the houses
 read_village:
+        move.l  today,read_today                ; (read for this day: its own days in the files, if any)
+        clr.w   has_days
+        clr.w   day_hit
+        clr.w   days_n
         lea     persons,a5                      ; nobody does anything yet
         moveq   #ENGINE-1,d0
 .nobody: clr.l  PE_NAME(a5)
@@ -2645,6 +2662,7 @@ read_village:
         bne     .what
         addq.l  #1,a0                           ; [whom]
         bsr     .word                           ; → word_now, up to ]
+        bsr     .on_day                         ; [whom on a day]: day_ok, whether it is today
         lea     word_now,a1
         moveq   #2,d7
         lea     word_train,a2
@@ -2664,6 +2682,8 @@ read_village:
         cmp.w   #ENGINE,d0
         bne.s   .who
         moveq   #4,d7                           ; a house: which of the things that have names
+        tst.w   day_ok
+        beq     .notday
         move.l  scene+VI_CALLED,a3
         add.l   #scene+2,a3
         bsr     find_name
@@ -2672,6 +2692,8 @@ read_village:
         add.w   d0,a5
         bra     .past
 .somebody: moveq #1,d7
+        tst.w   day_ok
+        beq     .notday
         mulu.w  #PE_BYTES,d0
         lea     persons,a5
         add.l   d0,a5
@@ -2803,6 +2825,54 @@ read_village:
         bne.s   .past
         bra     .line
 .done:  rts
+.notday: moveq  #0,d7                           ; another day's: its lines passed over
+        bra     .past
+; (" on 06-20", " on 2027-07-10" or " on midsummer" after a name in [ ]: whether that is today → day_ok; none: 1)
+.on_day: move.w #1,day_ok
+        bsr     .spaces
+        cmp.b   #'o',(a0)
+        bne.s   .any_day
+        cmp.b   #'n',1(a0)
+        bne.s   .any_day
+        cmp.b   #' ',2(a0)
+        bne.s   .any_day
+        addq.l  #3,a0
+        move.w  #1,has_days
+        clr.w   day_ok
+        bsr     .spaces
+        move.b  (a0),d0
+        sub.b   #'0',d0
+        cmp.b   #9,d0
+        bls.s   .dated
+        lea     word_midsummer,a1
+.mid:   move.b  (a1)+,d0
+        beq.s   .is_mid
+        cmp.b   (a0)+,d0
+        beq.s   .mid
+.any_day: rts
+.is_mid: moveq  #-1,d4                          ; (Midsummer Eve: month 0)
+        moveq   #0,d2
+        moveq   #0,d1
+        bra.s   .spec
+.dated: bsr     .number                         ; month-day, or year-month-day
+        move.w  d1,d2
+        moveq   #-1,d4
+        cmp.b   #'-',(a0)+
+        bne.s   .any_day
+        bsr     .number
+        cmp.b   #'-',(a0)
+        bne.s   .spec
+        addq.l  #1,a0
+        move.w  d2,d4                           ; D4 the year
+        move.w  d1,d2
+        bsr     .number
+.spec:  bsr     keep_day
+        bsr     day_is_today
+        tst.w   d0
+        beq.s   .any_day
+        move.w  #1,day_ok
+        move.w  #1,day_hit
+        rts
 ; (A0 past what is empty; to after the : or the =; a number → D1; a word → word_now)
 .to_text: cmp.b #' ',(a0)
         beq.s   .empty
@@ -2864,6 +2934,72 @@ read_village:
         cmp.b   #'h',-2(a1)
         beq.s   .takes
         bra.s   .worded
+
+; A day of its own (D4 its year or −1, D2 its month or 0 for Midsummer Eve, D1 its day) kept among those the files have
+keep_day:
+        movem.l d0/d3/a1,-(sp)
+        lea     day_list,a1
+        move.w  days_n,d0
+        move.w  d0,d3
+        bra.s   .test
+.each:  cmp.w   (a1),d4
+        bne.s   .next
+        cmp.w   2(a1),d2
+        bne.s   .next
+        cmp.w   4(a1),d1
+        beq.s   .done
+.next:  addq.l  #6,a1
+.test:  dbf     d0,.each
+        cmp.w   #DAYS_MOST,d3
+        bhs.s   .done
+        move.w  d4,(a1)
+        move.w  d2,2(a1)
+        move.w  d1,4(a1)
+        addq.w  #1,days_n
+.done:  movem.l (sp)+,d0/d3/a1
+        rts
+
+; Is that day (D4, D2, D1 as for keep_day) today? → D0 1 if it is, 0 if not
+day_is_today:
+        moveq   #0,d0
+        tst.w   d2
+        bne.s   .date
+        cmp.w   #6,month_is                     ; Midsummer Eve: the Friday from the 19th to the 25th of June
+        bne.s   .no
+        cmp.w   #19,day_is
+        blo.s   .no
+        cmp.w   #25,day_is
+        bhi.s   .no
+        cmp.w   #5,week_is
+        bne.s   .no
+        bra.s   .yes
+.date:  cmp.w   month_is,d2
+        bne.s   .no
+        cmp.w   day_is,d1
+        bne.s   .no
+        tst.w   d4
+        bmi.s   .yes
+        cmp.w   year_is,d4
+        bne.s   .no
+.yes:   moveq   #1,d0
+.no:    rts
+
+; Has today a day of its own in the files? → D0 1 if it has
+today_listed:
+        movem.l d1-d4/a1,-(sp)
+        lea     day_list,a1
+        move.w  days_n,d3
+        bra.s   .test
+.each:  move.w  (a1)+,d4
+        move.w  (a1)+,d2
+        move.w  (a1)+,d1
+        bsr     day_is_today
+        tst.w   d0
+        bne.s   .done
+.test:  dbf     d3,.each
+        moveq   #0,d0
+.done:  movem.l (sp)+,d1-d4/a1
+        rts
 
 ; Are the words at A1 and A2 (at most twelve letters) the same? Z set if they are
 same_word:
@@ -6050,6 +6186,7 @@ name_text:  dc.b    "village.txt",0
 word_tree:  dc.b    "tree",0
 word_train: dc.b    "train",0
 word_village: dc.b  "village",0
+word_midsummer: dc.b "midsummer",0
 word_west:  dc.b    "west",0
 word_name:  dc.b    "name",0
 word_is:    dc.b    "is",0
@@ -6106,6 +6243,12 @@ year_is:    ds.w    1
 month_is:   ds.w    1
 day_is:     ds.w    1
 week_is:    ds.w    1                           ; 0 Sunday
+read_today: ds.l    1                           ; the day the files were read for …
+has_days:   ds.w    1                           ; … and whether they have days of their own ([girl on 12-13])
+day_ok:     ds.w    1
+day_hit:    ds.w    1                           ; the files were read for a day of their own
+days_n:     ds.w    1                           ; the days of their own the files have …
+day_list:   ds.w    3*DAYS_MOST                 ; … year (−1 any), month (0: Midsummer Eve), day
 lat_sin:    ds.l    1
 lat_cos:    ds.l    1
 lat_tan:    ds.l    1
@@ -6209,7 +6352,7 @@ pane_steps: ds.l    9
 colours_at: ds.l    COLOURS*3*2
 tone_blocks: ds.l   64
 lights:     ds.l    LI_ALL
-entries:    ds.b    500*EN_SIZE
+entries:    ds.b    900*EN_SIZE
 TEXT_MOST       equ     65536
 village:    ds.b    TEXT_MOST
 season_text: ds.b   TEXT_MOST

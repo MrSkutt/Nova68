@@ -17,6 +17,10 @@
 #
 # [a house] has a line about it, "is = ...". [train]: the times it comes, and which way it goes. A name given in a season's
 # file is what they are called then: somebody may have had a birthday.
+#
+# A day of its own: [somebody on 06-20] (month and day: every year), [somebody on 2027-07-10] (only that day) or
+# [somebody on midsummer] (Midsummer Eve: the Friday between the 19th and the 25th of June) is what they do on that day
+# instead, all of it, from the morning. It comes after their own lines. [a house on ...] is what is said about it then.
 
 [village]
 latitude = 59

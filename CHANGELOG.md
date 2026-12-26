@@ -111,6 +111,7 @@
 
 - `SPRITE HANDLE` counts with `SPRITE ZOOM`: the chip zooms a sprite about its middle, and the handle stayed where it was unzoomed, so a figure zoomed by its feet stood in the ground (Bean in `walk.bas` sank 20 pixels into it). The handle is now zoomed and turned over with the picture.
 - Little Hours: fireworks at the turn of the year, in Nova 68's village and the Mac's.
+- Little Hours: days of their own. A season's file may have `[somebody on 06-20]` (every year), `[somebody on 2027-07-10]` (that day only) or `[somebody on midsummer]` (the Friday between the 19th and the 25th of June): what they do on that day, instead of their own lines. On Midsummer Eve the village dresses the maypole and dances round it; on the 13th of December Lucia and the star boy sing their way through the dark, from the bakery to Hedda's; and on Saturday the 10th of July 2027 the clockmaker and the teacher are married, in Nova 68's village and the Mac's.
 
 ## 0.15.0 (preview)
 

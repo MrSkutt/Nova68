@@ -195,6 +195,97 @@ is = is out with the farmer. Or the other way round.
 03.30 southlane strolls : leaves a thin line of steps after it.
 04.10 wood gone : isn't here.
 
+# ---- Lucia, the 13th of December: a procession in the dark, with candles ----
+
+[girl on 12-13]
+00.00 cottage sleep : sleeps. She is Lucia tomorrow, and has been since November.
+05.30 cottage in : is putting on the white gown. The crown of candles waits on the table, and Gustav has the matches.
+06.15 bakery stands : is Lucia, with candles in her hair, singing at the bakery door. The baker has to sit down.
+06.35 clock stands : sings for the clockmaker. Forty-one clocks stop to listen. Well, one.
+06.55 hill stands : sings for Hedda, who has been up since four so as not to miss it.
+07.20 school in : sings in the classroom, and the stove joins in.
+11.30 school plays : is still Lucia, out in the snow. Lucia may throw snowballs.
+12.10 school in : eats a saffron bun the size of her head.
+14.10 tree plays : is building a snow Lucia. It has twigs for candles.
+15.20 ice skates : skates like a penguin with a crown on.
+17.20 cottage in : still has a little wax in her hair. It may stay till Christmas.
+19.30 cottage sleep : sleeps. She was Lucia, all of the morning.
+
+[boy on 12-13]
+00.00 last sleep : sleeps with his boots on, and a star boy's hat on the bedpost.
+05.40 last in : is putting on the star boy's hat. It's paper, and very tall, and he is very serious.
+06.15 bakery stands : is a star boy, with the star on a stick. He sings the low part. There is no low part.
+06.35 clock stands : holds the star up for the clockmaker. It has gone a bit bent.
+06.55 hill stands : sings for Hedda. He knows all the words, in another order.
+07.20 school in : has a saffron bun in each pocket, for later. Later is now.
+11.30 school plays : is still wearing the hat. It's a star boy's snowball fight.
+12.10 school in : has a frog in his desk. It's made of paper, and has a little hat on.
+14.10 tree plays : has given the snowman a star boy's hat.
+15.20 ice skates : can stop, too, against the star.
+17.10 last in : has told all of it, the singing too. He sings it again.
+20.00 last sleep : sleeps with his boots on. Nobody knows.
+
+[teacher on 12-13]
+00.00 school sleep : sleeps above the classroom.
+05.20 school in : lights the stove, and counts the candles for the crown, and the matches.
+06.15 bakery stands : walks before the Lucia with the song book, though everybody knows the words.
+06.35 clock stands : leads the singing at the clockmaker's door.
+06.55 hill stands : sings for Hedda. Hedda sings back, the old words.
+07.20 school in : has a classroom full of candle smoke and buns. Today the lessons are about light.
+11.30 school stands : counts them. Two, and a Lucia. It's right.
+12.10 school in : reads aloud about the longest night, and does all the voices.
+14.20 school works : sweeps up the day. There's glitter in everything.
+15.05 tree stands : has met the clockmaker. He has saved her a bun.
+15.40 shop in : buys candles for next year, already.
+16.20 school in : corrects the sums. There's wax on some of them.
+18.40 square strolls : is looking for the first star. It's still on the boy's hat.
+19.10 school in : is writing a letter, and has been since October.
+22.40 school sleep : sleeps above the classroom.
+
+[baker on 12-13]
+03.40 bakery in : bakes saffron buns. The whole village smells of Lucia in its dreams.
+06.05 bakery works : stands on the step in her apron, waiting. She knows, and pretends not to.
+06.35 bakery in : has given every singer a bun. And one more, for the way.
+09.30 tree stands : has saffron on her nose. Nobody has told her.
+09.45 bakery in : is baking gingerbread now. Christmas is next.
+12.10 well stands : gets some air. It smells of snow and saffron.
+12.30 bakery in : is trying something new with cardamom.
+15.30 shop in : needs more sugar. She always needs more sugar.
+16.00 bakery in : counts what is left. Not one bun. It's Lucia.
+17.40 square strolls : takes the long way round the tree.
+18.10 bakery in : reads a cookery book, like others read adventures.
+20.10 bakery sleep : sleeps. It's soon morning, for her.
+
+[clockmaker on 12-13]
+00.00 clock sleep : sleeps between two ticks.
+06.30 clock stands : stands at his door in his nightshirt with his eyes shut, for the surprise. It works every year.
+06.50 clock in : winds forty-one clocks, humming. Every one of them is right this morning.
+08.30 westlane strolls : takes his walk. One can set one's clock by it.
+08.55 clock in : has a cuckoo in pieces on the table. It sings Lucia now.
+12.00 clock stands : listens to the church strike twelve. Two seconds late, he says.
+12.15 clock in : is looking for a very small screw.
+15.00 tree stands : meets the teacher by the tree. He has saved her a bun.
+15.35 clock in : has found the screw. It was in the bun.
+19.00 hill in : plays chess with old Hedda. She lets him win.
+21.10 clock in : is mending a watch that nobody has asked for.
+23.20 clock sleep : sleeps between two ticks.
+
+[old on 12-13]
+00.00 hill sleep : sleeps lightly. She'd hear a snowflake.
+04.00 hill in : has been up since four, so as not to miss it. She hasn't missed it in eighty years.
+06.50 hill stands : waits at her door in her shawl. When Lucia comes, she sings the old words.
+07.15 hill in : has the radio on for company. It's singing Lucia too, but not as well.
+10.00 hill stands : feeds the birds. They get saffron crumbs today.
+10.25 north strolls : goes to see if everything is where it was.
+11.00 bakery in : has come for a loaf, and for the talk.
+11.40 square stands : sits down for a moment in her thoughts.
+12.00 hill in : makes soup for anybody who might come.
+14.40 hill in : listens to the watchman's breakfast.
+16.10 gate strolls : has a candle with her for somebody.
+16.50 hill in : is knitting something long.
+19.00 hill in : lets the clockmaker win again.
+21.30 hill sleep : sleeps lightly. She'd hear a snowflake.
+
 [train]
 06.42 east : The morning train. It has the post with it, and frost on its roof.
 08.12 west : The eight o'clock. It's never eight o'clock.
@@ -242,3 +333,6 @@ is = It strikes the hours. Two seconds late, says the clockmaker.
 
 [the tree]
 is = They fetched it from the forest behind the church. It didn't mind.
+
+[the tree on 12-13]
+is = Lucia's morning. The longest night is nearly here, and the village has sung it away.

@@ -24,10 +24,29 @@ final class Life {
         for k in 0..<n { for i in 0..<n { for j in 0..<n where long[i][k] + long[k][j] < long[i][j] { long[i][j] = long[i][k] + long[k][j]; next[i][j] = next[i][k] } } }
     }
     // Another season: what they do then, and what they are called
-    func turn(_ s: Season) { guard s != season else { return }; season = s; for p in people { p.lines = []; p.name = ""; p.about = ""; p.follows = nil; p.here = false }; houses = [:]; trains = []; for file in ["village", s.name] { read((try? String(contentsOf: texts.appendingPathComponent(file + ".txt"), encoding: .utf8)) ?? "") } }
-    private func read(_ text: String) {
-        var about = "", person: Person?; for raw in text.split(separator: "\n", omittingEmptySubsequences: true) {
-            let l = raw.trimmingCharacters(in: .whitespaces); if l.isEmpty || l.hasPrefix("#") { continue }; if l.hasPrefix("[") { about = String(l.dropFirst().prefix { $0 != "]" }); person = people.first { $0.key == about }; continue }
+    // (and another day, when the texts have days of their own: [girl on 12-13], [baker on midsummer], [vicar on 2027-07-10])
+    private var readFor = -1, hasDays = false
+    func turn(_ s: Season, _ now: Almanac) {
+        guard s != season || (hasDays && now.days != readFor) else { return }; season = s; readFor = now.days; hasDays = false
+        for p in people { p.lines = []; p.name = ""; p.about = ""; p.follows = nil; p.here = false }; houses = [:]; trains = []; for file in ["village", s.name] { read((try? String(contentsOf: texts.appendingPathComponent(file + ".txt"), encoding: .utf8)) ?? "", now.date) }
+    }
+    // Whether a day of its own ("06-20", "2027-07-10", "midsummer": the Friday from the 19th to the 25th of June) is today
+    private static func isToday(_ spec: String, _ d: DateComponents) -> Bool {
+        if spec == "midsummer" { return d.month == 6 && (19...25).contains(d.day ?? 0) && d.weekday == 6 }
+        let n = spec.split(separator: "-").map { Int($0) ?? -1 }
+        if n.count == 2 { return n[0] == d.month && n[1] == d.day }
+        if n.count == 3 { return n[0] == d.year && n[1] == d.month && n[2] == d.day }
+        return false
+    }
+    private func read(_ text: String, _ date: DateComponents) {
+        var about = "", person: Person?, skip = false; for raw in text.split(separator: "\n", omittingEmptySubsequences: true) {
+            let l = raw.trimmingCharacters(in: .whitespaces); if l.isEmpty || l.hasPrefix("#") { continue }
+            if l.hasPrefix("[") {
+                about = String(l.dropFirst().prefix { $0 != "]" }); skip = false
+                if let on = about.range(of: " on ") { hasDays = true; let spec = String(about[on.upperBound...]); about = String(about[..<on.lowerBound]); skip = !Life.isToday(spec, date) }
+                person = skip ? nil : people.first { $0.key == about }; person?.lines = []; continue
+            }
+            if skip { continue }
             if l.first!.isNumber { let parts = l.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }, words = parts[0].split(separator: " ").map(String.init), t = words[0].split(separator: ".").map { Int($0) ?? 0 }; guard parts.count == 2, words.count > 1, t.count == 2 else { continue }; let line = Line(minute: t[0] * 60 + t[1], place: place[words[1]] ?? 0, how: words.count > 2 ? words[2] : words[1], text: parts[1]); if about == "train" { trains.append(line) } else { person?.lines.append(line) }; continue }
             let parts = l.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }; guard parts.count == 2 else { continue }
             switch parts[0] { case "latitude": latitude = Double(parts[1]) ?? 59; case "follows": person?.follows = parts[1]; case "name": if let person { person.name = parts[1] } else { houses[about, default: ("", "")].name = parts[1] }; case "is": if let person { person.about = parts[1] } else { houses[about, default: ("", "")].about = parts[1] }; default: break }
@@ -36,7 +55,7 @@ final class Life {
 
     // ── Where everybody is ──
     func live(_ now: Almanac, dt: Float, jumped: Bool) {
-        turn(now.season)
+        turn(now.season, now)
         for p in people where p.follows == nil { where_(p, now) }; for p in people { if let f = p.follows, let leader = people.first(where: { $0.key == f }) { follow(p, leader) } }
         for p in people { var d = p.way - p.turned; d -= 2 * .pi * (d / (2 * .pi)).rounded(); p.turned = jumped ? p.way : p.turned + d * min(1, dt * 7) }
         cars = []; train = nil; for t in trains { let s = now.seconds - Double(t.minute) * 60; if s >= 0 && s < 110 { train = t; run(s, east: t.how != "west") } }
