@@ -109,7 +109,8 @@ public sealed class RasterView : DockPanel
     private (string Name, Color Colour, uint? Start) Of(uint pc)
     {
         if (pc == Profiler.Waiting) return ("Waiting", Palette.IsDark ? Color.Parse("#2A303A") : Color.Parse("#D6DAE0"), null);
-        if (pc >= MemoryMap.RomBase && pc < MemoryMap.RomBase + MemoryMap.RomSize) return ("System ROM", Color.Parse("#4A9BE8"), null);
+        if (pc >= MemoryMap.RomBase && pc < MemoryMap.RomBase + MemoryMap.RomSize)
+            return RomMap.Shared?.RoutineAt(pc) is { } routine ? ($"ROM: {routine}", RomColour(routine), null) : ("System ROM", Color.Parse("#4A9BE8"), null);
         if (pc < _map.Base || pc >= _map.Base + (uint)_map.Result.TextSize) return ("Elsewhere", Color.Parse("#B07CE8"), null);
         var start = _map.RoutineAt(pc) ?? _map.Base;
         var name = _map.LabelAt(start) ?? "(the start)";
@@ -123,6 +124,16 @@ public sealed class RasterView : DockPanel
         Color.Parse("#EB5757"), Color.Parse("#F2994A"), Color.Parse("#27AE60"), Color.Parse("#2F80ED"), Color.Parse("#9B51E0"),
         Color.Parse("#E0A96D"), Color.Parse("#4FD1C5"), Color.Parse("#F78FB3"), Color.Parse("#A3CB38"), Color.Parse("#7F8CFF"),
     ];
+
+    // The ROM's routines in blues, apart from the program's colours
+    private static readonly Color[] RomColours = [Color.Parse("#4A9BE8"), Color.Parse("#7DB8F2"), Color.Parse("#2E6FBF"), Color.Parse("#9CC9F7"), Color.Parse("#3C86D9")];
+
+    private static Color RomColour(string name)
+    {
+        var h = 2166136261u;
+        foreach (var c in name) h = (h ^ c) * 16777619u;
+        return RomColours[h % (uint)RomColours.Length];
+    }
 
     private static Color Colour(string name)
     {

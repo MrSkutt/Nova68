@@ -23,6 +23,7 @@
 ### The profiler's raster
 
 - The profiler's new *Raster* tab shows the last frame from top to bottom, a 360th of its cycles a line, coloured by the routine the CPU was in, as raster bars once did; beside it the routines in the order they ran, with the lines they took.
+- The system ROM's routines are named in the raster (*ROM: g_fill*), and the routines' System ROM row says which of them it was in most: the editor assembles the ROM's source beside it with the built-in assembler, which gives the ROM's very bytes.
 
 ### Aseprite pictures
 - `SPRITE LOAD`, `IMAGE LOAD` and `TILE LOAD` read Aseprite pictures (`.aseprite`, `.ase`): RGBA, grayscale and indexed, each frame its visible layers put together (groups, opacity, linked cels). The sprite editor opens them as a new picture, the map editor as a tileset.

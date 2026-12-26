@@ -138,4 +138,19 @@ public class ProfilerTests
             Directory.Delete(dir, true);
         }
     }
+
+    [Fact]
+    public void The_ROMs_routines_have_their_names_from_its_source_beside_the_editor()
+    {
+        // As the editor finds it: the source copied beside it, assembled to the very ROM the machine runs
+        var map = Nova68.Editor.RomMap.Build(Path.Combine(AppContext.BaseDirectory, "rom", "nova68.s"), Path.Combine(AppContext.BaseDirectory, "sdk"));
+        Assert.NotNull(map);
+        Assert.Equal("start", map.RoutineAt(MemoryMap.RomBase + 0x20));
+        var rom = Nova68.Assembler.M68kAssembler.AssembleFile(Path.Combine(AppContext.BaseDirectory, "rom", "nova68.s"),
+            new Nova68.Assembler.AssemblerOptions { Format = Nova68.Assembler.OutputFormat.Raw, IncludePaths = { Path.Combine(AppContext.BaseDirectory, "sdk") } });
+        var music = (uint)rom.Symbols["music_tick"];
+        Assert.Equal("music_tick", map.RoutineAt(music));
+        Assert.Equal("music_tick", map.RoutineAt(music + 6));          // (within it)
+        Assert.Null(Nova68.Editor.RomMap.Build(Path.Combine(AppContext.BaseDirectory, "rom", "gone.s"), Path.Combine(AppContext.BaseDirectory, "sdk")));
+    }
 }

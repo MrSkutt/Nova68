@@ -20,6 +20,7 @@ public sealed class ProfilerWindow : Window
 
     private readonly Dictionary<uint, ulong> _byAddress = [];
     private ulong _rom, _other, _wait;
+    private readonly Dictionary<string, int> _romRoutines = [];     // the ROM's routines the rasters caught it in
     private long _frames;
     private ProfileSample? _latest;
     private ProgramMap _map;
@@ -91,6 +92,7 @@ public sealed class ProfilerWindow : Window
     {
         _byAddress.Clear();
         _rom = _other = _wait = 0;
+        _romRoutines.Clear();
         _frames = 0;
         _latest = null;
         _raster.Show(null);
@@ -103,6 +105,10 @@ public sealed class ProfilerWindow : Window
         for (var i = 0; i < s.Addresses.Length; i++)
             _byAddress[s.Addresses[i]] = _byAddress.GetValueOrDefault(s.Addresses[i]) + s.Cycles[i];
         _rom += s.Rom;
+        if (s.Raster is { } raster && RomMap.Shared is { } rom)
+            foreach (var pc in raster)
+                if (pc != Profiler.Waiting && pc >= MemoryMap.RomBase && pc < MemoryMap.RomBase + MemoryMap.RomSize && rom.RoutineAt(pc) is { } name)
+                    _romRoutines[name] = _romRoutines.GetValueOrDefault(name) + 1;
         _other += s.Other;
         _wait += s.Wait;
         _frames += s.Frames;
@@ -191,7 +197,14 @@ public sealed class ProfilerWindow : Window
                 else
                     rows.Add((name, null, (double)cycles / _frames, null, 0, false));
             }
-            if (_rom > 0) rows.Add(("System ROM", "its calls and the music player", (double)_rom / _frames, null, 0, true));
+            if (_rom > 0)
+            {
+                // Which of its routines, as far as the rasters (a line's worth of cycles at a time) caught it
+                var caught = _romRoutines.OrderByDescending(r => r.Value).Take(3).Select(r => r.Key).ToList();
+                var what = caught.Count == 0 ? "its calls and the music player"
+                    : $"mostly {(caught.Count == 1 ? caught[0] : string.Join(", ", caught[..^1]) + " and " + caught[^1])}";
+                rows.Add(("System ROM", what, (double)_rom / _frames, null, 0, true));
+            }
             if (_other > 0) rows.Add(("Elsewhere", "code outside the program's text", (double)_other / _frames, null, 0, true));
             if (_wait > 0) rows.Add(("Waiting", "for the vertical blank (STOP)", (double)_wait / _frames, null, 0, true));
         }

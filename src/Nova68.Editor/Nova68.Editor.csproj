@@ -47,6 +47,8 @@
     <!-- The SDK include files, so that include "nova68.i" works without -i -->
     <None Include="..\..\sdk\*.i" Link="sdk\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\sdk\basic\*.s" Link="sdk\basic\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The system ROM's source, for the names of its routines in the profiler (RomMap) -->
+    <None Include="..\..\rom\*.s;..\..\rom\*.bin" Link="rom\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
