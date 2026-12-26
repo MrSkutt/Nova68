@@ -6,7 +6,7 @@ namespace Nova68.Core;
 
 /// <summary>
 /// A map from Tiled (mapeditor.org): <c>.tmx</c> (XML) or <c>.tmj</c> (JSON), its tilesets in it or in <c>.tsx</c>
-/// and <c>.tsj</c> files beside. Its tile layers (those in groups too) and its tilesets are read; object and
+/// and <c>.tsj</c> files beside. Its tile layers (those in groups too), its objects and its tilesets are read;
 /// picture layers are not. The cells come as Tiled keeps them, global tile ids with the flip bits;
 /// <see cref="Cells"/> gives a layer's cells as the tile numbers of its one tileset, −1 for an empty cell,
 /// as Nova 68's tile layers take them. An infinite map's chunks make one map, as big as they reach.
@@ -20,6 +20,17 @@ public sealed class TiledMap
     public int TileHeight { get; private set; }
     public List<Layer> Layers { get; } = [];
     public List<Tileset> Tilesets { get; } = [];
+
+    /// <summary>The objects of its object layers, in pixels from the map's top left corner (a tile object's Y is its top, not its foot as in Tiled).</summary>
+    public List<Thing> Things { get; } = [];
+
+    /// <summary>An object: its layer's name, its own name and its type (Tiled 1.9's class), where it is and how big.</summary>
+    public sealed record Thing(string Layer, string Name, string Type, double X, double Y, double Width, double Height);
+
+    /// <summary>The objects with that name or type, or in a layer of that name (case ignored).</summary>
+    public List<Thing> ThingsCalled(string name) =>
+        [.. Things.Where(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase) || string.Equals(t.Type, name, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(t.Layer, name, StringComparison.OrdinalIgnoreCase))];
 
     /// <summary>A tile layer: its cells (Width × Height), global tile ids with Tiled's flip bits.</summary>
     public sealed record Layer(string Name, uint[] Gids, bool Visible);
@@ -94,6 +105,8 @@ public sealed class TiledMap
             if (all.Count == 0) throw new InvalidDataException("the map is empty");
             int x0 = all.Min(c => c.X), y0 = all.Min(c => c.Y), x1 = all.Max(c => c.X + c.W), y1 = all.Max(c => c.Y + c.H);
             (map.Width, map.Height) = (x1 - x0, y1 - y0);
+            for (var i = 0; i < map.Things.Count; i++)
+                map.Things[i] = map.Things[i] with { X = map.Things[i].X - x0 * map.TileWidth, Y = map.Things[i].Y - y0 * map.TileHeight };
             foreach (var (name, visible, chunks) in chunked)
             {
                 var gids = new uint[map.Width * map.Height];
@@ -143,6 +156,19 @@ public sealed class TiledMap
         foreach (var e in parent.Elements())
         {
             if (e.Name.LocalName == "group") { XmlLayers(e, infinite, chunked); continue; }
+            if (e.Name.LocalName == "objectgroup")
+            {
+                var group = (string?)e.Attribute("name") ?? "";
+                foreach (var o in e.Elements("object"))
+                {
+                    double D(string a) => double.TryParse((string?)o.Attribute(a), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
+                    var h = D("height");
+                    var tile = o.Attribute("gid") is not null;
+                    Things.Add(new Thing(group, (string?)o.Attribute("name") ?? "", (string?)o.Attribute("type") ?? (string?)o.Attribute("class") ?? "",
+                        D("x"), tile ? D("y") - h : D("y"), D("width"), h));
+                }
+                continue;
+            }
             if (e.Name.LocalName != "layer") continue;
             var name = (string?)e.Attribute("name") ?? "";
             var visible = (string?)e.Attribute("visible") != "0";
@@ -241,6 +267,18 @@ public sealed class TiledMap
         {
             var type = Str(e, "type");
             if (type == "group" && e.TryGetProperty("layers", out var inner)) { JsonLayers(inner, infinite, chunked); continue; }
+            if (type == "objectgroup" && e.TryGetProperty("objects", out var objects))
+            {
+                var group = Str(e, "name") ?? "";
+                foreach (var o in objects.EnumerateArray())
+                {
+                    double D(string a) => o.TryGetProperty(a, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
+                    var h = D("height");
+                    var tile = o.TryGetProperty("gid", out _);
+                    Things.Add(new Thing(group, Str(o, "name") ?? "", Str(o, "type") ?? Str(o, "class") ?? "", D("x"), tile ? D("y") - h : D("y"), D("width"), h));
+                }
+                continue;
+            }
             if (type != "tilelayer") continue;
             var name = Str(e, "name") ?? "";
             var visible = !(e.TryGetProperty("visible", out var v) && v.ValueKind == JsonValueKind.False);

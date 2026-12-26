@@ -53,6 +53,8 @@ public sealed class CodeGen
     public Nova68.Assembler.AssemblerOptions Options { get; init; } = new();
     private bool _onError;      // the program has ON ERROR: each statement notes where it starts and ends
     private bool _anim;         // the program has SPRITE ANIM: the runtime moves its sprites on (NB_ANIM)
+    private readonly Dictionary<CommandStmt, int> _thingsOf = [];       // MAP OBJECTS "level.tmx", "name": its table of objects
+    private readonly List<(int X, int Y)[]> _things = [];
     private int _stmtCount;
     private readonly Dictionary<CommandStmt, int> _soundOf = [];
     private readonly Dictionary<CommandStmt, int> _imageOf = [];
@@ -99,6 +101,7 @@ public sealed class CodeGen
         }
 
         Emit($"NB_ANIM equ {(_anim ? 1 : 0)}");
+        Emit($"NB_THINGS equ {(_things.Count > 0 ? 1 : 0)}");
         Emit("        include \"nova68.i\"");
         Emit("        text");
         Emit("nb_start:");
@@ -469,8 +472,18 @@ public sealed class CodeGen
                     break;
                 case CommandStmt { Name: "MAP OBJECTS" } c:
                     // X() and Y() are arrays, made by MAP OBJECTS if the program has no DIM for them
-                    foreach (var a in c.Args.Skip(1).Take(2))
+                    var tiledThings = c.Args.Count > 0 && c.Args[0] is StrExpr;
+                    foreach (var a in c.Args.Skip(tiledThings ? 2 : 1).Take(2))
                         if (a is CallExpr { Args.Count: 0 } arr) _arrays.TryAdd(arr.Name, (TypeOfName(arr.Name), 1));
+                    if (tiledThings)
+                        try
+                        {
+                            _thingsOf[c] = Things(c);
+                        }
+                        catch (BasicError e)
+                        {
+                            _errors.Add(e);
+                        }
                     break;
                 case CommandStmt { Name: "TILE LOAD" } c:
                     try
@@ -1297,6 +1310,27 @@ public sealed class CodeGen
                 Emit($"        lea     nb_map_{mapNo},a0");
                 Emit("        bsr     rt_map_load");
                 break;
+            case "MAP OBJECTS" when c.Args.Count > 0 && c.Args[0] is StrExpr:
+            {
+                // MAP OBJECTS "level.tmx", "name", X(), Y() [, count]: the objects of a Tiled map, read when the program was built
+                if (c.Args.Count is < 4 or > 5 || c.Args[2] is not CallExpr { Args.Count: 0 } xs || c.Args[3] is not CallExpr { Args.Count: 0 } ys)
+                    throw new BasicError(c.Line, "MAP OBJECTS with a Tiled map needs its file, a name and two arrays: MAP OBJECTS \"level.tmx\", \"coin\", X(), Y() [, count]");
+                if (TypeOfName(xs.Name) == BType.Str || TypeOfName(ys.Name) == BType.Str) Error(c.Line, "MAP OBJECTS needs number arrays");
+                if (!_thingsOf.TryGetValue(c, out var things)) break;       // (told when it was read)
+                Emit($"        lea     nb_things_{things},a2");
+                Emit($"        lea     {ArrayLabel(xs.Name)},a0");
+                Emit($"        lea     {ArrayLabel(ys.Name)},a1");
+                Emit($"        moveq   #{SizeOf(TypeOfName(xs.Name))},d2");
+                Emit($"        moveq   #{SizeOf(TypeOfName(ys.Name))},d3");
+                Emit("        bsr     rt_map_things");
+                if (c.Args.Count == 5)
+                {
+                    if (c.Args[4] is not VarExpr count) throw new BasicError(c.Line, "The fifth value of MAP OBJECTS with a Tiled map is the variable for how many");
+                    Convert(BType.Int, TypeOfName(count.Name), c.Line);
+                    StoreReg(VarLabel(count.Name), TypeOfName(count.Name));
+                }
+                break;
+            }
             case "MAP OBJECTS":
             {
                 if (c.Args.Count is < 3 or > 5 || c.Args[1] is not CallExpr { Args.Count: 0 } xs || c.Args[2] is not CallExpr { Args.Count: 0 } ys)
@@ -3040,6 +3074,33 @@ public sealed class CodeGen
         }
     }
 
+    /// <summary>MAP OBJECTS "level.tmx", "name", …: the places of the objects with that name or type, or in a layer of that name.</summary>
+    private int Things(CommandStmt c)
+    {
+        if (c.Args.Count < 2 || c.Args[0] is not StrExpr file || c.Args[1] is not StrExpr name)
+            throw new BasicError(c.Line, "MAP OBJECTS with a Tiled map needs its file and a name in quotation marks: MAP OBJECTS \"level.tmx\", \"coin\", X(), Y() [, count]");
+        Nova68.Core.TiledMap map;
+        try
+        {
+            map = Nova68.Core.TiledMap.Read(Path.GetFullPath(Path.Combine(_dir, file.Value)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Xml.XmlException
+            or InvalidDataException or FormatException or OverflowException or InvalidOperationException)
+        {
+            throw new BasicError(c.Line, $"Cannot read the map {file.Value}: {e.Message}");
+        }
+        var found = map.ThingsCalled(name.Value);
+        if (found.Count == 0)
+        {
+            static string List(IEnumerable<string> names) => string.Join(", ", names.Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(12));
+            var known = map.Things.Count == 0 ? "it has no objects" :
+                $"its objects' names: {List(map.Things.Select(t => t.Name))}; types: {List(map.Things.Select(t => t.Type))}; layers: {List(map.Things.Select(t => t.Layer))}";
+            throw new BasicError(c.Line, $"{file.Value} has no object called \"{name.Value}\" ({known})");
+        }
+        _things.Add([.. found.Select(t => ((int)Math.Round(t.X), (int)Math.Round(t.Y)))]);
+        return _things.Count - 1;
+    }
+
     /// <summary>TILE LOAD "level.tmx" [, "layer"]: the tileset that layer of the Tiled map uses (the first, if it has no tiles).</summary>
     private int TiledTiles(CommandStmt c, string file)
     {
@@ -3109,6 +3170,15 @@ public sealed class CodeGen
             sb.AppendLine($"        dc.l    {w},{h}");
             foreach (var chunk in cells.Take(w * h).Chunk(20))
                 sb.AppendLine("        dc.w    " + string.Join(",", chunk));
+        }
+        for (var i = 0; i < _things.Count; i++)
+        {
+            // MAP OBJECTS' objects of a Tiled map: how many, then x and y of each
+            sb.AppendLine("        even");
+            sb.AppendLine($"nb_things_{i}:");
+            sb.AppendLine($"        dc.l    {_things[i].Length}");
+            foreach (var chunk in _things[i].Chunk(8))
+                sb.AppendLine("        dc.l    " + string.Join(",", chunk.Select(t => $"{t.X},{t.Y}")));
         }
         for (var i = 0; i < _fonts.Count; i++)
         {

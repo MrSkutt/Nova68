@@ -2285,10 +2285,10 @@ rt_map_objects:
         ; the arrays: big enough, or made anew
         move.l  a4,a0
         move.l  (sp),d0
-        bsr     .array
+        bsr     rt_mo_array
         move.l  a5,a0
         move.l  4(sp),d0
-        bsr     .array
+        bsr     rt_mo_array
         ; fill them
         moveq   #0,d7                   ; the index
         move.l  RT_TL_SET(a3),d0
@@ -2313,12 +2313,12 @@ rt_map_objects:
         mulu.l  d3,d0
         move.l  (a4),a0
         move.l  8(sp),d2                ; x.s element size
-        bsr.s   .store
+        bsr.s   rt_mo_store
         move.l  4(sp),d0
         mulu.l  d3,d0
         move.l  (a5),a0
         move.l  12(sp),d2
-        bsr.s   .store
+        bsr.s   rt_mo_store
         addq.l  #1,d7
         movem.l (sp)+,d0-d1
         tst.l   d5
@@ -2345,7 +2345,8 @@ rt_map_objects:
         rts
 
 ; Element d7 of the array at A0 (8 bytes + 4 for its one count) = D0, as whole or decimal (D2 = 4 or 8)
-.store: lea     12(a0),a0
+rt_mo_store:
+        lea     12(a0),a0
         cmp.l   #8,d2
         beq.s   .float
         move.l  d0,(a0,d7.l*4)
@@ -2355,7 +2356,8 @@ rt_map_objects:
         rts
 
 ; The array variable at A0 must hold d6 elements of size D0 in one dimension
-.array: move.l  (a0),d1
+rt_mo_array:
+        move.l  (a0),d1
         beq.s   .new
         move.l  d1,a1
         cmp.l   #1,(a1)
@@ -2374,6 +2376,42 @@ rt_map_objects:
         move.l  (sp)+,a1
         move.l  a0,(a1)
 .fits:  rts
+
+        if NB_THINGS
+; MAP OBJECTS "level.tmx", "name", X(), Y(): A2 = the objects read from the Tiled map when the program was built
+; ([count.l], then [x.l][y.l] each, in pixels), A0 / A1 = the array variables, D2 / D3 = their element sizes
+; (4 whole, 8 decimal). The arrays are made, or made bigger, to hold them. Out: D0 = how many.
+rt_map_things:
+        movem.l d3-d7/a3-a5,-(sp)
+        move.l  a2,a3
+        move.l  a0,a4
+        move.l  a1,a5
+        movem.l d2-d3,-(sp)             ; the element sizes
+        move.l  (a3)+,d6                ; how many
+        move.l  a4,a0
+        move.l  (sp),d0
+        bsr     rt_mo_array
+        move.l  a5,a0
+        move.l  4(sp),d0
+        bsr     rt_mo_array
+        moveq   #0,d7                   ; the index
+.next:  cmp.l   d6,d7
+        bhs.s   .done
+        move.l  (a3)+,d0
+        move.l  (a4),a0
+        move.l  (sp),d2
+        bsr     rt_mo_store
+        move.l  (a3)+,d0
+        move.l  (a5),a0
+        move.l  4(sp),d2
+        bsr     rt_mo_store
+        addq.l  #1,d7
+        bra.s   .next
+.done:  move.l  d6,d0
+        addq.l  #8,sp
+        movem.l (sp)+,d3-d7/a3-a5
+        rts
+        endif
 
 ; TILE SET D0 = x, D1 = y, D2 = the tile (−1 empty), in the selected layer
 rt_tl_set:

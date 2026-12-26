@@ -21,7 +21,8 @@
 
 ### Maps from Tiled
 - `MAP LOAD "level.tmx" [, "layer"]` reads a layer of a map made in Tiled (`.tmx`, `.tmj`), and `TILE LOAD "level.tmx" [, "layer"]` the tileset it uses, cut as Tiled cuts it (margin, spacing, a colour to see through). CSV, Base64 with zlib or gzip, XML cells and infinite maps; tilesets in the map or in `.tsx` and `.tsj` files.
-- The map editor opens Tiled maps as new maps (a layer of them, with their tiles); the project panel shows their layers and tilesets.
+- `MAP OBJECTS "level.tmx", "coin", X(), Y() [, count]` puts the places of a Tiled map's objects with that name or type (or in a layer of that name) in arrays.
+- The map editor opens Tiled maps as new maps (a layer of them, with their tiles); the project panel shows their layers, tilesets and objects.
 - A picture, tileset or map that cannot be read is an error in Basic, where the compiler stopped before.
 
 ### Export for the Web

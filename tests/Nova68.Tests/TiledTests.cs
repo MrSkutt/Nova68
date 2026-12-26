@@ -135,6 +135,70 @@ public class TiledTests
     }
 
     [Fact]
+    public void Objects_are_read_from_tmx_and_tmj_and_MAP_OBJECTS_puts_their_places_in_arrays()
+    {
+        const uint Mailbox = 0x03F0_0000;
+        var dir = Dir();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "level.tmx"), """
+                <map orientation="orthogonal" width="4" height="2" tilewidth="16" tileheight="16" infinite="0">
+                 <layer name="Ground" width="4" height="2"><data encoding="csv">0,0,0,0,0,0,0,0</data></layer>
+                 <objectgroup name="Things">
+                  <object id="1" name="coin" x="16" y="8"/>
+                  <object id="2" name="coin" x="40.4" y="20.6" width="8" height="8"/>
+                  <object id="3" name="door" class="exit" gid="5" x="48" y="32" width="16" height="16"/>
+                 </objectgroup>
+                 <group name="G"><objectgroup name="Enemies"><object id="4" type="bat" x="1" y="2"/></objectgroup></group>
+                </map>
+                """);
+            var map = TiledMap.Read(Path.Combine(dir, "level.tmx"));
+            Assert.Equal(4, map.Things.Count);
+            Assert.Equal(new TiledMap.Thing("Things", "door", "exit", 48, 16, 16, 16), map.Things[2]);     // a tile object: its top
+            Assert.Equal(2, map.ThingsCalled("COIN").Count);
+            Assert.Equal("door", Assert.Single(map.ThingsCalled("exit")).Name);
+            Assert.Equal("bat", Assert.Single(map.ThingsCalled("Enemies")).Type);
+
+            File.WriteAllText(Path.Combine(dir, "wide.tmj"), """
+                {"orientation":"orthogonal","tilewidth":8,"tileheight":8,"infinite":true,"tilesets":[],
+                 "layers":[{"type":"tilelayer","name":"L","chunks":[{"x":-2,"y":-1,"width":2,"height":1,"data":[0,0]},{"x":0,"y":0,"width":2,"height":1,"data":[0,0]}]},
+                           {"type":"objectgroup","name":"O","objects":[{"name":"start","type":"","x":0,"y":0},{"name":"key","class":"pick","gid":3,"x":8,"y":16,"width":8,"height":8}]}]}
+                """);
+            var wide = TiledMap.Read(Path.Combine(dir, "wide.tmj"));
+            Assert.Equal((16.0, 8.0), (wide.Things[0].X, wide.Things[0].Y));                     // from the chunks' corner, (−2, −1) cells
+            Assert.Equal(("pick", 24.0, 16.0), (wide.Things[1].Type, wide.Things[1].X, wide.Things[1].Y));
+
+            File.WriteAllText(Path.Combine(dir, "test.bas"), $"""
+                MAP OBJECTS "level.tmx", "coin", CX(), CY(), N
+                MAP OBJECTS "level.tmx", "exit", EX#(), EY#()
+                POKE {Mailbox}, N
+                FOR I = 0 TO N - 1 : POKE {Mailbox} + 1 + I * 2, CX(I) : POKE {Mailbox} + 2 + I * 2, CY(I) : NEXT
+                POKE {Mailbox} + 8, EX#(0) / 2 : POKE {Mailbox} + 9, EY#(0)
+                POKE {Mailbox} + 16, 1
+                DO : WAIT VBL : LOOP
+                """);
+            var options = new AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(AppContext.BaseDirectory[..AppContext.BaseDirectory.IndexOf("tests", StringComparison.Ordinal)], "sdk"));
+            var r = BasicCompiler.CompileFile(Path.Combine(dir, "test.bas"), options);
+            Assert.True(r.Success, string.Join("\n", r.Errors));
+            File.WriteAllBytes(Path.Combine(dir, "test.n68"), r.Assembly.Output);
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "test.n68";
+            m.Reset();
+            for (var i = 0; i < 300 && m.Bus.Read8(Mailbox + 16) == 0; i++) m.RunFrame();
+            Assert.Equal([2, 16, 8, 40, 21], Enumerable.Range(0, 5).Select(i => (int)m.Bus.Read8(Mailbox + (uint)i)));
+            Assert.Equal([24, 16], new[] { (int)m.Bus.Read8(Mailbox + 8), m.Bus.Read8(Mailbox + 9) });
+
+            File.WriteAllText(Path.Combine(dir, "test.bas"), "MAP OBJECTS \"level.tmx\", \"gem\", X(), Y()\n");
+            var bad = BasicCompiler.CompileFile(Path.Combine(dir, "test.bas"), options);
+            Assert.Contains("has no object called \"gem\" (its objects' names: coin, door; types: exit, bat; layers: Things, Enemies)", string.Join("\n", bad.Errors));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_tileset_with_a_margin_spacing_and_a_colour_to_see_through_is_cut_as_Tiled_cuts_it()
     {
         var dir = Dir();

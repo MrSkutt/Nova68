@@ -80,6 +80,7 @@ Sprites are in front of them all (see `SPRITE PRIORITY` for other orders).
 | `MAP LOAD "level.amosmap"` | A map made in a map editor (the editor's Graphics → Map Editor, NovaOS's Map Editor app, or AMOS Like Basic's), into the selected layer. Read when the program is compiled |
 | `MAP LOAD "level.tmx" [, "layer"]` | A layer of a map made in [Tiled](https://www.mapeditor.org) (`.tmx` or `.tmj`; the first layer when none is named), into the selected layer. Its tiles are those of `TILE LOAD` with the same file and layer |
 | `MAP OBJECTS tile, X(), Y() [, count [, KEEP]]` | Finds every cell with that tile: their places in pixels (top left corner) go into the arrays, which are made or made bigger, and how many into `count`. The cells are emptied, so marker tiles can become sprites; with `KEEP` they stay |
+| `MAP OBJECTS "level.tmx", "name", X(), Y() [, count]` | The objects of a Tiled map with that name or type, or in an object layer of that name: their places in pixels (top left corner) into the arrays, as above. Read when the program is compiled |
 | `TILE(layer, x, y)` | The tile at the point x, y of the level, −1 if the cell is empty or outside the map: the basis of collisions |
 
 The chip's tiles are 8 × 8 or 16 × 16 pixels; bigger tiles (32 × 32 is common) are made of several of them, which the compiler and the runtime look after. A map can be up to 256 of the chip's tiles in each direction: 256 tiles of 16, or 128 of 32.
@@ -130,4 +131,4 @@ SCREEN SELECT 1 : TILE LOAD "level.tmx", "Back" : MAP LOAD "level.tmx", "Back" :
 SCREEN SELECT 2 : TILE LOAD "level.tmx", "Front" : MAP LOAD "level.tmx", "Front" : TILE DRAW 0, 0
 ```
 
-The cells may be kept as CSV, as Base64 (with zlib or gzip, not zstd) or as XML; an infinite map becomes one map as big as its chunks reach. A layer's tiles must come from one tileset, in one picture, and be square; flipped tiles are shown as they are, and object layers are not read. Only orthogonal maps: isometric and hexagonal ones do not fit Nova 68's square tile layers.
+The cells may be kept as CSV, as Base64 (with zlib or gzip, not zstd) or as XML; an infinite map becomes one map as big as its chunks reach. A layer's tiles must come from one tileset, in one picture, and be square; flipped tiles are shown as they are. The objects of its object layers, where a coin or an enemy starts, come with `MAP OBJECTS "level.tmx", "coin", X(), Y(), Coins`. Only orthogonal maps: isometric and hexagonal ones do not fit Nova 68's square tile layers.

@@ -299,7 +299,10 @@ public sealed class PreviewWindow : Window
             var sets = string.Join("\n", map.Tilesets.Select(t =>
                 $"  {t.Name}: {t.TileWidth} × {t.TileHeight}, {(t.Image is null ? "a collection of pictures" : System.IO.Path.GetFileName(t.Image) + (File.Exists(t.Image) ? "" : " (not found)"))}"));
             var first = map.Layers.FirstOrDefault()?.Name ?? "";
-            text = $"Its tile layers:\n{layers}\n\nIts tilesets:\n{sets}\n\nTILE LOAD \"{name}\" and MAP LOAD \"{name}\" read its first layer's tiles and cells;\nMAP LOAD \"{name}\", \"{first}\" names a layer (TILE LOAD too).";
+            var things = map.Things.Count == 0 ? "" : "\n\nIts objects:\n" + string.Join("\n", map.Things.GroupBy(t => t.Layer).Select(g =>
+                $"  {g.Key}: {g.Count()}, {string.Join(", ", g.Select(t => t.Name.Length > 0 ? t.Name : t.Type).Where(n => n.Length > 0).Distinct().Take(8))}"))
+                + $"\nMAP OBJECTS \"{name}\", \"{(map.Things[0].Name.Length > 0 ? map.Things[0].Name : map.Things[0].Layer)}\", X(), Y(), N reads where they are.";
+            text = $"Its tile layers:\n{layers}\n\nIts tilesets:\n{sets}{things}\n\nTILE LOAD \"{name}\" and MAP LOAD \"{name}\" read its first layer's tiles and cells;\nMAP LOAD \"{name}\", \"{first}\" names a layer (TILE LOAD too).";
         }
         catch (Exception e) when (e is IOException or InvalidDataException or System.Xml.XmlException or System.Text.Json.JsonException
             or FormatException or OverflowException or UnauthorizedAccessException)
