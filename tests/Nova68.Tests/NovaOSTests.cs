@@ -2128,6 +2128,8 @@ public class NovaOSTests
             Assert.True(Shows("ls: nothing: No such file or folder"));
             Run("frobnicate");
             Assert.True(Shows("frobnicate: Not a command"));
+            Run("say hello there");                             // read aloud on voice 30: some 22050 samples a second of it
+            Assert.InRange((int)m.Bus.Read32(0xFF030000u + 30 * 256 + 0x70), 8000, 60000);   // (AUD_SMP_LENGTH)
             Run("history");
             Assert.True(Shows("    1  mkdir -p x/y"));
             Run("edit notes.txt");                              // made, and opened in the editor

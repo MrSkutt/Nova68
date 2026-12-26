@@ -8,6 +8,7 @@
 - `SAY VOICE pitch, speed, throat, melody`: deep, a child's, slow, or a robot's flat voice.
 - HOST_SAY gives the same to assembler: a speech block in, a sound out, ready for a voice of the sound chip.
 - `HD/examples/basic/speech.bas` speaks in five voices and says what you type.
+- `say` in NovaOS's terminal reads its words aloud.
 
 ### Wick
 

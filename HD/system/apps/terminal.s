@@ -1,7 +1,7 @@
 ; Terminal: a shell for NovaOS, an app (see the manual's Apps).
 ;
 ; Commands typed as in a Unix shell, on the drive's files: ls, cd, pwd, mkdir, rmdir, rm, cp, mv,
-; touch, cat, head, tail, grep, wc, echo, open, edit, run, date, history, clear, help and exit
+; touch, cat, head, tail, grep, wc, echo, say, open, edit, run, date, history, clear, help and exit
 ; (help lists them); archives unpacked, listed and made by the host: unpack (unzip, unlha,
 ; gunzip), pack (zip), gzip and tar. A path starts in the folder the prompt shows, or at the drive's top with /
 ; (~ is the top too); . and .. are the folder and the one above it. * and ? in a name stand for
@@ -38,6 +38,9 @@ HIST_SIZE       equ     256
 ARGS_MAX        equ     128                     ; words in a line typed …
 AV_MAX          equ     1024                    ; … and names, once * and ? are looked up
 GARG_SIZE       equ     65536
+SAY_ROOM        equ     512*1024                ; the speech's samples: some 12 seconds
+SAY_TEXT        equ     INPUT_MAX               ; its words
+SAY_VOICE       equ     30
 ENT             equ     64                      ; a folder's entry (HOST_DIRINFO): size, time, name
 ENTS_MAX        equ     2048
 FILE_MAX        equ     $100000                 ; a file read (cat, grep …)
@@ -3728,6 +3731,74 @@ cmd_echo:
         beq     cmd_done
         bra     out_nl
 
+; say text...: the words read aloud, as the old speech synthesizers did (HOST_SAY), on voice SAY_VOICE
+cmd_say:
+        cmp.w   #2,ac
+        blo     cmd_done
+        tst.l   say_buf                         ; (its room asked for the first time)
+        bne.s   .room
+        move.l  #SAY_ROOM,d1
+        moveq   #0,d2
+        rom     ROM_MEMALLOC
+        move.l  d0,say_buf
+        beq     cmd_done
+.room:  lea     say_text,a1                     ; the words, a space between them
+        lea     say_text+SAY_TEXT,a2
+        moveq   #1,d6
+.word:  cmp.w   ac,d6
+        bhs.s   .said
+        cmp.w   #1,d6
+        beq.s   .first
+        cmp.l   a2,a1
+        bhs.s   .said
+        move.b  #' ',(a1)+
+.first: move.w  d6,d0
+        lsl.w   #2,d0
+        lea     av,a0
+        move.l  (a0,d0.w),a0
+.copy:  move.b  (a0)+,d0
+        beq.s   .next
+        cmp.l   a2,a1
+        bhs.s   .said
+        move.b  d0,(a1)+
+        bra.s   .copy
+.next:  addq.w  #1,d6
+        bra.s   .word
+.said:  lea     say_text,a0
+        sub.l   a0,a1
+        lea     say_block,a2
+        move.l  a0,SPK_TEXT(a2)
+        move.l  a1,SPK_LENGTH(a2)
+        lea     AUD+(SAY_VOICE*AUD_VOICE),a1
+        move.l  #CMD_CUT,AUD_CMD(a1)
+        move.l  a2,HOST+HOST_ARG0
+        move.l  say_buf,HOST+HOST_ARG1
+        move.l  #SAY_ROOM,HOST+HOST_ARG2
+        move.l  #HOST_SAY,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        ble     cmd_done
+        move.l  say_buf,a0
+        clr.l   AUD_WAVE(a1)
+        clr.l   AUD_OSC2(a1)
+        clr.l   AUD_FILTER(a1)
+        clr.l   AUD_PAN(a1)
+        move.l  #100<<16,AUD_VOLUME(a1)
+        clr.l   AUD_ATTACK(a1)
+        clr.l   AUD_DECAY(a1)
+        move.l  #100<<16,AUD_SUSTAIN(a1)
+        move.l  #5<<16,AUD_RELEASE(a1)
+        move.l  #60<<16,AUD_PITCH(a1)
+        move.l  #60<<16,AUD_SMP_NOTE(a1)
+        move.l  #2,AUD_SMP_FORMAT(a1)
+        move.l  4(a0),AUD_SMP_RATE(a1)
+        move.l  (a0),AUD_SMP_LENGTH(a1)
+        clr.l   AUD_LOOP_START(a1)
+        clr.l   AUD_LOOP_END(a1)
+        addq.l  #8,a0
+        move.l  a0,AUD_SMP_ADDR(a1)
+        move.l  #CMD_KEYON,AUD_CMD(a1)
+        bra     cmd_done
+
 ; date: the day, the date and the time, the computer's
 cmd_date:
         move.l  #date_buf,HOST+HOST_ARG0
@@ -4128,6 +4199,7 @@ commands:
         dc.l    txt_c_rm,cmd_rm
         dc.l    txt_c_rmdir,cmd_rmdir
         dc.l    txt_c_run,cmd_run
+        dc.l    txt_c_say,cmd_say
         dc.l    txt_c_tail,cmd_tail
         dc.l    txt_c_tar,cmd_tar
         dc.l    txt_c_touch,cmd_touch
@@ -4212,6 +4284,7 @@ txt_c_clear:    dc.b    "clear",0
 txt_c_cp:       dc.b    "cp",0
 txt_c_date:     dc.b    "date",0
 txt_c_echo:     dc.b    "echo",0
+txt_c_say:      dc.b    "say",0
 txt_c_edit:     dc.b    "edit",0
 txt_c_exit:     dc.b    "exit",0
 txt_c_grep:     dc.b    "grep",0
@@ -4298,6 +4371,7 @@ txt_help:
         dc.b    "                        -n their numbers, -v the lines without it",10
         dc.b    K_GREEN,"  wc [-lwc] file...     ",K_NORMAL,"their lines, words and bytes",10
         dc.b    K_GREEN,"  echo text...          ",K_NORMAL,"the text written",10
+        dc.b    K_GREEN,"  say text...           ",K_NORMAL,"the text read aloud (in English)",10
         dc.b    "  ...",K_GREEN," > file",K_NORMAL," writes into a file what a command writes,",K_GREEN," >> file",K_NORMAL," after its end",10
         dc.b    K_BRIGHT,"Archives",K_NORMAL," (zip, lha, tar, tgz, gz, 7z, rar, bz2, xz, arc, arj ...)",10
         dc.b    K_GREEN,"  unpack [-lf] archive [folder]",K_NORMAL," unpacked: here, in a folder of its own",10
@@ -4355,6 +4429,9 @@ ptrs:           ds.l    ENTS_MAX+32             ; names to show in columns
 ent_buf:        ds.b    ENT
 probe_buf:      ds.b    ENT
 date_buf:       ds.w    4
+say_buf:        ds.l    1                       ; the speech's room (ROM_MEMALLOC), 0 until it is asked for
+say_block:      ds.b    SPK_SIZE                ; what HOST_SAY is told
+say_text:       ds.b    SAY_TEXT
 rtop:           ds.w    1                       ; the oldest line kept
 rcount:         ds.w    1                       ; the lines kept, the one written on too
 olen:           ds.w    1                       ; the line written on: its bytes …
