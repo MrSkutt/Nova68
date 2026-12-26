@@ -437,6 +437,16 @@ internal sealed partial class AsmState
             }
         }
 
+        // rmac writes a displacement over 16 bits as 16 bits without a word, and with an index loses its scale:
+        // ours takes the long form, so the two would not give the same program
+        if (!op.MemIndirect && !op.BaseSuppressed && !pc && known is { } far and (< -32768 or > 32767))
+        {
+            if (!op.HasIndex)
+                Warning(System.FormattableString.Invariant($"rmac cuts the displacement {far} to 16 bits ({(short)far}) and says nothing: keep it within ±32767, or add it to the register first (add.l #{far},a{op.Reg})"));
+            else if (op.Scale > 1)
+                Warning(System.FormattableString.Invariant($"rmac drops the index's scale (*{op.Scale}) with a base displacement over 16 bits ({far}): keep it within ±32767, or scale the index first"));
+        }
+
         // The full extension word (68020+): base and outer displacements, memory indirect
         var ext = (op.HasIndex ? IndexBits(op) : 0x40) | 0x100 | (op.BaseSuppressed ? 0x80 : 0);
         // Like rmac, a base displacement is always 32 bits; the outer one is 16 when it fits

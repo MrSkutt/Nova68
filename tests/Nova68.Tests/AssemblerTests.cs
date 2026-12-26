@@ -262,6 +262,22 @@ public class AssemblerTests
     }
 
     [Fact]
+    public void A_displacement_over_16_bits_works_and_warns_that_rmac_cuts_it()
+    {
+        AssemblyResult Built(string text) =>
+            M68kAssembler.AssembleText("        org 0\n" + text, Path.Combine(Root, "test.s"), new AssemblerOptions { Format = OutputFormat.Raw });
+        var far = Built("        lea     40960(a4),a3\n");
+        Assert.Empty(far.Errors);
+        Assert.Equal("47F40170 0000A000".Replace(" ", ""), Hex(far.Output));                      // the long form
+        var w = Assert.Single(far.Warnings);
+        Assert.Contains("rmac cuts the displacement 40960 to 16 bits (-24576)", w.Message);
+        Assert.Contains("add.l #40960,a4", w.Message);
+        Assert.Contains("rmac drops the index's scale (*2)", Assert.Single(Built("        move.w  40000(a0,d1.w*2),d0\n").Warnings).Message);
+        Assert.Empty(Built("        move.w  40000(a0,d1.w),d0\n").Warnings);                        // no scale to lose
+        Assert.Empty(Built("        lea     32767(a4),a3\n        lea     -32768(a4),a3\n        move.w  -2(a0,d1.w*2),d0\n").Warnings);
+    }
+
+    [Fact]
     public void In_a_macro_two_backslashes_are_one_in_its_text()
     {
         Assert.Equal("68656A0A" + "02" + "610A62", Hex(Raw("""
