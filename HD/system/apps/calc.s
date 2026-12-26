@@ -3797,7 +3797,8 @@ copy_n: cmp.w   #TEXT_MAX-1,d1
 .end:   clr.b   (a1)
         rts
 
-; Values joined with &: each as text (a number as it is shown in General), the whole in the pool
+; Values joined with &: each as text (a number as it is shown in General), the whole made anew at
+; the pool's end
 concat: bsr     expr
 .loop:  tst.w   perr
         bne.s   .done
@@ -3805,28 +3806,51 @@ concat: bsr     expr
         cmp.b   #'&',(a4)
         bne.s   .done
         addq.l  #1,a4
-        move.l  spool_at,a3                     ; A3 the joined text's start
-        tst.w   vtext
-        beq.s   .left
-        move.l  vptr,a0                         ; (the text joined before, at the pool's end: on from it)
-        add.w   vlen,a0
-        cmp.l   a3,a0
-        bne.s   .left
-        move.l  vptr,a3
-        bra.s   .right
-.left:  bsr     val_to_pool
-.right: move.l  a3,-(sp)
+        bsr     as_text                         ; the left as a text, kept
+        move.l  vptr,-(sp)
+        move.w  vlen,-(sp)
         bsr     expr
-        move.l  (sp)+,a3
+        bsr     as_text
+        move.w  (sp)+,d1
+        move.l  (sp)+,a0
         tst.w   perr
         bne.s   .done
-        bsr     val_to_pool
-        move.l  a3,vptr
-        move.l  spool_at,d0
-        sub.l   a3,d0
+        move.l  spool_at,a1                     ; both, one after the other
+        move.l  a1,-(sp)
+        bsr     .copy
+        move.l  vptr,a0
+        move.w  vlen,d1
+        bsr     .copy
+        move.l  a1,spool_at
+        move.l  (sp)+,vptr
+        move.l  a1,d0
+        sub.l   vptr,d0
         move.w  d0,vlen
         move.w  #1,vtext
         bra.s   .loop
+.done:  rts
+.copy:  bra.s   .cn                             ; (D1 bytes at A0 → A1, no further than the pool)
+.each:  cmp.l   #spool+SPOOL_MAX-1,a1
+        bhs.s   .full
+        move.b  (a0)+,(a1)+
+.cn:    dbf     d1,.each
+        rts
+.full:  moveq   #E_NUM,d0
+        bra     set_err
+
+; The value (FP0, or vtext …) as a text → vptr, vlen (a number made one in the pool)
+as_text:
+        tst.w   perr
+        bne.s   .done
+        tst.w   vtext
+        bne.s   .done
+        move.l  spool_at,-(sp)
+        bsr     val_to_pool
+        move.l  (sp)+,vptr
+        move.l  spool_at,d0
+        sub.l   vptr,d0
+        move.w  d0,vlen
+        move.w  #1,vtext
 .done:  rts
 
 ; The value (FP0, or vtext …) added at the pool's end, as text (no more than it has room for)
@@ -3855,6 +3879,227 @@ val_to_pool:
 .full:  moveq   #E_NUM,d0
         bsr     set_err
         bra.s   .done
+
+; ── Texts' functions ── (letters counted as letters: å is one, though it is two bytes)
+
+; A value as a text → vptr, vlen (a number as General shows it, in the pool)
+text_arg:
+        bsr     cond
+        bra     as_text
+
+; The letters in D1 bytes at A0 → D0
+count_letters:
+        movem.l d1-d2/a0,-(sp)
+        moveq   #0,d0
+        bra.s   .cn
+.each:  move.b  (a0)+,d2
+        and.b   #$C0,d2
+        cmp.b   #$80,d2                         ; (a letter's later bytes not counted)
+        beq.s   .cn
+        addq.l  #1,d0
+.cn:    dbf     d1,.each
+        movem.l (sp)+,d1-d2/a0
+        rts
+
+; The first D2 letters of D1 bytes at A0 → D0 their bytes (all, if there are no more)
+letters_bytes:
+        movem.l d1-d3/a0,-(sp)
+        moveq   #0,d0
+        tst.l   d2
+        ble.s   .done
+.each:  cmp.w   d1,d0
+        bhs.s   .done
+        addq.w  #1,d0                           ; a letter: its first byte, then its later ones
+.later: cmp.w   d1,d0
+        bhs.s   .done
+        move.b  (a0,d0.w),d3
+        and.b   #$C0,d3
+        cmp.b   #$80,d3
+        bne.s   .next
+        addq.w  #1,d0
+        bra.s   .later
+.next:  subq.l  #1,d2
+        bne.s   .each
+.done:  movem.l (sp)+,d1-d3/a0
+        rts
+
+; A whole number of letters → D2 (at A4, after a comma; none: D2 as it is)
+count_arg:
+        bsr     skip_sp
+        cmp.b   #')',(a4)
+        beq.s   .done
+        bsr     arg_sep
+        bne.s   .done
+        bsr     cond
+        bsr     num_only
+        tst.w   perr
+        bne.s   .done
+        bsr     floor0
+        fmove.l fp0,d2
+        tst.l   d2
+        bpl.s   .done
+        moveq   #E_VALUE,d0
+        bsr     set_err
+.done:  rts
+
+; LEN(text): its letters
+fn_len: bsr     text_arg
+        tst.w   perr
+        bne.s   .done
+        bsr     close_bracket
+        move.l  vptr,a0
+        move.w  vlen,d1
+        bsr     count_letters
+        fmove.l d0,fp0
+        clr.w   vtext
+.done:  rts
+
+; LEFT(text) or LEFT(text, letters): its first letters (1 if not said)
+fn_left:
+        bsr     text_arg
+        tst.w   perr
+        bne.s   .done
+        move.l  vptr,-(sp)
+        move.w  vlen,-(sp)
+        moveq   #1,d2
+        bsr     count_arg
+        move.w  (sp)+,d1
+        move.l  (sp)+,a0
+        tst.w   perr
+        bne.s   .done
+        bsr     close_bracket
+        bsr     letters_bytes
+        move.l  a0,vptr
+        move.w  d0,vlen
+        move.w  #1,vtext
+.done:  rts
+
+; RIGHT(text) or RIGHT(text, letters): its last letters
+fn_right:
+        bsr     text_arg
+        tst.w   perr
+        bne.s   .done
+        move.l  vptr,-(sp)
+        move.w  vlen,-(sp)
+        moveq   #1,d2
+        bsr     count_arg
+        move.w  (sp)+,d1
+        move.l  (sp)+,a0
+        tst.w   perr
+        bne.s   .done
+        bsr     close_bracket
+        bsr     count_letters                   ; the letters before them skipped
+        sub.l   d2,d0
+        bpl.s   .some
+        moveq   #0,d0
+.some:  move.l  d0,d2
+        bsr     letters_bytes
+        add.w   d0,a0
+        sub.w   d0,d1
+        move.l  a0,vptr
+        move.w  d1,vlen
+        move.w  #1,vtext
+.done:  rts
+
+; MID(text, from, letters): letters from the one at from (1 the first)
+fn_mid: bsr     text_arg
+        tst.w   perr
+        bne.s   .done
+        move.l  vptr,-(sp)
+        move.w  vlen,-(sp)
+        moveq   #-1,d2
+        bsr     count_arg                       ; from
+        move.l  d2,-(sp)
+        moveq   #-1,d2
+        bsr     count_arg                       ; how many
+        move.l  (sp)+,d3
+        move.w  (sp)+,d1
+        move.l  (sp)+,a0
+        tst.w   perr
+        bne.s   .done
+        tst.l   d3                              ; (both needed, from 1 on)
+        ble.s   .value
+        tst.l   d2
+        bmi.s   .value
+        bsr     close_bracket
+        move.l  d2,-(sp)
+        move.l  d3,d2
+        subq.l  #1,d2
+        bsr     letters_bytes                   ; the letters before it skipped
+        add.w   d0,a0
+        sub.w   d0,d1
+        move.l  (sp)+,d2
+        bsr     letters_bytes
+        move.l  a0,vptr
+        move.w  d0,vlen
+        move.w  #1,vtext
+.done:  rts
+.value: moveq   #E_VALUE,d0
+        bra     set_err
+
+; UPPER(text), LOWER(text): its letters made capitals, or small (å ä ö é and the rest too)
+fn_upper:
+        moveq   #1,d3
+        bra.s   case_fn
+fn_lower:
+        moveq   #0,d3
+case_fn:
+        bsr     text_arg
+        tst.w   perr
+        bne     .done
+        bsr     close_bracket
+        move.l  vptr,a0
+        move.w  vlen,d1
+        move.l  spool_at,a1
+        move.l  a1,vptr
+        moveq   #0,d4                           ; D4 the byte before (C3: one of Latin-1's letters)
+        bra.s   .cn
+.each:  cmp.l   #spool+SPOOL_MAX-1,a1
+        bhs.s   .end
+        move.b  (a0)+,d0
+        cmp.b   #$C3,d4
+        beq.s   .latin
+        tst.w   d3
+        beq.s   .small
+        cmp.b   #'a',d0
+        blo.s   .put
+        cmp.b   #'z',d0
+        bhi.s   .put
+        sub.b   #$20,d0
+        bra.s   .put
+.small: cmp.b   #'A',d0
+        blo.s   .put
+        cmp.b   #'Z',d0
+        bhi.s   .put
+        add.b   #$20,d0
+        bra.s   .put
+.latin: tst.w   d3
+        beq.s   .lsmall
+        cmp.b   #$A0,d0                         ; à to þ (not ÷) → À to Þ
+        blo.s   .put
+        cmp.b   #$BE,d0
+        bhi.s   .put
+        cmp.b   #$B7,d0
+        beq.s   .put
+        sub.b   #$20,d0
+        bra.s   .put
+.lsmall:
+        cmp.b   #$80,d0                         ; À to Þ (not ×) → à to þ
+        blo.s   .put
+        cmp.b   #$9E,d0
+        bhi.s   .put
+        cmp.b   #$97,d0
+        beq.s   .put
+        add.b   #$20,d0
+.put:   move.b  d0,(a1)+
+        move.b  d0,d4
+.cn:    dbf     d1,.each
+.end:   move.l  a1,d0
+        sub.l   vptr,d0
+        move.w  d0,vlen
+        move.l  a1,spool_at
+        move.w  #1,vtext
+.done:  rts
 
 ; A text where a number is needed: #VALUE
 num_only:
@@ -4264,7 +4509,7 @@ function:
         lea     fname,a0
 .cmp:   move.b  (a0)+,d1
         cmp.b   (a1)+,d1
-        bne.s   .other
+        bne     .other
         tst.b   d1
         bne.s   .cmp
         cmp.w   #5,d0                           ; 0–5: of ranges and values
@@ -4301,7 +4546,19 @@ function:
         beq     fn_weekday
         subq.w  #1,d0
         beq     fn_roundup
-        bra     fn_rounddown
+        subq.w  #1,d0
+        beq     fn_rounddown
+        subq.w  #1,d0
+        beq     fn_len
+        subq.w  #1,d0
+        beq     fn_left
+        subq.w  #1,d0
+        beq     fn_right
+        subq.w  #1,d0
+        beq     fn_mid
+        subq.w  #1,d0
+        beq     fn_upper
+        bra     fn_lower
 .other: tst.b   -1(a1)                          ; the next name
         beq.s   .next
 .skip:  tst.b   (a1)+
@@ -6583,7 +6840,8 @@ txt_dontsave:   dc.b    "Don't Save",0
 fnames:         dc.b    "SUM",0,"AVERAGE",0,"AVG",0,"MIN",0,"MAX",0,"COUNT",0
                 dc.b    "IF",0,"ABS",0,"INT",0,"ROUND",0,"SQRT",0
                 dc.b    "MOD",0,"PI",0,"RAND",0,"RANDBETWEEN",0,"TODAY",0,"DATE",0,"YEAR",0,"MONTH",0
-                dc.b    "DAY",0,"WEEKDAY",0,"ROUNDUP",0,"ROUNDDOWN",0,0
+                dc.b    "DAY",0,"WEEKDAY",0,"ROUNDUP",0,"ROUNDDOWN",0
+                dc.b    "LEN",0,"LEFT",0,"RIGHT",0,"MID",0,"UPPER",0,"LOWER",0,0
         even
 prn_reset:      dc.b    27,"@",0
 prn_crlf:       dc.b    13,10,0

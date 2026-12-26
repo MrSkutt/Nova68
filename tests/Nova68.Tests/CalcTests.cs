@@ -402,4 +402,20 @@ public class CalcTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Texts_functions_count_letters_not_bytes_take_their_parts_and_change_their_case()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Row("Åsa Öberg", "=LEN(A1)", "=LEFT(A1;3)", "=RIGHT(A1;5)", "=MID(A1;5;2)", "=UPPER(A1)", "=LOWER(A1)");
+            s.Row("=LEFT(A1)", "=LEN(12345)", "=LEFT(A1;99)", "=RIGHT(A1;0)", "=MID(A1;0;2)", "=UPPER(\"ä é z\")&\"|\"&LOWER(\"ÄÉZ\")", "=LEN(\"\")");
+            s.SaveAs("tf.csv");
+            Assert.Equal("Åsa Öberg,9,Åsa,Öberg,Öb,ÅSA ÖBERG,åsa öberg\nÅ,5,Åsa Öberg,,#VALUE,Ä É Z|äéz,0\n",
+                File.ReadAllText(Path.Combine(dir, "tf.csv")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
