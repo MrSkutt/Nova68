@@ -175,7 +175,78 @@ def folio_icon():
     return p
 
 
+def show_icon():
+    p = [[0] * 32 for _ in range(32)]
+    # a screen on its stand: a slide on it
+    for y in range(4, 23):
+        for x in range(2, 30):
+            p[y][x] = PAPER
+    for x in range(2, 30):
+        p[4][x] = p[22][x] = EDGE
+    for y in range(4, 23):
+        p[y][2] = p[y][29] = EDGE
+    for x in range(1, 31):
+        p[2][x] = p[3][x] = INK
+    # its title, a line under it
+    for x in range(5, 19):
+        p[7][x] = p[8][x] = INK
+    for x in range(5, 27):
+        p[10][x] = BLUE
+    # three points
+    for y, w in ((13, 12), (16, 9), (19, 11)):
+        p[y][5] = p[y][6] = cube(5, 2, 0)
+        for x in range(8, 8 + w):
+            p[y][x] = cube(2, 2, 2)
+    # a chart beside them
+    for x, h in ((22, 3), (24, 5), (26, 7)):
+        for y in range(20 - h, 20):
+            p[y][x] = p[y][x + 1] = BLUE
+    # the stand
+    for y in range(23, 27):
+        p[y][15] = p[y][16] = INK
+    for i in range(4):
+        p[27 + i][14 - i] = p[27 + i][17 + i] = INK
+    return p
+
+
+def base_icon():
+    p = [[0] * 32 for _ in range(32)]
+    # a drum of three discs, a table before it
+    def disc(top, body, edge):
+        for y in range(top, top + 7):
+            for x in range(4, 22):
+                r = 0 if 6 <= x < 20 else (1 if 5 <= x < 21 else 2)
+                if top + r <= y < top + 7 - r:
+                    p[y][x] = body
+        for x in range(6, 20):
+            p[top][x] = edge
+            p[top + 6][x] = INK
+        for x in range(5, 21):
+            p[top + 1][x] = edge
+        for y in range(top + 2, top + 5):
+            p[y][4] = p[y][21] = INK
+    disc(17, cube(0, 2, 4), cube(2, 4, 4))
+    disc(10, cube(0, 2, 4), cube(2, 4, 4))
+    disc(3, cube(0, 2, 4), cube(3, 5, 4))
+    for y in range(15, 30):
+        for x in range(14, 30):
+            p[y][x] = PAPER
+    for x in range(14, 30):
+        p[15][x] = p[29][x] = EDGE
+        p[16][x] = p[17][x] = cube(5, 3, 0)
+    for y in range(15, 30):
+        p[y][14] = p[y][29] = EDGE
+    for y in (21, 25):
+        for x in range(15, 29):
+            p[y][x] = cube(3, 3, 3)
+    for y in range(18, 29):
+        p[y][20] = p[y][25] = cube(3, 3, 3)
+    return p
+
+
 save("write_icon.bin", write_icon())
 save("calc_icon.bin", calc_icon())
 save("cards_icon.bin", cards_icon())
 save("folio_icon.bin", folio_icon())
+save("show_icon.bin", show_icon())
+save("base_icon.bin", base_icon())

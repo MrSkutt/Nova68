@@ -36,6 +36,18 @@
 - Rectangles and lines of their own (the bar's **Box** and **Line**), in 11 colours, a rectangle filled or not, lines 0.5–4 points; text in a colour too. Undo and redo (Cmd+Z, Shift+Cmd+Z) as many steps back as fit in 6 MB; frames cut, copied and pasted (Cmd+X, C, V), and text pasted while typing.
 - A `.folio` keeps the pages; the fonts (`system/fonts/*.n68o`) are made from Tinos and Lato.
 
+### Base, a database
+
+- **Base** (*Apps → Office → Base*) keeps a database: tables, each with its fields (Text, Number or Yes/No) and its rows, typed in a grid (Tab to the next cell, Return to the row below, a new row after the last). Tables and fields are added, renamed and deleted, rows added, deleted and sorted by a field, as text or as numbers. Up to 8 tables, each 12 fields and 1000 rows.
+- `HD/system/db.s` is the database itself, for any app to include: it reads and saves the file and gives the tables, fields, rows and cells (`db_load`, `db_save`, `db_find`, `db_cell`, `db_addrow`, `db_sort` …). Base is built on it.
+- A question is asked as in SQL, in the field at the foot of Base's window (Cmd+F) or by a program with `db_query`: `select Name, Born from People where Born > 1960 and Member = yes order by Name`. Its answer is a table of its own, Result. A question has `select` and the fields (or `*`), `from` a table, and if wanted `where` with up to six conditions (`=`, `<>`, `<`, `>`, `<=`, `>=`, `like`; `and`, `or`) and `order by` a field (`desc` downwards).
+- **Cards** opens and saves a table of a database too (a `.base`: the table Cards, or its first; the database's other tables are kept as they are), reading and writing it with `db.s`.
+- A `.base` is a text file that a program in any language reads: `table People`, `field number Born`, then a `row` with a tab before each cell.
+
+### Show, slides
+
+- **Show** (*Apps → Office → Show*) makes a talk of slides and shows it: each slide a title and a text under it, as a title page, as points (Tab makes a point one under the one above) or as plain text. The slides are miniatures at the left, the one chosen large beside them and typed in where it is clicked. Five themes (Paper, Night, Slate, Sand, Forest) and two fonts (Sans, Serif) for the whole show; the letters are the outline fonts, drawn at any size with smooth edges. **Play** (F5) shows the slides as large as the screen has room for: Space or a click the next, Left the one before, Esc ends it. Slides are added, duplicated, deleted and moved (Cmd+N, Cmd+D, Cmd+Backspace, Cmd+Up and Cmd+Down). A `.show` is a text file ("--- bullets", "# Title", "- a point"), so the editor reads and writes one too.
+
 ### Cards, a card file
 
 - **Cards** (*Apps → Office → Cards*) is the third of NovaOS's office: index cards with up to 8 fields (addresses to begin with), listed by their first field, found by anything in them as they are typed, sorted by any field as Swedish sorts, their fields added, renamed and removed. A file of cards is a CSV with its fields' names first; any CSV opens. It prints the cards found as a list or as labels three across.
