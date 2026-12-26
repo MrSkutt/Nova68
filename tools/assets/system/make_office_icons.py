@@ -5,7 +5,8 @@ colours that stay whatever the look (the colour cube: 76 + r*30 + g*5 + b, r and
     python3 tools/assets/system/make_office_icons.py
 
 writes HD/system/apps/write_icon.bin (a page of text, a pencil across it), calc_icon.bin (a sheet of
-cells, a bar chart over it) and cards_icon.bin (index cards in a box)."""
+cells, a bar chart over it), cards_icon.bin (index cards in a box) and folio_icon.bin (a laid-out
+page: a heading, a picture, two columns)."""
 import os
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
@@ -131,6 +132,50 @@ def cards_icon():
     return p
 
 
+def folio_icon():
+    p = [[0] * 32 for _ in range(32)]
+    # a page, upright, its shadow
+    for y in range(3, 31):
+        for x in range(7, 27):
+            p[y][x] = PAPER
+    for y in range(4, 32):
+        if y < 32:
+            p[y][27] = cube(2, 2, 2)
+    for x in range(8, 28):
+        p[31][x] = cube(2, 2, 2)
+    for y in range(3, 31):
+        p[y][7] = p[y][26] = EDGE
+    for x in range(7, 27):
+        p[3][x] = p[30][x] = EDGE
+    # a heading across it
+    for x in range(10, 24):
+        p[6][x] = p[7][x] = INK
+    # a picture: a sun over hills, in a frame
+    for y in range(10, 18):
+        for x in range(10, 24):
+            p[y][x] = cube(3, 4, 4)
+    for x in range(10, 24):
+        p[10][x] = p[17][x] = BLUE
+    for y in range(10, 18):
+        p[y][10] = p[y][23] = BLUE
+    for y in range(11, 17):
+        for x in range(11, 23):
+            hill = 15 - abs(x - 15) // 2 if x < 19 else 14 + abs(x - 20) // 2
+            if y >= hill:
+                p[y][x] = cube(1, 3, 1)
+    for y, x in ((12, 19), (12, 20), (13, 19), (13, 20)):
+        p[y][x] = cube(5, 4, 0)
+    # two columns of text
+    for y in (20, 22, 24, 26, 28):
+        for x in range(10, 16):
+            p[y][x] = INK
+        for x in range(18, 24):
+            if not (y == 28 and x > 21):
+                p[y][x] = INK
+    return p
+
+
 save("write_icon.bin", write_icon())
 save("calc_icon.bin", calc_icon())
 save("cards_icon.bin", cards_icon())
+save("folio_icon.bin", folio_icon())

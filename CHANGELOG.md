@@ -17,6 +17,12 @@
 - `HD/examples/basic/speech.bas` speaks in five voices and says what you type.
 - `say` in NovaOS's terminal reads its words aloud.
 
+### Folio, page layout
+
+- **Folio** (*Apps → Tools → Folio*) lays out an A4 page as the desktop publishing of the Atari ST did: frames of text and of pictures put where they are wanted, moved and made larger with the mouse, on whole millimetres. Text is drawn in outline fonts (Serif and Sans, each bold too) at any size from 4 to 200 points, with smooth edges, at the left, in the middle, at the right or justified; text that does not fit is marked. The page is seen whole, at 100 % or at 200 %. Made for 1280 × 720.
+- Calamus files: its vector pictures (`.cvg`) are placed and drawn at any size, and the texts of its documents (`.cdk`) are read from their Atari characters (not yet their frames and fonts).
+- A `.folio` keeps the page; the fonts (`system/fonts/*.n68o`) are made from Tinos and Lato.
+
 ### Cards, a card file
 
 - **Cards** (*Apps → Tools → Cards*) is the third of NovaOS's office: index cards with up to 8 fields (addresses to begin with), listed by their first field, found by anything in them as they are typed, sorted by any field as Swedish sorts, their fields added, renamed and removed. A file of cards is a CSV with its fields' names first; any CSV opens. It prints the cards found as a list or as labels three across.

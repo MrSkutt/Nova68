@@ -1933,6 +1933,7 @@ public class NovaOSTests
     [InlineData("write")]
     [InlineData("calc")]
     [InlineData("cards")]
+    [InlineData("folio")]
     public void The_apps_with_the_file_sheet_are_byte_for_byte_what_rmac_builds(string app)
     {
         var options = new AssemblerOptions();

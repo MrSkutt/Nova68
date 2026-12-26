@@ -1,0 +1,216 @@
+using System.Text;
+using Nova68.Core;
+
+namespace Nova68.Tests;
+
+/// <summary>Folio, NovaOS's page layout (HD/system/apps/folio.s), at 1280 × 720: a text frame drawn on the A4 page, typed
+/// in, given its font, size and place, made larger by a corner and moved by the arrows, saved as a .folio; a Calamus
+/// picture (.cvg) placed and drawn, the texts of a Calamus document (.cdk) read from its Atari characters, the page
+/// saved, opened again and saved the same. The Calamus files are made here, after the formats as Folio reads them.</summary>
+[Collection(nameof(CpuCollection))]
+public class FolioTests
+{
+    private static string Root()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        return root.FullName;
+    }
+
+    private const int Cmd = 0xE3, Shift = 0xE1, Return = 0x28, Esc = 0x29, Backspace = 0x2A, Right = 0x4F, Down = 0x51;
+    private const int KeyO = 0x12, KeyS = 0x16;
+    // Its bar and menu, as they are on the screen (its window's contents from 65, 71)
+    private const int ToolText = 165, FontSans = 339, SizeField = 392, AlignJustify = 653, BarY = 87;
+    private const int MenuPlaceText = 86, MenuPlacePicture = 103;
+
+    private static string Drive()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-folio-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        Directory.CreateDirectory(Path.Combine(dir, "system", "fonts"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" })
+            File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "folio.app"), Path.Combine(dir, "system", "apps", "folio.app"));
+        foreach (var f in new[] { "serif", "serif_bold", "sans", "sans_bold" })
+            File.Copy(Path.Combine(Root(), "HD", "system", "fonts", f + ".n68o"), Path.Combine(dir, "system", "fonts", f + ".n68o"));
+        var cfg = new List<byte>("NOS5"u8.ToArray());                    // NovaOS at 1280 × 720
+        void Word(int v) { cfg.Add((byte)(v >> 8)); cfg.Add((byte)v); }
+        Word(0); Word(0); Word(0); Word(0); Word(0); Word(0);
+        Word(1);
+        cfg.AddRange(new byte[128]);
+        Word(0);
+        File.WriteAllBytes(Path.Combine(dir, "system", "novaos.cfg"), [.. cfg]);
+        return dir;
+    }
+
+    private sealed class Session : IDisposable
+    {
+        public readonly Machine M = new();
+        public Session(string dir)
+        {
+            M.LoadRom(SystemRom.Load());
+            M.Host.Mount(dir);
+            M.Host.BootPath = "system/apps/folio.app";
+            M.Reset();
+            Frames(120);
+        }
+        public void Frames(int n) { for (var i = 0; i < n; i++) M.RunFrame(); }
+        // (presses 40 frames apart: two nearer are a double-click)
+        public void Click(int x, int y) { M.Input.MouseMove(x, y); Frames(40); M.Input.MouseButton(0, true); Frames(2); M.Input.MouseButton(0, false); Frames(10); }
+        public void Drag(int x0, int y0, int x1, int y1)
+        {
+            M.Input.MouseMove(x0, y0); Frames(40); M.Input.MouseButton(0, true); Frames(2);
+            for (var i = 1; i <= 10; i++) { M.Input.MouseMove(x0 + (x1 - x0) * i / 10, y0 + (y1 - y0) * i / 10); Frames(2); }
+            M.Input.MouseButton(0, false); Frames(10);
+        }
+        public void Key(int code, params int[] held)
+        {
+            foreach (var k in held) M.Input.KeyDown(k);
+            M.Input.KeyDown(code); Frames(2); M.Input.KeyUp(code); Frames(4);
+            foreach (var k in held) M.Input.KeyUp(k);
+            Frames(4);
+        }
+        public void Type(string text) { foreach (var ch in text) { M.Input.Text(ch.ToString()); Frames(4); } Frames(6); }
+        public void Menu(int y) { Click(309, 9); Frames(8); Click(330, y); Frames(15); }
+        public void Place(int item, string name) { Menu(item); Type(name); Key(Return); Frames(60); }
+        public void SaveAs(string name) { Key(KeyS, Cmd, Shift); Frames(10); Type(name); Key(Return); Frames(30); }
+        public uint Pixel(int x, int y) => M.Screen[y * M.Video.ScreenWidth + x] & 0xFFFFFF;
+        public void Dispose() => M.Dispose();
+    }
+
+    private sealed record Frame(int Kind, int Font, int Bold, int Align, int X, int Y, int W, int H, int Pt, string Text, byte[] Picture);
+
+    private static int Be16(byte[] b, int o) => (b[o] << 8) | b[o + 1];
+
+    /// <summary>A .folio read: "FOLIO1", its version, its frames each with its text and picture (padded even).</summary>
+    private static List<Frame> Page(string path)
+    {
+        var b = File.ReadAllBytes(path);
+        Assert.Equal("FOLIO1", Encoding.ASCII.GetString(b, 0, 6));
+        Assert.Equal(1, Be16(b, 6));
+        var frames = new List<Frame>();
+        var o = 10;
+        for (var i = 0; i < Be16(b, 8); i++)
+        {
+            var r = o; o += 32;
+            var len = Be16(b, r + 14);
+            var plen = (b[r + 16] << 24) | (b[r + 17] << 16) | (b[r + 18] << 8) | b[r + 19];
+            var text = Encoding.UTF8.GetString(b, o, len); o += len + (len & 1);
+            var pic = b[o..(o + plen)]; o += plen + (plen & 1);
+            frames.Add(new Frame(b[r], b[r + 1], b[r + 2], b[r + 3], Be16(b, r + 4), Be16(b, r + 6), Be16(b, r + 8), Be16(b, r + 10), Be16(b, r + 12), text, pic));
+        }
+        Assert.Equal(b.Length, o);
+        return frames;
+    }
+
+    /// <summary>A Calamus picture: "CALAMUSCVG", its size, then paths, each a box (0–16384 in the picture), its fill
+    /// (how dark, %) and its moves and lines (0–16384 in the box), 15 their end.</summary>
+    private static byte[] Cvg(int w, int h, params (int X, int Y, int W, int H, int Fill, int[] Commands)[] paths)
+    {
+        var b = new List<byte>("CALAMUSCVG"u8.ToArray());
+        void Word(int v) { b.Add((byte)(v >> 8)); b.Add((byte)v); }
+        Word(1000); Word(3);
+        var sizeAt = b.Count; Word(0); Word(0);
+        Word(w); Word(h);
+        foreach (var p in paths)
+        {
+            var start = b.Count;
+            Word(4); Word(0); Word(0);                                  // a path, its length after
+            Word(p.X); Word(p.Y); Word(p.W); Word(p.H);
+            Word(1); Word(p.Fill); Word(0); Word(0); Word(0); Word(0);  // filled, no line
+            foreach (var c in p.Commands) Word(c);
+            var len = b.Count - start;
+            b[start + 2] = (byte)(len >> 24); b[start + 3] = (byte)(len >> 16); b[start + 4] = (byte)(len >> 8); b[start + 5] = (byte)len;
+        }
+        var after = b.Count - 20;
+        b[sizeAt] = (byte)(after >> 24); b[sizeAt + 1] = (byte)(after >> 16); b[sizeAt + 2] = (byte)(after >> 8); b[sizeAt + 3] = (byte)after;
+        return [.. b];
+    }
+
+    private static readonly int[] Square = [0, 0, 0, 1, 16384, 0, 1, 16384, 16384, 1, 0, 16384, 15];
+
+    [Fact]
+    public void A_text_frame_is_drawn_typed_in_given_its_font_size_and_place_made_larger_moved_and_saved()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            Assert.Equal((1280, 720), (s.M.Video.ScreenWidth, s.M.Video.ScreenHeight));
+            s.Click(ToolText, BarY);
+            s.Drag(410, 150, 720, 260);                                 // a frame drawn: 16 × 17 mm on, 178 × 63 mm
+            s.Type("Folio, a page");
+            s.Key(Return);
+            s.Type("Åsa läser.");
+            s.Key(Esc);
+            s.Click(FontSans, BarY);
+            s.Click(SizeField, BarY); s.Key(Backspace); s.Key(Backspace); s.Type("20"); s.Key(Return);
+            s.Click(AlignJustify, BarY);
+            s.Drag(720, 260, 740, 290);                                 // its corner: larger, on whole millimetres
+            s.Key(Right);                                               // a millimetre right, a centimetre down
+            s.Key(Down, Shift);
+            s.Frames(20);
+            var dark = 0;                                               // its letters drawn, smooth: greys and black
+            for (var y = 160; y < 230; y++)
+                for (var x = 420; x < 740; x++)
+                    if (s.Pixel(x, y) != 0xFFFFFF && s.Pixel(x, y) != 0x3478F6 && s.Pixel(x, y) != 0xB4D2FA) dark++;
+            Assert.InRange(dark, 200, 20000);
+            s.SaveAs("page");
+            var f = Assert.Single(Page(Path.Combine(dir, "page.folio")));
+            Assert.Equal(new Frame(1, 1, 0, 3, 170, 270, 1900, 800, 20, "Folio, a page\nÅsa läser.", []), f with { Picture = [] });
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_Calamus_picture_and_the_texts_of_a_Calamus_document_are_placed_and_the_page_saved_and_opened_again()
+    {
+        var dir = Drive();
+        // a picture twice as wide as high: a black half, a grey half (50 %)
+        var cvg = Cvg(200, 100, (0, 0, 8192, 16384, 100, Square), (8192, 0, 8192, 16384, 50, Square));
+        File.WriteAllBytes(Path.Combine(dir, "sun.cvg"), cvg);
+        // a Calamus document: its texts runs of Atari characters ending with $19 among what is not text, $1B and 7
+        // bytes (a letter's look) in them; a run of signs and one that does not end so left out
+        var cdk = new List<byte>("DMC CALAMUS DOKUMENT"u8.ToArray());
+        cdk.AddRange([0, 0, 0x12, 0x34, 0, 7]);
+        cdk.AddRange("Hello there,"u8.ToArray()); cdk.Add(0x0D); cdk.AddRange("world"u8.ToArray()); cdk.Add(0x19);
+        cdk.AddRange([0, 0, 3]);
+        cdk.Add((byte)'K'); cdk.Add(0x84); cdk.AddRange("rlek "u8.ToArray());
+        cdk.AddRange([0x1B, 1, 2, 3, 4, 5, 6, 7]);
+        cdk.AddRange("och fr"u8.ToArray()); cdk.Add(0x86); cdk.AddRange("gor"u8.ToArray()); cdk.Add(0x0A); cdk.AddRange("Ny rad"u8.ToArray()); cdk.Add(0x19);
+        cdk.AddRange([0, 1]);
+        cdk.AddRange("#{|}~@#{"u8.ToArray()); cdk.Add(0x19);
+        cdk.AddRange([0]);
+        cdk.AddRange("not ended here"u8.ToArray()); cdk.Add(0);
+        File.WriteAllBytes(Path.Combine(dir, "letter.cdk"), [.. cdk]);
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                s.Place(MenuPlacePicture, "sun.cvg");                  // a new picture frame: 75 × 60 mm on, 60 × 60 mm
+                s.Frames(20);
+                Assert.Equal(0x000000u, s.Pixel(540, 277));            // the picture, as wide as the frame, in its middle
+                Assert.Equal(0x6E788Eu, s.Pixel(590, 277));
+                Assert.Equal(0xFFFFFFu, s.Pixel(565, 240));            // (above it: the page)
+                s.Click(600, 600);                                      // nothing chosen: the text in a new frame
+                s.Place(MenuPlaceText, "letter.cdk");
+                s.SaveAs("two");
+            }
+            var frames = Page(Path.Combine(dir, "two.folio"));
+            Assert.Equal(2, frames.Count);
+            Assert.Equal((2, 750, 600, 600, 600), (frames[0].Kind, frames[0].X, frames[0].Y, frames[0].W, frames[0].H));
+            Assert.Equal(cvg, frames[0].Picture);
+            Assert.Equal(1, frames[1].Kind);
+            Assert.Equal("Hello there, world\n\nKärlek och frågor\nNy rad", frames[1].Text);
+            using (var s = new Session(dir))
+            {
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type("two"); s.Key(Return); s.Frames(60);   // opened in its window
+                s.Frames(20);
+                Assert.Equal(0x000000u, s.Pixel(540, 277));
+                s.SaveAs("three");
+            }
+            Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "two.folio")), File.ReadAllBytes(Path.Combine(dir, "three.folio")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}
