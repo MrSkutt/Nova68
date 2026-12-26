@@ -355,4 +355,43 @@ public class FolioTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void On_a_laser_printer_the_page_is_printed_at_300_dots_an_inch_in_its_own_graphics()
+    {
+        var dir = Drive();
+        File.WriteAllText(Path.Combine(dir, "system", "printer.cfg"), "66");    // laser sheets, a laser printer
+        File.WriteAllBytes(Path.Combine(dir, "sheet.folio"), Make(1, [],
+            new Frame(1, 0, 0, 3, 150, 150, 1800, 1200, 11, string.Concat(Enumerable.Repeat(Story, 8)), [], Cols: 2),
+            new Frame(2, 0, 0, 0, 150, 1500, 600, 600, 12, "", Cvg(200, 100, (0, 0, 8192, 16384, 100, Square), (8192, 0, 8192, 16384, 50, Square)))));
+        try
+        {
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("sheet"); s.Key(Return); s.Frames(150);
+            s.Key(KeyP, Cmd);
+            var outs = Path.Combine(dir, "Printouts");
+            for (var i = 0; i < 400 && !(Directory.Exists(outs) && Directory.EnumerateFiles(outs, "*.prn").Any()); i++) s.Frames(10);
+            var prn = File.ReadAllBytes(Assert.Single(Directory.GetFiles(outs, "sheet*.prn")));
+            int pages = 0, bands = 0, fed = 0, dots = 0, other = 0;
+            for (var i = 0; i < prn.Length;)
+                if (prn[i] == 27 && prn[i + 1] == '*')
+                {
+                    Assert.Equal(30, prn[i + 2]);                       // its own graphics, 300 an inch
+                    var n = prn[i + 3] | (prn[i + 4] << 8);
+                    Assert.InRange(n, 140, 139 + 2121);                 // in the middle of its 8 inches
+                    for (var c = 0; c < n; c++) dots += System.Numerics.BitOperations.PopCount(prn[i + 5 + c]);
+                    bands++; i += 5 + n;
+                }
+                else if (prn[i] == 27 && prn[i + 1] == '+') { fed += prn[i + 2]; i += 3; }
+                else if (prn[i] == 27 && prn[i + 1] == '@') i += 2;
+                else if (prn[i] == 12) { pages++; i++; }
+                else if (prn[i] == 13) i++;
+                else { other++; i++; }
+            Assert.Equal((1, 0), (pages, other));
+            Assert.InRange(bands, 100, 375);                            // bands of 8 rows, the empty ones only fed
+            Assert.InRange(fed, 1500, 3000);                            // (the page down to its last ink, 10 inches at most)
+            Assert.InRange(dots, 100_000, 2_000_000);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

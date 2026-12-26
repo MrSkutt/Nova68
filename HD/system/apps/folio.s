@@ -19,7 +19,8 @@
 ; PageDown or the foot's < and >. On Every Page puts the frame chosen on each (a head, a foot), and
 ; Insert Page Number puts its page's number in it. Rulers in centimetres: dragged from, a guide;
 ; frames snap to guides. Print (Cmd+P) draws each page at 216 dots an inch and strikes it on the
-; dot-matrix printer (ESC * 3, three passes a band), greys as more or fewer dots.
+; dot-matrix printer (ESC * 3, three passes a band), greys as more or fewer dots; on a laser printer
+; (HOST_PRNPAPER answers PRN_LASER) at 300 dots an inch, its own ESC * 30 bands of 8 rows, dot for dot.
 ;
 ; Place Text puts a text in the chosen text frame (or a new one): a .txt, or the texts of a Calamus
 ; document (.cdk: read from its Atari characters; its frames and fonts are not read yet). Place
@@ -82,6 +83,11 @@ PR_H            equ     2160                    ;   10 inches high (what the pri
 PR_SCALE        equ     47662                   ;   pixels a tenth of a mm (16.16)
 PR_COLS         equ     1697                    ; its columns on the printer, 240 an inch
 PR_LEFT         equ     111                     ; and the columns left blank before them (in the middle)
+LZ_W            equ     2124                    ; a page printed by a laser printer: 300 dots an inch either
+LZ_H            equ     3000                    ;   way, A4 made 10 inches high (2121 of its columns used)
+LZ_SCALE        equ     66198                   ;   pixels a tenth of a mm (16.16)
+LZ_PW           equ     2121
+LZ_LEFT         equ     139                     ; the columns left blank before it (in the middle of 8 inches)
 ACC_MAX         equ     2048                    ; a letter or picture: at most so many pixels across
 BMP_MAX         equ     2048                    ; … and down
 PAGE_W          equ     2100                    ; A4, in tenths of a millimetre
@@ -213,7 +219,7 @@ S_TEXT          equ     4
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    (MAX_FRAMES*(TEXT_MAX+PIC_MAX))+FILE_MAX+(NFONTS*FONT_MAX)+POOL_MAX+PC_MAX+(PR_W*PR_H)
+        dc.l    (MAX_FRAMES*(TEXT_MAX+PIC_MAX))+FILE_MAX+(NFONTS*FONT_MAX)+POOL_MAX+PC_MAX+(LZ_W*LZ_H)
         dc.l    exts
         dc.l    icon_pic
         dc.l    menu
@@ -277,7 +283,7 @@ open:   move.l  d1,d7
         move.l  a0,pc_pool
         add.l   #PC_MAX,a0
         move.l  a0,prbuf
-        add.l   #PR_W*PR_H,a0
+        add.l   #LZ_W*LZ_H,a0
         lea     fonts,a3                        ; the fonts read, after them
         lea     font_names,a2
         moveq   #NFONTS-1,d6
@@ -6007,7 +6013,15 @@ make_title:
 ; letters and pictures at 216 dots an inch, greys as more or fewer dots; then the Printer shows it
 print_doc:
         clr.w   size_focus
-        move.l  scale,pr_scale                  ; (the screen's, back after)
+        clr.w   laser                           ; a laser printer, or pins?
+        move.l  #-1,HOST+HOST_ARG0
+        move.l  #HOST_PRNPAPER,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .pins
+        and.l   #PRN_LASER,d0
+        beq.s   .pins
+        move.w  #1,laser
+.pins:  move.l  scale,pr_scale                  ; (the screen's, back after)
         move.l  cv_base,pr_base
         move.l  cv_bpl,pr_bpl
         move.w  page_x0,pr_x0
@@ -6094,21 +6108,29 @@ print_page:
         move.w  d7,show_page
         move.w  d7,pg_num
         addq.w  #1,pg_num
-        move.l  prbuf,a0                        ; white
-        move.l  #(PR_W*PR_H)/16,d0
+        move.l  #PR_SCALE,scale                 ; its size, as the printer prints
+        move.l  #PR_W,cv_bpl
+        move.w  #PR_W,cv_w
+        move.w  #PR_H,cv_h
+        tst.w   laser
+        beq.s   .sized
+        move.l  #LZ_SCALE,scale
+        move.l  #LZ_W,cv_bpl
+        move.w  #LZ_W,cv_w
+        move.w  #LZ_H,cv_h
+.sized: move.l  prbuf,a0                        ; white
+        move.l  cv_bpl,d0
+        mulu.w  cv_h,d0
+        lsr.l   #4,d0
 .white: clr.l   (a0)+
         clr.l   (a0)+
         clr.l   (a0)+
         clr.l   (a0)+
         subq.l  #1,d0
         bne.s   .white
-        move.l  #PR_SCALE,scale
         clr.w   page_x0
         clr.w   page_y0
         move.l  prbuf,cv_base
-        move.l  #PR_W,cv_bpl
-        move.w  #PR_W,cv_w
-        move.w  #PR_H,cv_h
         moveq   #0,d6                           ; each frame on it, the lowest first
 .frame: cmp.w   nz,d6
         bhs     .drawn
@@ -6131,13 +6153,18 @@ print_page:
         bpl.s   .ct
         moveq   #0,d2
 .ct:    addq.l  #2,d3
-        cmp.l   #PR_W,d3
+        moveq   #0,d0
+        move.w  cv_w,d0
+        cmp.l   d0,d3
         ble.s   .cr
-        move.l  #PR_W,d3
-.cr:    cmp.l   #PR_H,d4
+        move.l  d0,d3
+.cr:    move.w  cv_h,d0
+        cmp.l   d0,d4
         ble.s   .cb
-        move.l  #PR_H,d4
-.cb:    move.w  d1,clip_l
+        move.l  d0,d4
+.cb:    moveq   #0,d0
+        move.w  cur_frame,d0                    ; (D0 the frame again)
+        move.w  d1,clip_l
         move.w  d2,clip_t
         move.w  d3,clip_r
         move.w  d4,clip_b
@@ -6148,7 +6175,12 @@ print_page:
 .pic:   bsr     draw_picture
 .next:  addq.w  #1,d6
         bra     .frame
-.drawn: bsr     print_bands
+.drawn: tst.w   laser
+        bne.s   .laser
+        bsr     print_bands
+        bra.s   .sent
+.laser: bsr     laser_bands
+.sent:
         lea     prn_ff,a0
         bsr     prn_str
         movem.l (sp)+,d0-d7/a0-a4
@@ -6326,6 +6358,136 @@ print_bands:
 .done:  movem.l (sp)+,d0-d7/a0-a4
         rts
 
+; The page drawn (prbuf, LZ_W a row) to a laser printer: bands of 8 rows, ESC * 30 (300 columns an
+; inch, a byte a column, bit 7 its top row), the paper on 8/300 inch after each (ESC + 8; bands with
+; no ink only fed, together); greys as some dots of their 8 × 8 (a laser printer's dots are sharp)
+laser_bands:
+        movem.l d0-d7/a0-a5,-(sp)
+        lea     rowink,a1                       ; which rows have ink, the last that has
+        moveq   #0,d7
+        moveq   #-1,d6
+.ink:   cmp.l   #LZ_H,d7
+        bhs.s   .inked
+        move.l  prbuf,a0
+        move.l  d7,d0
+        mulu.l  #LZ_W,d0
+        add.l   d0,a0
+        move.w  #LZ_PW-1,d0
+.scan:  tst.b   (a0)+
+        dbne    d0,.scan
+        sne     (a1)+
+        beq.s   .blank
+        move.l  d7,d6
+.blank: addq.l  #1,d7
+        bra.s   .ink
+.inked: moveq   #0,d7                           ; D7 the band's first row
+        moveq   #0,d5                           ; D5 the paper still to be fed (300ths)
+.band:  cmp.l   d6,d7
+        bgt     .done
+        lea     rowink,a1                       ; any of its rows with ink?
+        moveq   #0,d4
+        moveq   #7,d1
+        move.l  d7,d0
+.any:   cmp.l   #LZ_H,d0
+        bhs.s   .anyd
+        or.b    (a1,d0.l),d4
+        addq.l  #1,d0
+        dbf     d1,.any
+.anyd:  tst.b   d4
+        beq     .next
+        lea     prn_buf,a2                      ; the paper fed to it
+.feed:  tst.l   d5
+        beq.s   .fed
+        move.l  d5,d0
+        cmp.l   #255,d0
+        bls.s   .some
+        move.l  #255,d0
+.some:  sub.l   d0,d5
+        move.b  #27,(a2)+
+        move.b  #'+',(a2)+
+        move.b  d0,(a2)+
+        bra.s   .feed
+.fed:   move.l  a2,a5                           ; A5 its ESC * 30
+        move.b  #27,(a2)+
+        move.b  #'*',(a2)+
+        move.b  #30,(a2)+
+        addq.l  #2,a2
+        move.w  #LZ_LEFT-1,d0
+.mar:   clr.b   (a2)+
+        dbf     d0,.mar
+        move.l  a2,a4                           ; A4 its columns, cleared
+        move.w  #LZ_PW-1,d0
+.zero:  clr.b   (a2)+
+        dbf     d0,.zero
+        moveq   #0,d4                           ; D4 the row (0 the top: bit 7)
+.row:   move.l  d7,d0
+        add.l   d4,d0
+        cmp.l   #LZ_H,d0
+        bhs.s   .rowed
+        lea     rowink,a1
+        tst.b   (a1,d0.l)
+        beq.s   .rowed
+        move.l  prbuf,a0
+        move.l  d0,d1
+        mulu.l  #LZ_W,d1
+        add.l   d1,a0                           ; A0 the row
+        and.w   #7,d0
+        lsl.w   #3,d0
+        lea     bayer,a3
+        add.w   d0,a3                           ; A3 its row's thresholds
+        moveq   #7,d3
+        sub.w   d4,d3
+        moveq   #0,d2
+        bset    d3,d2                           ; D2 its bit
+        lea     sharp,a1
+        move.l  a4,a2
+        moveq   #0,d3                           ; D3 the column
+.col:   move.b  (a0)+,d1
+        beq.s   .nodot
+        ext.w   d1
+        move.b  (a1,d1.w),d1                    ; (its dots of 64)
+        move.w  d3,d0
+        and.w   #7,d0
+        cmp.b   (a3,d0.w),d1
+        bls.s   .nodot
+        or.b    d2,(a2)
+.nodot: addq.l  #1,a2
+        addq.w  #1,d3
+        cmp.w   #LZ_PW,d3
+        blo.s   .col
+.rowed: addq.w  #1,d4
+        cmp.w   #8,d4
+        blo     .row
+        lea     LZ_PW(a4),a2                    ; blank columns at its end left off
+.trim:  cmp.l   a4,a2
+        bls.s   .trimmed
+        tst.b   -1(a2)
+        bne.s   .trimmed
+        subq.l  #1,a2
+        bra.s   .trim
+.trimmed:
+        move.l  a2,d0
+        sub.l   a5,d0
+        subq.l  #5,d0                           ; its columns, with the margin
+        cmp.l   #LZ_LEFT,d0
+        bhi.s   .count
+        move.l  a5,a2                           ; (no dots after all)
+        bra.s   .send
+.count: move.b  d0,3(a5)
+        lsr.w   #8,d0
+        move.b  d0,4(a5)
+        move.b  #13,(a2)+                       ; back to the line's start
+.send:  lea     prn_buf,a0
+        move.l  a2,d0
+        sub.l   a0,d0
+        beq.s   .next
+        bsr     prn_bytes
+.next:  addq.l  #8,d5
+        addq.l  #8,d7
+        bra     .band
+.done:  movem.l (sp)+,d0-d7/a0-a5
+        rts
+
 ; The text A0 to the printer
 prn_str:
         movem.l d0/a0-a1,-(sp)
@@ -6481,6 +6643,9 @@ dark_ramp:
 ; is dark: 64 × −ln(1 − d/16) / 7, all of them for black
 bayer:  dc.b    0,32,8,40,2,34,10,42,48,16,56,24,50,18,58,26,12,44,4,36,14,46,6,38,60,28,52,20,62,30,54,22,3,35,11,43,1,33,9,41,51,19,59,27,49,17,57,25,15,47,7,39,13,45,5,37,63,31,55,23,61,29,53,21
 dots:   dc.b    0,1,1,2,3,3,4,5,6,8,9,11,13,15,19,25,64
+
+; … and on a laser printer: as dark as it is
+sharp:  dc.b    0,4,8,12,16,20,24,28,32,36,40,44,48,52,56,60,64
 
 prn_reset:      dc.b    27,"@",0
 prn_ff:         dc.b    12,0
@@ -6682,6 +6847,7 @@ guide_i:    ds.w    1                           ; the guide dragged
 guide_kind: ds.w    1                           ; … $8000 down, 0 across
 link_mode:  ds.w    1                           ; 1: the next frame pressed is linked to
 printing:   ds.w    1
+laser:      ds.w    1                           ; printed on a laser printer
 pr_x0:      ds.w    1
 pr_y0:      ds.w    1
 pr_w:       ds.w    1
@@ -6747,10 +6913,10 @@ acc:        ds.b    ACC_MAX+8
 guides:     ds.w    MAX_GUIDES                  ; each its place (tenths of a mm), $8000 if down
 part:       ds.b    MAX_FRAMES
 inv:        ds.b    256
-rowink:     ds.b    PR_H
+rowink:     ds.b    LZ_H
         even
 xmap:       ds.w    PR_COLS
-prn_buf:    ds.b    PR_LEFT+PR_COLS+16
+prn_buf:    ds.b    LZ_LEFT+LZ_PW+(3*20)+16
 prn_path:   ds.b    256
 ruler_buf:  ds.b    8
 pgnum_buf:  ds.b    8
