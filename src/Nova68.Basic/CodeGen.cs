@@ -59,6 +59,7 @@ public sealed class CodeGen
     private readonly Dictionary<CommandStmt, int> _soundOf = [];
     private readonly Dictionary<CommandStmt, int> _imageOf = [];
     private readonly Dictionary<CommandStmt, int> _mapOf = [];
+    private bool _flips;                // a map has tiles turned over (Tiled's): the runtime's rt_tl_put turns them
     private readonly Dictionary<CommandStmt, int> _fontOf = [];
     private readonly List<byte[]> _fonts = [];
     private readonly List<(int W, int H, int[] Cells)> _maps = [];
@@ -102,6 +103,7 @@ public sealed class CodeGen
 
         Emit($"NB_ANIM equ {(_anim ? 1 : 0)}");
         Emit($"NB_THINGS equ {(_things.Count > 0 ? 1 : 0)}");
+        Emit($"NB_FLIPS equ {(_flips ? 1 : 0)}");
         Emit("        include \"nova68.i\"");
         Emit("        text");
         Emit("nb_start:");
@@ -3124,6 +3126,7 @@ public sealed class CodeGen
         {
             var (map, _, cells) = Tiled(c, tiled.Value, "MAP LOAD");
             _maps.Add((map.Width, map.Height, cells.Cells));
+            if (cells.Flipped > 0) _flips = true;
             return _maps.Count - 1;
         }
         if (c.Args.Count != 1 || c.Args[0] is not StrExpr file)

@@ -2196,7 +2196,18 @@ rt_tl_build:
         rts
 
 ; Writes Basic tile D2 (−1 empty) to cell D0, D1 in the hardware map. A2 = rt_tl.
+; With NB_FLIPS (a map from Tiled with tiles turned over) the tile may have MAP_FLIPX and MAP_FLIPY
+; in it: its k x k hardware tiles are then each turned over and put the other way round.
 rt_tl_put:
+        if NB_FLIPS
+        tst.l   d2
+        bmi.s   .plain
+        move.l  d2,-(sp)
+        and.l   #MAP_FLIPX|MAP_FLIPY,(sp)
+        bne     rt_tl_turned
+        addq.l  #4,sp
+.plain:
+        endif
         movem.l d3-d7,-(sp)
         move.l  RT_TL_HW(a2),d3
         beq.s   .done
@@ -2237,6 +2248,70 @@ rt_tl_put:
         bra.s   .j
 .done:  movem.l (sp)+,d3-d7
         rts
+
+        if NB_FLIPS
+; rt_tl_put's tile turned over: (SP) = its MAP_FLIPX | MAP_FLIPY, taken off
+rt_tl_turned:
+        and.l   #$FFF,d2
+        movem.l d3-d7/a3,-(sp)
+        move.l  24(sp),a3               ; the turning
+        move.l  RT_TL_SET(a2),a0
+        moveq   #0,d7
+        move.w  4(a0),d7                ; k
+        move.l  RT_TL_W(a2),d3
+        mulu.l  d7,d3                   ; hardware map width
+        move.l  d7,d4
+        mulu.l  d7,d4
+        mulu.l  d2,d4
+        addq.l  #1,d4                   ; its first hardware tile
+        mulu.l  d7,d0                   ; the cell's hardware x, y
+        mulu.l  d7,d1
+        moveq   #0,d6                   ; j
+.j:     cmp.l   d7,d6
+        bhs.s   .done
+        move.l  d1,a1
+        add.l   d6,a1
+        move.l  a1,d2
+        mulu.l  d3,d2
+        add.l   d0,d2                   ; the entry of (x, y + j)
+        add.l   d2,d2
+        move.l  RT_TL_HW(a2),a1
+        add.l   d2,a1
+        moveq   #0,d5                   ; i
+.i:     move.l  d6,a0                   ; the part's row: j, or k − 1 − j turned over top to bottom
+        move.l  a3,d2
+        and.w   #MAP_FLIPY,d2
+        beq.s   .rows
+        move.l  d7,a0
+        subq.l  #1,a0
+        sub.l   d6,a0
+.rows:  move.l  a0,d2
+        mulu.l  d7,d2
+        move.l  d2,a0
+        move.l  a3,d2                   ; its column: i, or k − 1 − i
+        and.w   #MAP_FLIPX,d2
+        beq.s   .cols
+        move.l  d7,d2
+        subq.l  #1,d2
+        sub.l   d5,d2
+        bra.s   .col
+.cols:  move.l  d5,d2
+.col:   add.l   a0,d2
+        add.l   d4,d2
+        move.l  a3,a0
+        exg     a0,d5                   ; (or the turning in: d5 lent for it)
+        or.l    d5,d2
+        exg     a0,d5
+        move.w  d2,(a1)+
+        addq.l  #1,d5
+        cmp.l   d7,d5
+        blo.s   .i
+        addq.l  #1,d6
+        bra.s   .j
+.done:  movem.l (sp)+,d3-d7/a3
+        addq.l  #4,sp
+        rts
+        endif
 
 ; MAP LOAD: A0 = [width.l][height.l][cells .w …] from the compiler, into the selected layer.
 rt_map_load:

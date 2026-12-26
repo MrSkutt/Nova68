@@ -263,7 +263,7 @@ public sealed class MapEditorWindow : Window
                 layer = map.Layers[k];
             }
             var cells = map.Cells(layer);
-            (_mapW, _mapH, _cells) = (map.Width, map.Height, cells.Cells);
+            (_mapW, _mapH, _cells) = (map.Width, map.Height, cells.Cells.Select(c => c < 0 ? c : c & 0xFFF).ToArray());   // (its own maps turn no tiles over)
             _mapPath = null;
             _mapJson = null;
             _suggest = System.IO.Path.GetFileNameWithoutExtension(path) + (map.Layers.Count > 1 ? "_" + layer.Name.ToLowerInvariant().Replace(' ', '_') : "") + ".amosmap";
@@ -294,7 +294,7 @@ public sealed class MapEditorWindow : Window
                 ShowPalette();
                 tiles = $", its tiles from {System.IO.Path.GetFileName(image)}";
             }
-            var flipped = cells.Flipped > 0 ? $" {cells.Flipped} flipped tiles are shown as they are." : "";
+            var flipped = cells.Flipped > 0 ? $" {cells.Flipped} flipped tiles are shown as they are here (Basic's MAP LOAD of the Tiled map turns them over)." : "";
             Say($"{name}, the layer {layer.Name}: {map.Width} × {map.Height} cells{tiles}. Save keeps it as {_suggest}.{flipped}");
             ShowMap(fit: true);
         }

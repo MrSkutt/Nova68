@@ -40,7 +40,15 @@ public sealed class TiledMap
         int Margin, int Spacing, string? Image, uint? Transparent);
 
     /// <summary>A layer's cells as tile numbers of its tileset (−1 empty), and how many of them were flipped or turned.</summary>
-    public sealed record LayerCells(int[] Cells, Tileset? Tileset, int Flipped);
+    /// <param name="Cells">Each cell's tile (from 0 in its tileset; −1 none), with <see cref="CellFlipX"/> and <see cref="CellFlipY"/>
+    /// when it is turned over, as the video chip's map entries have it.</param>
+    /// <param name="Flipped">The cells turned over.</param>
+    /// <param name="Turned">Those of them also turned a quarter (Tiled's diagonal flip), which the video chip cannot: they are
+    /// turned over only.</param>
+    public sealed record LayerCells(int[] Cells, Tileset? Tileset, int Flipped, int Turned = 0);
+
+    /// <summary>A cell's tile turned over left to right, and top to bottom (the video chip's MAP_FLIPX, MAP_FLIPY).</summary>
+    public const int CellFlipX = 0x1000, CellFlipY = 0x2000;
 
     /// <summary>The bits of a global tile id that flip or turn the tile.</summary>
     public const uint FlipBits = 0xF0000000;
@@ -71,19 +79,23 @@ public sealed class TiledMap
         var cells = new int[layer.Gids.Length];
         Tileset? used = null;
         var flipped = 0;
+        var turned = 0;
         for (var i = 0; i < cells.Length; i++)
         {
             var raw = layer.Gids[i];
             var gid = raw & ~FlipBits;
             if (gid == 0) { cells[i] = -1; continue; }
             if ((raw & FlipBits) != 0) flipped++;
+            if ((raw & 0x2000_0000) != 0) turned++;
             var t = TilesetOf(gid) ?? throw new InvalidDataException($"the layer {layer.Name} has a tile ({gid}) of no tileset");
             if (used is not null && used != t)
                 throw new InvalidDataException($"the layer {layer.Name} has tiles of two tilesets, {used.Name} and {t.Name}: a Nova 68 layer has one (put the tiles in one picture, or in two layers)");
             used = t;
-            cells[i] = (int)(gid - t.FirstGid);
+            if (gid - t.FirstGid >= 0x1000)
+                throw new InvalidDataException($"the layer {layer.Name} has tile {gid - t.FirstGid} of {t.Name}: a Nova 68 layer has 4096 at most");
+            cells[i] = (int)(gid - t.FirstGid) | ((raw & 0x8000_0000) != 0 ? CellFlipX : 0) | ((raw & 0x4000_0000) != 0 ? CellFlipY : 0);
         }
-        return new LayerCells(cells, used, flipped);
+        return new LayerCells(cells, used, flipped, turned);
     }
 
     public static TiledMap Read(string path)

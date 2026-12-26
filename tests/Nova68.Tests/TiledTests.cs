@@ -70,7 +70,7 @@ public class TiledTests
             Assert.Equal(Path.Combine(dir, "pictures", "blocks.png"), set.Image);                // from the tileset's folder
 
             var back = map.Cells(map.Layers[0]);
-            Assert.Equal([0, 1, 2, -1, 4, 5], back.Cells);                                        // a flipped tile is its tile
+            Assert.Equal([0, 1, 2, -1, 4 | TiledMap.CellFlipX, 5], back.Cells);                   // a flipped tile is its tile, turned over
             Assert.Equal(1, back.Flipped);
             Assert.Same(set, back.Tileset);
             Assert.Equal([-1, 3, -1, 0, -1, -1], map.Cells(map.Find("front")!).Cells);           // (the name's case ignored)
@@ -220,6 +220,61 @@ public class TiledTests
             for (var t = 0; t < 4; t++)
                 Assert.All(e.Frames[t].Skip(t == 0 ? 1 : 0), c => Assert.Equal(0xFF000000 | (uint)(t + 1) * 0x101010, c));
             Assert.Equal(0u, e.Frames[0][0] >> 24);                                                // see-through
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Tiles_turned_over_in_Tiled_are_turned_over_on_the_screen()
+    {
+        var dir = Dir();
+        try
+        {
+            // Two tiles of 32: the first red at its left and blue at its right, the second green at its top and white below
+            uint Pixel(int x, int y) => x < 32 ? (x < 16 ? 0xFFFF0000u : 0xFF0000FFu) : (y < 16 ? 0xFF00FF00u : 0xFFFFFFFFu);
+            File.WriteAllBytes(Path.Combine(dir, "tiles.png"), BasicTests.MakePng(64, 32, Enumerable.Range(0, 64 * 32).Select(i => Pixel(i % 64, i / 64)).ToArray()));
+            File.WriteAllText(Path.Combine(dir, "flip.tmx"), $"""
+                <map orientation="orthogonal" width="3" height="1" tilewidth="32" tileheight="32" infinite="0">
+                 <tileset firstgid="1" name="tiles" tilewidth="32" tileheight="32" tilecount="2" columns="2">
+                  <image source="tiles.png" width="64" height="32"/>
+                 </tileset>
+                 <layer name="Back" width="3" height="1"><data encoding="csv">{0x80000001u},{0x40000002u},1</data></layer>
+                </map>
+                """);
+            File.WriteAllText(Path.Combine(dir, "test.bas"), """
+                SCREEN SELECT 1
+                TILE LOAD "flip.tmx"
+                MAP LOAD "flip.tmx"
+                TILE DRAW 0, 0
+                DO : WAIT VBL : LOOP
+                """);
+            var options = new AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(AppContext.BaseDirectory[..AppContext.BaseDirectory.IndexOf("tests", StringComparison.Ordinal)], "sdk"));
+            var r = BasicCompiler.CompileFile(Path.Combine(dir, "test.bas"), options);
+            Assert.True(r.Success, string.Join("\n", r.Errors));
+            Assert.Contains("NB_FLIPS equ 1", r.Asm);
+            File.WriteAllBytes(Path.Combine(dir, "test.n68"), r.Assembly.Output);
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "test.n68";
+            m.Reset();
+            for (var i = 0; i < 60; i++) m.RunFrame();
+
+            // The video chip's map: each tile of 32 is 2 x 2 of its 16, turned over and the other way round
+            const uint Layer = 0xFF01_0000 + 0x100 + 0x20;
+            Assert.Equal(6, m.Bus.Read16(Layer + 2));
+            var map = m.Bus.Read32(Layer + 8);
+            int Entry(int x, int y) => m.Bus.Read16(map + (uint)(y * 6 + x) * 2);
+            const int X = 0x1000, Y = 0x2000;
+            Assert.Equal([2 | X, 1 | X, 7 | Y, 8 | Y, 1, 2], Enumerable.Range(0, 6).Select(x => Entry(x, 0)));
+            Assert.Equal([4 | X, 3 | X, 5 | Y, 6 | Y, 3, 4], Enumerable.Range(0, 6).Select(x => Entry(x, 1)));
+
+            // and on the screen: blue then red; white over green; red then blue as it was
+            uint At(int x, int y) => m.Screen[y * m.Video.ScreenWidth + x] & 0xFFFFFF;
+            Assert.Equal((0x0000FFu, 0xFF0000u), (At(4, 8), At(20, 8)));
+            Assert.Equal((0xFFFFFFu, 0x00FF00u), (At(40, 4), At(40, 24)));
+            Assert.Equal((0xFF0000u, 0x0000FFu), (At(68, 8), At(84, 8)));
         }
         finally { Directory.Delete(dir, true); }
     }
