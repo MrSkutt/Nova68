@@ -44,7 +44,7 @@ public sealed class PreviewWindow : Window
         root.Children.AddRange([_head, _body]);
         Content = root;
         Palette.Changed += ApplyTheme;
-        Closed += (_, _) => Palette.Changed -= ApplyTheme;
+        Closed += (_, _) => { Palette.Changed -= ApplyTheme; _playing?.Stop(); };
         KeyDown += (_, e) =>
         {
             if (_image is null || _body.Content is not ScrollViewer) return;
@@ -62,6 +62,7 @@ public sealed class PreviewWindow : Window
     {
         _path = path;
         _image = null;
+        _playing?.Stop();
         _name.Text = System.IO.Path.GetFileName(path);
         Title = $"{System.IO.Path.GetFileName(path)} – Preview – Nova 68";
         _buttons.Children.Clear();
@@ -88,6 +89,7 @@ public sealed class PreviewWindow : Window
             else if (ext == ".amosmap") ShowMap(path, data, size);
             else if (Nova68.Core.TiledMap.IsTiled(path)) ShowTiled(path, size);
             else if (ext == ".n68i" && Nova68.Core.N68Image.IsN68Image(data)) ShowN68i(path, data, size);
+            else if (Nova68.Core.AsepriteFile.IsAseprite(data) || ext == ".json" && Nova68.Core.AsepriteFile.IsSheet(data)) ShowAseprite(path, data, size);
             else if (Nova68.Core.OldPictures.Known(path)) ShowOldPicture(path, data, size);
             else ShowBytes(path, data, size);
         }
@@ -127,6 +129,78 @@ public sealed class PreviewWindow : Window
         var palette = img.Palette.Length > 0 ? $", {img.Palette.Length} colours from colour {img.First}" : "";
         Say($"A Nova 68 picture: {img.Frames.Length} frame{(img.Frames.Length == 1 ? "" : "s")} of {img.Width} × {img.Height}, " +
             $"{Nova68.Core.N68Image.FormatName(img.Format)}{(img.Format == Nova68.Core.N68Image.Bitplanes ? $" ({img.Planes})" : "")}{palette}, {size}.");
+    }
+
+    private Avalonia.Threading.DispatcherTimer? _playing;
+
+    /// <summary>An Aseprite picture or a sprite sheet's JSON: its frames side by side, and its tags played as SPRITE ANIM plays them.</summary>
+    private void ShowAseprite(string path, byte[] data, string size)
+    {
+        Nova68.Core.AsepriteFile ase;
+        try
+        {
+            ase = Nova68.Core.AsepriteFile.IsAseprite(data) ? Nova68.Core.AsepriteFile.Read(data)
+                : Nova68.Core.AsepriteFile.ReadSheet(path, b => Nova68.Basic.Png.Decode(b) is var p ? (p.Width, p.Height, p.Pixels) : default);
+        }
+        catch (InvalidDataException e) { throw new FormatException(e.Message, e); }
+        WriteableBitmap Frames(IReadOnlyList<int> which)
+        {
+            var bitmap = new WriteableBitmap(new PixelSize(ase.Width * which.Count, ase.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Unpremul);
+            using var fb = bitmap.Lock();
+            unsafe
+            {
+                var dst = (uint*)fb.Address;
+                for (var i = 0; i < which.Count; i++)
+                {
+                    var px = ase.Frames[which[i]].Pixels;
+                    for (var y = 0; y < ase.Height; y++)
+                        for (var x = 0; x < ase.Width; x++) dst[y * fb.RowBytes / 4 + i * ase.Width + x] = px[y * ase.Width + x];
+                }
+            }
+            return bitmap;
+        }
+        var all = Enumerable.Range(0, ase.Frames.Count).ToList();
+        ShowPicture(path, size, Frames(all));
+        var kind = System.IO.Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase) ? "A sprite sheet" : "An Aseprite picture";
+        var tags = ase.Tags.Count == 0 ? "no tags" : $"the tags {string.Join(", ", ase.Tags.Select(t => $"{t.Name} ({t.From}–{t.To})"))}";
+        var info = $"{kind}: {ase.Frames.Count} frame{(ase.Frames.Count == 1 ? "" : "s")} of {ase.Width} × {ase.Height}, {tags}, {size}.";
+        Say(info);
+        // Each tag played, each frame as long as it is shown (as SPRITE ANIM plays it); All shows the frames again
+        var single = new Dictionary<int, WriteableBitmap>();
+        foreach (var tag in ase.Tags)
+        {
+            var anim = Nova68.Basic.ImageSet.AnimOf(ase, tag);
+            AddButton($"▶ {tag.Name}", () =>
+            {
+                _playing?.Stop();
+                var step = 0;
+                void Next()
+                {
+                    var (picture, frames) = anim.Steps[step];
+                    if (_image is null) return;
+                    _image.Source = single.TryGetValue(picture, out var b) ? b : single[picture] = Frames([picture]);
+                    SetZoom(_zoom);
+                    _playing!.Interval = TimeSpan.FromSeconds(frames / 60.0);
+                    step = (step + 1) % anim.Steps.Length;
+                }
+                _playing = new Avalonia.Threading.DispatcherTimer();
+                _playing.Tick += (_, _) => Next();
+                Next();
+                FitPicture();
+                _playing.Start();
+                Say($"{info} Playing {tag.Name}: SPRITE ANIM 1, \"{tag.Name}\".");
+            });
+        }
+        if (ase.Tags.Count > 0)
+            AddButton("All", () =>
+            {
+                _playing?.Stop();
+                if (_image is null) return;
+                _image.Source = Frames(all);
+                FitPicture();
+                Say(info);
+            });
+        AddButton("Open in the Sprite Editor", () => EditPicture?.Invoke(path));
     }
 
     private void ShowPicture(string path, string size, Bitmap? given = null)

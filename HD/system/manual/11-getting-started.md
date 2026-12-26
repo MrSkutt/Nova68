@@ -158,6 +158,7 @@ Its head has the filters: **All**, **Errors**, **Warnings** and **Tests**, each 
   - a map's (`.amosmap`) size and tiles, and **Open in the Map Editor**;
   - a Tiled map's (`.tmx`, `.tmj`) layers and tilesets, the lines that load it, and **Open in the Map Editor**;
   - a `.n68i` picture's frames, format and palette, and **Open in the Sprite Editor**;
+  - an Aseprite picture's (`.aseprite`, `.ase`) or a sprite sheet's (`.json`) frames side by side and its tags, each played with **▶** as `SPRITE ANIM` plays it (**All** shows the frames again), and **Open in the Sprite Editor**;
   - anything else as text, or as bytes in hex.
 
 **Open with the System** opens the file in the program the computer uses for it.

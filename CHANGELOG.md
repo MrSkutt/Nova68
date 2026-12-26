@@ -27,6 +27,7 @@
 ### Aseprite pictures
 - `SPRITE LOAD`, `IMAGE LOAD` and `TILE LOAD` read Aseprite pictures (`.aseprite`, `.ase`): RGBA, grayscale and indexed, each frame its visible layers put together (groups, opacity, linked cels). The sprite editor opens them as a new picture, the map editor as a tileset.
 - A sprite sheet's JSON (Aseprite's Export Sprite Sheet, as a hash or an array, and TexturePacker's) is read as its frames, trimmed ones put back, and its tags: `SPRITE LOAD 1, "hero.json"`, and in the sprite editor.
+- The project panel's preview shows an Aseprite picture's or a sprite sheet's frames, and plays its tags.
 - `SPRITE ANIM no, "tag"` plays an Aseprite tag on a sprite, each frame as long as it was drawn to be, forward, reverse or ping-pong, its repeats too; `SPRITE#ANIM(no)` says whether it still plays. The example `walk.bas` walks and jumps Bean (`pictures/bean.aseprite`).
 
 ### Maps from Tiled
