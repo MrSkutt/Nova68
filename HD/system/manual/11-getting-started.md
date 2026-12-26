@@ -156,6 +156,7 @@ Its head has the filters: **All**, **Errors**, **Warnings** and **Tests**, each 
   - a WAV's wave, length, rate and channels;
   - a program's (`.n68`) sizes, and **Run**;
   - a map's (`.amosmap`) size and tiles, and **Open in the Map Editor**;
+  - a Tiled map's (`.tmx`, `.tmj`) layers and tilesets, the lines that load it, and **Open in the Map Editor**;
   - a `.n68i` picture's frames, format and palette, and **Open in the Sprite Editor**;
   - anything else as text, or as bytes in hex.
 
@@ -193,6 +194,7 @@ Its head has the filters: **All**, **Errors**, **Warnings** and **Tests**, each 
 - **From the program** lists each `MAP LOAD` with the `TILE LOAD` before it, so the map opens with the tiles the game draws it with.
 - Choose a tile on the left and draw: ✎ pencil, ╱ line, ▭ box (filled or not), ▧ fill and ⌖ picker. The right button erases; Cmd+Z undoes.
 - A map saved by NovaOS's Map Editor names its tileset (`Tileset`, `TileSize`) and opens with it here too; saved here with a tileset in its folder, the map names it for NovaOS.
+- **Open Map…** opens a map from [Tiled](https://www.mapeditor.org) too (`.tmx`, `.tmj`): a layer of it (you choose which, if it has more), with its tileset's tiles, as a new map; Save keeps it as an `.amosmap`, never over the Tiled map.
 - **Tile** is the tileset's tile size, **Map** and **Resize** the level's size in tiles. −, + and **Fit** (or the + and − keys, 0, and Cmd/Ctrl with the wheel) zoom the map; the − and + by the tiles zoom them.
 
 ### The font editor

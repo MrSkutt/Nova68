@@ -22,6 +22,7 @@ public sealed class MapEditorWindow : Window
     private readonly Func<(string Text, string? Path)> _program;
     private SpriteSheet? _tiles;
     private int _tileSize = 16;
+    private string? _suggest;                   // the name Save suggests for a map from a Tiled map
     private int _mapW = 40, _mapH = 12;
     private int[] _cells = Enumerable.Repeat(-1, 40 * 12).ToArray();
     private string? _mapPath;
@@ -235,15 +236,82 @@ public sealed class MapEditorWindow : Window
         if (!await LeaveMap()) return;
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Open a Map", FileTypeFilter = [new FilePickerFileType("Maps") { Patterns = ["*.amosmap"] }],
+            Title = "Open a Map", FileTypeFilter = [new FilePickerFileType("Maps") { Patterns = ["*.amosmap", "*.tmx", "*.tmj"] }],
         });
         if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path) return;
         LoadMap(path);
         ShowMap(fit: true);
     }
 
+    /// <summary>
+    /// A layer of a Tiled map (the user chooses which, if it has more than one), as a new map: Save keeps it as an
+    /// .amosmap, never over the Tiled map. Its tileset comes with it, cut as Tiled cuts it.
+    /// </summary>
+    private async Task LoadTiled(string path)
+    {
+        var name = System.IO.Path.GetFileName(path);
+        try
+        {
+            var map = Nova68.Core.TiledMap.Read(path);
+            if (map.Layers.Count == 0) throw new InvalidDataException("it has no tile layer");
+            var layer = map.Layers[0];
+            if (map.Layers.Count > 1)
+            {
+                var chosen = await Dialogs.Choose(this, $"A Layer of {name}",
+                    [.. map.Layers.Select(l => (l.Name, l.Visible ? $"{l.Gids.Count(g => (g & ~Nova68.Core.TiledMap.FlipBits) != 0):N0} tiles" : "hidden"))]);
+                if (chosen is not { } k) return;
+                layer = map.Layers[k];
+            }
+            var cells = map.Cells(layer);
+            (_mapW, _mapH, _cells) = (map.Width, map.Height, cells.Cells);
+            _mapPath = null;
+            _mapJson = null;
+            _suggest = System.IO.Path.GetFileNameWithoutExtension(path) + (map.Layers.Count > 1 ? "_" + layer.Name.ToLowerInvariant().Replace(' ', '_') : "") + ".amosmap";
+            _dirty = false;
+            _undo.Clear();
+            _redo.Clear();
+            var tiles = "";
+            if (cells.Tileset is { Image: { } image } set && File.Exists(image) && set.TileWidth == set.TileHeight && set.TileWidth is >= 4 and <= 256)
+            {
+                var size = set.TileWidth;
+                var plain = set.Margin == 0 && set.Spacing == 0 && set.Transparent is null;
+                var picture = Nova68.Basic.ImageSet.Recut(Nova68.Basic.Png.Decode(File.ReadAllBytes(image)), size, size,
+                    new Nova68.Basic.ImageSet.Cut(set.Margin, set.Spacing, set.Columns, set.TileCount, set.Transparent));
+                var across = Math.Max(1, picture.Width / size);
+                // The tileset remembered with the map only when it is cut as a picture is (no margin, spacing or see-through colour)
+                var sheet = plain ? new SpriteSheet(size, size, 0, across) { Path = image } : new SpriteSheet(size, size, 0, across) { Source = image };
+                var count = set.TileCount > 0 ? set.TileCount : across * (picture.Height / size);
+                for (var t = 0; t < count; t++)
+                {
+                    var frame = new uint[size * size];
+                    for (var y = 0; y < size; y++) Array.Copy(picture.Pixels, (t / across * size + y) * picture.Width + t % across * size, frame, y * size, size);
+                    sheet.Frames.Add(frame);
+                }
+                _tiles = sheet;
+                _tileSize = size;
+                _size.Value = size;
+                _chosen = Math.Min(_chosen, _tiles.Frames.Count - 1);
+                ShowPalette();
+                tiles = $", its tiles from {System.IO.Path.GetFileName(image)}";
+            }
+            var flipped = cells.Flipped > 0 ? $" {cells.Flipped} flipped tiles are shown as they are." : "";
+            Say($"{name}, the layer {layer.Name}: {map.Width} × {map.Height} cells{tiles}. Save keeps it as {_suggest}.{flipped}");
+            ShowMap(fit: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException
+            or System.Text.Json.JsonException or FormatException or OverflowException or InvalidOperationException)
+        {
+            Say($"Cannot read the map: {e.Message}", true);
+        }
+    }
+
     private void LoadMap(string path)
     {
+        if (Nova68.Core.TiledMap.IsTiled(path))
+        {
+            _ = LoadTiled(path);
+            return;
+        }
         try
         {
             var json = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
@@ -252,6 +320,7 @@ public sealed class MapEditorWindow : Window
             if (w < 1 || h < 1 || data.Length < w * h) throw new InvalidDataException("its size and cells do not agree");
             (_mapW, _mapH, _cells) = (w, h, data[..(w * h)]);
             _mapPath = path;
+            _suggest = null;
             _mapJson = json;
             _dirty = false;
             _undo.Clear();
@@ -286,6 +355,7 @@ public sealed class MapEditorWindow : Window
         if (n.Length < 2 || n[0] is < 1 or > 256 || n[1] is < 1 or > 256) return;
         NewCells(n[0], n[1]);
         _mapPath = null;
+        _suggest = null;
         _mapJson = null;
         ShowMap(fit: true);
     }
@@ -305,7 +375,7 @@ public sealed class MapEditorWindow : Window
         {
             var chosen = await SavePanel.Ask(this, new FilePickerSaveOptions
             {
-                Title = "Save the Map", SuggestedFileName = path is null ? "level.amosmap" : System.IO.Path.GetFileName(path),
+                Title = "Save the Map", SuggestedFileName = path is null ? _suggest ?? "level.amosmap" : System.IO.Path.GetFileName(path),
                 DefaultExtension = "amosmap", FileTypeChoices = [new FilePickerFileType("Map") { Patterns = ["*.amosmap"] }],
             });
             if (chosen is null) return false;

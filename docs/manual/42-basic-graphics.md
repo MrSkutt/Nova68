@@ -69,6 +69,7 @@ Sprites are in front of them all (see `SPRITE PRIORITY` for other orders).
 |---|---|
 | `SCREEN SELECT layer` | The layer the `TILE` commands work on (1 or 2) |
 | `TILE LOAD "tiles.png", size [, size]` | The tileset: square tiles of 8 to 128 pixels, numbered from 0, row by row. Read when the program is compiled |
+| `TILE LOAD "level.tmx" [, "layer"]` | The tileset a layer of a Tiled map uses (the first layer when none is named), its tile size and its cut (margin, spacing, a colour to see through) as Tiled has it |
 | `TILE MAP width, height` | An empty map, in tiles |
 | `TILE SET x, y, tile` | A tile in a cell; −1 empties it |
 | `TILE DRAW x, y` | Shows the layer with the map's top left corner at x, y |
@@ -77,6 +78,7 @@ Sprites are in front of them all (see `SPRITE PRIORITY` for other orders).
 | `SCREEN CRT on [, scanlines, curvature, mask, vignette, brightness, softness]` | The picture as on a picture tube, as in AMOS Like Basic: 1 on, 0 off; the rest in percent (brightness 50–200, 100 = as it is). Left out they are the *Standard* look, 55, 50, 50, 50, 122, 100. The program's wish wins over the user's choice until the user presses Cmd+T; the editor's **View → CRT Settings…** finds a look and gives its line |
 | `SCREEN FRAME "name"`, `SCREEN FRAME OFF` | A monitor round the picture, as in AMOS Like Basic: `"C64"`, `"Atari"`, `"TV"` or `"VGA"`, drawn at the window's size; OFF takes it away. As with `SCREEN CRT`, the program's wish wins until the user presses Cmd+B |
 | `MAP LOAD "level.amosmap"` | A map made in a map editor (the editor's Graphics → Map Editor, NovaOS's Map Editor app, or AMOS Like Basic's), into the selected layer. Read when the program is compiled |
+| `MAP LOAD "level.tmx" [, "layer"]` | A layer of a map made in [Tiled](https://www.mapeditor.org) (`.tmx` or `.tmj`; the first layer when none is named), into the selected layer. Its tiles are those of `TILE LOAD` with the same file and layer |
 | `MAP OBJECTS tile, X(), Y() [, count [, KEEP]]` | Finds every cell with that tile: their places in pixels (top left corner) go into the arrays, which are made or made bigger, and how many into `count`. The cells are emptied, so marker tiles can become sprites; with `KEEP` they stay |
 | `TILE(layer, x, y)` | The tile at the point x, y of the level, −1 if the cell is empty or outside the map: the basis of collisions |
 
@@ -120,3 +122,12 @@ DO
   SPRITE POS 1, X, 300
 LOOP
 ```
+
+**Maps from Tiled.** [Tiled](https://www.mapeditor.org) is a free map editor that many games and asset packs use. Basic reads its maps, `.tmx` (XML) and `.tmj` (JSON), with their tilesets in them or beside them (`.tsx`, `.tsj`), when the program is compiled. A Tiled map has layers, Nova 68 two tile layers, so a layer of the map goes into each:
+
+```basic
+SCREEN SELECT 1 : TILE LOAD "level.tmx", "Back" : MAP LOAD "level.tmx", "Back" : TILE DRAW 0, 0
+SCREEN SELECT 2 : TILE LOAD "level.tmx", "Front" : MAP LOAD "level.tmx", "Front" : TILE DRAW 0, 0
+```
+
+The cells may be kept as CSV, as Base64 (with zlib or gzip, not zstd) or as XML; an infinite map becomes one map as big as its chunks reach. A layer's tiles must come from one tileset, in one picture, and be square; flipped tiles are shown as they are, and object layers are not read. Only orthogonal maps: isometric and hexagonal ones do not fit Nova 68's square tile layers.

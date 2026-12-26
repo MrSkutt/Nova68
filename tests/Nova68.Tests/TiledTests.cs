@@ -1,0 +1,223 @@
+using System.IO.Compression;
+using Nova68.Assembler;
+using Nova68.Basic;
+using Nova68.Core;
+
+namespace Nova68.Tests;
+
+/// <summary>Tiled's maps (<see cref="TiledMap"/>): .tmx and .tmj, their encodings and tilesets, and TILE LOAD and MAP LOAD reading them.</summary>
+[Collection(nameof(CpuCollection))]
+public class TiledTests
+{
+    private static string Dir() => Directory.CreateTempSubdirectory("tiled").FullName;
+
+    private static string Base64(uint[] gids, string? compression)
+    {
+        var bytes = gids.SelectMany(BitConverter.GetBytes).ToArray();
+        if (compression is null) return Convert.ToBase64String(bytes);
+        var m = new MemoryStream();
+        using (Stream z = compression == "zlib" ? new ZLibStream(m, CompressionLevel.Optimal, true) : new GZipStream(m, CompressionLevel.Optimal, true))
+            z.Write(bytes);
+        return Convert.ToBase64String(m.ToArray());
+    }
+
+    [Fact]
+    public void A_tmx_with_its_tileset_beside_in_CSV_Base64_and_tiles()
+    {
+        var dir = Dir();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "blocks.tsx"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <tileset version="1.10" name="blocks" tilewidth="16" tileheight="16" tilecount="6" columns="3">
+                 <image source="pictures/blocks.png" width="48" height="32"/>
+                </tileset>
+                """);
+            uint h = 0x80000000;
+            File.WriteAllText(Path.Combine(dir, "level.tmx"), $"""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <map version="1.10" orientation="orthogonal" width="3" height="2" tilewidth="16" tileheight="16" infinite="0">
+                 <tileset firstgid="1" source="blocks.tsx"/>
+                 <layer id="1" name="Back" width="3" height="2">
+                  <data encoding="csv">
+                1,2,3,
+                0,{h | 5},6
+                </data>
+                 </layer>
+                 <group name="Things">
+                  <layer id="2" name="Front" width="3" height="2" visible="0">
+                   <data encoding="base64" compression="zlib">{Base64([0, 4, 0, 1, 0, 0], "zlib")}</data>
+                  </layer>
+                  <objectgroup name="Spawns"/>
+                  <layer id="3" name="Old" width="3" height="2">
+                   <data><tile gid="2"/><tile/><tile gid="2"/><tile/><tile gid="3"/><tile/></data>
+                  </layer>
+                 </group>
+                 <layer id="4" name="Packed" width="3" height="2">
+                  <data encoding="base64" compression="gzip">{Base64([6, 5, 4, 3, 2, 1], "gzip")}</data>
+                 </layer>
+                 <layer id="5" name="Plain" width="3" height="2">
+                  <data encoding="base64">{Base64([1, 1, 1, 0, 0, 0], null)}</data>
+                 </layer>
+                </map>
+                """);
+            var map = TiledMap.Read(Path.Combine(dir, "level.tmx"));
+            Assert.Equal((3, 2, 16, 16), (map.Width, map.Height, map.TileWidth, map.TileHeight));
+            Assert.Equal(["Back", "Front", "Old", "Packed", "Plain"], map.Layers.Select(l => l.Name));
+            Assert.False(map.Layers[1].Visible);
+            var set = Assert.Single(map.Tilesets);
+            Assert.Equal((1, "blocks", 3, 6), (set.FirstGid, set.Name, set.Columns, set.TileCount));
+            Assert.Equal(Path.Combine(dir, "pictures", "blocks.png"), set.Image);                // from the tileset's folder
+
+            var back = map.Cells(map.Layers[0]);
+            Assert.Equal([0, 1, 2, -1, 4, 5], back.Cells);                                        // a flipped tile is its tile
+            Assert.Equal(1, back.Flipped);
+            Assert.Same(set, back.Tileset);
+            Assert.Equal([-1, 3, -1, 0, -1, -1], map.Cells(map.Find("front")!).Cells);           // (the name's case ignored)
+            Assert.Equal([1, -1, 1, -1, 2, -1], map.Cells(map.Find("Old")!).Cells);
+            Assert.Equal([5, 4, 3, 2, 1, 0], map.Cells(map.Find("Packed")!).Cells);
+            Assert.Equal([0, 0, 0, -1, -1, -1], map.Cells(map.Find("Plain")!).Cells);
+            Assert.Equal("Back", map.Find(null)!.Name);
+            Assert.Null(map.Find("Spawns"));                                                      // objects are not tiles
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_tmj_with_two_tilesets_an_infinite_map_and_what_cannot_be_read()
+    {
+        var dir = Dir();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "level.tmj"), """
+                {"type":"map","orientation":"orthogonal","width":2,"height":2,"tilewidth":8,"tileheight":8,"infinite":false,
+                 "tilesets":[{"firstgid":1,"name":"ground","tilewidth":8,"tileheight":8,"tilecount":4,"columns":2,"margin":1,"spacing":2,
+                              "image":"ground.png","imagewidth":20,"imageheight":20,"transparentcolor":"#ff00ff"},
+                             {"firstgid":5,"source":"sky.tsj"}],
+                 "layers":[{"type":"tilelayer","name":"Ground","width":2,"height":2,"data":[1,2,0,4]},
+                           {"type":"group","name":"G","layers":[{"type":"tilelayer","name":"Sky","width":2,"height":2,"data":[5,6,7,0]}]},
+                           {"type":"tilelayer","name":"Both","width":2,"height":2,"data":[1,5,0,0]}]}
+                """);
+            File.WriteAllText(Path.Combine(dir, "sky.tsj"), """
+                {"name":"sky","tilewidth":8,"tileheight":8,"tilecount":4,"columns":4,"image":"sky.png","imagewidth":32,"imageheight":8}
+                """);
+            var map = TiledMap.Read(Path.Combine(dir, "level.tmj"));
+            Assert.Equal(["Ground", "Sky", "Both"], map.Layers.Select(l => l.Name));
+            Assert.Equal((1, 2, 0xFF00FFu), (map.Tilesets[0].Margin, map.Tilesets[0].Spacing, map.Tilesets[0].Transparent!.Value));
+            Assert.Equal([0, 1, -1, 3], map.Cells(map.Layers[0]).Cells);
+            var sky = map.Cells(map.Layers[1]);
+            Assert.Equal([0, 1, 2, -1], sky.Cells);                                                // from the second tileset's first
+            Assert.Equal("sky", sky.Tileset!.Name);
+            var both = Assert.Throws<InvalidDataException>(() => map.Cells(map.Layers[2]));
+            Assert.Contains("two tilesets, ground and sky", both.Message);
+
+            // An infinite map: its chunks, wherever they are, make one map
+            File.WriteAllText(Path.Combine(dir, "wide.tmj"), """
+                {"orientation":"orthogonal","width":0,"height":0,"tilewidth":8,"tileheight":8,"infinite":true,
+                 "tilesets":[{"firstgid":1,"name":"t","tilewidth":8,"tileheight":8,"tilecount":4,"columns":2,"image":"t.png"}],
+                 "layers":[{"type":"tilelayer","name":"L","chunks":[{"x":-2,"y":0,"width":2,"height":1,"data":[1,2]},
+                                                                  {"x":2,"y":1,"width":2,"height":1,"data":[3,4]}]}]}
+                """);
+            var wide = TiledMap.Read(Path.Combine(dir, "wide.tmj"));
+            Assert.Equal((6, 2), (wide.Width, wide.Height));
+            Assert.Equal([0, 1, -1, -1, -1, -1, -1, -1, -1, -1, 2, 3], wide.Cells(wide.Layers[0]).Cells);
+
+            File.WriteAllText(Path.Combine(dir, "iso.tmx"), """<map orientation="isometric" width="1" height="1" tilewidth="32" tileheight="16"/>""");
+            Assert.Contains("only orthogonal", Assert.Throws<InvalidDataException>(() => TiledMap.Read(Path.Combine(dir, "iso.tmx"))).Message);
+            File.WriteAllText(Path.Combine(dir, "zstd.tmx"), """
+                <map orientation="orthogonal" width="1" height="1" tilewidth="8" tileheight="8">
+                 <layer name="L" width="1" height="1"><data encoding="base64" compression="zstd">AAAAAA==</data></layer>
+                </map>
+                """);
+            Assert.Contains("zlib or gzip", Assert.Throws<InvalidDataException>(() => TiledMap.Read(Path.Combine(dir, "zstd.tmx"))).Message);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_tileset_with_a_margin_spacing_and_a_colour_to_see_through_is_cut_as_Tiled_cuts_it()
+    {
+        var dir = Dir();
+        try
+        {
+            // 2 × 2 tiles of 8, a margin of 1 and 2 between: tile k is filled with colour k + 1, the rest magenta
+            const uint Magenta = 0xFFFF00FF;
+            var px = Enumerable.Repeat(Magenta, 20 * 20).ToArray();
+            for (var t = 0; t < 4; t++)
+                for (var y = 0; y < 8; y++)
+                    for (var x = 0; x < 8; x++)
+                        px[(1 + t / 2 * 10 + y) * 20 + 1 + t % 2 * 10 + x] = 0xFF000000 | (uint)(t + 1) * 0x101010;
+            px[1 * 20 + 1] = Magenta;                                                              // a see-through pixel in tile 0
+            File.WriteAllBytes(Path.Combine(dir, "ground.png"), BasicTests.MakePng(20, 20, px));
+            var set = new ImageSet();
+            set.AddTileset(Path.Combine(dir, "ground.png"), 8, 1, new ImageSet.Cut(1, 2, 2, 4, 0xFF00FF));
+            var e = Assert.Single(set.Entries);
+            Assert.Equal(4, e.Count);
+            for (var t = 0; t < 4; t++)
+                Assert.All(e.Frames[t].Skip(t == 0 ? 1 : 0), c => Assert.Equal(0xFF000000 | (uint)(t + 1) * 0x101010, c));
+            Assert.Equal(0u, e.Frames[0][0] >> 24);                                                // see-through
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void TILE_LOAD_and_MAP_LOAD_read_a_layer_of_a_Tiled_map()
+    {
+        const uint Mailbox = 0x03F0_0000;
+        var dir = Dir();
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "tiles.png"), BasicTests.MakePng(48, 16, Enumerable.Range(0, 48 * 16).Select(i => 0xFF000000 | (uint)(i % 48 / 16 + 1) * 0x402010).ToArray()));
+            File.WriteAllText(Path.Combine(dir, "level.tmx"), """
+                <map orientation="orthogonal" width="4" height="2" tilewidth="16" tileheight="16" infinite="0">
+                 <tileset firstgid="1" name="tiles" tilewidth="16" tileheight="16" tilecount="3" columns="3">
+                  <image source="tiles.png" width="48" height="16"/>
+                 </tileset>
+                 <layer name="Back" width="4" height="2"><data encoding="csv">1,1,1,1,2,2,2,2</data></layer>
+                 <layer name="Front" width="4" height="2"><data encoding="csv">0,3,0,0,0,0,2,0</data></layer>
+                </map>
+                """);
+            File.WriteAllText(Path.Combine(dir, "test.bas"), $"""
+                SCREEN SELECT 1
+                TILE LOAD "level.tmx"
+                MAP LOAD "level.tmx"
+                SCREEN SELECT 2
+                TILE LOAD "level.tmx", "Front"
+                MAP LOAD "level.tmx", "Front"
+                FOR Y = 0 TO 1 : FOR X = 0 TO 3
+                  POKE {Mailbox} + Y * 4 + X, TILE(1, X * 16, Y * 16) + 1
+                  POKE {Mailbox} + 8 + Y * 4 + X, TILE(2, X * 16, Y * 16) + 1
+                NEXT : NEXT
+                POKE {Mailbox} + 16, 1
+                DO : WAIT VBL : LOOP
+                """);
+            var options = new AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(AppContext.BaseDirectory[..AppContext.BaseDirectory.IndexOf("tests", StringComparison.Ordinal)], "sdk"));
+            var r = BasicCompiler.CompileFile(Path.Combine(dir, "test.bas"), options);
+            Assert.True(r.Success, string.Join("\n", r.Errors));
+            File.WriteAllBytes(Path.Combine(dir, "test.n68"), r.Assembly.Output);
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "test.n68";
+            m.Reset();
+            for (var i = 0; i < 300 && m.Bus.Read8(Mailbox + 16) == 0; i++) m.RunFrame();
+            var got = Enumerable.Range(0, 16).Select(i => (int)m.Bus.Read8(Mailbox + (uint)i) - 1).ToArray();
+            Assert.Equal([0, 0, 0, 0, 1, 1, 1, 1], got[..8]);
+            Assert.Equal([-1, 2, -1, -1, -1, -1, 1, -1], got[8..].Select(v => v == 254 ? -1 : v));
+
+            // A layer it does not have: the error names those it has
+            File.WriteAllText(Path.Combine(dir, "test.bas"), "MAP LOAD \"level.tmx\", \"Middle\"\n");
+            var bad = BasicCompiler.CompileFile(Path.Combine(dir, "test.bas"), options);
+            Assert.False(bad.Success);
+            Assert.Contains("has no layer \"Middle\" (its tile layers are Back, Front)", string.Join("\n", bad.Errors));
+
+            // Files that cannot be read are errors, not a compiler that stops (as it once did)
+            File.WriteAllText(Path.Combine(dir, "test.bas"), "SPRITE LOAD 1, \"gone.png\"\nTILE LOAD \"gone.tmx\"\nMAP LOAD \"gone.amosmap\"\nIMAGE LOAD 2, \"gone.png\"\n");
+            var gone = BasicCompiler.CompileFile(Path.Combine(dir, "test.bas"), options);
+            Assert.False(gone.Success);
+            Assert.Equal(4, gone.Errors.Count);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}

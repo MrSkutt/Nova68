@@ -590,7 +590,7 @@ public class BasicTests
         }
     }
 
-    private static byte[] MakePng(int w, int h, uint[] argb)
+    internal static byte[] MakePng(int w, int h, uint[] argb)
     {
         var raw = new MemoryStream();
         for (var y = 0; y < h; y++)

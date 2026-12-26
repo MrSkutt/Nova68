@@ -86,6 +86,7 @@ public sealed class PreviewWindow : Window
             else if (ext == ".wav" && WavInfo.Read(data) is { } wav) ShowWave(wav, size);
             else if (ext == ".n68" && ProgramInfo.Read(data) is { } prg) ShowProgram(path, prg, size);
             else if (ext == ".amosmap") ShowMap(path, data, size);
+            else if (Nova68.Core.TiledMap.IsTiled(path)) ShowTiled(path, size);
             else if (ext == ".n68i" && Nova68.Core.N68Image.IsN68Image(data)) ShowN68i(path, data, size);
             else if (Nova68.Core.OldPictures.Known(path)) ShowOldPicture(path, data, size);
             else ShowBytes(path, data, size);
@@ -283,6 +284,32 @@ public sealed class PreviewWindow : Window
             Text = $"{used.Count:N0} cells with a tile, {used.Distinct().Count()} different tiles (the highest {(used.Count > 0 ? used.Max() : -1)}).\n\nMAP LOAD \"{System.IO.Path.GetFileName(path)}\" reads it.",
         };
         AddButton("Open in the Map Editor", () => EditMap?.Invoke(path));
+    }
+
+    private void ShowTiled(string path, string size)
+    {
+        var name = System.IO.Path.GetFileName(path);
+        string text;
+        try
+        {
+            var map = Nova68.Core.TiledMap.Read(path);
+            Say($"A Tiled map of {map.Width} × {map.Height} cells of {map.TileWidth} × {map.TileHeight}, {size}.");
+            var layers = string.Join("\n", map.Layers.Select(l =>
+                $"  {l.Name}: {l.Gids.Count(g => (g & ~Nova68.Core.TiledMap.FlipBits) != 0):N0} tiles{(l.Visible ? "" : " (hidden)")}"));
+            var sets = string.Join("\n", map.Tilesets.Select(t =>
+                $"  {t.Name}: {t.TileWidth} × {t.TileHeight}, {(t.Image is null ? "a collection of pictures" : System.IO.Path.GetFileName(t.Image) + (File.Exists(t.Image) ? "" : " (not found)"))}"));
+            var first = map.Layers.FirstOrDefault()?.Name ?? "";
+            text = $"Its tile layers:\n{layers}\n\nIts tilesets:\n{sets}\n\nTILE LOAD \"{name}\" and MAP LOAD \"{name}\" read its first layer's tiles and cells;\nMAP LOAD \"{name}\", \"{first}\" names a layer (TILE LOAD too).";
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or System.Xml.XmlException or System.Text.Json.JsonException
+            or FormatException or OverflowException or UnauthorizedAccessException)
+        {
+            Say($"{size}. It cannot be read as a Tiled map: {e.Message}");
+            text = "";
+        }
+        _body.Content = new SelectableTextBlock { Margin = new Thickness(16), FontFamily = Palette.Mono, FontSize = 13, Text = text };
+        AddButton("Open in the Map Editor", () => EditMap?.Invoke(path));
+        AddButton("Edit as Text", () => EditText?.Invoke(path));
     }
 
     private void ShowBytes(string path, byte[] data, string size)

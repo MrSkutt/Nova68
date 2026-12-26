@@ -149,7 +149,16 @@ public sealed class ImageSet
 
         /// <summary>An Aseprite picture's tags, for SPRITE ANIM (its frames as they are in the file).</summary>
         public List<Anim> Anims { get; } = [];
+
+        /// <summary>How a Tiled tileset's picture was cut, or null.</summary>
+        public Cut? Cut { get; init; }
     }
+
+    /// <summary>
+    /// How a Tiled tileset's picture is cut: a margin round it, spacing between the tiles, how many tiles across and in
+    /// all (0: as many as there are room for), and a colour to see through (RGB), if it has one.
+    /// </summary>
+    public sealed record Cut(int Margin, int Spacing, int Columns, int Count, uint? Transparent);
 
     /// <summary>
     /// A tag as SPRITE ANIM plays it: its steps, each a picture and the frames it is shown (60 a second), in the
@@ -179,20 +188,41 @@ public sealed class ImageSet
     private static readonly Regex SizeInName = new(@"_W(\d+)_H(\d+)(?:_B(\d+))?", RegexOptions.IgnoreCase);
 
     /// <summary>Adds a tileset with square cells of <paramref name="cell"/> pixels, made of the chip's 8 × 8 or 16 × 16 tiles.</summary>
-    public int AddTileset(string path, int cell, int line)
+    public int AddTileset(string path, int cell, int line, Cut? cut = null)
     {
         if (cell is < 8 or > 128 || cell % 8 != 0)
             throw new BasicError(line, "Tiles must be square, 8 to 128 pixels, and a multiple of 8 (16 and 32 are common)");
-        var index = Add(path, cell, cell, 0, line, tileset: true);
+        var index = Add(path, cell, cell, 0, line, tileset: true, cut);
         return index;
+    }
+
+    /// <summary>A Tiled tileset's tiles put side by side as TILE LOAD cuts a picture: no margin or spacing, its see-through colour see-through.</summary>
+    public static Picture Recut(Picture pic, int w, int h, Cut cut)
+    {
+        int m = cut.Margin, s = cut.Spacing;
+        var across = cut.Columns > 0 ? cut.Columns : Math.Max(1, (pic.Width - 2 * m + s) / (w + s));
+        var count = cut.Count > 0 ? cut.Count : across * Math.Max(1, (pic.Height - 2 * m + s) / (h + s));
+        var rows = (count + across - 1) / across;
+        var px = new uint[across * w * rows * h];
+        for (var t = 0; t < count; t++)
+        {
+            int sx = m + t % across * (w + s), sy = m + t / across * (h + s), dx = t % across * w, dy = t / across * h;
+            for (var y = 0; y < h && sy + y < pic.Height; y++)
+                for (var x = 0; x < w && sx + x < pic.Width; x++)
+                {
+                    var c = pic.Pixels[(sy + y) * pic.Width + sx + x];
+                    px[(dy + y) * across * w + dx + x] = cut.Transparent is { } key && (c & 0xFFFFFF) == key ? 0 : c;
+                }
+        }
+        return new Picture(across * w, rows * h, px);
     }
 
     /// <summary>Adds a picture (or a sheet cut into w × h frames) and returns its number.</summary>
     public int Add(string path, int w, int h, int count, int line) => Add(path, w, h, count, line, tileset: false);
 
-    private int Add(string path, int w, int h, int count, int line, bool tileset)
+    private int Add(string path, int w, int h, int count, int line, bool tileset, Cut? cut = null)
     {
-        var existing = _entries.FindIndex(e => e.File == path && e.W == w && e.H == h && e.Count == count && (e.Hardware > 0) == tileset);
+        var existing = _entries.FindIndex(e => e.File == path && e.W == w && e.H == h && e.Count == count && (e.Hardware > 0) == tileset && e.Cut == cut);
         if (existing >= 0) return existing;
 
         Picture pic;
@@ -226,6 +256,11 @@ public sealed class ImageSet
                 if (w <= 0) (w, h, count) = (ase.Width, ase.Height, ase.Frames.Count);
             }
             else pic = Png.Decode(bytes);
+            if (cut is not null)
+            {
+                pic = Recut(pic, w, h, cut);
+                if (cut.Count > 0) count = cut.Count;
+            }
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -254,7 +289,7 @@ public sealed class ImageSet
                 Array.Copy(pic.Pixels, (fy + y) * pic.Width + fx, frame, y * w, w);
             frames.Add(frame);
         }
-        var entry = new Entry(path, w, h, count, frames) { Hardware = tileset ? (w % 16 == 0 ? 16 : 8) : 0 };
+        var entry = new Entry(path, w, h, count, frames) { Hardware = tileset ? (w % 16 == 0 ? 16 : 8) : 0, Cut = cut };
         if (aseprite is not null && !tileset && w == aseprite.Width && h == aseprite.Height)
             foreach (var tag in aseprite.Tags.Where(t => t.From < count && entry.Anims.All(a => a.Name != t.Name)))
                 entry.Anims.Add(AnimOf(aseprite, tag));

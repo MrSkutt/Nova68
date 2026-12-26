@@ -475,6 +475,11 @@ public sealed class CodeGen
                 case CommandStmt { Name: "TILE LOAD" } c:
                     try
                     {
+                        if (c.Args.Count is 1 or 2 && c.Args[0] is StrExpr tiled && Nova68.Core.TiledMap.IsTiled(tiled.Value))
+                        {
+                            _imageOf[c] = TiledTiles(c, tiled.Value);
+                            break;
+                        }
                         if (c.Args.Count is < 2 or > 3 || c.Args[0] is not StrExpr tf || c.Args[1] is not NumExpr { IsInt: true } cw)
                             throw new BasicError(c.Line, "TILE LOAD needs the file name in quotation marks and the tile size, for example TILE LOAD \"tiles.png\", 32, 32");
                         if (c.Args.Count == 3 && (c.Args[2] is not NumExpr { IsInt: true } ch || (int)ch.Value != (int)cw.Value))
@@ -1288,7 +1293,8 @@ public sealed class CodeGen
                 Emit("        bsr     rt_sfx_stop");
                 break;
             case "MAP LOAD":
-                Emit($"        lea     nb_map_{_mapOf[c]},a0");
+                if (!_mapOf.TryGetValue(c, out var mapNo)) break;           // (told when it was read)
+                Emit($"        lea     nb_map_{mapNo},a0");
                 Emit("        bsr     rt_map_load");
                 break;
             case "MAP OBJECTS":
@@ -1332,7 +1338,8 @@ public sealed class CodeGen
                 Emit("        bsr     rt_getimg");
                 break;
             case "TILE LOAD":
-                Emit($"        lea     nb_image_{_imageOf[c]},a0");
+                if (!_imageOf.TryGetValue(c, out var tilesNo)) break;       // (told when it was read)
+                Emit($"        lea     nb_image_{tilesNo},a0");
                 Emit("        bsr     rt_tl_load");
                 break;
             case "TILE MAP":
@@ -1498,8 +1505,9 @@ public sealed class CodeGen
                 break;
             case "SPRITE LOAD" or "IMAGE LOAD":
                 if (c.Args.Count is not (2 or 5)) Error(c.Line, $"{c.Name} needs a number and a file name, and maybe width, height and count");
+                if (!_imageOf.TryGetValue(c, out var pictureNo)) break;     // (told when it was read)
                 ToInt(c.Args[0]);
-                Emit($"        lea     nb_image_{_imageOf[c]},a0");
+                Emit($"        lea     nb_image_{pictureNo},a0");
                 if (c.Name == "IMAGE LOAD") Emit("        bsr     rt_bank_set");
                 else
                 {
@@ -3011,9 +3019,52 @@ public sealed class CodeGen
         return _sounds.AddRecorded(key, () => SfxRenderer.Render(_sfxBank, instrument, note, ms, Options, c.Line), SfxRenderer.Rate);
     }
 
-    /// <summary>MAP LOAD "file.amosmap": the map editor's JSON file, read now by the compiler.</summary>
+    /// <summary>A Tiled map (its layer by name, or the first), read now by the compiler; its errors as BasicErrors.</summary>
+    private (Nova68.Core.TiledMap Map, Nova68.Core.TiledMap.Layer Layer, Nova68.Core.TiledMap.LayerCells Cells) Tiled(CommandStmt c, string file, string what)
+    {
+        string? name = null;
+        if (c.Args.Count == 2)
+            name = c.Args[1] is StrExpr n ? n.Value : throw new BasicError(c.Line, $"{what} needs the layer's name in quotation marks, for example {what} \"{file}\", \"Ground\"");
+        try
+        {
+            var map = Nova68.Core.TiledMap.Read(Path.GetFullPath(Path.Combine(_dir, file)));
+            if (map.Layers.Count == 0) throw new BasicError(c.Line, $"{file} has no tile layer");
+            var layer = map.Find(name) ?? throw new BasicError(c.Line,
+                $"{file} has no layer \"{name}\" (its tile layers are {string.Join(", ", map.Layers.Select(l => l.Name))})");
+            return (map, layer, map.Cells(layer));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Xml.XmlException
+            or InvalidDataException or FormatException or OverflowException or InvalidOperationException)
+        {
+            throw new BasicError(c.Line, $"Cannot read the map {file}: {e.Message}");
+        }
+    }
+
+    /// <summary>TILE LOAD "level.tmx" [, "layer"]: the tileset that layer of the Tiled map uses (the first, if it has no tiles).</summary>
+    private int TiledTiles(CommandStmt c, string file)
+    {
+        var (map, layer, cells) = Tiled(c, file, "TILE LOAD");
+        var set = cells.Tileset ?? map.Tilesets.FirstOrDefault() ?? throw new BasicError(c.Line, $"{file} has no tileset");
+        if (set.Image is null)
+            throw new BasicError(c.Line, $"The tileset {set.Name} in {file} is a collection of pictures: Nova 68 needs its tiles in one picture");
+        if (set.TileWidth != set.TileHeight)
+            throw new BasicError(c.Line, $"The tiles of {set.Name} are {set.TileWidth} × {set.TileHeight}: Nova 68's tiles are square");
+        if (!File.Exists(set.Image))
+            throw new BasicError(c.Line, $"Cannot find {Path.GetFileName(set.Image)}, the picture of the tileset {set.Name} in {file}");
+        var cut = set.Margin == 0 && set.Spacing == 0 && set.Transparent is null && set.Columns <= 0 ? null
+            : new ImageSet.Cut(set.Margin, set.Spacing, set.Columns, set.TileCount, set.Transparent);
+        return _images.AddTileset(set.Image, set.TileWidth, c.Line, cut);
+    }
+
+    /// <summary>MAP LOAD "file.amosmap", or a Tiled map's layer (MAP LOAD "level.tmx" [, "layer"]), read now by the compiler.</summary>
     private int Map(CommandStmt c)
     {
+        if (c.Args.Count is 1 or 2 && c.Args[0] is StrExpr tiled && Nova68.Core.TiledMap.IsTiled(tiled.Value))
+        {
+            var (map, _, cells) = Tiled(c, tiled.Value, "MAP LOAD");
+            _maps.Add((map.Width, map.Height, cells.Cells));
+            return _maps.Count - 1;
+        }
         if (c.Args.Count != 1 || c.Args[0] is not StrExpr file)
             throw new BasicError(c.Line, "MAP LOAD needs the file name in quotation marks (the map is read when the program is compiled)");
         var path = Path.GetFullPath(Path.Combine(_dir, file.Value));

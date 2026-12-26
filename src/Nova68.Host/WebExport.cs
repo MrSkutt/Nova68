@@ -14,7 +14,7 @@ public static class WebExport
     /// What a game's folder holds that the page leaves out: what it is made from (as Export as App leaves it out),
     /// what the player saves, the machine's own; and other programs.
     /// </summary>
-    public static readonly string[] LeftOut = [".s", ".i", ".asm", ".bas", ".png", ".wav", ".amostrk", ".amosmap", ".py", ".sh", ".md", ".bak", ".pdb",
+    public static readonly string[] LeftOut = [".s", ".i", ".asm", ".bas", ".png", ".wav", ".amostrk", ".amosmap", ".aseprite", ".ase", ".tmx", ".tmj", ".tsx", ".tsj", ".py", ".sh", ".md", ".bak", ".pdb",
         ".cfg", ".hi", ".sav", ".n68state", ".n68tape", ".zip"];
 
     // Of Nova 68 for the browser, what a game's page has no use for

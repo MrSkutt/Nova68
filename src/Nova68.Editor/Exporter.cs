@@ -20,7 +20,7 @@ public static class Exporter
     // Files beside the program that are made into it when it is built, or are its source
     private static readonly HashSet<string> NotData = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".s", ".i", ".asm", ".bas", ".png", ".wav", ".amostrk", ".amosmap", ".py", ".sh", ".md", ".bak", ".pdb",
+        ".s", ".i", ".asm", ".bas", ".png", ".wav", ".amostrk", ".amosmap", ".aseprite", ".ase", ".tmx", ".tmj", ".tsx", ".tsj", ".py", ".sh", ".md", ".bak", ".pdb",
     };
 
     /// <summary>Exports the built program. Returns where the app is, and what was taken along.</summary>
