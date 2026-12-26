@@ -27,6 +27,8 @@
 - Calamus files: its vector pictures (`.cvg`) are placed and drawn at any size, and the texts of its documents (`.cdk`) are read from their Atari characters (not yet their frames and fonts).
 - Columns (1–4 in a text frame), text running on from frame to frame (*Link Text To*, *Unlink*), up to 99 pages, frames on every page with the page number, rulers in centimetres with guides dragged from them that frames snap to.
 - *Print* (Cmd+P) prints every page on the dot-matrix printer as graphics: smooth letters, greys as more or fewer dots. On a laser printer the page is drawn at 300 dots an inch and printed dot for dot (`ESC * 30`).
+- *Place Symbol*: 66 scalable symbols in eight kinds (arrows, shapes, signs, office, weather, nature, festive, music), in `system/symbols`, made by `tools/assets/system/make_symbols.py` as Calamus pictures; a picture is drawn in its frame's ink.
+- Rectangles and lines of their own (the bar's **Box** and **Line**), in 11 colours, a rectangle filled or not, lines 0.5–4 points; text in a colour too. Undo and redo (Cmd+Z, Shift+Cmd+Z) as many steps back as fit in 6 MB; frames cut, copied and pasted (Cmd+X, C, V), and text pasted while typing.
 - A `.folio` keeps the pages; the fonts (`system/fonts/*.n68o`) are made from Tinos and Lato.
 
 ### Cards, a card file

@@ -20,15 +20,19 @@ public class FolioTests
     private const int Cmd = 0xE3, Shift = 0xE1, Return = 0x28, Esc = 0x29, Backspace = 0x2A, Right = 0x4F, Down = 0x51;
     private const int KeyO = 0x12, KeyS = 0x16;
     // Its bar and menu, as they are on the screen (its window's contents from 65, 71)
-    private const int ToolText = 165, FontSans = 339, SizeField = 392, AlignJustify = 653, BarY = 87;
-    private const int Cols2 = 750, PageNext = 1046, PageY = 664;
+    private const int ToolText = 148, ToolBox = 248, ToolLine = 298, FontSans = 396, SizeField = 443, AlignJustify = 683, BarY = 87;
+    private const int Cols2 = 777, PageNext = 1226, PageY = 664, InkSwatch = 873, FillSwatch = 927, Lw2 = 1040, SwatchY = 119;
+    private const int KeyZ = 0x1D, KeyC = 0x06, KeyV = 0x19;
     private const int KeyP = 0x13, PageDown = 0x4E;
-    private const int MenuPrint = 79, MenuPlaceText = 103, MenuPlacePicture = 120, MenuLink = 144, MenuEvery = 178,
-        MenuPageNumber = 195, MenuNewPage = 219;
+    private const int MenuPrint = 79, MenuPlaceText = 103, MenuPlacePicture = 120, MenuPlaceSymbol = 137, MenuLink = 161, MenuEvery = 195,
+        MenuPageNumber = 212, MenuNewPage = 236;
 
     /// <summary>A place on the page (tenths of a mm) on the screen, the page seen whole in the window at 1280 × 720:
-    /// its left 331, top 66 in the window (its content at 65, 71), 11077 pixels a tenth of a mm (16.16).</summary>
-    private static (int X, int Y) At(int x, int y) => (65 + 331 + (int)Math.Round(x * 11077 / 65536.0), 71 + 66 + (int)Math.Round(y * 11077 / 65536.0));
+    /// its left 421, top 66 in the window (its content at 65, 71), 11077 pixels a tenth of a mm (16.16).</summary>
+    private static (int X, int Y) At(int x, int y) => (65 + 421 + (int)Math.Round(x * 11077 / 65536.0), 71 + 66 + (int)Math.Round(y * 11077 / 65536.0));
+
+    /// <summary>A colour among those the bar's Ink (ink: true) or Fill offers: its square's middle (Fill: 0 none, then each colour + 1).</summary>
+    private static int Swatch(bool ink, int i) => (ink ? 863 : 917) + i * 22 + 10;
 
     private static string Drive()
     {
@@ -69,7 +73,7 @@ public class FolioTests
         {
             M.Input.MouseMove(x0, y0); Frames(40); M.Input.MouseButton(0, true); Frames(2);
             for (var i = 1; i <= 10; i++) { M.Input.MouseMove(x0 + (x1 - x0) * i / 10, y0 + (y1 - y0) * i / 10); Frames(2); }
-            M.Input.MouseButton(0, false); Frames(10);
+            Frames(10); M.Input.MouseButton(0, false); Frames(10);     // (held still a moment, as a hand does)
         }
         public void Key(int code, params int[] held)
         {
@@ -393,5 +397,113 @@ public class FolioTests
             Assert.InRange(dots, 100_000, 2_000_000);
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Rectangles_and_lines_are_drawn_in_colours_undone_redone_copied_and_pasted()
+    {
+        var dir = Drive();
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                var (ax, ay) = At(200, 200); var (bx, by) = At(1000, 800);
+                s.Click(ToolBox, BarY); s.Drag(ax, ay, bx, by);        // a rectangle: light grey, 1 point
+                s.Click(FillSwatch, BarY); s.Click(Swatch(false, 10), SwatchY);   // blue
+                s.Click(InkSwatch, BarY); s.Click(Swatch(true, 5), SwatchY);      // its lines red
+                s.Click(Lw2, BarY);                                     // 2 points
+                s.Frames(30);
+                var (mx, my) = At(600, 500);
+                Assert.Equal(0x0066BFu, s.Pixel(mx, my));               // blue within
+                Assert.Equal(0xCC0000u, s.Pixel(mx, ay));               // red at its top
+                var (cx, cy) = At(1200, 1000); var (dx, _) = At(1900, 1000);
+                s.Click(ToolLine, BarY); s.Drag(cx, cy, dx, cy + 2);   // a line across, nearly: made straight
+                s.Frames(30);
+                Assert.Equal(0xCC0000u, s.Pixel((cx + dx) / 2, cy));   // (in the ink chosen last)
+                s.Key(KeyZ, Cmd); s.Frames(120);                        // the line gone
+                Assert.Equal(0xFFFFFFu, s.Pixel((cx + dx) / 2, cy));
+                s.Key(KeyZ, Cmd); s.Frames(120);                        // the lines black, 1 point again
+                s.Key(KeyZ, Shift, Cmd); s.Frames(120);                 // and back
+                s.Key(KeyZ, Shift, Cmd); s.Frames(120);
+                Assert.Equal(0xCC0000u, s.Pixel((cx + dx) / 2, cy));
+                s.Click(mx, my); s.Key(KeyC, Cmd); s.Key(KeyV, Cmd);   // the rectangle copied, pasted 5 mm on
+                s.Frames(60);
+                s.SaveAs("shapes");
+            }
+            var doc = Read(Path.Combine(dir, "shapes.folio"));
+            Assert.Equal(3, doc.Frames.Count);
+            var box = doc.Frames[0]; var line = doc.Frames[1]; var copy = doc.Frames[2];
+            Assert.Equal((3, 200, 200, 800, 600), (box.Kind, box.X, box.Y, box.W, box.H));
+            Assert.Equal((4, 1200, 1000, 700, 0), (line.Kind, line.X, line.Y, line.W, line.H));
+            Assert.Equal((3, 250, 250, 800, 600), (copy.Kind, copy.X, copy.Y, copy.W, copy.H));
+            var b = File.ReadAllBytes(Path.Combine(dir, "shapes.folio"));
+            int Look(int frame, int field) => b[14 + frame * 32 + field];
+            Assert.Equal((10, 5, 8), (Look(0, 24), Look(0, 25), Look(0, 26)));   // blue + 1, red, 2 points in quarters
+            Assert.Equal((0, 5, 8), (Look(1, 24), Look(1, 25), Look(1, 26)));
+            Assert.Equal((10, 5, 8), (Look(2, 24), Look(2, 25), Look(2, 26)));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Every_symbol_is_a_whole_Calamus_picture_and_one_is_placed_from_its_category()
+    {
+        var root = Path.Combine(Root(), "HD", "system", "symbols");
+        var files = Directory.GetFiles(root, "*.cvg", SearchOption.AllDirectories);
+        Assert.InRange(files.Length, 60, 1000);
+        Assert.InRange(Directory.GetDirectories(root).Length, 8, 40);
+        foreach (var f in files)
+        {
+            var b = File.ReadAllBytes(f);
+            Assert.Equal("CALAMUSCVG", System.Text.Encoding.ASCII.GetString(b, 0, 10));
+            Assert.Equal(b.Length - 22, (Be16(b, 14) << 16) | Be16(b, 16));
+            var p = 22;
+            while (p < b.Length)
+            {
+                Assert.Equal(4, Be16(b, p));                                 // a path
+                var len = (Be16(b, p + 2) << 16) | Be16(b, p + 4);
+                Assert.True(len >= 28 && p + len <= b.Length, f);
+                for (var k = 0; k < 4; k++) Assert.InRange(Be16(b, p + 6 + 2 * k), 0, 16384);
+                Assert.InRange(Be16(b, p + 16), 0, 100);                     // how dark
+                var q = p + 26;                                              // its commands, to 15 at its end
+                while (Be16(b, q) != 15)
+                {
+                    var n = Be16(b, q) switch { 0 or 1 => 1, 2 => 3, _ => throw new Xunit.Sdk.XunitException($"{f}: command {Be16(b, q)}") };
+                    for (var k = 0; k < 2 * n; k++) Assert.InRange(Be16(b, q + 2 + 2 * k), 0, 16384);
+                    q += 2 + 4 * n;
+                }
+                Assert.Equal(p + len, q + 2);
+                p += len;
+            }
+        }
+
+        var dir = Drive();
+        try
+        {
+            CopyAll(root, Path.Combine(dir, "system", "symbols"));
+            using (var s = new Session(dir))
+            {
+                s.Menu(MenuPlaceSymbol);                                    // the sheet in the symbols' folder
+                s.Type("Shapes"); s.Key(Return); s.Frames(30);              // a category
+                s.Type("heart"); s.Key(Return); s.Frames(60);               // a symbol: a new picture frame
+                var (cx, cy) = At(750 + 300, 600 + 300);
+                Assert.Equal(0u, s.Pixel(cx, cy));                          // black in its middle
+                s.Click(InkSwatch, BarY); s.Click(Swatch(true, 5), SwatchY); s.Frames(30);
+                Assert.Equal(0xCC0000u, s.Pixel(cx, cy));                   // drawn in the frame's ink: red
+                s.SaveAs("hearts");
+            }
+            var frames = Page(Path.Combine(dir, "hearts.folio"));
+            Assert.Equal(2, Assert.Single(frames).Kind);
+            Assert.Equal(File.ReadAllBytes(Path.Combine(root, "Shapes", "heart.cvg")), frames[0].Picture);
+            Assert.Equal(5, File.ReadAllBytes(Path.Combine(dir, "hearts.folio"))[14 + 25]);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static void CopyAll(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+        foreach (var d in Directory.GetDirectories(from)) CopyAll(d, Path.Combine(to, Path.GetFileName(d)));
     }
 }
