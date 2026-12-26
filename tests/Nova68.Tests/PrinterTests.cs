@@ -101,10 +101,22 @@ public class PrinterTests
         Assert.All(fine.Dots, d => Assert.Equal(MathF.Round((d.Y - PrintJob.TopMargin) * 180), (d.Y - PrintJob.TopMargin) * 180, 2));   // on its rows, 1/180 inch
         Assert.InRange(fine.Dots.Min(d => d.X) - draft.Dots.Min(d => d.X), -0.02f, 0.02f);     // the letters where they were …
         Assert.InRange(fine.Dots.Max(d => d.X) - draft.Dots.Max(d => d.X), -0.02f, 0.02f);
-        Assert.InRange(fine.Dots.Max(d => d.Y) - draft.Dots.Max(d => d.Y), -0.02f, 0.02f);
-        int Top(PrintJob job) => job.Dots.Where(d => d.Y < PrintJob.TopMargin + 0.004f && d.X < PrintJob.LeftMargin + 0.1f).Select(d => d.X).Distinct().Count();
-        Assert.Equal(2, Top(draft));                                    // H's uprights at its top: 9 pins strike each as one dot,
-        Assert.InRange(Top(fine), 5, 10);                               // 24 whole, two dots of the font wide
+        Assert.InRange(fine.Dots.Max(d => d.Y) - draft.Dots.Max(d => d.Y), -0.02f, 0.04f);     // (its comma's tail a little longer)
+        int Top(PrintJob job) => job.Dots.Where(d => d.Y < PrintJob.TopMargin + 0.009f && d.X < PrintJob.LeftMargin + 0.1f).Select(d => d.X).Distinct().Count();
+        Assert.Equal(2, Top(draft));                                    // H's top: 9 pins strike its two uprights, a dot each;
+        Assert.InRange(Top(fine), 8, 16);                               // 24 its own letter's serifs, a line across each
+        var o = PrintJob.Print("o"u8, pins: 24).Dots;                   // its own letters: an o is round, nothing struck in its middle
+        var (cx, cy) = ((o.Min(d => d.X) + o.Max(d => d.X)) / 2, (o.Min(d => d.Y) + o.Max(d => d.Y)) / 2);
+        Assert.InRange(o.Max(d => d.X) - o.Min(d => d.X), 0.055f, 0.075f);
+        Assert.InRange(o.Max(d => d.Y) - o.Min(d => d.Y), 0.055f, 0.075f);
+        Assert.All(o, d => Assert.InRange(MathF.Sqrt((d.X - cx) * (d.X - cx) + (d.Y - cy) * (d.Y - cy)), 0.02f, 0.04f));
+        for (var code = 33; code < 256; code++)                         // a letter for each of Latin-1's, the Swedish ones too
+        {
+            if (code is >= 127 and <= 160 or 0xAD) continue;
+            Assert.True(PrintJob.Print([(byte)code], pins: 24).Dots.Count > 3, $"no letter for {code}");
+        }
+        Assert.True(PrintJob.Print([0xC5], pins: 24).Dots.Min(d => d.Y) < PrintJob.Print("A"u8, pins: 24).Dots.Min(d => d.Y) + 0.004f);   // Å: its ring within the line
+        Assert.Empty(PrintJob.Print(" "u8, pins: 24).Dots);
         Assert.Equal(draft.Passes.Count, fine.Passes.Count);
         Assert.True(fine.Duration > draft.Duration);                    // … and printed slower
         var across = fine.Dots.Where(d => d.Y < PrintJob.TopMargin + 0.12f).Select(d => d.X).Distinct().Order().ToList();

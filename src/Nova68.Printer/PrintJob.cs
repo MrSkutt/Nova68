@@ -307,31 +307,21 @@ public sealed class PrintJob
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(int Code, int Columns, bool Italic, bool Underline), int[]> FineGlyphs = new();
 
     // A letter for 24 pins, N columns across its cell: for each column its pins (bit 0 the top one, a
-    // row 1/180 inch). The letter is the font's own, whole: its upright strokes two dots wide (9 pins
-    // strike them as one row of dots), black and with a typewriter's thick and thin — each pin within
-    // reach of a dot of the font, or of the line between two next to each other (so that a slope is
-    // a line, not steps), strikes.
+    // row 1/180 inch). The letter is the head's own, a typewriter's (LetterQuality: drawn as strokes):
+    // each pin within a stroke's reach strikes. A letter it has not got is the 9 pins' font whole, its
+    // upright strokes two dots wide: each pin within reach of a dot of the font, or of the line
+    // between two next to each other (so that a slope is a line, not steps).
     private static int[] FineGlyph(int code, int n, bool italic, bool underline) => FineGlyphs.GetOrAdd((code, n, italic, underline), key =>
     {
-        var glyph = Glyph(key.Code);
-        var points = new List<(float X, float Y)>();
-        for (var r = 0; r < 8; r++)
-            for (var c = 0; c < 8;)
-            {
-                if ((glyph[r] & (0x80 >> c)) == 0) { c++; continue; }
-                points.Add((c, r));
-                c++;
-            }
         var strokes = new List<(float X0, float Y0, float X1, float Y1)>();
-        for (var a = 0; a < points.Count; a++)
+        var reach = 0.3f;
+        if (LetterQuality.Strokes(key.Code) is { } own)
         {
-            strokes.Add((points[a].X, points[a].Y, points[a].X, points[a].Y));
-            for (var b = a + 1; b < points.Count; b++)
-                if (MathF.Abs(points[a].X - points[b].X) <= 1.01f && MathF.Abs(points[a].Y - points[b].Y) <= 1.01f)
-                    strokes.Add((points[a].X, points[a].Y, points[b].X, points[b].Y));
+            foreach (var o in own) strokes.Add((o.X0, o.Y0, o.X1, o.Y1));
+            reach = OwnReach;
         }
-        if (key.Underline) strokes.Add((-0.5f, 8.25f, 8.5f, 8.25f));
-        const float reach = 0.3f;
+        else Whole(Glyph(key.Code), strokes);
+        if (key.Underline) strokes.Add((-0.5f, 8.6f, 8.5f, 8.6f));
         var columns = new int[key.Columns];
         for (var j = 0; j < key.Columns; j++)
             for (var pin = 0; pin < 24; pin++)
@@ -350,6 +340,29 @@ public sealed class PrintJob
             }
         return columns;
     });
+
+    /// <summary>How far from the middle of a stroke of its own letters a 24-pin head's pins strike (in the 9 pins' rows).</summary>
+    private const float OwnReach = 0.36f;
+
+    // The 9 pins' letter as strokes: its dots, and the lines between those next to each other
+    private static void Whole(ReadOnlySpan<byte> glyph, List<(float X0, float Y0, float X1, float Y1)> strokes)
+    {
+        var points = new List<(float X, float Y)>();
+        for (var r = 0; r < 8; r++)
+            for (var c = 0; c < 8;)
+            {
+                if ((glyph[r] & (0x80 >> c)) == 0) { c++; continue; }
+                points.Add((c, r));
+                c++;
+            }
+        for (var a = 0; a < points.Count; a++)
+        {
+            strokes.Add((points[a].X, points[a].Y, points[a].X, points[a].Y));
+            for (var b = a + 1; b < points.Count; b++)
+                if (MathF.Abs(points[a].X - points[b].X) <= 1.01f && MathF.Abs(points[a].Y - points[b].Y) <= 1.01f)
+                    strokes.Add((points[a].X, points[a].Y, points[b].X, points[b].Y));
+        }
+    }
 
     // The line gathered printed: the head goes along it, striking each column. Text is printed both
     // ways, from the end of the line the head is nearer; a line with graphics in it left to right
