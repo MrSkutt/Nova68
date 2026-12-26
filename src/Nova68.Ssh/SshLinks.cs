@@ -14,6 +14,8 @@ public sealed class SshLinks(INetLinks inner, string knownHosts) : INetLinks
 {
     public INetLink Connect(string host, int port, bool tls, bool anyCertificate) => inner.Connect(host, port, tls, anyCertificate);
 
+    public INetLink Pair(string name) => inner.Pair(name);
+
     public INetLink ConnectSsh(string user, string host, int port, int cols, int rows) => new SshLink(user, host, port, cols, rows, knownHosts);
 }
 

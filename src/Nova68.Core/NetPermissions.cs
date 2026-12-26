@@ -119,6 +119,9 @@ public sealed class AskingLinks(INetLinks inner, NetPermissions permissions) : I
     public INetLink ConnectSsh(string user, string host, int port, int cols, int rows) =>
         Asked(host, port, true, () => inner.ConnectSsh(user, host, port, cols, rows));
 
+    /// <summary>The link cable is not asked about: it reaches only the machines on this computer.</summary>
+    public INetLink Pair(string name) => inner.Pair(name);
+
     // Made at once where it is allowed; else waiting for the person's answer
     private INetLink Asked(string host, int port, bool tls, Func<INetLink> make)
     {

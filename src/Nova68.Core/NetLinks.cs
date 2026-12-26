@@ -65,12 +65,19 @@ public interface INetLinks
     /// to show and lines typed. None where the host has no SSH.
     /// </summary>
     INetLink ConnectSsh(string user, string host, int port, int cols, int rows) => new FailedLink(HostInterface.ErrNoNet);
+
+    /// <summary>The link cable (HOST_OPEN of link://name): a connection to the other machine that opens the same
+    /// name, being made until there is one. None where the host has no link cable.</summary>
+    INetLink Pair(string name) => new FailedLink(HostInterface.ErrNoNet);
 }
 
 /// <summary>TCP connections, with TLS when asked, made from the computer the machine runs on.</summary>
 public sealed class NetLinks : INetLinks
 {
     public INetLink Connect(string host, int port, bool tls, bool anyCertificate) => new TcpLink(host, port, tls, anyCertificate);
+
+    /// <summary>The link cable between the machines on this computer, through its <see cref="Switchboard"/>.</summary>
+    public INetLink Pair(string name) => Switchboard.Pair(name);
 }
 
 /// <summary>
@@ -95,7 +102,12 @@ public sealed class TcpLink : INetLink
     private bool _closing;
 
     public TcpLink(string host, int port, bool tls, bool anyCertificate) =>
-        _ = Task.Run(() => Run(host, port, tls, anyCertificate));
+        _ = Task.Run(() => Run(host, port, tls, anyCertificate, null));
+
+    // One that is made, once connected, only when <paramref name="handshake"/> is done (the switchboard's: being made
+    // until the other machine is there); refused, the switchboard is started here and it is tried again
+    internal TcpLink(Func<Stream, CancellationToken, Task> handshake) =>
+        _ = Task.Run(() => Run("127.0.0.1", Switchboard.Port, false, false, handshake));
 
     public NetLinkState State { get { lock (_lock) return _state; } }
     public int Error { get { lock (_lock) return _error; } }
@@ -149,19 +161,40 @@ public sealed class TcpLink : INetLink
         }
     }
 
-    private async Task Run(string host, int port, bool tls, bool anyCertificate)
+    private TcpClient _tcp = new();
+
+    private async Task Run(string host, int port, bool tls, bool anyCertificate, Func<Stream, CancellationToken, Task>? handshake)
+    {
+        try { await Running(host, port, tls, anyCertificate, handshake); }
+        finally { _tcp.Dispose(); }
+    }
+
+    private async Task Running(string host, int port, bool tls, bool anyCertificate, Func<Stream, CancellationToken, Task>? handshake)
     {
         var cancel = _cancel.Token;
-        using var tcp = new TcpClient();
         Stream stream;
         try
         {
             using (var connecting = CancellationTokenSource.CreateLinkedTokenSource(cancel))
             {
                 connecting.CancelAfter(ConnectTimeout);
-                await tcp.ConnectAsync(host, port, connecting.Token);
-                tcp.NoDelay = true;
-                stream = tcp.GetStream();
+                for (var tries = 0; ; tries++)
+                {
+                    try
+                    {
+                        await _tcp.ConnectAsync(host, port, connecting.Token);
+                        break;
+                    }
+                    catch (SocketException e) when (handshake is not null && tries < 20 && e.SocketErrorCode == SocketError.ConnectionRefused)
+                    {
+                        Switchboard.Start();                    // none yet: this machine's host keeps it (or another's just did)
+                        _tcp.Dispose();
+                        _tcp = new TcpClient();
+                        await Task.Delay(25, connecting.Token);
+                    }
+                }
+                _tcp.NoDelay = true;
+                stream = _tcp.GetStream();
                 if (tls)
                 {
                     var ssl = new SslStream(stream, false, anyCertificate ? (_, _, _, _) => true : null);
@@ -169,6 +202,7 @@ public sealed class TcpLink : INetLink
                     stream = ssl;
                 }
             }
+            if (handshake is not null) await handshake(stream, cancel);
         }
         catch (SocketException e) when (e.SocketErrorCode is SocketError.HostNotFound or SocketError.NoData
                                                             or SocketError.ConnectionRefused or SocketError.HostUnreachable
@@ -198,7 +232,7 @@ public sealed class TcpLink : INetLink
             await Sending(stream, cancel);
             if (!reading.IsCompleted)
             {
-                try { tcp.Client.Shutdown(SocketShutdown.Send); } catch (Exception) { }
+                try { _tcp.Client.Shutdown(SocketShutdown.Send); } catch (Exception) { }
                 _cancel.Cancel();
             }
             try { await reading; } catch (Exception) { }

@@ -80,7 +80,7 @@ A folder on the host computer is mounted as a drive. The program writes the argu
 
 | Command | Name | ARG0 | ARG1 | ARG2 | Result |
 | --- | --- | --- | --- | --- | --- |
-| 1 | OPEN | Path (UTF-8, zero-terminated), or `tcp://host:port`, `tls://host:port` | Mode | – | Handle 1–16 (a file, or a connection: see [Connections over the net](#connections-over-the-net)) |
+| 1 | OPEN | Path (UTF-8, zero-terminated), or `tcp://host:port`, `tls://host:port`, `link://name` | Mode | – | Handle 1–16 (a file, or a connection: see [Connections over the net](#connections-over-the-net) and [The link cable](#the-link-cable)) |
 | 2 | CLOSE | Handle | – | – | 0, or an error: what was written could not be kept (the drive is full), and a file written over is as it was |
 | 3 | READ | Handle | Buffer | Length | Bytes read, 0 at end of file |
 | 4 | WRITE | Handle | Buffer | Length | Bytes written |
@@ -155,3 +155,15 @@ OPEN of `tcp://host:port` makes a connection to that port of another computer, a
         move.l  #HOST_NETSTATE,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0     ; bmi: it failed; the low 24 bits: bytes to read
 ```
+
+### The link cable
+
+OPEN of `link://name` joins two machines, as a null-modem cable between two STs did: the two that open the same name are linked, and what one writes the other reads. The name is 1–64 letters, digits, `-`, `_` and `.`; a game uses its own, so that two games do not meet.
+
+- **The first waits.** The first to open the name gets its handle at once, and the connection is being made (NETSTATE's `NET_CONNECTING`) until the second opens it; what it writes meanwhile is kept, and goes when the other is there. Then both are `NET_OPEN`, and it is read, written and closed as a connection over the net is.
+- **Two by two.** A third machine that opens the same name waits for a fourth.
+- **The end.** When one of them closes it, or quits, the other's READ gives what was sent and then −13 (`ERR_CLOSED`).
+- **Where.** For now between the machines on one computer: start Nova 68 twice (two windows), or an app and Nova 68. They meet at a switchboard on the computer's own address (127.0.0.1, port 6868), which the first Nova 68 to need it starts and keeps while it runs: if that one quits, the links through it are closed too. It is not asked about, as it reaches no other computer. Not yet in the web version, where OPEN of `link://` gives −12.
+- **Who is who.** The link does not tell which end came first; the two programs agree on it themselves, for example each sends a number of its own and the larger one starts.
+
+A game for two on two machines can send its keys rather than what happens: each machine works out the whole game from both players' keys, and since the machine does the same with the same keys every time, the two screens stay the same. `HD/examples/basic/trails.bas` does it so, with its keys sent three frames ahead, so that the other's have come by the time they are used.

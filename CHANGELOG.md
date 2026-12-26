@@ -15,6 +15,11 @@
 - `dotnet run tools/pack.cs program.n68` packs a program, as Atomik and Pack-Ice did: a 68k unpacker of some 240 bytes in front of it squeezed, which unpacks it where it was loaded and starts it as the ROM would have. Neon Drive goes from 343 KB to 33 KB, Grand Slide from 4.9 MB to 0.95 MB.
 - In the editor *Build → Pack the Program*; in NovaOS *Pack* in a program's menu at the pointer (HOST_PACK).
 
+### The link cable
+
+- OPEN of `link://name` (in Basic `OPEN NET n, "link://name"`) joins two machines on one computer, as a null-modem cable joined two STs: the two that open the same name read what the other writes. They meet at a switchboard on 127.0.0.1 that the first Nova 68 to need it starts.
+- `HD/examples/basic/trails.bas`: a game for two on two machines, each steering a trail; the machines send each other their keys, three frames ahead, and both work out the same game.
+
 ### The profiler's raster
 
 - The profiler's new *Raster* tab shows the last frame from top to bottom, a 360th of its cycles a line, coloured by the routine the CPU was in, as raster bars once did; beside it the routines in the order they ran, with the lines they took.

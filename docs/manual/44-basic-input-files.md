@@ -61,7 +61,7 @@ Files are on the machine's drive, which is the program's folder.
 
 ### Connections over the net
 
-`OPEN NET` opens a channel to another computer instead of a file: `tcp://host:port`, or `tls://host:port` for an encrypted one (the machine's host does the encryption). The channel is both read and written, as the protocol has it: IRC, a telnet BBS, a Gemini page …
+`OPEN NET` opens a channel to another computer instead of a file: `tcp://host:port`, or `tls://host:port` for an encrypted one (the machine's host does the encryption). The channel is both read and written, as the protocol has it: IRC, a telnet BBS, a Gemini page … `link://name` is the link cable to another Nova 68 on the same computer, the one that opens the same name ([System](26-system.md#the-link-cable)): what one prints the other reads, and until the other is there the channel waits. `examples/basic/trails.bas` is a game for two on two machines over it.
 
 | Command | Does |
 |---|---|

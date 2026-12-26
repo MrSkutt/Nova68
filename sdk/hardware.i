@@ -557,8 +557,9 @@ HOST_NETPUT     equ     45              ; ARG0 = an FTP folder's address (NET_UR
                                         ;   ARG2 = its size, ARG3 = a file on the drive → 1: sent while the
                                         ;   program goes on (HOST_NETDONE: the folder's page after it, the
                                         ;   file named at its top, or what went wrong), or ERR_NO_NET
-HOST_NETSTATE   equ     44              ; ARG0 = a connection's handle (HOST_OPEN of tcp://host:port or
-                                        ;   tls://host:port) → its state << 24 | the bytes that have come and
+HOST_NETSTATE   equ     44              ; ARG0 = a connection's handle (HOST_OPEN of tcp://host:port,
+                                        ;   tls://host:port or link://name, the link cable to the other
+                                        ;   machine that opens the same name) → its state << 24 | the bytes that have come and
                                         ;   are not read: NET_CONNECTING, NET_OPEN, NET_CLOSED (the other end
                                         ;   closed it; what it sent can still be read); an error if it failed
 NET_CONNECTING  equ     0               ; (HOST_NETSTATE's top byte: still being made)

@@ -24,7 +24,7 @@ It follows AMOS Like Basic, so its manual applies; this is a summary.
 - **Labels:** `Name:` at the start of a line, or a line number (`10 PRINT …`).
 - **Variables:** `X` holds a decimal number (a 64-bit double in the FPU), `N%` a whole number (32 bits), `S$` a text. They need no declaring and start as 0 or `""`. `CONST SPEED = 4` makes a constant.
 - **Values:** `42`, `3.14`, `1.5E20`, `$FF` or `&HFF`, `%1010`, `"text"`. Texts are UTF-8, and `LEN`, `MID$` and the like count characters, so å, ä and ö count as one each.
-- **Operators,** from highest to lowest: `^` (from the right), `-` in front, `* / MOD DIV \`, `+ - &`, comparisons `= <> < > <= >=`, `NOT`, `AND`, `OR XOR`. `7 / 2` is 3.5; `DIV` divides whole numbers. A comparison gives 1 or 0. `&` joins texts and numbers, `+` joins two texts.
+- **Operators,** from highest to lowest: `^` (from the right), `-` in front, `* / MOD DIV \`, `+ - &`, comparisons `= <> < > <= >=`, `NOT`, `AND`, `OR XOR`. `7 / 2` is 3.5; `DIV` divides whole numbers. A comparison gives 1 or 0, and so do `NOT`, `AND`, `OR` and `XOR`: they work on truth, not bits (`X AND 15` is 1 when X is not 0; the place in a ring of 16 is `X MOD 16`). `&` joins texts and numbers, `+` joins two texts.
 - **Arrays:** `DIM A(10)` has `A(0)` to `A(10)`. More dimensions: `DIM M%(3, 4)`. Starting values: `DIM T(2) = [10, 20, 30]`.
 
 ### Commands
