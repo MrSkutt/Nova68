@@ -10,6 +10,10 @@
 - `HD/examples/basic/speech.bas` speaks in five voices and says what you type.
 - `say` in NovaOS's terminal reads its words aloud.
 
+### A packer
+
+- `dotnet run tools/pack.cs program.n68` packs a program, as Atomik and Pack-Ice did: a 68k unpacker of some 240 bytes in front of it squeezed, which unpacks it where it was loaded and starts it as the ROM would have. Neon Drive goes from 343 KB to 33 KB, Grand Slide from 4.9 MB to 0.95 MB.
+
 ### Wick
 
 - A frozen fourth floor, before the tower, in a cold light of its own: four rooms (the Frozen Hall, the Ice Cellar, the Frost Gallery and the Crypt) and nine braziers. On the ice Wick slides, and stops but slowly; only what stands on it gives him a hold. A crate pushed on the ice goes on by itself till something stops it, and a gust from a window drives him before it, unless he holds against it or stands in the lee of something.

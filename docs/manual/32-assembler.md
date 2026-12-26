@@ -118,6 +118,16 @@ Where rmac is wrong, the assembler follows the 68000 manual and vasm instead:
 
 The ROM avoids those instructions so that it builds the same with all three assemblers.
 
+## Packing a program
+
+A program can be packed, as Atomik and Pack-Ice packed them on the Atari ST:
+
+```
+dotnet run tools/pack.cs HD/examples/asm/neondrive/neondrive.n68
+```
+
+writes `neondrive-packed.n68` beside it: 342,795 bytes become 32,672. It is a program as any other, and runs as the first did. A small unpacker (some 240 bytes of 68k, in `src/Nova68.Assembler/ProgramPacker.cs`) is in front of what is packed: as it starts it moves itself and what is packed up out of the way, unpacks the text, the data and the relocation table where the program was loaded, relocates it as the ROM's loader would have, clears its BSS and jumps into it with the registers as the ROM gave them (A1, the end of the program, its own). The packing is an LZ of its own, in the manner of LZ4: quick to unpack (Neon Drive takes 7 frames, about 0.1 seconds), and best with pictures, maps and tables. A program that would not get smaller (one of a few hundred bytes) is not written, unless `--force` is given.
+
 ## Syntax
 
 ```asm
