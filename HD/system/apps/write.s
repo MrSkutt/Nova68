@@ -5,7 +5,10 @@
 ; Text is typed onto a page 65 letters wide; a line too long goes on in the next at a space, and
 ; Return ends a paragraph. A paragraph is at the left, in the middle or at the right (Cmd+L, Cmd+E,
 ; Cmd+R, or the segments above the ruler); letters are bold, italic or underlined (Cmd+B, Cmd+I,
-; Cmd+U, or the buttons B, I and U): those chosen, or those typed from there. A page is 54 lines,
+; Cmd+U, or the buttons B, I and U): those chosen, or those typed from there. Cmd+Z undoes, Shift+Cmd+Z
+; redoes (typing or deleting on from the same place is one step). Cmd+F finds: a bar in place of the
+; status line, Find and Replace (Tab between them, Return finds the next or replaces it and finds
+; the next, letters' case aside), its buttons Next, Replace and All, Esc closes it; Cmd+G finds again. A page is 54 lines,
 ; its end dashed. Text is chosen by dragging, a double-click (a word), Shift with a click or with
 ; the moving keys; Cmd+X, C and V cut, copy and paste (the host's clipboard, plain text), Cmd+A
 ; chooses all. Cmd+S saves (an .n68w keeps the letters' styles, any other file is saved as plain
@@ -32,6 +35,25 @@ PATH            equ     192
 TEXT_MAX        equ     $40000                  ; a text: up to 256 KB …
 LINES_MAX       equ     32768                   ; … and so many lines
 CLIP_MAX        equ     $10000                  ; what is pasted, at most
+UNDO_MAX        equ     $200000                 ; the steps undone and redone: the text as it was, in 2 MB
+U_TYPE          equ     1                       ; a change: typing …
+U_DEL           equ     2                       ; … deleting …
+U_OTHER         equ     3                       ; … anything else (a step of its own)
+FB_ROOM         equ     64                      ; the find bar: a field's bytes, its 0 too
+FB_Y            equ     2                       ; its fields and buttons: below the status line's top
+FB_H            equ     14
+FB_FL           equ     8                       ; "Find", its field
+FB_X1           equ     34
+FB_W            equ     110
+FB_RL           equ     150                     ; "Replace", its field
+FB_X2           equ     196
+FB_NX           equ     312                     ; Next, Replace, All
+FB_NW           equ     40
+FB_RX           equ     356
+FB_RW           equ     52
+FB_AX           equ     412
+FB_AW           equ     30
+FB_MSG          equ     450
 FILE_HEAD       equ     12
 FILE_MAX        equ     (FILE_HEAD+(2*TEXT_MAX))
 COLS            equ     65                      ; a line's letters
@@ -105,6 +127,8 @@ M_CUT           equ     11                      ; (its menu at the pointer)
 M_COPY          equ     12
 M_PASTE         equ     13
 M_ALL           equ     14
+M_FIND          equ     15
+M_FINDNEXT      equ     16
 S_OPEN          equ     1                       ; what the file sheet is for
 S_SAVE          equ     2
 
@@ -115,12 +139,12 @@ S_SAVE          equ     2
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    (2*TEXT_MAX)+(LINES_MAX*5)+CLIP_MAX+FILE_MAX    ; memory after its BSS
+        dc.l    (2*TEXT_MAX)+(LINES_MAX*5)+CLIP_MAX+FILE_MAX+UNDO_MAX   ; memory after its BSS
         dc.l    exts                            ; the files it opens
         dc.l    icon_pic                        ; its icon
         dc.l    menu                            ; its menu
         dc.l    keep                            ; what NovaOS keeps for it
-        dc.l    APPF_SIZE|APPF_DOCS|APPF_RIGHT|APPK_TOOLS
+        dc.l    APPF_SIZE|APPF_DOCS|APPF_RIGHT|APPK_OFFICE
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  bsr     ticks
@@ -171,6 +195,9 @@ open:   move.l  d1,d7
         move.l  a0,clip
         add.l   #CLIP_MAX,a0
         move.l  a0,fbuf
+        add.l   #FILE_MAX,a0
+        move.l  a0,ubuf
+        move.w  #-1,ffocus
         move.w  #W,win_w
         move.w  #H,win_h
         bsr     geom
@@ -211,6 +238,9 @@ empty:  move.l  text,a0
         move.w  #-1,goal
         clr.w   modified
         clr.l   msg
+        clr.l   u_top                           ; nothing to undo or redo
+        move.l  #UNDO_MAX,r_bot
+        clr.w   u_kind
         bra     layout
 
 ; A file given (D1 its path, D2 = 1 dropped)
@@ -907,6 +937,8 @@ thumb_place:
 
 ; The status line: a message, or where the cursor is
 draw_status:
+        tst.w   finding
+        bne     draw_find
         moveq   #0,d1
         moveq   #0,d2
         move.w  page_y1,d2
@@ -1047,7 +1079,8 @@ press:  tst.w   asking
         cmp.w   page_y0,d6
         blt     none
         cmp.w   page_y1,d6
-        bge     none
+        bge     find_press
+        move.w  #-1,ffocus                      ; (typing on the page again)
         cmp.w   area_w,d5
         bge     bar_press
         bsr     point_pos                       ; → D0 the byte there
@@ -1258,7 +1291,11 @@ key:    move.w  #0,dragging
         moveq   #2,d0
         bra     ask_answer
 .keys:  clr.l   msg
-        btst    #3,d3                           ; Cmd
+        tst.w   ffocus                          ; typed in the find bar
+        bmi.s   .page
+        bsr     field_key
+        beq     redraw
+.page:  btst    #3,d3                           ; Cmd
         bne     cmd_key
         btst    #1,d3                           ; (Ctrl: not typed)
         bne     none
@@ -1268,26 +1305,43 @@ key:    move.w  #0,dragging
         blo     none
         cmp.l   #127,d1
         beq     none
+        moveq   #U_TYPE,d0
+        bsr     remember
         move.l  d1,d0
         bsr     type_char
-        bra     redraw
+        bra     .typed
 .key:   cmp.w   #KEY_RETURN,d2
         beq.s   .ret
         cmp.w   #KEY_ENTER,d2
         bne.s   .back
-.ret:   bsr     new_paragraph
-        bra     redraw
+.ret:   moveq   #U_TYPE,d0
+        bsr     remember
+        bsr     new_paragraph
+        bra     .typed
 .back:  cmp.w   #KEY_BACKSPACE,d2
         bne.s   .del
+        moveq   #U_DEL,d0
+        bsr     remember
         bsr     backspace
-        bra     redraw
+        bra     .typed
 .del:   cmp.w   #KEY_DELETE,d2
         bne.s   .tab
+        moveq   #U_DEL,d0
+        bsr     remember
         bsr     delete
-        bra     redraw
+        bra     .typed
 .tab:   cmp.w   #KEY_TAB,d2
-        bne.s   .move
+        bne.s   .esc2
+        moveq   #U_TYPE,d0
+        bsr     remember
         bsr     tab
+.typed: move.l  cur,u_cur                       ; (typing or deleting on from here: the same step)
+        bra     redraw
+.esc2:  cmp.w   #KEY_ESC,d2                     ; Esc: the find bar closed
+        bne.s   .move
+        tst.w   finding
+        beq.s   .move
+        clr.w   finding
         bra     redraw
 .move:  bsr     move_key                        ; Z set if it was one
         bne     none
@@ -1432,6 +1486,15 @@ move_key:
 
 ; Keys with Cmd (D2 the key, D3 those held)
 cmd_key:
+        cmp.w   #KEY_Z,d2                       ; Cmd+Z undoes, Shift redoes
+        bne.s   .f
+        btst    #0,d3
+        bne     do_redo
+        bra     do_undo
+.f:     cmp.w   #KEY_F,d2
+        beq     open_find
+        cmp.w   #KEY_G,d2
+        beq     find_again
         cmp.w   #KEY_S,d2
         bne.s   .o
         btst    #0,d3
@@ -1493,6 +1556,10 @@ menu_chosen:
         beq     do_paste
         cmp.w   #M_ALL,d1
         beq     do_all
+        cmp.w   #M_FIND,d1
+        beq     open_find
+        cmp.w   #M_FINDNEXT,d1
+        beq     find_again
         move.l  d1,d0
         sub.w   #M_LEFT,d0
         bmi     none
@@ -1518,6 +1585,10 @@ do_style:
         eor.w   d4,tstyle
         bra     redraw_only
 .chosen:
+        move.l  d0,-(sp)
+        moveq   #U_OTHER,d0
+        bsr     remember
+        move.l  (sp)+,d0
         move.l  styles,a0
         move.l  text,a1
         move.l  d0,d2                           ; all of them have it?
@@ -1552,6 +1623,10 @@ do_style:
 
 ; The paragraphs chosen (or the cursor's) at place D0: 0 left, 1 in the middle, 2 right
 do_place:
+        move.l  d0,-(sp)
+        moveq   #U_OTHER,d0
+        bsr     remember
+        move.l  (sp)+,d0
         lsl.b   #A_SHIFT,d0
         move.l  d0,d4
         bsr     sel_range
@@ -1583,6 +1658,10 @@ do_all: clr.l   anchor
 ; Cut, copy, paste: the host's clipboard, plain text
 do_cut: bsr     sel_range
         beq     beep_none
+        move.l  d0,-(sp)
+        moveq   #U_OTHER,d0
+        bsr     remember
+        move.l  (sp)+,d0
         bsr     clip_put
         bsr     del_sel
         bsr     layout
@@ -1619,6 +1698,8 @@ do_paste:
         move.l  a1,d1
         sub.l   clip,d1
         beq     beep_none
+        moveq   #U_OTHER,d0
+        bsr     remember
         bsr     del_sel
         move.l  cur,d0                          ; its line ends: the place of the paragraph pasted in
         bsr     para_end
@@ -2182,6 +2263,606 @@ changed:
         move.l  d0,top
 .shown: bsr     clamp_top
         movem.l (sp)+,d0-d1
+        rts
+
+; ── Undone, redone ──────────────────────────────────────────────────────────
+
+; Before a change of kind D0 (U_TYPE, U_DEL, U_OTHER): the text as it is kept to come back to (and
+; nothing to redo), unless it goes on with the change before: typing or deleting on from where it was
+remember:
+        movem.l d0-d2/a0,-(sp)
+        cmp.w   #U_OTHER,d0
+        beq.s   .keep
+        cmp.w   u_kind,d0
+        bne.s   .keep
+        move.l  cur,d1
+        cmp.l   u_cur,d1
+        bne.s   .keep
+        cmp.l   anchor,d1                       ; (something chosen: a step of its own)
+        beq.s   .done
+.keep:  move.w  d0,u_kind
+        move.l  fbuf,a0
+        bsr     snap_write
+        move.l  #UNDO_MAX,r_bot
+        bsr     push_undo
+.done:  movem.l (sp)+,d0-d2/a0
+        rts
+
+; The text as it is (its length, the cursor, where the choice starts, its bytes, their styles) at A0
+snap_write:
+        movem.l d0/a0-a1,-(sp)
+        move.l  len,(a0)+
+        move.l  cur,(a0)+
+        move.l  anchor,(a0)+
+        move.l  text,a1
+        move.l  len,d0
+        bra.s   .tn
+.tb:     move.b  (a1)+,(a0)+
+.tn:    subq.l  #1,d0
+        bpl.s   .tb
+        move.l  styles,a1
+        move.l  len,d0
+        bra.s   .sn
+.sb:     move.b  (a1)+,(a0)+
+.sn:    subq.l  #1,d0
+        bpl.s   .sb
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; The text put back as it was kept at A0
+snap_read:
+        movem.l d0/a0-a1,-(sp)
+        move.l  (a0)+,len
+        move.l  (a0)+,cur
+        move.l  (a0)+,anchor
+        move.l  text,a1
+        move.l  len,d0
+        bra.s   .tn
+.tb:     move.b  (a0)+,(a1)+
+.tn:    subq.l  #1,d0
+        bpl.s   .tb
+        move.l  styles,a1
+        move.l  len,d0
+        bra.s   .sn
+.sb:     move.b  (a0)+,(a1)+
+.sn:    subq.l  #1,d0
+        bpl.s   .sb
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; The text kept at A0 → D2 its bytes
+snap_size:
+        move.l  (a0),d2
+        add.l   d2,d2
+        add.l   #12,d2
+        rts
+
+; The text kept at A0 onto the steps undone: after the others, its size after it (the oldest
+; dropped to make room; none kept if it is larger than all of it)
+push_undo:
+        movem.l d0-d2/a0-a1,-(sp)
+        bsr     snap_size
+.room:  move.l  u_top,d0
+        add.l   d2,d0
+        addq.l  #4,d0
+        cmp.l   r_bot,d0
+        bls.s   .fits
+        tst.l   u_top
+        beq.s   .done
+        bsr     drop_oldest
+        bra.s   .room
+.fits:  move.l  ubuf,a1
+        add.l   u_top,a1
+        move.l  d2,d0
+        bra.s   .cn
+.cb:     move.b  (a0)+,(a1)+
+.cn:    subq.l  #1,d0
+        bpl.s   .cb
+        move.l  d2,(a1)
+        addq.l  #4,d2
+        add.l   d2,u_top
+.done:  movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; The text kept at A0 onto the steps to redo: before the others, from the top down, its size first
+push_redo:
+        movem.l d0-d2/a0-a1,-(sp)
+        bsr     snap_size
+.room:  move.l  r_bot,d0
+        sub.l   d2,d0
+        subq.l  #4,d0
+        cmp.l   u_top,d0
+        bge.s   .fits
+        tst.l   u_top
+        beq.s   .done
+        bsr     drop_oldest
+        bra.s   .room
+.fits:  move.l  d0,r_bot
+        move.l  ubuf,a1
+        add.l   d0,a1
+        move.l  d2,(a1)+
+        bra.s   .cn
+.cb:     move.b  (a0)+,(a1)+
+.cn:    subq.l  #1,d2
+        bpl.s   .cb
+.done:  movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; The oldest step undone forgotten (the rest moved down)
+drop_oldest:
+        movem.l d0-d2/a0-a1,-(sp)
+        move.l  ubuf,a0
+        bsr     snap_size
+        addq.l  #4,d2                           ; (its size after it)
+        move.l  ubuf,a1
+        lea     (a1,d2.l),a0
+        move.l  u_top,d0
+        sub.l   d2,d0
+        move.l  d0,u_top
+        bra.s   .mn
+.mb:     move.b  (a0)+,(a1)+
+.mn:    subq.l  #1,d0
+        bpl.s   .mb
+        movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; Cmd+Z: the text as it was before the last step (as it is now, to be redone)
+do_undo:
+        tst.l   u_top
+        beq     beep_none
+        move.l  fbuf,a0                         ; (as it is, aside)
+        bsr     snap_write
+        move.l  ubuf,a1                         ; the last step's
+        add.l   u_top,a1
+        move.l  -(a1),d2
+        sub.l   d2,a1
+        move.l  a1,d0
+        sub.l   ubuf,d0
+        move.l  d0,u_top
+        move.l  a1,a0
+        bsr     snap_read
+        move.l  fbuf,a0
+        bsr     push_redo
+        bra.s   undone
+
+; Shift+Cmd+Z: the step undone last done again
+do_redo:
+        cmp.l   #UNDO_MAX,r_bot
+        beq     beep_none
+        move.l  fbuf,a0
+        bsr     snap_write
+        move.l  ubuf,a0
+        add.l   r_bot,a0
+        move.l  (a0)+,d2
+        add.l   d2,r_bot
+        addq.l  #4,r_bot
+        bsr     snap_read
+        move.l  fbuf,a0
+        bsr     push_undo
+undone: clr.w   u_kind                          ; (what is typed next: a step of its own)
+        move.w  #1,modified
+        move.w  #-1,goal
+        bsr     layout
+        bsr     take_style
+        bsr     changed
+        bra     redraw
+
+; ── Found, replaced ─────────────────────────────────────────────────────────
+
+; Cmd+F: the find bar, what is chosen (a line of it) to be found
+open_find:
+        move.w  #1,finding
+        clr.w   ffocus
+        bsr     sel_range
+        beq.s   .cur
+        move.l  d1,d2
+        sub.l   d0,d2
+        cmp.l   #FB_ROOM-1,d2
+        bhs.s   .cur
+        move.l  text,a0
+        add.l   d0,a0
+        lea     find_buf,a1
+        subq.l  #1,d2
+.cp:    move.b  (a0)+,d0
+        cmp.b   #10,d0
+        beq.s   .cur
+        move.b  d0,(a1)+
+        dbf     d2,.cp
+        clr.b   (a1)
+.cur:   lea     find_buf,a0
+        bsr     letters
+        move.w  d0,fcur0
+        bra     redraw
+
+; Cmd+G: found again (the bar opened if there is nothing to find)
+find_again:
+        tst.b   find_buf
+        beq     open_find
+        bsr     find_next
+        bra     redraw
+
+; A key for the find bar's field in use (D1–D3 as EV_KEY gives it) → Z set if it was the bar's
+field_key:
+        movem.l d0-d5/a0,-(sp)
+        tst.l   d1
+        bne.s   .field
+        cmp.w   #KEY_ESC,d2                     ; Esc closes it
+        bne.s   .tab
+        clr.w   finding
+        move.w  #-1,ffocus
+        bra.s   .took
+.tab:   cmp.w   #KEY_TAB,d2                     ; Tab: the other field
+        bne.s   .ret
+        eor.w   #1,ffocus
+        bra.s   .took
+.ret:   cmp.w   #KEY_RETURN,d2                  ; Return: the next found, or replaced and the next
+        beq.s   .go
+        cmp.w   #KEY_ENTER,d2
+        bne.s   .field
+.go:    tst.w   ffocus
+        bne.s   .repl
+        bsr     find_next
+        bra.s   .took
+.repl:  bsr     replace_one
+        bra.s   .took
+.field: lea     find_buf,a0
+        moveq   #0,d5
+        move.w  fcur0,d5
+        tst.w   ffocus
+        beq.s   .f0
+        lea     repl_buf,a0
+        move.w  fcur1,d5
+.f0:    ext.l   d5
+        moveq   #FB_ROOM,d4
+        rom     ROM_GUIFIELDKEY
+        tst.l   d0
+        bmi.s   .not
+        tst.w   ffocus
+        bne.s   .c1
+        move.w  d0,fcur0
+        bra.s   .took
+.c1:    move.w  d0,fcur1
+.took:  movem.l (sp)+,d0-d5/a0
+        cmp.w   d0,d0                           ; (Z set)
+        rts
+.not:   movem.l (sp)+,d0-d5/a0
+        moveq   #1,d0                           ; (Z clear; D0 changed)
+        rts
+
+; The letters of the UTF-8 at A0 → D0
+letters:
+        movem.l d1/a0,-(sp)
+        moveq   #0,d0
+.each:  move.b  (a0)+,d1
+        beq.s   .done
+        and.b   #$C0,d1
+        cmp.b   #$80,d1
+        beq.s   .each
+        addq.l  #1,d0
+        bra.s   .each
+.done:  movem.l (sp)+,d1/a0
+        rts
+
+; The find bar pressed (D5, D6 the point): a field to type in, Next, Replace, All
+find_press:
+        tst.w   finding
+        beq     none
+        moveq   #FB_X1,d1
+        bsr     .hit
+        bne.s   .f2
+        clr.w   ffocus
+        lea     find_buf,a0
+        move.w  fcur0,d4
+        bsr     .at
+        move.w  d0,fcur0
+        bra     redraw
+.f2:    move.l  #FB_X2,d1
+        bsr     .hit
+        bne.s   .next
+        move.w  #1,ffocus
+        lea     repl_buf,a0
+        move.w  fcur1,d4
+        bsr     .at
+        move.w  d0,fcur1
+        bra     redraw
+.next:  move.l  #FB_NX,d1
+        moveq   #FB_NW,d3
+        bsr     .btn
+        bne.s   .rp
+        bsr     find_next
+        bra     redraw
+.rp:    move.l  #FB_RX,d1
+        moveq   #FB_RW,d3
+        bsr     .btn
+        bne.s   .all
+        bsr     replace_one
+        bra     redraw
+.all:   move.l  #FB_AX,d1
+        moveq   #FB_AW,d3
+        bsr     .btn
+        bne     none
+        bsr     replace_all
+        bra     redraw
+.hit:   moveq   #FB_W,d3                        ; (the field at D1: Z set if pressed)
+.btn:   moveq   #0,d2
+        move.w  page_y1,d2
+        addq.w  #FB_Y,d2
+        moveq   #FB_H,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        seq     d0                              ; (pressed: 0, Z set)
+        tst.b   d0
+        rts
+.at:    move.l  d5,d2                           ; (where in the field at D1: its letter)
+        moveq   #FB_W,d3
+        move.w  d4,d5
+        ext.l   d5
+        rom     ROM_GUIFIELDHIT
+        move.l  d2,d5
+        rts
+
+; What is found (find_buf) next, from what is chosen on (round from the start again): chosen, and
+; in sight; a beep and "Not found" if it is nowhere
+find_next:
+        movem.l d0-d4,-(sp)
+        bsr     find_len
+        beq.s   .none
+        bsr     sel_range                       ; from the end of what is chosen
+        move.l  d1,d4
+        move.l  d4,d0
+        move.l  len,d2
+        bsr     scan
+        bpl.s   .found
+        moveq   #0,d0                           ; (round from the start)
+        move.l  d4,d2
+        add.l   d3,d2
+        bsr     scan
+        bmi.s   .none
+.found: move.l  d0,anchor
+        add.l   d3,d0
+        move.l  d0,cur
+        move.w  #-1,goal
+        bsr     take_style
+        bsr     changed
+        clr.l   msg
+        bra.s   .done
+.none:  bsr     beep
+        move.l  #txt_notfound,msg
+.done:  movem.l (sp)+,d0-d4
+        rts
+
+; find_buf's bytes → D3 (Z set: none)
+find_len:
+        move.l  a0,-(sp)
+        lea     find_buf,a0
+        moveq   #-1,d3
+.nb:     addq.l  #1,d3
+        tst.b   (a0)+
+        bne.s   .nb
+        move.l  (sp)+,a0
+        tst.l   d3
+        rts
+
+; The first byte from D0 where what is found (D3 bytes) is, ending before D2 → D0 (−1: none, N set)
+scan:   move.l  d2,-(sp)
+        sub.l   d3,d2                           ; (its last start)
+.each:  cmp.l   d2,d0
+        bgt.s   .none
+        cmp.l   len,d0
+        bge.s   .none
+        bsr     match_at
+        beq.s   .yes
+        addq.l  #1,d0
+        bra.s   .each
+.none:  moveq   #-1,d0
+.yes:   move.l  (sp)+,d2
+        tst.l   d0
+        rts
+
+; Has the text what is found (D3 bytes) at byte D0, letters' case aside? → Z set if it has
+match_at:
+        movem.l d0-d6/a1-a2,-(sp)
+        move.l  d0,d6
+        add.l   d3,d6
+        cmp.l   len,d6
+        bhi.s   .no
+        move.l  text,a1
+        add.l   d0,a1
+        lea     find_buf,a2
+        moveq   #0,d4                           ; the bytes before (the text's, the found's)
+        moveq   #0,d5
+        move.l  d3,d2
+        subq.l  #1,d2
+.each:  move.b  (a1)+,d0                        ; the text's byte, small (D4 the one before)
+        move.b  d0,d6
+        bsr     fold
+        move.b  d6,d4
+        move.b  d0,d1
+        move.b  (a2)+,d0                        ; the found's (D5 the one before)
+        move.b  d0,d6
+        exg     d4,d5
+        bsr     fold
+        move.b  d6,d4
+        exg     d4,d5
+        cmp.b   d0,d1
+        bne.s   .no
+        dbf     d2,.each
+        movem.l (sp)+,d0-d6/a1-a2
+        cmp.w   d0,d0                           ; (Z set)
+        rts
+.no:    movem.l (sp)+,d0-d6/a1-a2
+        moveq   #1,d1                           ; (Z clear)
+        rts
+
+; The byte D0 (D4 the byte before it) as a small letter: A–Z, and À–Þ in UTF-8 (after $C3)
+fold:   cmp.b   #'A',d0
+        blo.s   .c3
+        cmp.b   #'Z',d0
+        bhi.s   .c3
+        add.b   #32,d0
+        rts
+.c3:    cmp.b   #$C3,d4
+        bne.s   .done
+        cmp.b   #$80,d0
+        blo.s   .done
+        cmp.b   #$9E,d0
+        bhi.s   .done
+        cmp.b   #$97,d0                         ; (× is not a letter)
+        beq.s   .done
+        add.b   #$20,d0
+.done:  rts
+
+; Replace: what is chosen, if it is what is found, replaced; then the next found
+replace_one:
+        movem.l d0-d3,-(sp)
+        bsr     find_len
+        beq.s   .next
+        bsr     sel_range
+        move.l  d1,d2
+        sub.l   d0,d2
+        cmp.l   d3,d2
+        bne.s   .next
+        bsr     match_at
+        bne.s   .next
+        moveq   #U_OTHER,d0
+        bsr     remember
+        bsr     sel_range
+        bsr     replace_at
+        bsr     layout
+.next:  bsr     find_next
+        movem.l (sp)+,d0-d3
+        rts
+
+; Bytes D0 to D1 replaced by repl_buf, in the style of the first → Z set if there was room; the
+; cursor after it
+replace_at:
+        movem.l d0-d2/a0,-(sp)
+        move.l  styles,a0
+        moveq   #0,d2
+        move.b  (a0,d0.l),d2
+        and.b   #B_STYLE,d2
+        bsr     remove
+        lea     repl_buf,a0
+        moveq   #-1,d1
+.nb:     addq.l  #1,d1
+        tst.b   (a0,d1.l)
+        bne.s   .nb
+        bsr     insert
+        movem.l (sp)+,d0-d2/a0
+        rts
+
+; All: what is found replaced everywhere, a step undone at once; "N replaced"
+replace_all:
+        movem.l d0-d5/a0-a1,-(sp)
+        bsr     find_len
+        beq.s   .none
+        moveq   #0,d0                           ; is it there at all?
+        move.l  len,d2
+        bsr     scan
+        bmi.s   .none
+        moveq   #U_OTHER,d0
+        bsr     remember
+        moveq   #0,d4                           ; D4 where to look on from, D5 how many
+        moveq   #0,d5
+.each:  move.l  d4,d0
+        move.l  len,d2
+        bsr     scan
+        bmi.s   .done
+        move.l  d0,d1
+        add.l   d3,d1
+        bsr     replace_at
+        bne.s   .done                           ; (no room)
+        move.l  cur,d4
+        addq.l  #1,d5
+        cmp.l   #TEXT_MAX,d5
+        blo.s   .each
+.done:  move.l  cur,anchor
+        bsr     layout
+        bsr     changed
+        lea     rep_msg,a1                      ; "N replaced"
+        move.l  d5,d0
+        bsr     number
+        lea     txt_replaced,a0
+        bsr     append
+        move.l  #rep_msg,msg
+        bra.s   .out
+.none:  bsr     beep
+        move.l  #txt_notfound,msg
+.out:   movem.l (sp)+,d0-d5/a0-a1
+        rts
+
+; The find bar, in place of the status line: Find and Replace, Next, Replace and All, a message after
+draw_find:
+        moveq   #0,d1
+        moveq   #0,d2
+        move.w  page_y1,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #1,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        moveq   #0,d6
+        move.w  page_y1,d6                      ; D6 its top
+        lea     txt_find,a0
+        moveq   #FB_FL,d1
+        move.l  d6,d2
+        addq.l  #5,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        lea     txt_replace,a0
+        move.l  #FB_RL,d1
+        rom     ROM_GFXTEXT
+        lea     find_buf,a0
+        moveq   #FB_X1,d1
+        moveq   #0,d5
+        move.w  fcur0,d5
+        tst.w   ffocus
+        beq.s   .c0
+        moveq   #-1,d5
+.c0:    bsr.s   .field
+        lea     repl_buf,a0
+        move.l  #FB_X2,d1
+        moveq   #0,d5
+        move.w  fcur1,d5
+        cmp.w   #1,ffocus
+        beq.s   .c1
+        moveq   #-1,d5
+.c1:    bsr.s   .field
+        lea     txt_next,a0
+        move.l  #FB_NX,d1
+        moveq   #FB_NW,d3
+        bsr.s   .button
+        lea     txt_replace,a0
+        move.l  #FB_RX,d1
+        moveq   #FB_RW,d3
+        bsr.s   .button
+        lea     txt_all,a0
+        move.l  #FB_AX,d1
+        moveq   #FB_AW,d3
+        bsr.s   .button
+        move.l  msg,d0
+        beq.s   .done
+        move.l  d0,a0
+        move.l  #FB_MSG,d1
+        move.l  d6,d2
+        addq.l  #5,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+.done:  rts
+.field: move.l  d6,d2
+        addq.l  #FB_Y,d2
+        moveq   #FB_W,d3
+        moveq   #FB_H,d4
+        rom     ROM_GUIFIELD
+        rts
+.button:
+        move.l  d6,d2
+        addq.l  #FB_Y,d2
+        moveq   #FB_H,d4
+        moveq   #0,d5
+        rom     ROM_GUIBUTTON
         rts
 
 ; ── Files ────────────────────────────────────────────────────────────────────
@@ -2802,6 +3483,12 @@ mi_left:
         dc.l    txt_m_middle
         dc.w    M_RIGHT
         dc.l    txt_m_right
+        dc.w    0
+        dc.l    0
+        dc.w    M_FIND
+        dc.l    txt_m_find
+        dc.w    M_FINDNEXT
+        dc.l    txt_m_findnext
         dc.w    -1
 
 ; Its menu at the pointer (APP_POPUP)
@@ -2838,6 +3525,14 @@ txt_m_save:     dc.b    "Save",9,"Cmd+S",0
 txt_m_saveas:   dc.b    "Save As",9,"Shift+Cmd+S",0
 txt_m_print:    dc.b    "Print",9,"Cmd+P",0
 txt_m_bold:     dc.b    "Bold",9,"Cmd+B",0
+txt_m_find:     dc.b    "Find",9,"Cmd+F",0
+txt_m_findnext: dc.b    "Find Next",9,"Cmd+G",0
+txt_find:       dc.b    "Find",0
+txt_replace:    dc.b    "Replace",0
+txt_next:       dc.b    "Next",0
+txt_all:        dc.b    "All",0
+txt_notfound:   dc.b    "Not found",0
+txt_replaced:   dc.b    " replaced",0
 txt_m_italic:   dc.b    "Italic",9,"Cmd+I",0
 txt_m_under:    dc.b    "Underline",9,"Cmd+U",0
 txt_m_left:     dc.b    "Left",9,"Cmd+L",0
@@ -2892,7 +3587,19 @@ styles:     ds.l    1                           ; … a style for each of its by
 lines:      ds.l    1                           ; … where each line starts …
 lalign:     ds.l    1                           ; … each line's paragraph's place …
 clip:       ds.l    1                           ; … what is pasted …
-fbuf:       ds.l    1                           ; … and a file, as it is read
+fbuf:       ds.l    1                           ; … a file, as it is read …
+ubuf:       ds.l    1                           ; … and the steps undone (from the bottom) and to redo (from the top)
+u_top:      ds.l    1                           ; the steps undone: their bytes
+r_bot:      ds.l    1                           ; the steps to redo: from here to UNDO_MAX
+u_cur:      ds.l    1                           ; where typing or deleting goes on in the same step
+u_kind:     ds.w    1                           ; the last step's kind (U_TYPE …, 0 none)
+finding:    ds.w    1                           ; the find bar shown
+ffocus:     ds.w    1                           ; its field typed in: 0 Find, 1 Replace, −1 none
+fcur0:      ds.w    1                           ; the fields' cursors (letters)
+fcur1:      ds.w    1
+find_buf:   ds.b    FB_ROOM
+repl_buf:   ds.b    FB_ROOM
+rep_msg:    ds.b    24
 len:        ds.l    1                           ; its bytes (its last a 10)
 cur:        ds.l    1                           ; the cursor: a byte
 anchor:     ds.l    1                           ; where what is chosen starts (cur: nothing)

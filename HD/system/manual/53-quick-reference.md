@@ -666,6 +666,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APPK_GAMES` | `$500` | Games |
 | `APPK_TOOLS` | `$600` | Tools |
 | `APPK_SYSTEM` | `$700` | System |
+| `APPK_OFFICE` | `$800` | Office |
 | `APPF_RIGHT` | `8` | the right button (and Ctrl+click) in its contents is its own: |
 | `APPF_FILLS` | `4` | it fills all its contents itself (EV_DRAW): NovaOS does not make |
 | `EV_OPEN` | `0` | its window opened: D1 = 1 when NovaOS starts again with it, what |

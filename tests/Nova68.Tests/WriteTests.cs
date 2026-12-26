@@ -151,4 +151,41 @@ public class WriteTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Text_is_found_replaced_letters_case_aside_and_the_steps_undone_and_redone()
+    {
+        const int KeyF = 0x09, KeyZ = 0x1D, Tab = 0x2B, Esc = 0x29;
+        var dir = Drive();
+        var path = Path.Combine(dir, "notes.txt");
+        File.WriteAllText(path, "The river is frozen.\nThe River runs.\n");
+        try
+        {
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd);
+            s.Type("n"); s.Key(Return); s.Frames(20);
+            s.Key(KeyF, Cmd);                                                  // the find bar
+            s.Type("river"); s.Key(Tab); s.Type("lake");
+            s.Key(Return);                                                     // the first found …
+            s.Key(Return);                                                     // … replaced, the next found
+            s.Key(Return);                                                     // … replaced too
+            s.Key(Esc);
+            s.Key(KeyS, Cmd); s.Frames(10);
+            Assert.Equal("The lake is frozen.\nThe lake runs.\n", File.ReadAllText(path));
+            s.Key(KeyZ, Cmd);                                                  // the last replacing undone
+            s.Key(KeyS, Cmd); s.Frames(10);
+            Assert.Equal("The lake is frozen.\nThe River runs.\n", File.ReadAllText(path));
+            s.Key(KeyZ, Shift, Cmd);                                           // and done again
+            s.Type("!!");                                                      // typed on from there: one step
+            s.Key(KeyS, Cmd); s.Frames(10);
+            Assert.Equal("The lake is frozen.\nThe lake!! runs.\n", File.ReadAllText(path));
+            s.Key(KeyZ, Cmd);
+            s.Key(KeyS, Cmd); s.Frames(10);
+            Assert.Equal("The lake is frozen.\nThe lake runs.\n", File.ReadAllText(path));
+            s.Key(KeyZ, Cmd); s.Key(KeyZ, Cmd);                                // back to the start
+            s.Key(KeyS, Cmd); s.Frames(10);
+            Assert.Equal("The river is frozen.\nThe River runs.\n", File.ReadAllText(path));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

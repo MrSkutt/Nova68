@@ -24,6 +24,7 @@ types_info: ds.b    ENTRY                       ; (an entry of system/apps/)
 apps_items: ds.b    (APPS_MAX+KINDS_ALL+3)*6+2  ; the Apps menu's items: action.w, text.l; −1 after
 apps_kinds: ds.b    APPS_MAX                    ; each app's kind (APPF_KIND), 0 none
 KIND_MENU   equ     4+(APPS_MAX*6)+2
+kind_at:    ds.w    1                           ; (the kind listed: its place in kind_order)
 kind_menus: ds.b    (KINDS_ALL+1)*KIND_MENU         ; a submenu for each kind: its title, its apps
         even
 sub_buf:    ds.l    1                           ; a submenu open beside the menu: drawn here …

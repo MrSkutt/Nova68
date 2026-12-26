@@ -278,6 +278,7 @@ APPK_INTERNET   equ     $400            ;   Internet
 APPK_GAMES      equ     $500            ;   Games
 APPK_TOOLS      equ     $600            ;   Tools
 APPK_SYSTEM     equ     $700            ;   System
+APPK_OFFICE     equ     $800            ;   Office
 APPF_RIGHT      equ     8               ; the right button (and Ctrl+click) in its contents is its own:
                                         ;   EV_PRESS with MOD_RIGHT (without it, NovaOS's window menu)
 APPF_FILLS      equ     4               ; it fills all its contents itself (EV_DRAW): NovaOS does not make

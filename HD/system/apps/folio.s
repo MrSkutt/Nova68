@@ -252,7 +252,7 @@ S_TEXT          equ     4
         dc.l    icon_pic
         dc.l    menu
         dc.l    keep
-        dc.l    APPF_SIZE|APPF_DOCS|APPF_FILLS|APPK_TOOLS  ; (it fills all its contents itself)
+        dc.l    APPF_SIZE|APPF_DOCS|APPF_FILLS|APPK_OFFICE  ; (it fills all its contents itself)
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  move.w  page,show_page                  ; (the page shown: its frames, its number)

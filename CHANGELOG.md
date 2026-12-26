@@ -27,7 +27,7 @@
 
 ### Folio, page layout
 
-- **Folio** (*Apps → Tools → Folio*) lays out an A4 page as the desktop publishing of the Atari ST did: frames of text and of pictures put where they are wanted, moved and made larger with the mouse, on whole millimetres. Text is drawn in outline fonts (Serif and Sans, each bold too) at any size from 4 to 200 points, with smooth edges, at the left, in the middle, at the right or justified; text that does not fit is marked. The page is seen whole, at 100 % or at 200 %. Made for 1280 × 720.
+- **Folio** (*Apps → Office → Folio*) lays out an A4 page as the desktop publishing of the Atari ST did: frames of text and of pictures put where they are wanted, moved and made larger with the mouse, on whole millimetres. Text is drawn in outline fonts (Serif and Sans, each bold too) at any size from 4 to 200 points, with smooth edges, at the left, in the middle, at the right or justified; text that does not fit is marked. The page is seen whole, at 100 % or at 200 %. Made for 1280 × 720.
 - Calamus files: its vector pictures (`.cvg`) are placed and drawn at any size, and the texts of its documents (`.cdk`) are read from their Atari characters (not yet their frames and fonts).
 - Columns (1–4 in a text frame), text running on from frame to frame (*Link Text To*, *Unlink*), up to 99 pages, frames on every page with the page number, rulers in centimetres with guides dragged from them that frames snap to.
 - *Print* (Cmd+P) prints every page on the dot-matrix printer as graphics: smooth letters, greys as more or fewer dots. On a laser printer the page is drawn at 300 dots an inch and printed dot for dot (`ESC * 30`).
@@ -38,15 +38,21 @@
 
 ### Cards, a card file
 
-- **Cards** (*Apps → Tools → Cards*) is the third of NovaOS's office: index cards with up to 8 fields (addresses to begin with), listed by their first field, found by anything in them as they are typed, sorted by any field as Swedish sorts, their fields added, renamed and removed. A file of cards is a CSV with its fields' names first; any CSV opens. It prints the cards found as a list or as labels three across.
+- **Cards** (*Apps → Office → Cards*) is the third of NovaOS's office: index cards with up to 8 fields (addresses to begin with), listed by their first field, found by anything in them as they are typed, sorted by any field as Swedish sorts, their fields added, renamed and removed. A file of cards is a CSV with its fields' names first; any CSV opens. It prints the cards found as a list or as labels three across.
 
 ### Calc, a spreadsheet
 
-- **Calc** (*Apps → Tools → Calc*) is the second of NovaOS's office: columns A to Z and 250 rows of numbers, texts and formulas (`+ - * / ^`, comparisons, `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `IF`, `ABS`, `INT`, `ROUND`, `SQRT`), worked out again at each change, with `#DIV/0`, `#REF`, `#CIRC` and the rest told in red. Copied cells are pasted with their formulas' cells moved (`$B$3` kept), Fill Down, Fill Right and AutoSum, a range's count, sum and average at the foot. It saves an `.n68c` or a CSV, reads CSVs with commas, semicolons (and decimal commas) or tabs, and prints the cells used.
+- **Calc** (*Apps → Office → Calc*) is the second of NovaOS's office: columns A to Z and 250 rows of numbers, texts and formulas (`+ - * / ^`, comparisons, `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `IF`, `ABS`, `INT`, `ROUND`, `SQRT`), worked out again at each change, with `#DIV/0`, `#REF`, `#CIRC` and the rest told in red. Copied cells are pasted with their formulas' cells moved (`$B$3` kept), Fill Down, Fill Right and AutoSum, a range's count, sum and average at the foot. It saves an `.n68c` or a CSV, reads CSVs with commas, semicolons (and decimal commas) or tabs, and prints the cells used.
+- Undo and redo (Cmd+Z, Shift+Cmd+Z); rows and columns put in and taken away (Cmd+=, Cmd+-, or the menu), the formulas' cells moved with them, a range shrinking, a cell taken away #REF.
+
+### An Office in the Apps menu
+
+- NovaOS's Apps menu has an *Office* group (`APPK_OFFICE`, after Games) with Write, Calc, Cards and Folio, which were under Tools.
 
 ### Write, a word processor
 
-- **Write** (*Apps → Tools → Write*) is the first of NovaOS's office: a page 65 letters wide as on 1st Word, paragraphs at the left, in the middle or at the right, letters bold, italic or underlined, a page's end dashed. It saves an `.n68w` (or plain text), opens both, and prints on the dot matrix printer as the screen shows the page, a number under each.
+- **Write** (*Apps → Office → Write*) is the first of NovaOS's office: a page 65 letters wide as on 1st Word, paragraphs at the left, in the middle or at the right, letters bold, italic or underlined, a page's end dashed. It saves an `.n68w` (or plain text), opens both, and prints on the dot matrix printer as the screen shows the page, a number under each.
+- Undo and redo (Cmd+Z, Shift+Cmd+Z), typing on from one place one step; find and replace (Cmd+F, Cmd+G), letters' case aside, a bar with Next, Replace and All.
 
 ### A look's own letters
 

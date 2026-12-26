@@ -554,12 +554,13 @@ ext_n68s:       dc.b    "n68s",0
 apps_dir:       dc.b    "system/apps/",0        ; the apps that open files (APP_TYPES)
 txt_subarrow:   dc.b    ">",0
 repeat_keys:    dc.b    KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_BACKSPACE,KEY_DELETE,$2B,$4B,$4E,0
-txt_k_develop:  dc.b    "Development",0         ; the Apps menu's kinds (APPF_KIND 1–7)
+txt_k_develop:  dc.b    "Development",0         ; the Apps menu's kinds (APPF_KIND 1–8)
 txt_k_graphics: dc.b    "Graphics",0
 txt_k_music:    dc.b    "Music",0
 txt_k_internet: dc.b    "Internet",0
 txt_k_games:    dc.b    "Games",0
 txt_k_tools:    dc.b    "Tools",0
+txt_k_office:   dc.b    "Office",0
 txt_k_system:   dc.b    "System",0
 txt_k_basic:    dc.b    "Basic Apps",0
 txt_k_basicprg: dc.b    "Basic Programs",0
@@ -569,7 +570,9 @@ ex_apps_dir:    dc.b    "examples/apps/",0      ; Basic's apps, a folder each
 txt_demos_file: dc.b    "/examples/demos.txt",0 ; the demos the Apps menu lists
         even
 kind_titles:    dc.l    txt_k_develop,txt_k_graphics,txt_k_music,txt_k_internet,txt_k_games
-                dc.l    txt_k_tools,txt_k_system,txt_k_basic,txt_k_basicprg,txt_k_demos
+                dc.l    txt_k_tools,txt_k_system,txt_k_office,txt_k_basic,txt_k_basicprg,txt_k_demos
+kind_order:     dc.b    1,2,3,4,5,8,6,7,9,10,11 ; (the order they are listed in: Office after Games)
+                even
 find_app_path:  dc.b    "system/apps/find.app",0
 txt_drive:      dc.b    "Nova HD",0
 txt_about_title:

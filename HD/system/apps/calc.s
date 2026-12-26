@@ -15,7 +15,10 @@
 ; what is chosen. Cmd+C copies it (the formulas as they are typed, a tab between cells: what other
 ; programs paste as a table), Cmd+V pastes, its formulas' cells moved as far as it was (one cell
 ; pasted on a range fills it), Cmd+D fills down and Cmd+R right from the first row or column chosen,
-; Cmd+T sums the numbers above (or at the left). A column is made wider or narrower by dragging the
+; Cmd+T sums the numbers above (or at the left). Cmd+Z undoes, Shift+Cmd+Z redoes. Insert Rows and
+; Delete Rows (Insert Columns, Delete Columns) in its menu, or Cmd+= and Cmd+- (columns if whole
+; columns are chosen, rows if not), put in or take away as many as are chosen,
+; the formulas' cells moved with them (a cell taken away: #REF; a range shrinks). A column is made wider or narrower by dragging the
 ; line at its head's right, or with Cmd+] and Cmd+[. A range chosen tells its count, sum and average
 ; at the foot.
 ;
@@ -64,6 +67,9 @@ E_WAIT          equ     7                       ; (not shown: worked out in a la
 MAX_DEPTH       equ     120                     ; cells needing cells, so deep in one round at most
 FILE_MAX        equ     $A0000
 CLIP_MAX        equ     $10000
+KEY_MINUS       equ     $2D                     ; (Cmd+- takes away, Cmd+= puts in)
+KEY_EQUAL       equ     $2E
+UNDO_MAX        equ     $200000                 ; the steps undone and redone: the sheets as they were
 LINE_MAX        equ     400
 DEF_W           equ     9                       ; a column's letters
 MIN_W           equ     2
@@ -129,6 +135,10 @@ M_NARROWER      equ     10
 M_CUT           equ     11                      ; (its menu at the pointer)
 M_COPY          equ     12
 M_PASTE         equ     13
+M_INSROWS       equ     14
+M_DELROWS       equ     15
+M_INSCOLS       equ     16
+M_DELCOLS       equ     17
 S_OPEN          equ     1                       ; what the file sheet is for
 S_SAVE          equ     2
 
@@ -139,12 +149,12 @@ S_SAVE          equ     2
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    CELLS_BYTES+FILE_MAX+(2*CLIP_MAX)       ; memory after its BSS
+        dc.l    CELLS_BYTES+FILE_MAX+(2*CLIP_MAX)+UNDO_MAX      ; memory after its BSS
         dc.l    exts                            ; the files it opens
         dc.l    icon_pic                        ; its icon
         dc.l    menu                            ; its menu
         dc.l    keep                            ; what NovaOS keeps for it
-        dc.l    APPF_SIZE|APPF_DOCS|APPF_RIGHT|APPK_TOOLS
+        dc.l    APPF_SIZE|APPF_DOCS|APPF_RIGHT|APPK_OFFICE
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
@@ -190,6 +200,8 @@ open:   move.l  d1,d7
         move.l  a0,clip
         add.l   #CLIP_MAX,a0
         move.l  a0,mine
+        add.l   #CLIP_MAX,a0
+        move.l  a0,ubuf
         move.w  #W,win_w
         move.w  #H,win_h
         bsr     geom
@@ -245,6 +257,8 @@ empty:  movem.l d0/a0,-(sp)
         clr.w   editing
         clr.l   msg
         clr.l   mine_len
+        clr.l   u_top                           ; nothing to undo or redo
+        move.l  #UNDO_MAX,r_bot
         movem.l (sp)+,d0/a0
         rts
 
@@ -1271,7 +1285,8 @@ head_press:
         bge.s   .choose
         addq.w  #1,d0
         bra.s   .each
-.line:  move.w  d0,rcol
+.line:  bsr     remember                        ; (its width as it was: a step)
+        move.w  d0,rcol
         move.w  #3,dragging
         bra     redraw_only
 .choose:
@@ -1528,7 +1543,11 @@ edit_key:
         bra     redraw
 .ret:   btst    #3,d3                           ; Cmd: it put in, then the Cmd key
         beq.s   .keys
-        bsr     commit_editing
+        cmp.w   #KEY_Z,d2                       ; (Cmd+Z: what is typed forgotten, as Esc)
+        bne.s   .cmd
+        clr.w   editing
+        bra     redraw
+.cmd:   bsr     commit_editing
         bra     cmd_key
 .keys:  cmp.w   #KEY_RETURN,d2
         beq.s   .down
@@ -1679,7 +1698,22 @@ move_key:
 
 ; Keys with Cmd (D2 the key, D3 those held)
 cmd_key:
-        cmp.w   #KEY_S,d2
+        cmp.w   #KEY_Z,d2                       ; Cmd+Z undoes, Shift redoes
+        bne.s   .sav
+        btst    #0,d3
+        bne     do_redo
+        bra     do_undo
+.sav:   cmp.w   #KEY_EQUAL,d2                   ; Cmd+= puts in, Cmd+- takes away
+        beq.s   .ins
+        cmp.w   #KEY_MINUS,d2
+        bne.s   .save
+        bsr     whole_cols
+        beq     del_cols
+        bra     del_rows
+.ins:   bsr     whole_cols
+        beq     ins_cols
+        bra     ins_rows
+.save:  cmp.w   #KEY_S,d2
         bne.s   .oox
         btst    #0,d3
         bne     save_sheet
@@ -1740,6 +1774,14 @@ menu_chosen:
         beq     do_copy
         cmp.w   #M_PASTE,d1
         beq     do_paste
+        cmp.w   #M_INSROWS,d1
+        beq     ins_rows
+        cmp.w   #M_DELROWS,d1
+        beq     del_rows
+        cmp.w   #M_INSCOLS,d1
+        beq     ins_cols
+        cmp.w   #M_DELCOLS,d1
+        beq     del_cols
         bra     none
 .clear: bsr     clear_range
         bra     redraw
@@ -1772,6 +1814,7 @@ commit_editing:
         beq.s   .done
         movem.l d0-d1/a0,-(sp)
         clr.w   editing
+        bsr     remember
         move.w  cur_c,d0
         move.w  cur_r,d1
         lea     field,a0
@@ -1784,6 +1827,7 @@ commit_editing:
 ; What is chosen emptied
 clear_range:
         movem.l d0-d1/a0,-(sp)
+        bsr     remember
         bsr     sel_rect
         lea     txt_nothing,a0
         move.w  sr0,d1
@@ -1861,6 +1905,7 @@ do_paste:
         move.l  #HOST_CLIPGET,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d7
         ble     beep_none
+        bsr     remember
         cmp.l   #CLIP_MAX,d7
         blo.s   .some
         move.l  #CLIP_MAX-1,d7
@@ -2063,6 +2108,7 @@ fill_down:
         move.w  sr0,d0
         cmp.w   sr1,d0
         beq     beep_none
+        bsr     remember
         move.w  sc0,d5
 .col:   move.w  sr0,d6
 .row:   addq.w  #1,d6
@@ -2092,6 +2138,7 @@ fill_right:
         move.w  sc0,d0
         cmp.w   sc1,d0
         beq     beep_none
+        bsr     remember
         move.w  sr0,d6
 .row:   move.w  sc0,d5
 .col:   addq.w  #1,d5
@@ -2174,6 +2221,7 @@ auto_sum:
         bsr     ref_name
 .put:   move.b  #')',(a1)+
         clr.b   (a1)
+        bsr     remember
         lea     line_buf,a0
         move.l  d5,d0
         move.l  d6,d1
@@ -2197,6 +2245,7 @@ wider:  moveq   #1,d2
 narrower:
         moveq   #-1,d2
 widths_by:
+        bsr     remember
         bsr     sel_rect
         lea     widths,a0
         move.w  sc0,d0
@@ -2212,6 +2261,555 @@ widths_by:
         bls.s   .each
         move.w  #1,modified
         bra     redraw
+
+; ── Undone, redone ──────────────────────────────────────────────────────────
+
+; Before a change: the sheet as it is kept to come back to (and nothing to redo)
+remember:
+        movem.l d0-d2/a0-a2,-(sp)
+        move.l  fbuf,a0
+        bsr     snap_write
+        move.l  #UNDO_MAX,r_bot
+        bsr     push_undo
+        movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; The sheet as it is at A0: its bytes (a long), the widths, the cursor and where the choice starts,
+; then each cell with something in it (its place, a word as two bytes, and its text and 0), $FFFF
+snap_write:
+        movem.l d0-d2/a0-a3,-(sp)
+        move.l  a0,a3
+        addq.l  #4,a0
+        lea     widths,a1
+        moveq   #NCOLS-1,d0
+.wd:    move.b  (a1)+,(a0)+
+        dbf     d0,.wd
+        move.w  cur_c,(a0)+
+        move.w  cur_r,(a0)+
+        move.w  anc_c,(a0)+
+        move.w  anc_r,(a0)+
+        move.l  cells,a2
+        moveq   #0,d1
+.cell:  tst.b   CE_KIND(a2)
+        beq.s   .next
+        move.w  d1,d0
+        lsr.w   #8,d0
+        move.b  d0,(a0)+
+        move.b  d1,(a0)+
+        lea     CE_TEXT(a2),a1
+.tx:    move.b  (a1)+,(a0)+
+        bne.s   .tx
+.next:  lea     CELL_SIZE(a2),a2
+        addq.w  #1,d1
+        cmp.w   #NCOLS*NROWS,d1
+        blo.s   .cell
+        st      (a0)+
+        st      (a0)+
+        move.l  a0,d0
+        addq.l  #1,d0
+        and.l   #-2,d0
+        sub.l   a3,d0
+        move.l  d0,(a3)
+        movem.l (sp)+,d0-d2/a0-a3
+        rts
+
+; The sheet put back as it was kept at A0 (every formula worked out again)
+snap_read:
+        movem.l d0-d2/a0-a2,-(sp)
+        move.l  a0,-(sp)
+        move.l  cells,a1
+        move.l  #(CELLS_BYTES/4)-1,d0
+.clr:   clr.l   (a1)+
+        subq.l  #1,d0
+        bpl.s   .clr
+        move.l  (sp)+,a0
+        addq.l  #4,a0
+        lea     widths,a1
+        moveq   #NCOLS-1,d0
+.wd:    move.b  (a0)+,(a1)+
+        dbf     d0,.wd
+        move.w  (a0)+,cur_c
+        move.w  (a0)+,cur_r
+        move.w  (a0)+,anc_c
+        move.w  (a0)+,anc_r
+.cell:  moveq   #0,d1
+        move.b  (a0)+,d1
+        lsl.w   #8,d1
+        move.b  (a0)+,d1
+        cmp.w   #$FFFF,d1
+        beq.s   .done
+        divu.w  #NCOLS,d1                       ; its column and row
+        move.l  d1,d0
+        swap    d0
+        ext.l   d0
+        ext.l   d1
+        bsr     set_cell
+.skip:  tst.b   (a0)+
+        bne.s   .skip
+        bra.s   .cell
+.done:  bsr     recalc
+        movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; The sheet kept at A0 onto the steps undone: after the others, its size after it (the oldest
+; dropped to make room)
+push_undo:
+        movem.l d0-d2/a0-a1,-(sp)
+        move.l  (a0),d2
+.room:  move.l  u_top,d0
+        add.l   d2,d0
+        addq.l  #4,d0
+        cmp.l   r_bot,d0
+        bls.s   .fits
+        tst.l   u_top
+        beq.s   .done
+        bsr     drop_oldest
+        bra.s   .room
+.fits:  move.l  ubuf,a1
+        add.l   u_top,a1
+        move.l  d2,d0
+        lsr.l   #1,d0
+        bra.s   .cn
+.cp:    move.w  (a0)+,(a1)+
+.cn:    subq.l  #1,d0
+        bpl.s   .cp
+        move.l  d2,(a1)
+        addq.l  #4,d2
+        add.l   d2,u_top
+.done:  movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; The sheet kept at A0 onto the steps to redo: before the others, from the top down
+push_redo:
+        movem.l d0-d2/a0-a1,-(sp)
+        move.l  (a0),d2
+.room:  move.l  r_bot,d0
+        sub.l   d2,d0
+        cmp.l   u_top,d0
+        bge.s   .fits
+        tst.l   u_top
+        beq.s   .done
+        bsr     drop_oldest
+        bra.s   .room
+.fits:  move.l  d0,r_bot
+        move.l  ubuf,a1
+        add.l   d0,a1
+        lsr.l   #1,d2
+        bra.s   .cn
+.cp:    move.w  (a0)+,(a1)+
+.cn:    subq.l  #1,d2
+        bpl.s   .cp
+.done:  movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; The oldest step undone forgotten (the rest moved down)
+drop_oldest:
+        movem.l d0-d2/a0-a1,-(sp)
+        move.l  ubuf,a1
+        move.l  (a1),d2
+        addq.l  #4,d2                           ; (its size after it)
+        lea     (a1,d2.l),a0
+        move.l  u_top,d0
+        sub.l   d2,d0
+        move.l  d0,u_top
+        lsr.l   #1,d0
+        bra.s   .mn
+.mv:    move.w  (a0)+,(a1)+
+.mn:    subq.l  #1,d0
+        bpl.s   .mv
+        movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; Cmd+Z: the sheet as it was before the last change (as it is now, to be redone)
+do_undo:
+        tst.l   u_top
+        beq     beep_none
+        move.l  fbuf,a0
+        bsr     snap_write
+        move.l  ubuf,a1
+        add.l   u_top,a1
+        move.l  -(a1),d2
+        sub.l   d2,a1
+        move.l  a1,d0
+        sub.l   ubuf,d0
+        move.l  d0,u_top
+        move.l  a1,a0
+        bsr     snap_read
+        move.l  fbuf,a0
+        bsr     push_redo
+        bra.s   undone
+
+; Shift+Cmd+Z: the change undone last done again
+do_redo:
+        cmp.l   #UNDO_MAX,r_bot
+        beq     beep_none
+        move.l  fbuf,a0
+        bsr     snap_write
+        move.l  ubuf,a0
+        add.l   r_bot,a0
+        move.l  (a0),d2
+        add.l   d2,r_bot
+        bsr     snap_read
+        move.l  fbuf,a0
+        bsr     push_undo
+undone: clr.w   editing
+        move.w  #1,modified
+        bsr     show_cur
+        bsr     make_title
+        bra     redraw
+
+; ── Rows and columns put in, taken away ───────────────────────────────────
+
+; As many rows as are chosen put in above them, or taken away; columns at their left
+ins_rows:
+        moveq   #1,d0
+        moveq   #0,d1
+        bra.s   restructure
+del_rows:
+        moveq   #1,d0
+        moveq   #1,d1
+        bra.s   restructure
+ins_cols:
+        moveq   #0,d0
+        moveq   #0,d1
+        bra.s   restructure
+del_cols:
+        moveq   #0,d0
+        moveq   #1,d1
+; Z set if whole columns are chosen (and not all of the sheet)
+whole_cols:
+        bsr     sel_rect
+        tst.w   sr0
+        bne.s   .no
+        cmp.w   #NROWS-1,sr1
+        bne.s   .no
+        tst.w   sc0
+        bne.s   .yes
+        cmp.w   #NCOLS-1,sc1
+        beq.s   .no
+.yes:   cmp.w   d0,d0
+        rts
+.no:    moveq   #1,d0
+        rts
+
+; D0 rows (1) or columns (0), D1 taken away (1) or put in (0)
+restructure:
+        move.w  d0,rs_axis
+        move.w  d1,rs_del
+        bsr     sel_rect
+        move.w  sc0,d2                          ; the first, how many, all there are
+        move.w  sc1,d3
+        move.w  #NCOLS,d4
+        tst.w   rs_axis
+        beq.s   .cols
+        move.w  sr0,d2
+        move.w  sr1,d3
+        move.w  #NROWS,d4
+.cols:  sub.w   d2,d3
+        addq.w  #1,d3
+        move.w  d2,rs_at
+        move.w  d3,rs_n
+        tst.w   rs_del
+        bne.s   .ok
+        move.w  d4,d5                           ; put in: the last ones must have nothing in them
+        sub.w   d3,d5
+.last:  move.w  d5,d0
+        bsr     line_empty
+        bne     .full
+        addq.w  #1,d5
+        cmp.w   d4,d5
+        blo.s   .last
+.ok:    bsr     remember
+        bsr     move_lines
+        move.l  cells,a2                        ; every formula's cells moved
+        moveq   #0,d6
+.each:  cmp.b   #K_FORMULA,CE_KIND(a2)
+        bne.s   .next
+        lea     CE_TEXT(a2),a0
+        lea     shift_buf,a1
+        bsr     restruct_refs
+        move.l  d6,d1
+        divu.w  #NCOLS,d1
+        move.l  d1,d0
+        swap    d0
+        ext.l   d0
+        ext.l   d1
+        lea     shift_buf,a0
+        bsr     set_cell
+.next:  lea     CELL_SIZE(a2),a2
+        addq.w  #1,d6
+        cmp.w   #NCOLS*NROWS,d6
+        blo.s   .each
+        bsr     recalc
+        move.w  #1,modified
+        bsr     make_title
+        bra     redraw
+.full:  move.l  #txt_notempty,msg
+        bra     beep_none
+
+; Row (or column, rs_axis) D0 has nothing in it? → Z set if so
+line_empty:
+        movem.l d0-d2/a2,-(sp)
+        moveq   #0,d1
+.each:  tst.w   rs_axis
+        beq.s   .col
+        movem.l d0-d1,-(sp)
+        exg     d0,d1
+        bsr     cell_at
+        movem.l (sp)+,d0-d1
+        bra.s   .at
+.col:   movem.l d0-d1,-(sp)
+        bsr     cell_at
+        movem.l (sp)+,d0-d1
+.at:    tst.b   CE_KIND(a2)
+        bne.s   .no
+        addq.w  #1,d1
+        move.w  #NROWS,d2
+        tst.w   rs_axis
+        beq.s   .lim
+        move.w  #NCOLS,d2
+.lim:   cmp.w   d2,d1
+        blo.s   .each
+        movem.l (sp)+,d0-d2/a2
+        cmp.w   d0,d0
+        rts
+.no:    movem.l (sp)+,d0-d2/a2
+        moveq   #1,d0
+        rts
+
+; The cells (and the columns' widths) moved: rs_n lines at rs_at put in (empty) or taken away
+move_lines:
+        movem.l d0-d7/a0-a2,-(sp)
+        move.w  rs_at,d4
+        move.w  rs_n,d5
+        tst.w   rs_axis
+        beq     .columns
+        move.w  #NROWS,d7                       ; rows: whole rows of cells at once
+        tst.w   rs_del
+        bne.s   .rdel
+        move.w  d7,d6                           ; put in: from the last down, each from n above
+.rins:  subq.w  #1,d6
+        move.w  d6,d0
+        sub.w   d5,d0
+        cmp.w   d4,d0
+        blt.s   .rclear
+        bsr     .rowcopy
+        bra.s   .rins
+.rclear:
+        move.w  d4,d6                           ; the rows put in: empty
+        move.w  d5,d3
+        bra.s   .rcn
+.rdel:  move.w  d4,d6                           ; taken away: from the first up, each from n below
+.rd:    move.w  d6,d0
+        add.w   d5,d0
+        cmp.w   d7,d0
+        bhs.s   .rdend
+        bsr     .rowcopy
+        addq.w  #1,d6
+        bra.s   .rd
+.rdend: move.w  d7,d6                           ; the last n: empty
+        sub.w   d5,d6
+        move.w  d5,d3
+.rcn:   subq.w  #1,d3
+        bmi     .done
+        moveq   #0,d0
+        move.w  d6,d1
+        bsr     cell_at
+        move.w  #(NCOLS*CELL_SIZE/4)-1,d2
+.rz:    clr.l   (a2)+
+        dbf     d2,.rz
+        addq.w  #1,d6
+        bra.s   .rcn
+.rowcopy:                                       ; (row D0 to row D6)
+        move.w  d0,d1
+        moveq   #0,d0
+        bsr     cell_at
+        move.l  a2,a0
+        move.w  d6,d1
+        bsr     cell_at
+        move.w  #(NCOLS*CELL_SIZE/4)-1,d2
+.rc:    move.l  (a0)+,(a2)+
+        dbf     d2,.rc
+        rts
+.columns:                                       ; columns: in each row, and the widths
+        lea     widths,a1
+        moveq   #-1,d1                          ; (the widths first, as a row of their own)
+.crow:  move.w  #NCOLS,d7
+        tst.w   rs_del
+        bne.s   .cdel
+        move.w  d7,d6
+.cins:  subq.w  #1,d6
+        move.w  d6,d0
+        sub.w   d5,d0
+        cmp.w   d4,d0
+        blt.s   .cclear
+        bsr     .cellcopy
+        bra.s   .cins
+.cclear:
+        move.w  d4,d6
+        move.w  d5,d3
+        bra.s   .ccn
+.cdel:  move.w  d4,d6
+.cd:    move.w  d6,d0
+        add.w   d5,d0
+        cmp.w   d7,d0
+        bhs.s   .cdend
+        bsr     .cellcopy
+        addq.w  #1,d6
+        bra.s   .cd
+.cdend: move.w  d7,d6
+        sub.w   d5,d6
+        move.w  d5,d3
+.ccn:   subq.w  #1,d3
+        bmi.s   .cnext
+        tst.w   d1
+        bpl.s   .cz
+        move.b  #DEF_W,(a1,d6.w)
+        bra.s   .cz2
+.cz:    move.w  d6,d0
+        bsr     cell_at
+        moveq   #(CELL_SIZE/4)-1,d2
+.czl:   clr.l   (a2)+
+        dbf     d2,.czl
+.cz2:   addq.w  #1,d6
+        bra.s   .ccn
+.cnext: addq.w  #1,d1
+        cmp.w   #NROWS,d1
+        blo     .crow
+.done:  movem.l (sp)+,d0-d7/a0-a2
+        rts
+.cellcopy:                                      ; (in row D1, column D0 to column D6)
+        tst.w   d1
+        bpl.s   .cc
+        move.b  (a1,d0.w),(a1,d6.w)
+        rts
+.cc:    bsr     cell_at
+        move.l  a2,a0
+        move.w  d6,d0
+        bsr     cell_at
+        moveq   #(CELL_SIZE/4)-1,d2
+.ccl:   move.l  (a0)+,(a2)+
+        dbf     d2,.ccl
+        rts
+
+; The text A0 to A1 with its cells moved as rows or columns are put in or taken away (rs_…): those
+; after them on by as many; one taken away #REF, or the nearest still there if it ends a range
+restruct_refs:
+        movem.l d0-d7/a0-a4,-(sp)
+        lea     TEXT_MAX-8(a1),a3
+        move.l  a0,a2
+.sp:    cmp.b   #' ',(a2)
+        bne.s   .is
+        addq.l  #1,a2
+        bra.s   .sp
+.is:    cmp.b   #'=',(a2)
+        beq.s   .formula
+.plain: move.b  (a0)+,(a1)+
+        bne.s   .plain
+        bra     .done
+.formula:
+        moveq   #0,d5
+.each:  tst.b   (a0)
+        beq     .end
+        cmp.l   a3,a1
+        bhs     .end
+        tst.l   d5
+        bne     .copy
+        move.l  a0,a4
+        bsr     scan_ref                        ; → D0 column, D1 row, D2 its $s, A4 after it
+        bne     .copy
+        move.l  a0,d6                           ; (where it started)
+        move.l  a4,a0
+        move.l  d0,d3                           ; D3 its place on the axis
+        tst.w   rs_axis
+        beq.s   .ax
+        move.l  d1,d3
+.ax:    move.w  rs_at,d4
+        ext.l   d4
+        move.w  rs_n,d7
+        ext.l   d7
+        tst.w   rs_del
+        bne.s   .del
+        cmp.l   d4,d3                           ; put in: on by n from the first
+        blt.s   .put
+        add.l   d7,d3
+        bra.s   .put
+.del:   cmp.l   d4,d3                           ; taken away: after them back by n
+        blt.s   .put
+        sub.l   d7,d3
+        cmp.l   d4,d3
+        bge.s   .put
+        add.l   d7,d3
+.gone:  cmp.l   d4,d3
+        blt.s   .put
+        cmp.b   #':',(a0)                       ; one taken away: starts a range → the first after
+        bne.s   .ends
+        move.l  d4,d3
+        bra.s   .put
+.ends:  move.l  d6,a4                           ; ends one → the last before
+        cmp.l   a2,a4
+        bls.s   .off
+        cmp.b   #':',-1(a4)
+        bne.s   .off
+        move.l  d4,d3
+        subq.l  #1,d3
+        bmi.s   .off
+.put:   tst.w   rs_axis                         ; its place back in the column or the row
+        bne.s   .prow
+        move.l  d3,d0
+        bra.s   .chk
+.prow:  move.l  d3,d1
+.chk:   cmp.l   #NCOLS,d0
+        bhs.s   .off
+        cmp.l   #NROWS,d1
+        bhs.s   .off
+        btst    #0,d2
+        beq.s   .ccx
+        move.b  #'$',(a1)+
+.ccx:   add.b   #'A',d0
+        move.b  d0,(a1)+
+        btst    #1,d2
+        beq.s   .rrx
+        move.b  #'$',(a1)+
+.rrx:   move.l  d1,d0
+        addq.l  #1,d0
+        bsr     number
+        moveq   #1,d5
+        bra     .each
+.off:   lea     txt_refword,a4
+.offc:  move.b  (a4)+,(a1)+
+        bne.s   .offc
+        subq.l  #1,a1
+        moveq   #1,d5
+        bra     .each
+.copy:  move.b  (a0)+,d0
+        move.b  d0,(a1)+
+        moveq   #1,d5
+        cmp.b   #'$',d0
+        beq     .each
+        cmp.b   #'_',d0
+        beq     .each
+        cmp.b   #'.',d0
+        beq     .each
+        cmp.b   #'0',d0
+        blo.s   .out
+        cmp.b   #'9',d0
+        bls     .each
+        cmp.b   #'A',d0
+        blo.s   .out
+        cmp.b   #'Z',d0
+        bls     .each
+        cmp.b   #'a',d0
+        blo.s   .out
+        cmp.b   #'z',d0
+        bls     .each
+        cmp.b   #$80,d0
+        bhs     .each
+.out:   moveq   #0,d5
+        bra     .each
+.end:   clr.b   (a1)
+.done:  movem.l (sp)+,d0-d7/a0-a4
+        rts
 
 ; ── The cells ────────────────────────────────────────────────────────────────
 
@@ -4423,6 +5021,16 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_clear
         dc.w    0
         dc.l    0
+        dc.w    M_INSROWS
+        dc.l    txt_m_insrows
+        dc.w    M_DELROWS
+        dc.l    txt_m_delrows
+        dc.w    M_INSCOLS
+        dc.l    txt_m_inscols
+        dc.w    M_DELCOLS
+        dc.l    txt_m_delcols
+        dc.w    0
+        dc.l    0
         dc.w    M_WIDER
         dc.l    txt_m_wider
         dc.w    M_NARROWER
@@ -4446,6 +5054,16 @@ popup:  dc.w    M_CUT
         dc.l    txt_m_fillright
         dc.w    M_SUM
         dc.l    txt_m_sum
+        dc.w    0
+        dc.l    0
+        dc.w    M_INSROWS
+        dc.l    txt_m_insrows
+        dc.w    M_DELROWS
+        dc.l    txt_m_delrows
+        dc.w    M_INSCOLS
+        dc.l    txt_m_inscols
+        dc.w    M_DELCOLS
+        dc.l    txt_m_delcols
         dc.w    -1
 
 err_texts:
@@ -4463,6 +5081,11 @@ txt_m_fillright:
                 dc.b    "Fill Right",9,"Cmd+R",0
 txt_m_sum:      dc.b    "AutoSum",9,"Cmd+T",0
 txt_m_clear:    dc.b    "Clear",9,"Delete",0
+txt_m_insrows:  dc.b    "Insert Rows",9,"Cmd+=",0
+txt_m_delrows:  dc.b    "Delete Rows",9,"Cmd+-",0
+txt_m_inscols:  dc.b    "Insert Columns",0
+txt_m_delcols:  dc.b    "Delete Columns",0
+txt_notempty:   dc.b    "The last rows or columns are not empty",0
 txt_m_wider:    dc.b    "Wider Column",9,"Cmd+]",0
 txt_m_narrower: dc.b    "Narrower Column",9,"Cmd+[",0
 txt_m_cut:      dc.b    "Cut",9,"Cmd+X",0
@@ -4581,6 +5204,13 @@ num_digits: ds.b    24
 status_buf: ds.b    200
 line_buf:   ds.b    LINE_MAX+4
 shift_buf:  ds.b    TEXT_MAX+8
+ubuf:       ds.l    1                           ; the steps undone (from the bottom) and to redo (from the top)
+u_top:      ds.l    1
+r_bot:      ds.l    1
+rs_axis:    ds.w    1                           ; rows or columns put in or taken away: 0 columns, 1 rows
+rs_at:      ds.w    1                           ; the first
+rs_n:       ds.w    1                           ; how many
+rs_del:     ds.w    1                           ; taken away
 prn_buf:    ds.b    400
         even
 room:                                           ; APP_MEMORY from here: the cells and the rest

@@ -170,4 +170,47 @@ public class CalcTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Rows_and_columns_are_put_in_and_taken_away_their_formulas_moved_and_every_change_undone_and_redone()
+    {
+        const int KeyZ = 0x1D, KeyMinus = 0x2D, KeyEqual = 0x2E;
+        var dir = Drive();
+        var path = Path.Combine(dir, "t.n68c");
+        try
+        {
+            using var s = new Session(dir);
+            s.Row("1", "", "=$A$3");
+            s.Row("2");
+            s.Row("3");
+            s.Row("=SUM(A1:A3)", "=A2*10");
+            s.Key(Up); s.Key(Up); s.Key(Up);                                   // A2: a row put in above it
+            s.Key(KeyEqual, Cmd);
+            s.SaveAs("t");
+            Assert.Equal("N68C 1\nA1\t1\nC1\t=$A$4\nA3\t2\nA4\t3\nA5\t=SUM(A1:A4)\nB5\t=A3*10\n", File.ReadAllText(path));
+            s.Key(KeyZ, Cmd);                                                  // undone …
+            s.Key(KeyS, Cmd); s.Frames(10);
+            Assert.Equal("N68C 1\nA1\t1\nC1\t=$A$3\nA2\t2\nA3\t3\nA4\t=SUM(A1:A3)\nB4\t=A2*10\n", File.ReadAllText(path));
+            s.Key(KeyZ, Shift, Cmd);                                           // … and done again
+            s.Key(Down);                                                       // A3 taken away: a range shrinks, a cell is #REF
+            s.Key(KeyMinus, Cmd);
+            s.Key(KeyS, Cmd); s.Frames(10);
+            var rowGone = "N68C 1\nA1\t1\nC1\t=$A$3\nA3\t3\nA4\t=SUM(A1:A3)\nB4\t=#REF*10\n";
+            Assert.Equal(rowGone, File.ReadAllText(path));
+            s.M.Input.MouseMove(150, 129); s.Frames(40);                       // column A's head: a column put in at its left
+            s.M.Input.MouseButton(0, true); s.Frames(2); s.M.Input.MouseButton(0, false); s.Frames(10);
+            s.Key(KeyEqual, Cmd);
+            s.Key(KeyS, Cmd); s.Frames(10);
+            var colIn = "N68C 1\nB1\t1\nD1\t=$B$3\nB3\t3\nB4\t=SUM(B1:B3)\nC4\t=#REF*10\n";
+            Assert.Equal(colIn, File.ReadAllText(path));
+            s.Key(Right); s.Type("7"); s.Key(Return);                          // B1 typed, undone
+            s.Key(KeyZ, Cmd);
+            s.Key(KeyS, Cmd); s.Frames(10);
+            Assert.Equal(colIn, File.ReadAllText(path));
+            s.Key(KeyZ, Cmd);                                                  // the column undone
+            s.Key(KeyS, Cmd); s.Frames(10);
+            Assert.Equal(rowGone, File.ReadAllText(path));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

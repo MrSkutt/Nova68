@@ -73,8 +73,13 @@ read_apps:
         move.w  #ACT_NOAPPS,(a2)+
         move.l  #txt_noapps,(a2)+
         bra     .end
-.some:  moveq   #1,d4                           ; each kind with apps: a submenu of them
-.kind:  lea     kind_menus,a1
+.some:  clr.w   kind_at                         ; each kind with apps: a submenu of them
+.kind:  moveq   #0,d0
+        move.w  kind_at,d0
+        lea     kind_order,a1
+        moveq   #0,d4
+        move.b  (a1,d0.w),d4
+        lea     kind_menus,a1
         move.w  d4,d0
         mulu.w  #KIND_MENU,d0
         add.l   d0,a1
@@ -112,9 +117,9 @@ read_apps:
         add.l   d0,a1
         move.l  a1,(a2)+
 .nokind:
-        addq.w  #1,d4
-        cmp.w   #KINDS_ALL,d4
-        bls     .kind
+        addq.w  #1,kind_at
+        cmp.w   #KINDS_ALL,kind_at
+        blo     .kind
         moveq   #0,d1                           ; those of no kind: after them, a line between
         moveq   #0,d2
 .loose: cmp.w   d3,d1
@@ -323,7 +328,7 @@ app_item:
         move.l  (sp)+,d0
         rts
 
-; → D0: the kind of the app A0 (its path from the drive's top, with /), APPF_KIND's 1–7, 0 none
+; → D0: the kind of the app A0 (its path from the drive's top, with /), APPF_KIND's 1–8, 0 none
 app_kind:
         movem.l d1-d4/a0-a1,-(sp)
         moveq   #0,d3

@@ -110,7 +110,7 @@ S_SAVE          equ     2
         dc.l    icon_pic                        ; its icon
         dc.l    menu                            ; its menu
         dc.l    keep                            ; what NovaOS keeps for it
-        dc.l    APPF_SIZE|APPF_DOCS|APPF_RIGHT|APPK_TOOLS
+        dc.l    APPF_SIZE|APPF_DOCS|APPF_RIGHT|APPK_OFFICE
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
