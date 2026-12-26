@@ -58,6 +58,9 @@ CE_FMT          equ     11                      ;   .b its number's format: 0 Ge
 FMT_MASK        equ     7                       ;      bit 3 its letters bold, bits 4–6 their colour (INKS)
 FMT_BOLD        equ     8
 CE_GROUND       equ     78                      ;   .b its ground's colour (GROUNDS), 0 none
+CE_ISTEXT       equ     79                      ;   .b a formula's result a text: CE_VALUE its address .l, length .w
+SPOOL_MAX       equ     32768
+RES_MAX         equ     256                   ; the texts formulas make (with &), made again at each recalc
 INKS            equ     7
 GROUNDS         equ     7
 FMTS            equ     7
@@ -1099,8 +1102,14 @@ cell_shown:
 .formula:
         moveq   #0,d1
         move.b  CE_ERR(a2),d1
+        bne.s   .error
+        tst.b   CE_ISTEXT(a2)                   ; a text: as it is, at the left
         beq.s   .number
-        subq.w  #1,d1
+        bsr     result_text
+        moveq   #0,d0
+        moveq   #C_BLACK,d1
+        rts
+.error: subq.w  #1,d1
         lsl.w   #2,d1
         lea     err_texts,a0
         move.l  (a0,d1.w),a0
@@ -1119,6 +1128,24 @@ cell_shown:
         bsr     fmt_num
 .shown: moveq   #1,d0
         moveq   #C_BLACK,d1
+        rts
+
+; The text formula A2 gave → A0, 0-ended (in res_buf, no more than its room)
+result_text:
+        movem.l d1/a1,-(sp)
+        move.l  CE_VALUE(a2),a0
+        move.w  CE_VALUE+4(a2),d1
+        lea     res_buf,a1
+        cmp.w   #RES_MAX-1,d1
+        bls.s   .n
+        move.w  #RES_MAX-1,d1
+.n:     subq.w  #1,d1
+        bmi.s   .end
+.each:  move.b  (a0)+,(a1)+
+        dbf     d1,.each
+.end:   clr.b   (a1)
+        lea     res_buf,a0
+        movem.l (sp)+,d1/a1
         rts
 
 ; The scroll bar at the right of the grid
@@ -1262,6 +1289,8 @@ sel_stats:
         cmp.b   #K_FORMULA,d0
         bne.s   .on
         tst.b   CE_ERR(a2)
+        bne.s   .on
+        tst.b   CE_ISTEXT(a2)
         bne.s   .on
 .take:  fadd.d  CE_VALUE(a2),fp0
         addq.l  #1,d2
@@ -2954,6 +2983,19 @@ restruct_refs:
         bra     .each
 .copy:  move.b  (a0)+,d0
         move.b  d0,(a1)+
+        cmp.b   #'"',d0                         ; a text: as it is, to its end
+        bne.s   .nquote
+.quote: tst.b   (a0)
+        beq     .each
+        cmp.l   a3,a1
+        bhs     .each
+        move.b  (a0)+,d0
+        move.b  d0,(a1)+
+        cmp.b   #'"',d0
+        bne.s   .quote
+        moveq   #0,d5
+        bra     .each
+.nquote:
         moveq   #1,d5
         cmp.b   #'$',d0
         beq     .each
@@ -3159,8 +3201,10 @@ sort_class:
         moveq   #0,d0
         cmp.b   #K_NUMBER,d1
         beq.s   .done
-        moveq   #2,d0                           ; a formula: its number, or nothing if it is an error
+        moveq   #2,d0                           ; a formula: its number, or nothing if it is an error (or a text)
         tst.b   CE_ERR(a0)
+        bne.s   .done
+        tst.b   CE_ISTEXT(a0)
         bne.s   .done
         moveq   #0,d0
 .done:  rts
@@ -3302,6 +3346,7 @@ set_cell:
 ; Every formula worked out again, in rounds: a formula whose cells need cells too deep for this
 ; round waits for the next; one that needs itself (or a formula that does) is #CIRC
 recalc: movem.l d0-d7/a0-a6,-(sp)
+        move.l  #spool,spool_at
         move.l  cells,a2
         move.w  #(NCOLS*NROWS)-1,d7
 .mark:  move.b  #S_DONE,CE_STATE(a2)
@@ -3348,6 +3393,8 @@ recalc: movem.l d0-d7/a0-a6,-(sp)
 ; The cell A2's value → FP0, D0 0 (or an error: E_…; E_WAIT, not worked out in this round). An
 ; empty cell is 0, a text #VALUE.
 eval_cell:
+        clr.w   vtext
+        clr.w   vempty
         move.b  CE_KIND(a2),d0
         cmp.b   #K_NUMBER,d0
         bne.s   .notnum
@@ -3358,17 +3405,42 @@ eval_cell:
         cmp.b   #K_EMPTY,d0
         bne.s   .some
         fmove.l #0,fp0
+        move.w  #1,vempty
         moveq   #0,d0
         rts
 .some:  cmp.b   #K_TEXT,d0
         bne.s   .formula
-        moveq   #E_VALUE,d0
+        move.l  a0,-(sp)                        ; a text: its letters (past a ' first)
+        lea     CE_TEXT(a2),a0
+        cmp.b   #$27,(a0)
+        bne.s   .tstart
+        addq.l  #1,a0
+.tstart:
+        move.l  a0,vptr
+        moveq   #-1,d0
+.tlen:  addq.w  #1,d0
+        tst.b   (a0)+
+        bne.s   .tlen
+        move.w  d0,vlen
+        move.w  #1,vtext
+        move.l  (sp)+,a0
+        fmove.l #0,fp0
+        moveq   #0,d0
         rts
 .formula:
         move.b  CE_STATE(a2),d0
         cmp.b   #S_DONE,d0
         bne.s   .notdone
-        fmove.d CE_VALUE(a2),fp0
+        tst.b   CE_ISTEXT(a2)
+        beq.s   .fnum
+        move.l  CE_VALUE(a2),vptr
+        move.w  CE_VALUE+4(a2),vlen
+        move.w  #1,vtext
+        fmove.l #0,fp0
+        moveq   #0,d0
+        move.b  CE_ERR(a2),d0
+        rts
+.fnum:  fmove.d CE_VALUE(a2),fp0
         moveq   #0,d0
         move.b  CE_ERR(a2),d0
         rts
@@ -3398,8 +3470,17 @@ eval_cell:
         bra.s   .back
 .result:
         move.b  d0,CE_ERR(a2)
-        fmove.d fp0,CE_VALUE(a2)
-        move.b  #S_DONE,CE_STATE(a2)
+        clr.b   CE_ISTEXT(a2)
+        tst.w   vtext                           ; a text: where it is
+        beq.s   .rnum
+        tst.w   d0
+        bne.s   .rnum
+        move.b  #1,CE_ISTEXT(a2)
+        move.l  vptr,CE_VALUE(a2)
+        move.w  vlen,CE_VALUE+4(a2)
+        bra.s   .rdone
+.rnum:  fmove.d fp0,CE_VALUE(a2)
+.rdone: move.b  #S_DONE,CE_STATE(a2)
 .back:  move.w  (sp)+,perr
         movem.l (sp)+,d1-d7/a0-a6
         rts
@@ -3520,9 +3601,22 @@ shift_refs:
         bra.s   .each
 .copy:  move.b  (a0)+,d0                        ; a byte as it is: in a word after it?
         move.b  d0,(a1)+
+        cmp.b   #'"',d0                         ; a text: as it is, to its end
+        bne.s   .nquote
+.quote: tst.b   (a0)
+        beq     .each
+        cmp.l   a3,a1
+        bhs     .each
+        move.b  (a0)+,d0
+        move.b  d0,(a1)+
+        cmp.b   #'"',d0
+        bne.s   .quote
+        moveq   #0,d5
+        bra     .each
+.nquote:
         moveq   #1,d5
         cmp.b   #'$',d0
-        beq.s   .each
+        beq     .each
         cmp.b   #'_',d0
         beq     .each
         cmp.b   #'.',d0
@@ -3564,6 +3658,8 @@ formula:
         moveq   #E_ERR,d0                       ; more after it: not a formula
         bra     set_err
 .finite:
+        tst.w   vtext                           ; (a text: as it is)
+        bne.s   .done
         fcmp.x  fp0,fp0                         ; no number, or too large: #NUM
         fbun    .num
         fmove.x fp0,fp1
@@ -3582,20 +3678,40 @@ set_err:
 .kept:  rts
 
 ; A test: two values compared (1 or 0), or one value
-cond:   bsr     expr
+cond:   bsr     concat
         tst.w   perr
-        bne     .done
+        bne.s   .done
         bsr     skip_sp
         bsr     relop                           ; → D0 0 (none), 1 < 2 <= 3 > 4 >= 5 = 6 <>
         tst.w   d0
-        beq     .done
+        beq.s   .done
+        movem.l d1-d4/a0,-(sp)
+        bsr     cond_right
+        movem.l (sp)+,d1-d4/a0
+.done:  rts
+
+; The comparison D0 after a value (FP0, vtext …): the value after it, the two compared → FP0 1 or 0
+cond_right:
         move.w  d0,-(sp)
+        move.w  vempty,-(sp)                    ; (the left's kind, and its text)
+        move.w  vtext,-(sp)
+        move.w  vlen,-(sp)
+        move.l  vptr,-(sp)
         fmove.x fp0,-(sp)
-        bsr     expr
+        bsr     concat
         fmove.x (sp)+,fp1
+        move.l  (sp)+,a0
+        move.w  (sp)+,d2                        ; D2 the left's length, D3 whether a text, D4 empty
+        move.w  (sp)+,d3
+        move.w  (sp)+,d4
         move.w  (sp)+,d0
         tst.w   perr
         bne     .done
+        move.w  d0,-(sp)
+        bsr     compare_vals                    ; texts: −1, 0, 1 as FP1 against an FP0 of 0
+        move.w  (sp)+,d0
+        clr.w   vtext
+        clr.w   vempty
         moveq   #0,d1
         fcmp.x  fp0,fp1                         ; the left (FP1) against the right (FP0)
         cmp.w   #1,d0
@@ -3622,6 +3738,133 @@ cond:   bsr     expr
         bra.s   .set
 .true:  moveq   #1,d1
 .set:   fmove.l d1,fp0
+.done:  rts
+
+; The left value (FP1; A0, D2 its text if D3; D4 an empty cell) and the right (FP0, vtext …): two
+; numbers as they are; otherwise FP1 −1, 0 or 1 as the left is before, as, or after the right, FP0 0
+; (a number before a text; an empty cell as ""; texts as Calc sorts them, case aside)
+compare_vals:
+        tst.w   d3
+        bne.s   .some
+        tst.w   vtext
+        bne.s   .some
+        rts
+.some:  movem.l d0-d5/a0-a2,-(sp)
+        tst.w   d4                              ; an empty cell against a text: as ""
+        beq.s   .lnot
+        tst.w   vtext
+        beq.s   .lnot
+        moveq   #1,d3
+        moveq   #0,d2
+.lnot:  tst.w   vempty
+        beq.s   .rnot
+        tst.w   d3
+        beq.s   .rnot
+        move.w  #1,vtext
+        clr.w   vlen
+.rnot:  moveq   #0,d0
+        tst.w   d3
+        beq.s   .lnum
+        tst.w   vtext
+        beq.s   .after                          ; a text, a number: after
+        lea     cmp_a,a1                        ; both texts: as 0-ended copies
+        move.w  d2,d1
+        bsr     copy_n
+        move.l  vptr,a0
+        lea     cmp_b,a1
+        move.w  vlen,d1
+        bsr     copy_n
+        lea     cmp_a,a0
+        lea     cmp_b,a1
+        bsr     text_cmp
+        bra.s   .set
+.lnum:  moveq   #-1,d0                          ; a number, a text: before
+        bra.s   .set
+.after: moveq   #1,d0
+.set:   fmove.l d0,fp1
+        fmove.l #0,fp0
+        movem.l (sp)+,d0-d5/a0-a2
+        rts
+
+; D1 bytes at A0 → A1, a 0 after them (no more than TEXT_MAX-1)
+copy_n: cmp.w   #TEXT_MAX-1,d1
+        bls.s   .n
+        move.w  #TEXT_MAX-1,d1
+.n:     subq.w  #1,d1
+        bmi.s   .end
+.each:  move.b  (a0)+,(a1)+
+        dbf     d1,.each
+.end:   clr.b   (a1)
+        rts
+
+; Values joined with &: each as text (a number as it is shown in General), the whole in the pool
+concat: bsr     expr
+.loop:  tst.w   perr
+        bne.s   .done
+        bsr     skip_sp
+        cmp.b   #'&',(a4)
+        bne.s   .done
+        addq.l  #1,a4
+        move.l  spool_at,a3                     ; A3 the joined text's start
+        tst.w   vtext
+        beq.s   .left
+        move.l  vptr,a0                         ; (the text joined before, at the pool's end: on from it)
+        add.w   vlen,a0
+        cmp.l   a3,a0
+        bne.s   .left
+        move.l  vptr,a3
+        bra.s   .right
+.left:  bsr     val_to_pool
+.right: move.l  a3,-(sp)
+        bsr     expr
+        move.l  (sp)+,a3
+        tst.w   perr
+        bne.s   .done
+        bsr     val_to_pool
+        move.l  a3,vptr
+        move.l  spool_at,d0
+        sub.l   a3,d0
+        move.w  d0,vlen
+        move.w  #1,vtext
+        bra.s   .loop
+.done:  rts
+
+; The value (FP0, or vtext …) added at the pool's end, as text (no more than it has room for)
+val_to_pool:
+        movem.l d0-d6/a0-a1,-(sp)
+        move.l  spool_at,a1
+        tst.w   vtext
+        beq.s   .num
+        move.l  vptr,a0
+        move.w  vlen,d0
+        bra.s   .cn
+.copy:  cmp.l   #spool+SPOOL_MAX-1,a1
+        bhs.s   .full
+        move.b  (a0)+,(a1)+
+.cn:    dbf     d0,.copy
+        bra.s   .done
+.num:   cmp.l   #spool+SPOOL_MAX-40,a1
+        bhs.s   .full
+        tst.w   vempty                          ; (an empty cell: nothing)
+        bne.s   .done
+        moveq   #10,d6
+        bsr     format
+.done:  move.l  a1,spool_at
+        movem.l (sp)+,d0-d6/a0-a1
+        rts
+.full:  moveq   #E_NUM,d0
+        bsr     set_err
+        bra.s   .done
+
+; A text where a number is needed: #VALUE
+num_only:
+        clr.w   vempty
+        tst.w   vtext
+        beq.s   .done
+        move.l  d0,-(sp)
+        moveq   #E_VALUE,d0
+        bsr     set_err
+        move.l  (sp)+,d0
 .done:  rts
 
 ; A comparison at A4 → D0 (0 none; A4 past it)
@@ -3689,14 +3932,18 @@ expr:   bsr     term
         beq.s   .sub
 .done:  rts
 .add:   add.l   d1,a4
+        bsr     num_only
         fmove.x fp0,-(sp)
         bsr     term
+        bsr     num_only
         fmove.x (sp)+,fp1
         fadd.x  fp1,fp0
         bra.s   .loop
 .sub:   add.l   d1,a4
+        bsr     num_only
         fmove.x fp0,-(sp)
         bsr     term
+        bsr     num_only
         fmove.x (sp)+,fp1
         fsub.x  fp0,fp1
         fmove.x fp1,fp0
@@ -3714,14 +3961,18 @@ term:   bsr     power
         beq.s   .div
 .done:  rts
 .mul:   add.l   d1,a4
+        bsr     num_only
         fmove.x fp0,-(sp)
         bsr     power
+        bsr     num_only
         fmove.x (sp)+,fp1
         fmul.x  fp1,fp0
         bra.s   .loop
 .div:   add.l   d1,a4
+        bsr     num_only
         fmove.x fp0,-(sp)
         bsr     power
+        bsr     num_only
         fmove.x (sp)+,fp1
         tst.w   perr
         bne.s   .done
@@ -3741,8 +3992,10 @@ power:  bsr     unary
         cmp.b   #'^',(a4)
         bne.s   .done
         addq.l  #1,a4
+        bsr     num_only
         fmove.x fp0,-(sp)
         bsr     power
+        bsr     num_only
         fmove.x (sp)+,fp1
         tst.w   perr
         bne.s   .done
@@ -3796,6 +4049,7 @@ unary:  bsr     skip_sp
         bne.s   .plus
         add.l   d1,a4
         bsr     unary
+        bsr     num_only
         fneg.x  fp0,fp0
         rts
 .plus:  cmp.b   #'+',d0
@@ -3805,8 +4059,12 @@ unary:  bsr     skip_sp
 
 ; A number, a cell, a function, or a formula in brackets
 primary:
+        clr.w   vtext
+        clr.w   vempty
         bsr     skip_sp
         move.b  (a4),d0
+        cmp.b   #'"',d0                         ; "a text"
+        beq.s   .string
         cmp.b   #'(',d0
         bne.s   .num
         addq.l  #1,a4
@@ -3835,6 +4093,23 @@ primary:
         bra     ref_value
 .ref:   moveq   #E_REF,d0
         bra     set_err
+.string:
+        addq.l  #1,a4
+        move.l  a4,vptr
+        moveq   #0,d0
+.letter:
+        move.b  (a4),d1
+        beq.s   .syntax                         ; (no " at its end)
+        addq.l  #1,a4
+        cmp.b   #'"',d1
+        beq.s   .strend
+        addq.w  #1,d0
+        bra.s   .letter
+.strend:
+        move.w  d0,vlen
+        move.w  #1,vtext
+        fmove.l #0,fp0
+        rts
 .syntax:
         moveq   #E_ERR,d0
         bra     set_err
@@ -4070,6 +4345,8 @@ aggregate:
         bsr     eval_cell
         tst.l   d0
         bne.s   .rerr
+        tst.w   vtext                           ; (a formula's text: left out)
+        bne.s   .rskip
         bsr     agg_add
 .rskip: movem.l (sp)+,d0-d3
         addq.l  #1,d4
@@ -4086,6 +4363,7 @@ aggregate:
         bra     .done
 .single:
         bsr     cond
+        bsr     num_only
         tst.w   perr
         bne     .done
         bsr     agg_add
@@ -4128,7 +4406,9 @@ aggregate:
 .syntax:
         moveq   #E_ERR,d0
         bsr     set_err
-.done:  unlk    a6
+.done:  clr.w   vtext
+        clr.w   vempty
+        unlk    a6
         rts
 
 ; FP0 taken into the aggregate whose frame A6 is
@@ -4155,6 +4435,7 @@ agg_add:
 
 ; IF(test, then, else): the value it chooses (the other is not worked out)
 fn_if:  bsr     cond
+        bsr     num_only
         tst.w   perr
         bne.s   .done
         bsr     arg_sep
@@ -4210,6 +4491,7 @@ fn_round:
         clr.w   round_mode
 round_any:
         bsr     cond
+        bsr     num_only
         tst.w   perr
         bne     .done
         fmove.l #0,fp1
@@ -4223,6 +4505,7 @@ round_any:
         addq.l  #1,a4
         fmove.x fp0,-(sp)
         bsr     cond
+        bsr     num_only
         fmove.x fp0,fp1
         fmove.x (sp)+,fp0
         tst.w   perr
@@ -4263,12 +4546,14 @@ round_any:
 ; Two values, a comma between, and the ) → FP0, FP1
 two_args:
         bsr     cond
+        bsr     num_only
         tst.w   perr
         bne.s   .done
         fmove.x fp0,-(sp)
         bsr     arg_sep
         bne.s   .out
         bsr     cond
+        bsr     num_only
         tst.w   perr
         bne.s   .out
         fmove.x fp0,-(sp)
@@ -4364,18 +4649,21 @@ fn_today:
 ; DATE(year, month, day): its number (days past a month's end go on into the next)
 fn_date:
         bsr     cond
+        bsr     num_only
         tst.w   perr
         bne     .done
         fmove.x fp0,-(sp)
         bsr     arg_sep
         bne     .out1
         bsr     cond
+        bsr     num_only
         tst.w   perr
         bne.s   .out1
         fmove.x fp0,-(sp)
         bsr     arg_sep
         bne.s   .out2
         bsr     cond
+        bsr     num_only
         tst.w   perr
         bne.s   .out2
         fmove.x fp0,-(sp)
@@ -4546,6 +4834,7 @@ serial_date:
 ; A function's one value and its ) → FP0
 one_arg:
         bsr     cond
+        bsr     num_only
         tst.w   perr
         bne.s   .done
         fmove.x fp0,-(sp)
@@ -4585,7 +4874,15 @@ skip_arg:
         moveq   #0,d1
 .each:  move.b  (a4),d0
         beq.s   .done
-        cmp.b   #'(',d0
+        cmp.b   #'"',d0                         ; a text: to its end
+        bne.s   .open
+.str:   addq.l  #1,a4
+        move.b  (a4),d0
+        beq.s   .done
+        cmp.b   #'"',d0
+        bne.s   .str
+        bra.s   .on
+.open:  cmp.b   #'(',d0
         bne.s   .close
         addq.l  #1,d1
         bra.s   .on
@@ -5771,12 +6068,16 @@ csv_field:
         bne.s   .number
         moveq   #0,d0
         move.b  CE_ERR(a2),d0
-        beq.s   .number
+        beq.s   .fok
         subq.w  #1,d0
         lsl.w   #2,d0
         lea     err_texts,a0
         move.l  (a0,d0.w),a0
         bra     append
+.fok:   tst.b   CE_ISTEXT(a2)                   ; a formula's text: as a text
+        beq.s   .number
+        bsr     result_text
+        bra.s   .ttx
 .number:
         fmove.d CE_VALUE(a2),fp0
         movem.l d6,-(sp)
@@ -6328,6 +6629,15 @@ move_c:     ds.w    1                           ; … and how far its cells move
 move_r:     ds.w    1
 depth:      ds.w    1                           ; cells needing cells, as a formula is worked out
 perr:       ds.w    1                           ; its first error
+vtext:      ds.w    1                           ; the value worked out a text: at vptr, vlen bytes
+vempty:     ds.w    1                           ; … an empty cell's
+vptr:       ds.l    1
+vlen:       ds.w    1
+spool_at:   ds.l    1                           ; the pool's end
+cmp_a:      ds.b    TEXT_MAX
+cmp_b:      ds.b    TEXT_MAX
+res_buf:    ds.b    RES_MAX
+spool:      ds.b    SPOOL_MAX
 editing:    ds.w    1
 modified:   ds.w    1
 asking:     ds.w    1

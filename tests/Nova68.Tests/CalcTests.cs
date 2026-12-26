@@ -380,4 +380,26 @@ public class CalcTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Formulas_have_texts_compared_joined_with_and_chosen_by_IF_shown_and_kept_in_a_CSV()
+    {
+        const int KeyEqual = 0x2E;
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Row("Apples", "120", "=IF(B1>100;\"many\";\"few\")", "=A1&\": \"&B1", "=A1=\"apples\"", "=A1+1");
+            s.Row("Pears", "7", "=IF(B2>100;\"many\";\"few\")", "=\"Total \"&SUM(B1:B2)&\" kg\"", "=IF(E9=\"\";\"empty\";\"no\")", "=C1");
+            s.Row("=C1&C2", "=COUNT(C1:C2)", "=\"b\">\"A\"", "=\"a,b\"", "=IF(1;\"x,y\";2)", "=\"no end");
+            s.Key(Up); s.Key(Up); s.Key(Up); s.Key(KeyEqual, Cmd);              // a row put in: "A1" in a text kept
+            s.SaveAs("tx.csv");
+            Assert.Equal(",,,,,\nApples,120,many,Apples: 120,1,#VALUE\nPears,7,few,Total 127 kg,empty,many\nmanyfew,0,1,\"a,b\",\"x,y\",#ERR\n",
+                File.ReadAllText(Path.Combine(dir, "tx.csv")));
+            s.SaveAs("tx");
+            Assert.Contains("D2\t=A2&\": \"&B2\n", File.ReadAllText(Path.Combine(dir, "tx.n68c")));
+            Assert.Contains("E2\t=A2=\"apples\"\n", File.ReadAllText(Path.Combine(dir, "tx.n68c")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
