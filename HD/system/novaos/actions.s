@@ -170,6 +170,11 @@ do_action:
         bsr     open_about
         bra     .done
 .notabout:
+        cmp.w   #ACT_SHUTDOWN,d0
+        bne.s   .notshut
+        jsr     shut_ask
+        bra     .done
+.notshut:
         cmp.w   #ACT_LIST,d0
         bne.s   .notlist
         bsr     leave_apps                      ; the ROM's program list (the apps told first)

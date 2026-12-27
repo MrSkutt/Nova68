@@ -30,7 +30,8 @@ public class FolioTests
         MenuPlacePicture = (BarFolio, 137), MenuPlaceSymbol = (BarFolio, 154), MenuBold = (BarText, 28), MenuItalic = (BarText, 45), MenuLink = (BarText, 69), MenuUnlink = (BarText, 86),
         MenuPageNumber = (BarText, 110), MenuPageRoman = (BarText, 127), MenuNewPage = (BarPage, 28), MenuWrap = (BarFrame, 69),
         MenuEvery = (BarFrame, 86), MenuTurnLeft = (BarFrame, 110), MenuTurnRight = (BarFrame, 127), MenuTurnQuarter = (BarFrame, 144),
-        MenuUpright = (BarFrame, 161);
+        MenuUpright = (BarFrame, 161), MenuArch = (BarText, 151), MenuBowl = (BarText, 168);
+    private const int AlignCentre = 586;
 
     /// <summary>A place on the page (tenths of a mm) on the screen, the page seen whole in the window at 1280 × 720:
     /// its left 421, top 66 in the window (its content at 65, 71), 11077 pixels a tenth of a mm (16.16).</summary>
@@ -107,9 +108,9 @@ public class FolioTests
     }
 
     /// <summary>Styles: a digit for each byte of its text, if any of its letters has a style of its own (1 turns the
-    /// frame's bold, 2 its italic, 3 both).</summary>
+    /// frame's bold, 2 its italic, 3 both). Curve: its line along an arch (1) or a bowl (2).</summary>
     private sealed record Frame(int Kind, int Font, int Bold, int Align, int X, int Y, int W, int H, int Pt, string Text, byte[] Picture,
-        int Page = 0, int Next = 0, int Cols = 1, int Wrap = 0, int Italic = 0, string Styles = "", int[]? Tabs = null, int Angle = 0);
+        int Page = 0, int Next = 0, int Cols = 1, int Wrap = 0, int Italic = 0, string Styles = "", int[]? Tabs = null, int Angle = 0, int Curve = 0);
 
     private sealed record Doc(int Pages, int[] Guides, List<Frame> Frames, List<Pixels> Pixels, int Paper = 0, int Landscape = 0, int Dpi = 2, string[]? Fonts = null);
 
@@ -157,7 +158,7 @@ public class FolioTests
             var pic = b[o..(o + plen)]; o += plen + (plen & 1);
             frames.Add(new Frame(b[r], b[r + 1], b[r + 2], b[r + 3], Be16(b, r + 4), Be16(b, r + 6), Be16(b, r + 8), Be16(b, r + 10), Be16(b, r + 12), text, pic,
                 b[r + 21], b[r + 22], b[r + 23], b[r + 28], b[r + 29], styles,
-                b[r + 34] == 0 ? null : [.. Enumerable.Range(0, b[r + 34]).Select(t => Be16(b, r + 36 + 2 * t))], Be16(b, r + 32)));
+                b[r + 34] == 0 ? null : [.. Enumerable.Range(0, b[r + 34]).Select(t => Be16(b, r + 36 + 2 * t))], Be16(b, r + 32), b[r + 31]));
         }
         var pixels = new List<Pixels>();
         if (o < b.Length)                                               // its pictures of pixels: "RAST", how many, then each
@@ -191,7 +192,7 @@ public class FolioTests
             b.AddRange([(byte)f.Kind, (byte)f.Font, (byte)f.Bold, (byte)f.Align]);
             Word(f.X); Word(f.Y); Word(f.W); Word(f.H); Word(f.Pt); Word(text.Length);
             Word(f.Picture.Length >> 16); Word(f.Picture.Length & 0xFFFF);
-            b.AddRange([0, (byte)f.Page, (byte)f.Next, (byte)f.Cols, 0, 0, 0, 0, (byte)f.Wrap, (byte)f.Italic, (byte)(f.Styles == "" ? 0 : 1), 0]);
+            b.AddRange([0, (byte)f.Page, (byte)f.Next, (byte)f.Cols, 0, 0, 0, 0, (byte)f.Wrap, (byte)f.Italic, (byte)(f.Styles == "" ? 0 : 1), (byte)f.Curve]);
             b.AddRange(text); if ((text.Length & 1) != 0) b.Add(0);
             if (f.Styles != "") { b.AddRange(f.Styles.Select(c => (byte)(c - '0'))); if ((text.Length & 1) != 0) b.Add(0); }
             b.AddRange(f.Picture); if ((f.Picture.Length & 1) != 0) b.Add(0);
@@ -404,6 +405,30 @@ public class FolioTests
         finally { Directory.Delete(dir, true); }
     }
 
+    /// <summary>The page saved under a name on the drive opened and printed: its printout's bands of graphics, and the
+    /// dots in them.</summary>
+    private static (int Bands, int Dots) PrintedBands(string dir, string name)
+    {
+        using var s = new Session(dir);
+        s.Key(KeyO, Cmd); s.Frames(10); s.Type(name); s.Key(Return); s.Frames(150);
+        s.Print();
+        var outs = Path.Combine(dir, "Printouts");
+        for (var i = 0; i < 400 && !(Directory.Exists(outs) && Directory.EnumerateFiles(outs, name + "*.prn").Any()); i++) s.Frames(10);
+        var prn = File.ReadAllBytes(Assert.Single(Directory.GetFiles(outs, name + "*.prn")));
+        int bands = 0, dots = 0;
+        for (var i = 0; i < prn.Length;)
+            if (prn[i] == 27 && prn[i + 1] == '*')
+            {
+                var n = prn[i + 3] | (prn[i + 4] << 8);
+                for (var c = 0; c < n; c++) dots += System.Numerics.BitOperations.PopCount(prn[i + 5 + c]);
+                bands++; i += 5 + n;
+            }
+            else if (prn[i] == 27 && prn[i + 1] == '+') i += 3;
+            else if (prn[i] == 27 && prn[i + 1] == '@') i += 2;
+            else i++;
+        return (bands, dots);
+    }
+
     [Fact]
     public void A_text_frame_turned_is_printed_turned()
     {
@@ -422,31 +447,116 @@ public class FolioTests
                 s.Menu(MenuTurnQuarter); s.Frames(20);
                 s.SaveAs("upward");
             }
-            (int Bands, int Dots) Printed(string name)
-            {
-                using var s = new Session(dir);
-                s.Key(KeyO, Cmd); s.Frames(10); s.Type(name); s.Key(Return); s.Frames(150);
-                s.Print();
-                var outs = Path.Combine(dir, "Printouts");
-                for (var i = 0; i < 400 && !(Directory.Exists(outs) && Directory.EnumerateFiles(outs, name + "*.prn").Any()); i++) s.Frames(10);
-                var prn = File.ReadAllBytes(Assert.Single(Directory.GetFiles(outs, name + "*.prn")));
-                int bands = 0, dots = 0;
-                for (var i = 0; i < prn.Length;)
-                    if (prn[i] == 27 && prn[i + 1] == '*')
-                    {
-                        var n = prn[i + 3] | (prn[i + 4] << 8);
-                        for (var c = 0; c < n; c++) dots += System.Numerics.BitOperations.PopCount(prn[i + 5 + c]);
-                        bands++; i += 5 + n;
-                    }
-                    else if (prn[i] == 27 && prn[i + 1] == '+') i += 3;
-                    else if (prn[i] == 27 && prn[i + 1] == '@') i += 2;
-                    else i++;
-                return (bands, dots);
-            }
+            (int Bands, int Dots) Printed(string name) => PrintedBands(dir, name);
             var level = Printed("level"); var upward = Printed("upward");
             Assert.InRange(level.Bands, 5, 16);                         // a line of letters: 8 rows a band, some 6 mm of them
             Assert.InRange(upward.Bands, 50, 110);                      // up the page: as many bands as it was wide
             Assert.InRange(upward.Dots, level.Dots * 3 / 4, level.Dots * 4 / 3);    // the same letters, as black
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_text_frames_line_lies_along_an_arch_or_a_bowl_its_letters_standing_on_it_and_it_is_typed_in_as_any_other_frame()
+    {
+        var dir = Drive();
+        try
+        {
+            // a frame 100 mm wide, 50 high, its top at 80 mm: ten letters of 24 points, some 60 mm of them
+            var (x0, y0) = At(500, 800); var (x1, y1) = At(1500, 1300);
+            var (cx, cy) = ((x0 + x1) / 2, (y0 + y1) / 2);
+            // where they are: in a line along its top from its left; on an arch, the middle ones at its top's middle and
+            // none in its top's left (the first is 40 degrees round, well under the top); in a bowl at its bottom's middle
+            var (ll, lt) = At(510, 805); var (lr, lb) = At(700, 880);
+            var (ml, mt) = At(940, 805); var (mr, mb) = At(1060, 890);
+            var (bl, bt) = At(940, 1210); var (br, bb) = At(1060, 1295);
+            using (var s = new Session(dir))
+            {
+                s.Click(SizeField, BarY); s.Type("24"); s.Key(Return);
+                s.Click(ToolText, BarY);
+                s.Drag(x0, y0, x1, y1);
+                s.Type("HHHHHHHHHH"); s.Key(Esc); s.Frames(10);
+                Assert.InRange(Ink(s, ll, lt, lr, lb), 150, 20000);
+                Assert.Equal(0, Ink(s, bl, bt, br, bb));
+                s.Menu(MenuArch); s.Frames(20);                         // along an arch: over the top, centred on it
+                Assert.Equal(0, Ink(s, ll, lt, lr, lb));
+                Assert.InRange(Ink(s, ml, mt, mr, mb), 100, 20000);
+                Assert.Equal(0, Ink(s, bl, bt, br, bb));
+                s.SaveAs("arch");
+                s.Click(cx, cy); s.Frames(10);
+                s.Menu(MenuBowl); s.Frames(20);                         // along a bowl: under, its letters upright there
+                Assert.Equal(0, Ink(s, ml, mt, mr, mb));
+                Assert.InRange(Ink(s, bl, bt, br, bb), 100, 20000);
+                s.SaveAs("bowl");
+                s.Click(At(300, 300).X, At(300, 300).Y); s.Frames(10);  // (none chosen)
+                s.Click(cx, cy); s.Frames(10);                          // chosen by its frame …
+                s.Key(Return); s.Frames(20);                            // … and typed in: a line as any other meanwhile
+                Assert.InRange(Ink(s, ml, mt, mr, mb), 100, 20000);
+                Assert.Equal(0, Ink(s, bl, bt, br, bb));
+                s.Type("H"); s.Key(Esc); s.Frames(20);                  // left: along the bowl again
+                Assert.Equal(0, Ink(s, ml, mt, mr, mb));
+                Assert.InRange(Ink(s, bl, bt, br, bb), 100, 20000);
+                s.Menu(MenuBowl); s.Frames(20);                         // chosen again: as any other frame
+                Assert.InRange(Ink(s, ml, mt, mr, mb), 100, 20000);
+                Assert.Equal(0, Ink(s, bl, bt, br, bb));
+                s.SaveAs("straight");
+                s.Key(KeyZ, Cmd); s.Frames(20);                         // undone: along the bowl
+                Assert.InRange(Ink(s, bl, bt, br, bb), 100, 20000);
+            }
+            var arch = Assert.Single(Page(Path.Combine(dir, "arch.folio")));
+            Assert.Equal((1, 1, "HHHHHHHHHH"), (arch.Curve, arch.Align, arch.Text));    // (set left: centred when put on the arch)
+            Assert.Equal(2, Assert.Single(Page(Path.Combine(dir, "bowl.folio"))).Curve);
+            var straight = Assert.Single(Page(Path.Combine(dir, "straight.folio")));
+            Assert.Equal((0, "HHHHHHHHHHH"), (straight.Curve, straight.Text));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_justified_line_along_an_arch_is_spread_all_the_way_round_the_circle_of_a_square_frame()
+    {
+        var dir = Drive();
+        try
+        {
+            // a frame 80 mm square from 60, 80 mm: the circle that fits it, sixteen letters of 24 points (some 98 mm of the
+            // 200 round it): justified they go all the way round, under the middle too; centred, over the top only
+            File.WriteAllBytes(Path.Combine(dir, "ring.folio"), Make(1, [], new Frame(1, 0, 0, 3, 600, 800, 800, 800, 24, "HHHHHHHHHHHHHHHH", [], Curve: 1)));
+            var (tl, tt) = At(900, 805); var (tr, tb) = At(1100, 900);  // its top's middle
+            var (ul, ut) = At(850, 1500); var (ur, ub) = At(1150, 1595);    // its bottom's middle
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("ring"); s.Key(Return); s.Frames(150);
+            Assert.InRange(Ink(s, tl, tt, tr, tb), 100, 20000);
+            Assert.InRange(Ink(s, ul, ut, ur, ub), 100, 20000);
+            s.Click(At(1000, 1200).X, At(1000, 1200).Y); s.Frames(10);  // chosen (by its frame: its middle is empty)
+            s.Click(AlignCentre, BarY); s.Frames(20);
+            Assert.InRange(Ink(s, tl, tt, tr, tb), 100, 20000);
+            Assert.Equal(0, Ink(s, ul, ut, ur, ub));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_line_along_an_arch_is_printed_along_it()
+    {
+        var dir = Drive();
+        File.WriteAllText(Path.Combine(dir, "system", "printer.cfg"), "66");    // laser sheets, a laser printer
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                var (x0, y0) = At(500, 800); var (x1, y1) = At(1500, 1300);
+                s.Click(SizeField, BarY); s.Type("24"); s.Key(Return);
+                s.Click(ToolText, BarY);
+                s.Drag(x0, y0, x1, y1);
+                s.Type("HHHHHHHHHH"); s.Key(Esc); s.Frames(10);
+                s.SaveAs("level");
+                s.Menu(MenuArch); s.Frames(20);
+                s.SaveAs("arched");
+            }
+            var level = PrintedBands(dir, "level"); var arched = PrintedBands(dir, "arched");
+            Assert.InRange(level.Bands, 5, 16);                         // a line of letters: some 6 mm of them
+            Assert.InRange(arched.Bands, level.Bands * 3 / 2, level.Bands * 5);     // over an arch: from its top down to its first letter
+            Assert.InRange(arched.Dots, level.Dots * 2 / 3, level.Dots * 3 / 2);    // the same letters, as black
         }
         finally { Directory.Delete(dir, true); }
     }

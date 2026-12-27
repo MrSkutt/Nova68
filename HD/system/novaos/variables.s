@@ -113,6 +113,7 @@ ps_pressed: ds.w    1                           ; … its button held down (1 Pr
 ps_held:    ds.w    1
 ps_drop:    ds.w    1                           ; … the printers' list down, its row under the pointer (−1: none)
 ps_hover:   ds.w    1
+power_pending: ds.w 1                           ; the machine's power button was pressed (power.s): to be asked about
 ps_buf:     ds.b    16
 mouse_x:    ds.w    1
 mouse_y:    ds.w    1

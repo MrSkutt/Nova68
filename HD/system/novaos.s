@@ -287,6 +287,7 @@ ACT_LOOK0       equ     60                      ; the Control Panel's list of lo
 ACT_VOLUME      equ     90                      ; the volume's menu: its slider (the master's fader) …
 ACT_MUTE        equ     91                      ; … all of it muted …
 ACT_MIXER       equ     92                      ; … and the mixer opened
+ACT_SHUTDOWN    equ     93                      ; Shut Down, asked about first (power.s)
 DRAG_VOLUME     equ     14                      ; the volume's slider held
 VOL_W           equ     16                      ; the speaker in the menu bar
 VOL_MENU_W      equ     170                     ; its menu
@@ -415,6 +416,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         bsr     tick_apps
         bsr     app_windows
         jsr     check_reload
+        jsr     power_check                     ; (the machine's window closed: Shut Down asked about)
         bsr     check_bar
         jsr     update_edit
         tst.w   anim_win                        ; a window on its way into the Dock or out of it
@@ -469,6 +471,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         include "novaos/texts.s"                   ; texts, menus and tables
         include "novaos/printsheet.s"              ; Print's sheet, asked before an app prints (the last of the code:
                                                    ; what is before it stays within a bsr's reach)
+        include "novaos/power.s"                   ; the machine's power button, and Shut Down
         data
 palette:    incbin  "palette.bin"
         even

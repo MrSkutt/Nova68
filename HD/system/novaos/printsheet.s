@@ -90,6 +90,7 @@ nos_print:
 .loop:  rom     ROM_WAITVBL
         addq.l  #1,frame
         jsr     mouse_place
+        jsr     power_poll                      ; (the power button: kept for the main loop)
 .chars: tst.l   INP+INP_CHAR                    ; (typed: not the app's)
         bne.s   .chars
 .key:   move.l  INP+INP_KEY,d0

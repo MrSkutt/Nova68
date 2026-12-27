@@ -957,7 +957,7 @@ app_canvas:
 nos_alert:
         movem.l d1-d7/a0-a6,-(sp)
         move.l  a0,a2                           ; the layout
-        lea     txt_blank,a1                    ; the title: the app's name
+        lea     txt_m_novaos,a1                 ; the title: the app's name (NovaOS's own: its)
         move.l  calling,d0
         beq.s   .titled
         move.l  d0,a3
@@ -985,6 +985,7 @@ nos_alert:
 .loop:  rom     ROM_WAITVBL
         addq.l  #1,frame
         bsr     mouse_place
+        jsr     power_poll                      ; (the power button: kept for the main loop)
 .chars: tst.l   INP+INP_CHAR                    ; (typed: not the app's)
         bne.s   .chars
 .key:   move.l  INP+INP_KEY,d0
@@ -1012,7 +1013,13 @@ nos_alert:
         tst.w   d6
         bne.s   .shown                          ; (held: the press was before)
         moveq   #1,d6
-        rom     ROM_ALERTHIT
+        tst.w   d2                              ; its close button, in the title bar: as Esc, the last
+        bpl.s   .inbox
+        cmp.w   #26,d1
+        bhs.s   .inbox
+        move.w  AL_COUNT(a2),d7
+        bra     .answered
+.inbox: rom     ROM_ALERTHIT
         move.w  d0,alert_pressed
         beq.s   .shown
         bsr.s   .redraw

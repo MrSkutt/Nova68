@@ -6,14 +6,15 @@
 ; its fields typed in where they are clicked (Tab and Return go to the next, Shift back, Esc leaves
 ; them). Letters typed with no field in use find: the list shows only the cards with that text in a
 ; field. Up and Down choose a card in the list. New (Cmd+N) adds a card, Delete (Cmd+Backspace)
-; takes the one chosen away, pressed again at Sure?. The menu Cards sorts them by the field in use
-; (or the first), renames it (or a double-click on its name), adds a field and removes one (chosen
+; takes the one chosen away, pressed again at Sure?. Three menus in the bar (MENU_MORE): Cards (its
+; file, what it prints), Card (New, Delete, and sorting them by the field in use, or the first) and
+; Field, which renames it (or a double-click on its name), adds a field and removes one (chosen
 ; again to be sure). Cmd+Z undoes a change, Shift+Cmd+Z redoes it (typing on in one field is one step).
 ;
 ; Cmd+S saves, Shift+Cmd+S saves as, Cmd+O opens: a file of cards is a CSV, its first line the fields'
 ; names (a .cards, or any .csv: its first 8 columns), or a table of a database (a .base, as Base
 ; keeps: the table Cards or its first, the database's other tables kept as they are). Cmd+P prints the cards found as a list, the
-; menu's Print Labels as labels three across. Unsaved changes are asked about when the window
+; menu Cards' Print Labels as labels three across. Unsaved changes are asked about when the window
 ; closes, and saved when NovaOS makes way for a program (a file without a name in a new one at the
 ; drive's top, untitled.cards …).
 ;
@@ -3491,28 +3492,32 @@ save_base:
         data
 
 menu:   dc.l    txt_menu
-        dc.w    M_NEW
-        dc.l    txt_m_new
-        dc.w    M_DELETE
-        dc.l    txt_m_delete
-        dc.w    0
-        dc.l    0
         dc.w    M_OPEN
         dc.l    txt_m_open
         dc.w    M_SAVE
         dc.l    txt_m_save
         dc.w    M_SAVEAS
         dc.l    txt_m_saveas
+        dc.w    0
+        dc.l    0
         dc.w    M_PRINT
         dc.l    txt_m_print
         dc.w    M_LABELS
         dc.l    txt_m_labels
         dc.w    M_LETTERS
         dc.l    txt_m_letters
+        dc.w    MENU_MORE                       ; Card: beside it in the bar
+        dc.l    txt_mt_card
+        dc.w    M_NEW
+        dc.l    txt_m_new
+        dc.w    M_DELETE
+        dc.l    txt_m_delete
         dc.w    0
         dc.l    0
         dc.w    M_SORT
         dc.l    txt_m_sort
+        dc.w    MENU_MORE                       ; Field
+        dc.l    txt_mt_field
         dc.w    M_RENAME
         dc.l    txt_m_rename
         dc.w    M_ADD
@@ -3532,6 +3537,8 @@ key_table:
         dc.w    0
 
 txt_menu:       dc.b    "Cards",0
+txt_mt_card:    dc.b    "Card",0
+txt_mt_field:   dc.b    "Field",0
 txt_m_new:      dc.b    "New Card",9,"Cmd+N",0
 txt_m_delete:   dc.b    "Delete Card",9,"Cmd+Backspace",0
 txt_m_open:     dc.b    "Open",9,"Cmd+O",0

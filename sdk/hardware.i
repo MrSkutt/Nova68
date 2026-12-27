@@ -493,6 +493,17 @@ HOST_PRNPAGES   equ     63              ; ARG0 = the first page (from 1), ARG1 =
                                         ;   printer prints those pages, that many times (its bytes cut where
                                         ;   it begins its pages, what set it before them sent first); all of
                                         ;   it once again after that. What Print's sheet asks (ROM_PRINTASK)
+HOST_POWER      equ     64              ; The machine's power button: closing its window. ARG0 = POWER_BUTTON
+                                        ;   → 1 if it was pressed since this was last asked (once), else 0. A
+                                        ;   program that asks each frame sees to the button itself: the window
+                                        ;   then stays when it is closed, the press is its to answer, with
+                                        ;   POWER_STAY (the machine stays on) or POWER_OFF (it is switched
+                                        ;   off: its window closes; on the web it starts again). One that has
+                                        ;   not asked for a second, or has a press unanswered, is closed at
+                                        ;   once. NovaOS asks, and shows its question (Shut Down)
+POWER_BUTTON    equ     0
+POWER_STAY      equ     1
+POWER_OFF       equ     2
 HOST_PRNSCROLL  equ     42              ; ARG0 = how far the paper watched is pulled back (1/72 inch, from
                                         ;   the view's own), ARG1 = width << 16 | height, ARG2 = the moment
                                         ;   (ms) → as far as it went (kept within the paper)

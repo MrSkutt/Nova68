@@ -19,7 +19,8 @@
 ; programs paste as a table), Cmd+V pastes, its formulas' cells moved as far as it was (one cell
 ; pasted on a range fills it), Cmd+D fills down and Cmd+R right from the first row or column chosen,
 ; Cmd+T sums the numbers above (or at the left). Cmd+Z undoes, Shift+Cmd+Z redoes. Insert Rows and
-; Delete Rows (Insert Columns, Delete Columns) in its menu, or Cmd+= and Cmd+- (columns if whole
+; Delete Rows (Insert Columns, Delete Columns) in its menu Sheet (four menus in the bar, MENU_MORE:
+; Calc, Cells, Sheet, Format), or Cmd+= and Cmd+- (columns if whole
 ; columns are chosen, rows if not), put in or take away as many as are chosen,
 ; the formulas' cells moved with them (a cell taken away: #REF; a range shrinks). Sort Ascending and
 ; Sort Descending sort the rows chosen (one chosen: from it to the last with something in it) by the
@@ -8076,6 +8077,10 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_print
         dc.w    0
         dc.l    0
+        dc.w    M_CHART
+        dc.l    txt_m_chart
+        dc.w    MENU_MORE                       ; Cells: beside it in the bar
+        dc.l    txt_mt_cells
         dc.w    M_FILLDOWN
         dc.l    txt_m_filldown
         dc.w    M_FILLRIGHT
@@ -8084,8 +8089,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_sum
         dc.w    M_CLEAR
         dc.l    txt_m_clear
-        dc.w    0
-        dc.l    0
+        dc.w    MENU_MORE                       ; Sheet
+        dc.l    txt_mt_sheet
         dc.w    M_INSROWS
         dc.l    txt_m_insrows
         dc.w    M_DELROWS
@@ -8096,28 +8101,32 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_delcols
         dc.w    0
         dc.l    0
+        dc.w    M_WIDER
+        dc.l    txt_m_wider
+        dc.w    M_NARROWER
+        dc.l    txt_m_narrower
+        dc.w    0
+        dc.l    0
         dc.w    M_SORTUP
         dc.l    txt_m_sortup
         dc.w    M_SORTDOWN
         dc.l    txt_m_sortdown
+        dc.w    0
+        dc.l    0
+        dc.w    M_FREEZE
+        dc.l    txt_m_freeze
+        dc.w    MENU_MORE                       ; Format
+        dc.l    txt_mt_format
         dc.w    M_FORMAT
         dc.l    txt_m_format
+        dc.w    0
+        dc.l    0
         dc.w    M_BOLD
         dc.l    txt_m_bold
         dc.w    M_INK
         dc.l    txt_m_ink
         dc.w    M_GROUND
         dc.l    txt_m_ground
-        dc.w    M_FREEZE
-        dc.l    txt_m_freeze
-        dc.w    M_CHART
-        dc.l    txt_m_chart
-        dc.w    0
-        dc.l    0
-        dc.w    M_WIDER
-        dc.l    txt_m_wider
-        dc.w    M_NARROWER
-        dc.l    txt_m_narrower
         dc.w    -1
 
 ; Its menu at the pointer (APP_POPUP)
@@ -8159,6 +8168,9 @@ err_means:
         dc.l    txt_m_err,txt_m_div,txt_m_ref,txt_m_circ,txt_m_value,txt_m_num,txt_m_err
 
 txt_menu:       dc.b    "Calc",0
+txt_mt_cells:   dc.b    "Cells",0
+txt_mt_sheet:   dc.b    "Sheet",0
+txt_mt_format:  dc.b    "Format",0
 txt_m_open:     dc.b    "Open",9,"Cmd+O",0
 txt_m_save:     dc.b    "Save",9,"Cmd+S",0
 txt_m_saveas:   dc.b    "Save As",9,"Shift+Cmd+S",0

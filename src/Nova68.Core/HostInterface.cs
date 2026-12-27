@@ -86,6 +86,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const int SpeechBlockSize = 32;
     public const uint CmdSfxMake = 54;    // Arg0 = an effect's block (EFX_SIZE), Arg1 = a kind (0 Coin … 7 Random, 8 its own changed a little), Arg2 = a seed → 0: its new numbers there
     public const uint CmdPrnPages = 63;   // Arg0 = the first page (from 1), Arg1 = the last (0: to the end), Arg2 = copies (1–99): what is printed of the printout ended next (PRNEND), and how many times → 0
+    public const uint CmdPower = 64;      // Arg0 = 0: was the power button pressed (the machine's window closed)? → 1 once; 1: it stays on; 2: it is switched off
     public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
     public const uint CmdNetPut = 45;     // Arg0 = an FTP folder's address (NetUrlSize bytes: the folder's written back), Arg1 = a buffer, Arg2 = its size, Arg3 = a file on the drive → 1 being sent (NETDONE: the folder's page after it), or an error
@@ -246,6 +247,54 @@ public sealed class HostInterface : IDevice, IDisposable
         Changes++;
         if (pathBuffer != 0) WriteString("/Printouts/" + Path.GetFileName(pdf), pathBuffer, 256);
         return Printer.Pages(data);
+    }
+
+    // ── The power button ────────────────────────────────────────────────────
+    // Closing the machine (its window, Cmd+Q) is its power button. A program that asks for the button
+    // (HOST_POWER, each frame: NovaOS) sees to it itself: it gets the press, asks its user, and answers
+    // that the machine stays on or switches it off. One that does not ask is closed at once, as ever.
+
+    /// <summary>The machine's frame count, for what goes by its time (given by the machine).</summary>
+    public Func<long>? FrameNow { get; set; }
+
+    /// <summary>Switched off by its program (HOST_POWER, POWER_OFF): the host closes it. On again after a reset.</summary>
+    public bool PoweredOff { get; private set; }
+
+    private long? _powerAsked;                      // the frame its program last asked for the button
+    private bool _powerPressed, _powerAnswering;    // pressed and not yet taken; taken, and not yet answered
+
+    /// <summary>
+    /// The power button pressed (the host is asked to close the machine). True if its program sees to it:
+    /// one that asked for the button within the last second, with no press of it waiting or being
+    /// answered. False: the host closes the machine itself (a program that does not ask, or does not
+    /// answer: pressed again, it is closed).
+    /// </summary>
+    public bool PressPower()
+    {
+        var now = FrameNow?.Invoke() ?? 0;
+        if (_powerAsked is not { } asked || now - asked > 50 || _powerPressed || _powerAnswering) return false;
+        _powerPressed = true;
+        return true;
+    }
+
+    private int Power(uint what)
+    {
+        switch (what)
+        {
+            case 0:                                 // POWER_BUTTON: pressed? (asking makes the button the program's)
+                _powerAsked = FrameNow?.Invoke() ?? 0;
+                if (!_powerPressed) return 0;
+                _powerPressed = false;
+                _powerAnswering = true;
+                return 1;
+            case 1:                                 // POWER_STAY: its answer, the machine stays on
+                _powerAnswering = false;
+                return 0;
+            case 2:                                 // POWER_OFF
+                PoweredOff = true;
+                return 0;
+            default: return ErrBadArgument;
+        }
     }
 
     // The pages and copies asked for of the printout ended next (PRNPAGES: Print's sheet in NovaOS), all of it once after it
@@ -1253,6 +1302,8 @@ public sealed class HostInterface : IDevice, IDisposable
         _cwd = "";
         _arg0 = _arg1 = _arg2 = _arg3 = 0;
         _result = 0;
+        _powerAsked = null;                         // (the power button: the host's again, and the machine on)
+        _powerPressed = _powerAnswering = PoweredOff = false;
     }
 
     public uint Read(uint offset, int size)
@@ -1360,6 +1411,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdPrnView => PrnView(_arg0, _arg1, _arg2, _arg3),
                 CmdPrnPaper => PrnPaper(_arg0),
                 CmdPrnPages => PrnPages(_arg0, _arg1, _arg2),
+                CmdPower => Power(_arg0),
                 CmdPrnScroll => PrnScroll((int)_arg0, _arg1, _arg2),
                 CmdArcList => ArcList(_arg0, _arg1, _arg2),
                 CmdArcExtract => ArcExtract(_arg0, _arg1, _arg2, _arg3),

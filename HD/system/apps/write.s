@@ -13,8 +13,9 @@
 ; the moving keys; Cmd+X, C and V cut, copy and paste (the host's clipboard, plain text), Cmd+A
 ; chooses all. Cmd+S saves (an .n68w keeps the letters' styles, any other file is saved as plain
 ; text), Shift+Cmd+S saves as, Cmd+O opens an .n68w or a text, Cmd+P prints on the dot matrix
-; printer, bold, italic and underlined as it has them, a page number under each page. The menu
-; Write has the same, ticked as the text is where the cursor is.
+; printer, bold, italic and underlined as it has them, a page number under each page. Two menus in
+; the bar (MENU_MORE): Write (its file, Page Setup, Print, Find) and Format (the styles and the
+; paragraph's place), ticked as the text is where the cursor is.
 ;
 ; Unsaved changes are asked about when the window closes, and saved when NovaOS makes way for a
 ; program (a page without a file in a new one at the drive's top, untitled.n68w …). NovaOS keeps the
@@ -353,7 +354,7 @@ tick:   addq.l  #1,frames
 ; The menu's ticks: the style where the cursor is (the first letter chosen), its paragraph's place
 ticks:  movem.l d0-d1/a0,-(sp)
         lea     mi_bold,a0
-        moveq   #6-1,d1
+        moveq   #7-1,d1                         ; (three styles, the line between, three places)
 .clear: and.w   #$FFFF-MENU_CHECKED,(a0)
         addq.l  #6,a0
         dbf     d1,.clear
@@ -4040,6 +4041,12 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_print
         dc.w    0
         dc.l    0
+        dc.w    M_FIND
+        dc.l    txt_m_find
+        dc.w    M_FINDNEXT
+        dc.l    txt_m_findnext
+        dc.w    MENU_MORE                       ; Format: beside it in the bar
+        dc.l    txt_mt_format
 mi_bold:
         dc.w    M_BOLD
         dc.l    txt_m_bold
@@ -4049,6 +4056,8 @@ mi_italic:
 mi_under:
         dc.w    M_UNDER
         dc.l    txt_m_under
+        dc.w    0
+        dc.l    0
 mi_left:
         dc.w    M_LEFT
         dc.l    txt_m_left
@@ -4056,12 +4065,6 @@ mi_left:
         dc.l    txt_m_middle
         dc.w    M_RIGHT
         dc.l    txt_m_right
-        dc.w    0
-        dc.l    0
-        dc.w    M_FIND
-        dc.l    txt_m_find
-        dc.w    M_FINDNEXT
-        dc.l    txt_m_findnext
         dc.w    -1
 
 ; Its menu at the pointer (APP_POPUP)
@@ -4093,6 +4096,7 @@ spaces: dc.b    "     "
 newline:
         dc.b    10
 txt_menu:       dc.b    "Write",0
+txt_mt_format:  dc.b    "Format",0
 txt_m_open:     dc.b    "Open",9,"Cmd+O",0
 txt_m_save:     dc.b    "Save",9,"Cmd+S",0
 txt_m_saveas:   dc.b    "Save As",9,"Shift+Cmd+S",0

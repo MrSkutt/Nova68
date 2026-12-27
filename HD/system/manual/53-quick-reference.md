@@ -406,6 +406,10 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_PRNVIEW` | `40` | ARG0 = pixels (a byte each, NovaOS's colours), ARG1 = width &lt;&lt; 16 \| |
 | `HOST_PRNPAPER` | `41` | ARG0 = the paper printed on: 0 green-bar fan-fold, 1 white |
 | `HOST_PRNPAGES` | `63` | ARG0 = the first page (from 1), ARG1 = the last (0: to the end), ARG2 |
+| `HOST_POWER` | `64` | The machine's power button: closing its window. ARG0 = POWER_BUTTON |
+| `POWER_BUTTON` | `0` |  |
+| `POWER_STAY` | `1` |  |
+| `POWER_OFF` | `2` |  |
 | `HOST_PRNSCROLL` | `42` | ARG0 = how far the paper watched is pulled back (1/72 inch, from |
 | `HOST_PICREAD` | `43` | ARG0 = a picture of the Atari ST's or the Amiga's (DEGAS .pi1–.pi3, |
 | `HOST_MAPREAD` | `48` | ARG0 = a map (.amosmap, the map editors' JSON; a Tiled .tmx or .tmj: |
@@ -689,7 +693,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `EV_SCROLL` | `7` | the wheel over its window: D1 = steps, &gt; 0 down; D2, D3 = the pointer |
 | `EV_MENU` | `8` | an item of its menu (APP_MENU) chosen: D1 = its id |
 | `EV_DRAG` | `9` | each frame the button is held after a press in it: D1 = x, D2 = y |
-| `EV_LEAVE` | `10` | NovaOS makes way for a program, or starts again: save what must be |
+| `EV_LEAVE` | `10` | NovaOS makes way for a program, starts again or is shut down: save what must be |
 | `MOD_SHIFT` | `1` |  |
 | `MOD_CTRL` | `2` |  |
 | `MOD_ALT` | `4` |  |

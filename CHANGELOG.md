@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Folio: a line along an arc
+
+- **A text frame's line lies along an arc:** *Text → Along an Arch* (over the top of a circle) and *Along a Bowl* (under one), each letter standing on the arc where its middle is, on the screen and printed. The arc is as wide as the frame and rises as far as it is high: a low frame gives a shallow arc, a square one the whole circle. *Left*, *Centre* and *Right* place the line along it and *Justify* spreads its letters along all of it; a frame turned turns its arc too. It is typed in as any other frame, and the arc is kept in the `.folio` (a byte of the frame's record that was not used: version 4 still).
+
+### Shut Down
+
+- *NovaOS → Shut Down...* asks **Shut down NovaOS?**: Shut Down (Return) has every app save its work, keeps the windows for next time and switches the machine off; Cancel (Esc) leaves it on.
+- Closing the machine's window, or Cmd+Q, is its power button: with NovaOS running it asks the same question instead of closing at once. A program asks for the button with **HOST_POWER** (64: `POWER_BUTTON`, `POWER_STAY`, `POWER_OFF`); one that does not is closed at once, as before.
+- An alert's close button answers as Esc does.
+
+### The office's menus
+
+- Write, Calc and Cards have several menus in the bar, as Folio has: **Write** and **Format**; **Calc**, **Cells**, **Sheet** and **Format**; **Cards**, **Card** and **Field**. The items and their keys are as they were. Where the bar has no room NovaOS folds those after the first into it as submenus.
+
 ### Print's sheet
 
 - **Print** (Cmd+P) in an app asks first, in a sheet of NovaOS's, as a computer of today does: the **printer**, a list that drops down of the machine's three by the names on them (Nova DMP-68, 9 pins; Nova LQ-68, 24 pins; Nova SLP-68, the laser printer), the **pages** (All, or From … to; in Folio also This, the page shown) and the **copies** (up to 99). Return prints, Esc or its close button does not. Write, Calc, Cards, Folio, Paint, To Do, the editor and the terminal's `lpr` ask.
@@ -9,6 +23,7 @@
 - ROM 0.21: **PrintAsk** (67) is the sheet for a program of one's own (D0 = 1 print, 0 not), PrintHook (68) NovaOS's way to show it. **HOST_PRNPAGES** (63): of the printout ended next the printer prints the pages and copies asked for, its bytes cut where it begins its pages, what set it before them sent first.
 - Every page of a printout is laid out as the first is: at six lines an inch 60 lines a page. (The sums' rounding had given some pages further down the paper 61.)
 - A laser printer's sheets lie in its tray as they come out: the one before stays where it came to rest, and the next comes up out of the slot over it.
+- 24 pins print fine graphics (144 columns an inch or more: a page of Folio's) with their thinner pins: the same page sharper and its greys lighter than 9 pins print it. Until now a page of graphics was dot for dot the same on both.
 
 ### Folio: the page's paper, and Calamus fonts
 

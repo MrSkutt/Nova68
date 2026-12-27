@@ -318,7 +318,7 @@ EV_SCROLL       equ     7               ; the wheel over its window: D1 = steps,
 EV_MENU         equ     8               ; an item of its menu (APP_MENU) chosen: D1 = its id
 EV_DRAG         equ     9               ; each frame the button is held after a press in it: D1 = x, D2 = y
                                         ;   (outside its contents too)
-EV_LEAVE        equ     10              ; NovaOS makes way for a program, or starts again: save what must be
+EV_LEAVE        equ     10              ; NovaOS makes way for a program, starts again or is shut down: save what must be
 ; The keys held (D3)
 MOD_SHIFT       equ     1
 MOD_CTRL        equ     2

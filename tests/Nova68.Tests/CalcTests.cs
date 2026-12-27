@@ -220,8 +220,8 @@ public class CalcTests
         const int KeyZ = 0x1D;
         var dir = Drive();
         var path = Path.Combine(dir, "s.n68c");
-        void Menu(Session s, int y) { s.M.Input.MouseMove(307, 8); s.Frames(30); s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20);
-                                      s.M.Input.MouseMove(340, y); s.Frames(20); s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20); }
+        void Menu(Session s, int y) { s.M.Input.MouseMove(392, 8); s.Frames(30); s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20);
+                                      s.M.Input.MouseMove(420, y); s.Frames(20); s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20); }
         try
         {
             using var s = new Session(dir);
@@ -232,13 +232,13 @@ public class CalcTests
             s.Row("Åsa", "", "=B5*2");
             s.Row("Ärla", "40", "=B6*2");
             for (var i = 0; i < 5; i++) s.Key(Up);                             // A2: from it to the last row, by names
-            Menu(s, 253);
+            Menu(s, 144);                                                       // Sheet → Sort Ascending
             s.SaveAs("s");
             var byName = "N68C 1\nA1\tName\nB1\tAge\nC1\tTwice\nA2\tadam\nB2\t7\nC2\t=B2*2\nA3\tEve\nB3\t31\nC3\t=B3*2\n"
                 + "A4\tÅsa\nC4\t=B4*2\nA5\tÄrla\nB5\t40\nC5\t=B5*2\nA6\tÖrjan\nB6\t12\nC6\t=B6*2\n";
             Assert.Equal(byName, File.ReadAllText(path));
             s.Key(Right);                                                      // B2: by age, the largest first, none last
-            Menu(s, 270);
+            Menu(s, 161);                                                       // Sheet → Sort Descending
             s.Key(KeyS, Cmd); s.Frames(10);
             Assert.Equal("N68C 1\nA1\tName\nB1\tAge\nC1\tTwice\nA2\tÄrla\nB2\t40\nC2\t=B2*2\nA3\tEve\nB3\t31\nC3\t=B3*2\n"
                 + "A4\tÖrjan\nB4\t12\nC4\t=B4*2\nA5\tadam\nB5\t7\nC5\t=B5*2\nA6\tÅsa\nC6\t=B6*2\n", File.ReadAllText(path));
@@ -372,9 +372,9 @@ public class CalcTests
             var text = File.ReadAllText(Path.Combine(dir, "frozen.n68c"));
             Assert.StartsWith("N68C 1\nR 2\n", text);
             Assert.Contains("B2\tX\n", text);
-            s.M.Input.MouseMove(307, 8); s.Frames(30);                          // Freeze Rows Above again: none
+            s.M.Input.MouseMove(392, 8); s.Frames(30);                          // Sheet → Freeze Rows Above again: none
             s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20);
-            s.M.Input.MouseMove(340, 355); s.Frames(10);
+            s.M.Input.MouseMove(420, 185); s.Frames(10);
             s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20);
             s.Key(KeyS, Cmd); s.Frames(10);
             Assert.DoesNotContain("R 2", File.ReadAllText(Path.Combine(dir, "frozen.n68c")));
@@ -442,8 +442,8 @@ public class CalcTests
             s.Row("3");
             s.Row("=\"Cherry\"&\"\"");
             for (var i = 0; i < 5; i++) s.Key(Up);                             // A1: from it to the last row
-            s.M.Input.MouseMove(307, 8); s.Frames(30); s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20);
-            s.M.Input.MouseMove(340, 253); s.Frames(20); s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20);
+            s.M.Input.MouseMove(392, 8); s.Frames(30); s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20);
+            s.M.Input.MouseMove(420, 144); s.Frames(20); s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20);
             s.SaveAs("fs.csv");
             Assert.Equal("3\napple\nBANANA\nCherry\npear\n", File.ReadAllText(Path.Combine(dir, "fs.csv")));
         }

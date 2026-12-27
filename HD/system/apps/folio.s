@@ -28,6 +28,16 @@
 ; its letters with it; its edge is shown as it is turned and it is chosen where it is seen, moved by
 ; dragging it, but has no corners to take it by (Upright first), no ground, and is typed in upright.
 ;
+; A text frame's line lies along an arc (the Text menu: Along an Arch, over the top of a circle, and
+; Along a Bowl, under it; chosen again, as any other frame): as much of its text as the arc holds, each
+; letter standing on the arc where its middle is (FR_CURVE; arc_set, arc_pen). The arc is as wide as
+; the frame and rises as far as it is high: the part of a circle through those, and in a frame higher
+; than half its width the circle that fits its width, as far round as the frame is high: all the way
+; round in a square one. Left, Centre and Right place the line along it (a text set left is centred
+; when it is put on one), Justify spreads its letters along all of it; a frame turned turns its arc
+; too. Its letters are drawn by the FPU, each turned to the nearest 3 degrees and kept in a list of
+; their own (arc_list); it is typed in as any other frame.
+;
 ; A text frame has 1–4 columns (Cols in the bar). Link Text To, then a click on another text frame:
 ; the text goes on in it, frame to frame and page to page; the letters are the text's (its first
 ; frame's), and Unlink ends it at the frame chosen. Up to 99 pages: New Page, Delete Page, PageUp and
@@ -90,6 +100,7 @@ FR_FLIP         equ     27                      ; B a line: 1 from its bottom le
 FR_WRAP         equ     28                      ; B a picture or rectangle: 1 text flows around it
 FR_ITALIC       equ     29                      ; B 1 italic (its letters slanted)
 FR_STYLED       equ     30                      ; B in a file: 1, a byte for each of its text's follows it
+FR_CURVE        equ     31                      ; B a text frame's line along an arc: 1 an arch (over the top), 2 a bowl (under)
 FR_ANGLE        equ     32                      ; W a text frame turned about its middle: tenths of a degree anticlockwise (0–3599)
 FR_TABN         equ     34                      ; B its text's (its first frame's) tab stops: how many
 FR_TABS         equ     36                      ; MAX_TABS W: each from its column's left (tenths of a mm), the lowest first
@@ -155,6 +166,9 @@ FL_MAX          equ     20                      ; the fonts the bar's menu lists
 POOL_MAX        equ     1048576                 ; the letters drawn, kept to be drawn again
 PC_MAX          equ     4194304                 ; the pictures drawn, kept
 SLOTS           equ     8                       ; letters kept for so many fonts and sizes at once
+AC_MAX          equ     512                     ; letters along arcs kept, each turned its own way (arc_list)
+ARC_STEP        equ     30                      ; a letter along an arc is turned to the nearest of these (tenths of a degree)
+ARC_MIN         equ     20                      ; an arc's chord, at least (tenths of a mm)
 SLOT_GLYPHS     equ     224                     ; a font's letters, at most
 GLYPH_EM_MAX    equ     16000                   ; letters drawn up to 1000 pixels an em (1/16 px)
 MAX_EDGES       equ     6000
@@ -260,6 +274,13 @@ SL_ROT          equ     6                       ; W how they are turned (tenths 
 SL_TABLE        equ     8                       ; SLOT_GLYPHS L: each letter's place in the pool + 1
 SL_SIZE         equ     (8+(SLOT_GLYPHS*4))
 
+; a letter along an arc that is kept (arc_list; AC_SIZE bytes)
+AC_KEY          equ     0                       ; L its font, and how it is turned (tenths of a degree)
+AC_EM           equ     4                       ; L its em (1/16 px)
+AC_GLYPH        equ     8                       ; W the letter
+AC_AT           equ     10                      ; L its place in the pool + 1 (0: not drawn yet)
+AC_SIZE         equ     14
+
 ; a picture frame's picture drawn, kept (PC_SIZE bytes)
 PC_PTR          equ     0                       ; L its pixels (0: not drawn)
 PC_W            equ     4                       ; W its size
@@ -345,6 +366,8 @@ M_TURNQ         equ     23
 M_UPRIGHT       equ     24
 M_SETUP         equ     25
 M_ADDFONT       equ     26
+M_ARCH          equ     27
+M_BOWL          equ     28
 M_FONT          equ     64                      ; a font of the bar's menu: + its place in it (0 Serif, 1 Sans, those found)
 TURN_STEP       equ     150                     ; Turn Left, Turn Right: 15 degrees
 WRAP_GAP        equ     20                      ; text flowing around a frame: this far from it (tenths of a mm)
@@ -2666,9 +2689,16 @@ draw_status:
         bsr     mm
         lea     txt_mm,a0
         bsr     append
-        cmp.b   #K_TEXT,FR_KIND(a2)             ; turned: how far, to the left or the right
+        cmp.b   #K_TEXT,FR_KIND(a2)             ; along an arc; turned: how far, to the left or the right
         bne.s   .draw
-        moveq   #0,d0
+        lea     txt_onarch,a0
+        cmp.b   #1,FR_CURVE(a2)
+        beq.s   .onarc
+        lea     txt_inbowl,a0
+        cmp.b   #2,FR_CURVE(a2)
+        bne.s   .noarc
+.onarc: bsr     append
+.noarc: moveq   #0,d0
         move.w  FR_ANGLE(a2),d0
         beq.s   .draw
         lea     txt_turnl,a0
@@ -2908,9 +2938,17 @@ layout: movem.l d0-d7/a0-a4,-(sp)
         bne.s   .anew
         move.w  pg_num,d1
         cmp.w   lay_pg,d1
+        bne.s   .anew
+        move.w  editing,d1                      ; (a frame along an arc is laid out as any other while
+        cmp.w   lay_ed,d1                       ; it is typed in, and along its arc when printed)
+        bne.s   .anew
+        move.w  printing,d1
+        cmp.w   lay_pr,d1
         beq     .done
 .anew:  move.w  d0,lay_head
         move.w  pg_num,lay_pg
+        move.w  editing,lay_ed
+        move.w  printing,lay_pr
         move.w  #1,lay_ok
         moveq   #MAX_FRAMES,d2                  ; FR_OVER cleared along them
 .clr:   bsr     frame_at
@@ -3001,6 +3039,8 @@ row_span:
         bsr     frame_at
         tst.w   FR_ANGLE(a2)                    ; (a frame turned: its lines are not where its box is,
         bne     .done                           ; and flow round nothing)
+        tst.b   FR_CURVE(a2)                    ; (nor is the line along an arc)
+        bne     .done
         move.b  FR_PAGE(a2),d6                  ; D6 its frame's page
         moveq   #0,d7                           ; D7 each frame
 .each:  cmp.w   nz,d7
@@ -3385,6 +3425,7 @@ box_set:
         move.w  FR_H(a2),d0
         swap    d0
         move.l  d0,lay_bh
+        jsr     arc_box                         ; (along an arc: one line, as long as the arc)
         clr.w   lay_row
         movem.l (sp)+,d0-d4/a2
         rts
@@ -3684,12 +3725,16 @@ draw_text_frame:
         move.w  d0,d7                           ; D7 the frame
         clr.w   rot_a                           ; turned: its letters turned about its middle, seen
         clr.w   gl_rot                          ; beyond its own rectangle too, and no ground
+        jsr     arc_frame                       ; (along an arc, arc_on: seen beyond it too)
         bsr     turn_of
+        bne.s   .turn
+        tst.w   arc_on
         beq.s   .level
-        bsr     turn_set
+        bra.s   .open
+.turn:  bsr     turn_set
         move.w  d1,rot_a
         move.w  d1,gl_rot
-        tst.w   printing
+.open:  tst.w   printing
         beq.s   .seen
         clr.w   clip_l
         clr.w   clip_t
@@ -3706,6 +3751,7 @@ draw_text_frame:
 .ground:
         move.l  d1,-(sp)
         bsr     layout
+        jsr     arc_ready                       ; (along an arc: the arc of this frame, D7)
         moveq   #0,d0
         move.w  lay_head,d0
         bsr     frame_at                        ; A2 its text's first frame: the letters
@@ -3753,6 +3799,8 @@ draw_text_frame:
         bsr     line_origin                     ; → D0 across, D1 a space's growth
         move.l  d0,d3
         move.l  d1,d4
+        jsr     arc_line                        ; (along an arc: where the arc starts, and the gap between
+                                                ; its letters if they are spread along it)
         moveq   #0,d1
         move.w  LN_START(a1),d1
         moveq   #0,d5
@@ -3790,6 +3838,7 @@ draw_text_frame:
         move.l  d2,d0
         bsr     advance
         add.l   d0,d3
+        add.l   arc_gap,d3
         bra     .char
 .num:   movem.l d1/a0,-(sp)                     ; the page's number: its digits
         bsr     pg_digits
@@ -3846,12 +3895,17 @@ draw_text_frame:
         rom     ROM_GFXFILL
 .done:  clr.w   gl_rot
         clr.w   rot_a
+        clr.w   arc_on
         movem.l (sp)+,d0-d7/a0-a4
         rts
 
 ; The pen at D3 across (tenths of a mm, 16.16) on the baseline base_du → D0 its pixel across (and
-; base_px its pixel down): turned about the frame's middle if the frame is (rot_a)
-pen_px: move.l  d3,d0
+; base_px its pixel down): turned about the frame's middle if the frame is (rot_a); along an arc
+; (arc_on) the letter D2 where the arc has it, turned as it stands there (arc_pen)
+pen_px: tst.w   arc_on
+        beq.s   .flat
+        jmp     arc_pen
+.flat:  move.l  d3,d0
         tst.w   rot_a
         beq     px_x
         move.l  d1,-(sp)
@@ -4376,6 +4430,7 @@ flush_glyphs:
 .slot:  move.w  #-1,SL_FONT(a0)
         lea     SL_SIZE(a0),a0
         dbf     d0,.slot
+        clr.w   ac_n                            ; (and those along arcs)
         move.l  pool,pool_at
         movem.l (sp)+,d0/a0
         rts
@@ -4435,8 +4490,8 @@ get_glyph:
         move.l  gl_em,d1
         cmp.l   #GLYPH_EM_MAX,d1
         bhi     .done
-        bsr     find_slot
-        move.l  SL_TABLE(a1,d0.w*4),d2
+        jsr     glyph_cell                      ; → A1 where its place in the pool is kept
+        move.l  (a1),d2
         beq.s   .make
         move.l  pool,a0
         add.l   d2,a0
@@ -4452,13 +4507,13 @@ get_glyph:
         cmp.l   d3,d2
         bls.s   .room
         bsr     flush_glyphs                    ; full: all of them forgotten
-        bsr     find_slot
+        jsr     glyph_cell
 .room:  move.l  pool_at,a0
         bsr     render_glyph
         move.l  a0,d2
         sub.l   pool,d2
         addq.l  #1,d2
-        move.l  d2,SL_TABLE(a1,d0.w*4)
+        move.l  d2,(a1)
         add.l   d1,pool_at
 .done:  movem.l (sp)+,d0-d3/a1
         rts
@@ -9905,7 +9960,14 @@ menu_chosen:
         beq     turn_quarter
         cmp.w   #M_UPRIGHT,d1
         beq     upright
-        bra     none
+        cmp.w   #M_ARCH,d1
+        bne.s   .narch
+        moveq   #1,d1
+        jmp     curve_set
+.narch: cmp.w   #M_BOWL,d1
+        bne     none
+        moveq   #2,d1
+        jmp     curve_set
 
 ; Turn Left, Turn Right (15 degrees), Quarter Turn (90 to the left) and Upright: the text frame chosen turned about
 ; its middle (its letters with it; it is typed in upright)
@@ -11283,7 +11345,7 @@ tidy:   movem.l d0-d3/a0/a2-a3,-(sp)
         bne.s   .cut
         move.l  d0,d2
         move.l  d1,d0
-        bsr     frame_at
+        jsr     frame_at
         move.l  d2,d0
         cmp.b   #K_TEXT,FR_KIND(a2)
         bne.s   .cut
@@ -11470,6 +11532,8 @@ save_doc:
 ; The menu's tick: On Every Page, as the frame chosen is
 ticks:  and.w   #$FFFF-MENU_CHECKED,mi_every
         and.w   #$FFFF-MENU_CHECKED,mi_wrap
+        and.w   #$FFFF-MENU_CHECKED,mi_arch
+        and.w   #$FFFF-MENU_CHECKED,mi_bowl
         tst.w   sel
         bmi.s   .done
         movem.l d0/a2,-(sp)
@@ -11482,7 +11546,13 @@ ticks:  and.w   #$FFFF-MENU_CHECKED,mi_every
 .no:    tst.b   FR_WRAP(a2)
         beq.s   .nw
         or.w    #MENU_CHECKED,mi_wrap
-.nw:    movem.l (sp)+,d0/a2
+.nw:    cmp.b   #1,FR_CURVE(a2)
+        bne.s   .na
+        or.w    #MENU_CHECKED,mi_arch
+.na:    cmp.b   #2,FR_CURVE(a2)
+        bne.s   .nb
+        or.w    #MENU_CHECKED,mi_bowl
+.nb:    movem.l (sp)+,d0/a2
 .done:  rts
 
 ; The Text menu's ticks: Bold and Italic as the bar shows them
@@ -13126,6 +13196,354 @@ fs_app: pea     app_event
 ; PNG: png_decode, as NovaOS reads them
         include "../png.s"
 
+; ---- A text frame's line along an arc ----
+; FR_CURVE: its first line, as much as the arc holds, lies along an arch (1: over the top of a circle)
+; or a bowl (2: under it), each letter standing on the arc where its middle is. While its text is
+; typed in it is a frame as any other
+
+; Frame A2 → D1 its arc as it is drawn (1, 2; 0 and Z set: none): as turn_of, none while its text is
+; typed in
+curve_of:
+        move.l  d0,-(sp)
+        moveq   #0,d1
+        cmp.b   #K_TEXT,FR_KIND(a2)
+        bne.s   .done
+        tst.b   FR_CURVE(a2)
+        beq.s   .done
+        tst.w   printing
+        bne.s   .curved
+        tst.w   editing
+        bmi.s   .curved
+        move.l  a2,d0                           ; (its slot)
+        sub.l   #frame_tab,d0
+        lsr.l   #6,d0
+        jsr     head_of
+        cmp.w   editing,d0
+        beq.s   .done
+.curved:
+        move.b  FR_CURVE(a2),d1
+.done:  move.l  (sp)+,d0
+        tst.l   d1
+        rts
+
+; Frame A2 about to be drawn: arc_on its arc
+arc_frame:
+        move.l  d1,-(sp)
+        bsr     curve_of
+        move.w  d1,arc_on
+        move.l  (sp)+,d1
+        rts
+
+; The frame D7 that is drawn, its text laid out: if it lies along an arc, the arc made ready, and its
+; own turn kept (arc_pen changes gl_cos and gl_sin for each letter)
+arc_ready:
+        tst.w   arc_on
+        beq.s   .done
+        movem.l d0-d1/a2,-(sp)
+        moveq   #0,d0
+        move.w  d7,d0
+        jsr     frame_at
+        moveq   #0,d1
+        move.w  arc_on,d1
+        bsr     arc_set
+        move.w  rot_a,arc_fa
+        move.w  gl_cos,arc_fc
+        move.w  gl_sin,arc_fs
+        movem.l (sp)+,d0-d1/a2
+.done:  rts
+
+; The line at A1 of the text A4 (A2 its first frame) about to be drawn, D3 its pen and D4 what a
+; space grows: along an arc, where the arc starts (arc_x0); and justified, its letters are spread along
+; all of the arc: arc_gap after each, half of it before the first, and no space grows (not along an
+; arc: no gap). D1 and D5 are not kept
+arc_line:
+        clr.l   arc_gap
+        tst.w   arc_on
+        beq.s   .done
+        move.l  LN_X(a1),arc_x0
+        cmp.b   #3,FR_ALIGN(a2)
+        bne.s   .done
+        move.l  LN_X(a1),d3                     ; (from the arc's start)
+        moveq   #0,d4
+        movem.l d0/d2/a0,-(sp)
+        move.l  LN_COLW(a1),d0
+        sub.l   LN_WIDTH(a1),d0                 ; D0 what is left over
+        ble.s   .none
+        moveq   #0,d1
+        move.w  LN_START(a1),d1
+        lea     (a4,d1.l),a0
+        move.w  LN_END(a1),d5
+        sub.w   d1,d5
+        beq.s   .none
+        subq.w  #1,d5
+        moveq   #0,d2                           ; D2 its letters: the bytes that begin one
+.count: move.b  (a0)+,d1
+        and.b   #$C0,d1
+        cmp.b   #$80,d1
+        beq.s   .more
+        addq.l  #1,d2
+.more:  dbf     d5,.count
+        tst.l   d2
+        beq.s   .none
+        divu.l  d2,d0
+        move.l  d0,arc_gap
+        lsr.l   #1,d0
+        add.l   d0,d3
+.none:  movem.l (sp)+,d0/d2/a0
+.done:  rts
+
+; The box of frame A2 set to be filled (box_set): along an arc it is one line, as long as the arc
+arc_box:
+        movem.l d0-d1,-(sp)
+        bsr     curve_of
+        beq.s   .done
+        bsr     arc_set
+        move.l  arc_len,lay_bw
+        move.l  lay_ad,lay_bh
+        move.w  #1,lay_cols
+        moveq   #0,d0
+        move.w  FR_X(a2),d0
+        swap    d0
+        move.l  d0,lay_bx
+.done:  movem.l (sp)+,d0-d1
+        rts
+
+; Frame A2 along an arc (D1: 1 an arch, 2 a bowl), its letters' sizes in lay_asc and lay_ad: the arc
+; its baseline is: arc_r its radius and arc_mx, arc_my its centre (tenths of a mm), arc_phi half its
+; angle (radians), arc_len its length (16.16), arc_sgn 1 an arch, −1 a bowl. Its chord is the frame's
+; width but an ascent each side, its rise the frame's height but a line: the part of a circle through
+; those; and in a frame higher than half its chord the circle as wide as the chord, as far round as
+; the rise goes: all the way round in a frame as high as it is wide
+arc_set:
+        move.l  d0,-(sp)
+        move.w  #1,arc_sgn
+        cmp.b   #2,d1
+        bne.s   .arch
+        move.w  #-1,arc_sgn
+.arch:  fmove.l lay_asc,fp2
+        fdiv.l  #65536,fp2                      ; FP2 the ascent
+        fmove.l lay_ad,fp3
+        fdiv.l  #65536,fp3                      ; FP3 a line: the ascent and the descent
+        moveq   #0,d0
+        move.w  FR_W(a2),d0
+        fmove.l d0,fp0
+        fsub.x  fp2,fp0
+        fsub.x  fp2,fp0                         ; FP0 the chord
+        fcmp.l  #ARC_MIN,fp0
+        fbge    .wide
+        fmove.l #ARC_MIN,fp0
+.wide:  moveq   #0,d0
+        move.w  FR_H(a2),d0
+        fmove.l d0,fp1
+        fsub.x  fp3,fp1                         ; FP1 the rise
+        fmove.x fp0,fp4                         ; (a 32nd of the chord at least: all but straight)
+        fdiv.l  #32,fp4
+        fcmp.x  fp4,fp1
+        fbge    .high
+        fmove.x fp4,fp1
+.high:  fmove.x fp1,fp4
+        fadd.x  fp1,fp4                         ; FP4 twice the rise
+        fcmp.x  fp0,fp4
+        fbgt    .round
+        fmove.x fp4,fp5                         ; half a circle or less: through the three points, its
+        fdiv.x  fp0,fp5                         ; radius (c² + 4s²) / 8s, half its angle 2 atan(2s / c)
+        fatan.x fp5,fp5
+        fadd.x  fp5,fp5
+        fmove.x fp0,fp6
+        fmul.x  fp0,fp6
+        fmove.x fp4,fp7
+        fmul.x  fp4,fp7
+        fadd.x  fp7,fp6
+        fdiv.x  fp4,fp6
+        fdiv.l  #4,fp6
+        bra.s   .have
+.round: fmove.x fp0,fp6                         ; more: the circle as wide as the chord, as far round as
+        fdiv.l  #2,fp6                          ; the rise goes: half its angle 2 atan(√(s / (c − s)))
+        fmove.l #1,fp5
+        fatan.x fp5,fp5
+        fmul.l  #4,fp5                          ; (all the way round: π)
+        fmove.x fp0,fp7
+        fsub.x  fp1,fp7
+        fcmp.d  #0.01,fp7
+        fble    .have
+        fmove.x fp1,fp5
+        fdiv.x  fp7,fp5
+        fsqrt.x fp5,fp5
+        fatan.x fp5,fp5
+        fadd.x  fp5,fp5
+.have:  fmove.d fp6,arc_r
+        fmove.d fp5,arc_phi
+        fmul.x  fp6,fp5                         ; its length: 2 φ r
+        fmul.l  #131072,fp5
+        fmove.l fp5,arc_len
+        moveq   #0,d0                           ; its centre: under the frame's middle (a bowl: over it)
+        move.w  FR_W(a2),d0
+        fmove.l d0,fp4
+        fdiv.l  #2,fp4
+        moveq   #0,d0
+        move.w  FR_X(a2),d0
+        fadd.l  d0,fp4
+        fmove.d fp4,arc_mx
+        moveq   #0,d0
+        move.w  FR_Y(a2),d0
+        fmove.l d0,fp4
+        tst.w   arc_sgn
+        bmi.s   .bowl
+        fadd.x  fp2,fp4                         ; an arch: its top an ascent under the frame's
+        fadd.x  fp6,fp4
+        bra.s   .centre
+.bowl:  moveq   #0,d0                           ; a bowl: its bottom a descent over the frame's
+        move.w  FR_H(a2),d0
+        fadd.l  d0,fp4
+        fsub.x  fp3,fp4
+        fadd.x  fp2,fp4
+        fsub.x  fp6,fp4
+.centre:
+        fmove.d fp4,arc_my
+        move.l  (sp)+,d0
+        rts
+
+; The letter D2 with the pen at D3 (its line starts at arc_x0) in a frame along its arc → D0 its pixel
+; across and base_px its pixel down, gl_rot, gl_cos and gl_sin how it is turned. Its middle is on the
+; arc and it stands on the arc there, turned to the nearest ARC_STEP (so that a letter drawn is found
+; again: glyph_cell), and the frame's own turn (arc_fa) turns it and its place too
+arc_pen:
+        movem.l d1-d5,-(sp)
+        move.l  d2,d0
+        jsr     advance
+        move.l  d0,d4                           ; D4 its width
+        lsr.l   #1,d0
+        add.l   d3,d0
+        sub.l   arc_x0,d0                       ; its middle, along the arc from the arc's start
+        fmove.l d0,fp0
+        fdiv.l  #65536,fp0
+        fdiv.d  arc_r,fp0
+        fsub.d  arc_phi,fp0                     ; FP0 how far round it is from the arc's middle: as the
+        tst.w   arc_sgn                         ; clock goes (a bowl: against it), radians
+        bpl.s   .over
+        fneg.x  fp0,fp0
+.over:  fmove.x fp0,fp1                         ; how it is turned (tenths of a degree, anticlockwise):
+        fmul.d  #-572.9577951308232,fp1         ; to the nearest step
+        fmove.l fp1,d1
+        add.l   #3600+(ARC_STEP/2),d1
+        divu.w  #ARC_STEP,d1
+        mulu.w  #ARC_STEP,d1
+        move.l  d1,d5                           ; D5 that + 3600
+        fsin.x  fp0,fp1                         ; its middle on the arc: from the centre, FP1 across
+        fcos.x  fp0,fp2                         ; and FP2 down
+        fmove.d arc_r,fp3
+        tst.w   arc_sgn
+        bpl.s   .out
+        fneg.x  fp3,fp3
+.out:   fmul.x  fp3,fp1
+        fmul.x  fp3,fp2
+        fneg.x  fp2,fp2
+        move.l  d5,d0                           ; its origin: half its width back along its baseline,
+        sub.l   #3600,d0                        ; as it is turned
+        fmove.l d0,fp3
+        fdiv.d  #-572.9577951308232,fp3
+        fmove.l d4,fp4
+        fdiv.l  #131072,fp4
+        fcos.x  fp3,fp5
+        fmul.x  fp4,fp5
+        fsub.x  fp5,fp1
+        fsin.x  fp3,fp5
+        fmul.x  fp4,fp5
+        fsub.x  fp5,fp2
+        fadd.d  arc_mx,fp1
+        fadd.d  arc_my,fp2
+        fmul.l  #65536,fp1
+        fmul.l  #65536,fp2
+        fmove.l fp1,d0
+        fmove.l fp2,d1
+        tst.w   arc_fa                          ; the frame turned: its place turned with it
+        beq.s   .still
+        move.w  arc_fc,gl_cos
+        move.w  arc_fs,gl_sin
+        jsr     turn_du
+.still: move.l  d0,-(sp)
+        move.l  d1,d0
+        jsr     px_y
+        move.w  d0,base_px
+        moveq   #0,d0
+        move.w  d5,d0
+        add.w   arc_fa,d0
+        divu.w  #3600,d0
+        clr.w   d0
+        swap    d0
+        move.w  d0,gl_rot
+        jsr     sincos10
+        move.w  d1,gl_cos
+        move.w  d2,gl_sin
+        move.l  (sp)+,d0
+        jsr     px_x
+        movem.l (sp)+,d1-d5
+        rts
+
+; Letter D0 of gl_font at gl_em, turned gl_rot → A1 where its place in the pool + 1 is kept (0 there:
+; not drawn yet): in the table of its font, size and turn (find_slot); but a letter along an arc, each
+; turned its own way, in a list of their own (arc_list; full, all the letters drawn are forgotten)
+glyph_cell:
+        tst.w   arc_on
+        bne.s   .arc
+        jsr     find_slot
+        lea     SL_TABLE(a1,d0.w*4),a1
+        rts
+.arc:   movem.l d1-d3,-(sp)
+        move.w  gl_font,d1
+        swap    d1
+        move.w  gl_rot,d1                       ; D1 its font and its turn
+        move.l  gl_em,d2
+.again: lea     arc_list,a1
+        move.w  ac_n,d3
+        bra.s   .next
+.each:  cmp.l   AC_KEY(a1),d1
+        bne.s   .step
+        cmp.l   AC_EM(a1),d2
+        bne.s   .step
+        cmp.w   AC_GLYPH(a1),d0
+        beq.s   .found
+.step:  lea     AC_SIZE(a1),a1
+.next:  dbf     d3,.each
+        cmp.w   #AC_MAX,ac_n                    ; not among them: one more (A1 is after the last)
+        blo.s   .new
+        jsr     flush_glyphs
+        bra.s   .again
+.new:   move.l  d1,AC_KEY(a1)
+        move.l  d2,AC_EM(a1)
+        move.w  d0,AC_GLYPH(a1)
+        clr.l   AC_AT(a1)
+        addq.w  #1,ac_n
+.found: lea     AC_AT(a1),a1
+        movem.l (sp)+,d1-d3
+        rts
+
+; Along an Arch, Along a Bowl (D1: 1, 2): the text frame chosen has its line along that arc; chosen
+; again, as any other frame
+curve_set:
+        tst.w   sel
+        bmi.s   .none
+        moveq   #0,d0
+        move.w  sel,d0
+        jsr     frame_at
+        cmp.b   #K_TEXT,FR_KIND(a2)
+        bne.s   .none
+        cmp.b   FR_CURVE(a2),d1
+        bne.s   .set
+        moveq   #0,d1
+.set:   move.b  d1,FR_CURVE(a2)
+        beq.s   .laid
+        moveq   #0,d0                           ; (its text set left: centred on the arc instead)
+        move.w  sel,d0
+        jsr     head_of
+        jsr     frame_at
+        tst.b   FR_ALIGN(a2)
+        bne.s   .laid
+        move.b  #1,FR_ALIGN(a2)
+.laid:  clr.w   lay_ok
+        jmp     changed
+.none:  jmp     beep_none
+
         data
 
 menu:   dc.l    txt_menu
@@ -13167,6 +13585,14 @@ mi_italic:
         dc.l    txt_m_pagenum
         dc.w    M_PAGEROMAN
         dc.l    txt_m_pageroman
+        dc.w    0
+        dc.l    0
+mi_arch:                                        ; (ticked as the frame chosen is: ticks)
+        dc.w    M_ARCH
+        dc.l    txt_m_arch
+mi_bowl:
+        dc.w    M_BOWL
+        dc.l    txt_m_bowl
         dc.w    MENU_MORE                       ; Page
         dc.l    txt_mt_page
         dc.w    M_NEWPAGE
@@ -13288,6 +13714,9 @@ txt_m_unlink:   dc.b    "Unlink",0
 txt_m_every:    dc.b    "On Every Page",0
 txt_m_pagenum:  dc.b    "Insert Page Number",0
 txt_m_pageroman: dc.b   "Insert Roman Page Number",0
+txt_m_arch:     dc.b    "Along an Arch",0
+txt_m_bowl:     dc.b    "Along a Bowl",0
+        even
 roman_vals:     dc.w    90,50,40,10,9,5,4,1,0
 roman_marks:    dc.b    "xc",0,0,"l",0,0,0,"xl",0,0,"x",0,0,0,"ix",0,0,"v",0,0,0,"iv",0,0,"i",0,0,0
         even
@@ -13359,6 +13788,8 @@ txt_su_pct:     dc.b    " %",0
 txt_ok:         dc.b    "OK",0
 txt_comma:      dc.b    ", ",0
 txt_mm:         dc.b    " mm",0
+txt_onarch:     dc.b    ", along an arch",0
+txt_inbowl:     dc.b    ", along a bowl",0
 txt_turnl:      dc.b    ", turned left ",0
 txt_turnr:      dc.b    ", turned right ",0
 txt_degrees:    dc.b    " degrees",0
@@ -13641,6 +14072,22 @@ gl_rot:     ds.w    1                           ; the letters drawn are turned s
 gl_cos:     ds.w    1                           ; its cosine and sine (× 16384)
 gl_sin:     ds.w    1
 rot_a:      ds.w    1                           ; the text frame drawn is turned so (pen_px)
+arc_on:     ds.w    1                           ; the text frame drawn lies along an arc (1 an arch, 2 a bowl; 0: not)
+arc_sgn:    ds.w    1                           ; the arc made ready (arc_set): 1 an arch, −1 a bowl
+arc_fa:     ds.w    1                           ; its frame's own turn, and that's cosine and sine
+arc_fc:     ds.w    1
+arc_fs:     ds.w    1
+lay_ed:     ds.w    1                           ; the lines laid out were so with this typed in, and printing or not
+lay_pr:     ds.w    1
+arc_x0:     ds.l    1                           ; where the line drawn starts: the arc's start (16.16)
+arc_gap:    ds.l    1                           ; the gap after each of its letters, spread along the arc (0: none)
+ac_n:       ds.w    1                           ; the letters along arcs that are kept: how many, and each
+arc_list:   ds.b    AC_MAX*AC_SIZE
+arc_len:    ds.l    1                           ; the arc's length (tenths of a mm, 16.16)
+arc_r:      ds.l    2                           ; its radius, half its angle (radians), its centre (tenths of a mm): doubles
+arc_phi:    ds.l    2
+arc_mx:     ds.l    2
+arc_my:     ds.l    2
 tr_pts:     ds.w    10                          ; a frame turned: its corners on the canvas, and the first again
 rot_cx:     ds.l    1                           ; what is turned is turned about this (tenths of a mm, 16.16)
 rot_cy:     ds.l    1

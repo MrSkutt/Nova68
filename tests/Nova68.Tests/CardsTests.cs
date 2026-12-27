@@ -18,7 +18,10 @@ public class CardsTests
     private const int Cmd = 0xE3, Shift = 0xE1, Return = 0x28, Tab = 0x2B, Esc = 0x29, Up = 0x52, Down = 0x51, Backspace = 0x2A;
     private const int KeyN = 0x11, KeyO = 0x12, KeyP = 0x13, KeyS = 0x16;
     // Its menu's items, as they are on the screen
-    private const int MenuLabels = 137, MenuLetters = 154, MenuSort = 178, MenuAdd = 212, MenuRemove = 229;
+    // Its menus in the bar (Cards, Card, Field) and their items: where the title is across, the item down
+    private const int BarCards = 310, BarCard = 357, BarField = 396;
+    private static readonly (int X, int Y) MenuLabels = (BarCards, 103), MenuLetters = (BarCards, 120), MenuSort = (BarCard, 69),
+        MenuAdd = (BarField, 45), MenuRemove = (BarField, 62);
 
     private static string Drive()
     {
@@ -58,10 +61,10 @@ public class CardsTests
             foreach (var f in fields) { Type(f); Key(Tab); }
             Key(Esc);
         }
-        public void Menu(int y)
+        public void Menu((int X, int Y) item)
         {
-            M.Input.MouseMove(310, 9); Frames(5); M.Input.MouseButton(0, true); Frames(3); M.Input.MouseButton(0, false); Frames(8);
-            M.Input.MouseMove(330, y); Frames(5); M.Input.MouseButton(0, true); Frames(3); M.Input.MouseButton(0, false); Frames(15);
+            M.Input.MouseMove(item.X, 9); Frames(5); M.Input.MouseButton(0, true); Frames(3); M.Input.MouseButton(0, false); Frames(8);
+            M.Input.MouseMove(item.X + 20, item.Y); Frames(5); M.Input.MouseButton(0, true); Frames(3); M.Input.MouseButton(0, false); Frames(15);
         }
         public void SaveAs(string name) { Key(KeyS, Cmd, Shift); Frames(10); Type(name); Key(Return); Frames(20); }
         public void Dispose() => M.Dispose();

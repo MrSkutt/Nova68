@@ -43,6 +43,7 @@ public sealed class PrintJob
     public const float FinePitch = 1f / 180f;           // a 24-pin head's rows
     public const float FineSpeed = 6f;                  // … and its speed: letter quality takes longer
     private const int LaserRows = 0x1000_0000;          // (a column of ESC * 30: 8 rows 1/300 inch apart, bit 7 the top one)
+    private const int DenseRows = 0x0800_0000;          // (a column of graphics of 144 an inch or more: a 24-pin head strikes it with its thinner pins)
     private const int FineLetter = 0x4000_0000, FineRows = 0x2000_0000;   // (a column of 24 pins: a letter's; one of the 9 pins' dots on its rows)
     public const float FeedSpeed = 2.5f;                 // inches of paper a second
 
@@ -365,7 +366,7 @@ public sealed class PrintJob
             if (_x > _left + _width) continue;
             if (d[i] != 0) { if (own) _ownPictures = true; else _pinPictures = true; }
             if (Laser) { Squares(_x, d[i], 1f / dpi, own); _x += 1f / dpi; continue; }
-            _columns.Add((_x, own ? d[i] | LaserRows : d[i]));
+            _columns.Add((_x, own ? d[i] | LaserRows : dpi >= 144 ? d[i] | DenseRows : d[i]));
             _x += 1f / dpi;
         }
         return i;
@@ -642,7 +643,9 @@ public sealed class PrintJob
             {
                 if ((pins & 1 << p) == 0) continue;
                 var row = nine ? 8 - p : 7 - p;
-                Dots.Add(new Dot(x, _y + row * PinPitch, t, _colour));
+                // (24 pins: fine graphics, their columns closer than a 9-pin head's dots are wide, are its thinner
+                // pins': the same picture sharper, its greys lighter; a coarse picture's dots stay whole)
+                Dots.Add(new Dot(x, _y + row * PinPitch, t, _colour, _pins == 24 && (pins & DenseRows) != 0));
                 dots++;
             }
         }

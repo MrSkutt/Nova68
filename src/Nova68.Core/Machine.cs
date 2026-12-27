@@ -55,6 +55,7 @@ public sealed partial class Machine : IDisposable
         Blitter = new Blitter(Bus.Ram) { Clock = () => _cycleBase + CurrentCycle(), Written = Bus.Written };
         Audio.Written = Bus.Written;
         Host.Written = Bus.Written;                 // (the pages they write marked, as the CPU's are: for rewinding)
+        Host.FrameNow = () => System.Frame;         // (its time, for the power button: asked for within the last second)
         Blitter.Started += () => { if (_inExecute) Cpu.EndTimeslice(); };
         Blitter.Finished += () => System.Raise(BlitterLevel);
         Input.Event += () => System.Raise(InputLevel);

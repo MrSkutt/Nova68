@@ -16,7 +16,7 @@ public static class MachineRunner
     /// Without --rom the built-in system ROM is used. F12 resets; Cmd+S (Ctrl+S) saves a screenshot and Cmd+R (Ctrl+R)
     /// starts and stops a recording, Cmd+G (Ctrl+G) a GIF, in the pictures' and the films' folders;
     /// F5 saves the machine's state and F9 goes back to it (kept in a file for the program too); Shift+F5 starts and stops an
-    /// input recording and Shift+F9 plays it again, exactly as it went (kept in a file too); Cmd+Q (Ctrl+Q) or closing the window quits.
+    /// input recording and Shift+F9 plays it again, exactly as it went (kept in a file too); Cmd+Q (Ctrl+Q) or closing the window quits (NovaOS asks first: HOST_POWER).
     /// With --debug the machine connects to the editor's debugger and starts paused.
     public static int Run(string[] args)
     {
@@ -199,7 +199,10 @@ public static class MachineRunner
             debugger?.StateLoaded();
         }
 
-        while (window.PollEvents(tape is { Playing: true } ? aside : machine.Input) is var action && action != WindowAction.Quit)
+        // (Closing it is the machine's power button: a program that sees to the button itself, as NovaOS does, asks
+        // first and switches the machine off; any other is closed at once)
+        while (window.PollEvents(tape is { Playing: true } ? aside : machine.Input) is var action
+            && (action != WindowAction.Quit || machine.Host.PressPower()) && !machine.Host.PoweredOff)
         {
             if (action == WindowAction.SaveState) SaveNow();
             if (action == WindowAction.LoadState) LoadNow();

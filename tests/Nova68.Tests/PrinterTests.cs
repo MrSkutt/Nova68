@@ -668,6 +668,26 @@ public class PrinterTests
         printout.View(pulled, W, H, some);
         Assert.NotEqual(Rows(rest, 0, edge - 6), Rows(pulled, 0, edge - 6));
     }
+
+    [Fact]
+    public void A_24_pin_head_strikes_fine_graphics_with_its_thinner_pins_and_a_coarse_pictures_dots_whole()
+    {
+        byte[] Band(int mode) => [27, (byte)'*', (byte)mode, 4, 0, 0xFF, 0x81, 0xFF, 0x81, 13, 10];
+        PrintJob nine = PrintJob.Print(Band(3), pins: 9), fine = PrintJob.Print(Band(3), pins: 24);
+        Assert.Equal(20, nine.Dots.Count);
+        Assert.Equal(nine.Dots.Select(d => (d.X, d.Y)), fine.Dots.Select(d => (d.X, d.Y)));     // the same dots, where they were
+        Assert.All(nine.Dots, d => Assert.False(d.Fine));
+        Assert.All(fine.Dots, d => Assert.True(d.Fine));                                         // ESC * 3, 240 an inch: its thin pins (sharper)
+        Assert.All(PrintJob.Print(Band(7), pins: 24).Dots, d => Assert.True(d.Fine));           // ESC * 7, 144 an inch too
+        var coarse = PrintJob.Print(Band(5), pins: 24);                                          // ESC * 5, 72 an inch: a dot a pixel, whole
+        Assert.Equal(20, coarse.Dots.Count);
+        Assert.All(coarse.Dots, d => Assert.False(d.Fine));
+        // … and the page it makes is not the 9-pin head's
+        var printer = new DotMatrixPrinter();
+        var draft = printer.Pdf(Band(3));
+        printer.Pins = 24;
+        Assert.NotEqual(draft, printer.Pdf(Band(3)));
+    }
 }
 
 /// <summary>Print's sheet (NovaOS's, the window in front): where its controls are on the screen.</summary>

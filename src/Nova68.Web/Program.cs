@@ -401,6 +401,7 @@ public static partial class Program
         for (var i = 0; i < count; i++)
         {
             m.RunFrame();
+            if (m.Host.PoweredOff) m.HardReset();       // (switched off by its program, NovaOS's Shut Down: a page has no window to close, so it is switched on again)
             s_rewind?.Frame();
             s_frames++;
             // A writable view of the samples for the call (the page only reads them)

@@ -21,6 +21,10 @@ items_novaos:
         dc.l    0
         dc.w    ACT_LIST
         dc.l    txt_i_list
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_SHUTDOWN
+        dc.l    txt_i_shutdown
         dc.w    -1
 items_file:
         dc.w    ACT_OPEN
@@ -404,6 +408,7 @@ txt_m_novaos:   dc.b    "NovaOS",0
 txt_m_file:     dc.b    "File",0
 txt_i_about:    dc.b    "About NovaOS",0
 txt_i_list:     dc.b    "Program List",0
+txt_i_shutdown: dc.b    "Shut Down...",0
 txt_i_open:     dc.b    "Open",0
 txt_i_close:    dc.b    "Close Window",9,"Cmd+W",0
 txt_i_minimize: dc.b    "Minimize",9,"Cmd+M",0

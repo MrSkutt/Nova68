@@ -2972,6 +2972,60 @@ public class NovaOSTests
     }
 
     // A drive with every app, and the files they read beside them (forms, pictures)
+    [Fact]
+    public void Shut_Down_asks_first_and_closing_the_machines_window_asks_the_same()
+    {
+        using (var bare = new Machine()) Assert.False(bare.Host.PressPower());     // no program that asks: the host closes it
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(20);
+            }
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(20); }
+            const int Return = 0x28, Esc = 0x29;
+            int Windows() => NovaWord(m, "zcount");
+            var before = Windows();
+
+            // NovaOS → Shut Down... (its last item, under three lines): the question, in a window of its own
+            Click(40, 8);
+            Click(60, 18 + 3 + 17 * 5 + 7 * 3 + 8);
+            Assert.Equal(before + 1, Windows());
+            Assert.False(m.Host.PoweredOff);
+            Key(Esc);                                           // Cancel: it stays on
+            Assert.Equal(before, Windows());
+            Assert.False(m.Host.PoweredOff);
+
+            // The machine's window closed is its power button: NovaOS asks for it each frame, so the press is
+            // NovaOS's, and it asks the same
+            Assert.True(m.Host.PressPower());
+            Frames(30);
+            Assert.Equal(before + 1, Windows());
+            Assert.False(m.Host.PressPower());                  // (closed again with the question unanswered: the host closes it)
+            var (top, left) = FrontOrigin(m);
+            Click(left + 12, top - 10);                         // the question's close button: Cancel, as Esc
+            Assert.Equal(before, Windows());
+            Assert.False(m.Host.PoweredOff);
+
+            Assert.True(m.Host.PressPower());                   // answered: the button is NovaOS's again
+            Frames(30);
+            Assert.Equal(before + 1, Windows());
+            Key(Return);                                        // Shut Down, the default: the windows kept, the machine off
+            Assert.True(m.Host.PoweredOff);
+            Assert.True(File.Exists(Path.Combine(dir, "system", "novaos.cfg")));
+
+            m.Reset();                                          // switched on again: the button the host's until NovaOS asks
+            Assert.False(m.Host.PoweredOff);
+            Assert.False(m.Host.PressPower());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     private static string DriveWithApps()
     {
         var dir = DriveWith("x.txt", "x"u8.ToArray());
