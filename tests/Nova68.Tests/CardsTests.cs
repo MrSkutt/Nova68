@@ -18,7 +18,7 @@ public class CardsTests
     private const int Cmd = 0xE3, Shift = 0xE1, Return = 0x28, Tab = 0x2B, Esc = 0x29, Up = 0x52, Down = 0x51, Backspace = 0x2A;
     private const int KeyN = 0x11, KeyO = 0x12, KeyP = 0x13, KeyS = 0x16;
     // Its menu's items, as they are on the screen
-    private const int MenuLabels = 137, MenuSort = 161, MenuAdd = 195, MenuRemove = 212;
+    private const int MenuLabels = 137, MenuLetters = 154, MenuSort = 178, MenuAdd = 212, MenuRemove = 229;
 
     private static string Drive()
     {
@@ -168,6 +168,42 @@ public class CardsTests
             Assert.Equal(Head + "Anna,Ekvägen,,,,,\nBo,,,,,,\n", Saved());
             s.Key(KeyZ, Cmd); s.Key(KeyZ, Cmd); s.Key(KeyZ, Cmd);               // and back past "Ekvägen"
             Assert.Equal(Head + "Anna,,,,,,\n", Saved());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_letter_from_Write_is_printed_to_each_card_found_its_fields_put_in()
+    {
+        var dir = Drive();
+        var text = "Dear {name},\n\nThe {CITY} meeting is on Friday. We would be glad to see you there, and it would be good if you could bring something warm to drink, as the hall is cold.\n\n{Nobody} knows, {Name}.\n"u8.ToArray();
+        var n68w = new List<byte>("N68W"u8.ToArray()) { 0, 1, 0, 65 };
+        n68w.AddRange(BitConverter.GetBytes(text.Length).Reverse());
+        n68w.AddRange(text);
+        n68w.AddRange(new byte[text.Length]);
+        File.WriteAllBytes(Path.Combine(dir, "meeting.n68w"), [.. n68w]);
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                s.Card("Anna Lind", "Storgatan 1", "222 22", "Lund");
+                s.Card("Åsa Ek", "Byvägen 2", "752 31", "Uppsala");
+                s.Menu(MenuLetters); s.Frames(10);
+                s.Type("meeting.n68w"); s.Key(Return); s.Frames(120);
+            }
+            var pages = Printout(dir).Split('\f');
+            Assert.Equal(3, pages.Length);                                   // two letters, a page each
+            var m = new string(' ', 10);
+            Assert.Equal("\u001b@\r\n\r\n\r\n"
+                + m + "Dear Anna Lind,\r\n"
+                + "\r\n"
+                + m + "The Lund meeting is on Friday. We would be glad to see you there,\r\n"
+                + m + "and it would be good if you could bring something warm to drink,\r\n"
+                + m + "as the hall is cold.\r\n"
+                + "\r\n"
+                + m + "{Nobody} knows, Anna Lind.\r\n", pages[0]);
+            Assert.Contains(m + "Dear Åsa Ek,\r\n", pages[1]);
+            Assert.Contains(m + "The Uppsala meeting", pages[1]);
         }
         finally { Directory.Delete(dir, true); }
     }

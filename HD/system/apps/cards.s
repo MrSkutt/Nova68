@@ -96,8 +96,13 @@ M_SORT          equ     8
 M_RENAME        equ     9
 M_ADD           equ     10
 M_REMOVE        equ     11
+M_LETTERS       equ     12
+L_MARGIN        equ     10                      ; a letter: as Write prints it, 65 letters an inch in
+L_COLS          equ     65
+EXP_MAX         equ     2048                    ; a paragraph, its fields put in
 S_OPEN          equ     1                       ; what the file sheet is for
 S_SAVE          equ     2
+S_LETTER        equ     3
 
         text
 
@@ -1627,6 +1632,8 @@ menu_chosen:
         beq     print_list
         cmp.w   #M_LABELS,d1
         beq     print_labels
+        cmp.w   #M_LETTERS,d1
+        beq     letter_sheet
         cmp.w   #M_SORT,d1
         beq     sort_cards
         cmp.w   #M_RENAME,d1
@@ -1932,6 +1939,8 @@ open_sheet:
 ; The sheet's file chosen (A0, D1 what for): opened (here if this one is empty and has no file, a
 ; .cards in a window of its own otherwise); or the cards saved as it
 fs_chosen:
+        cmp.w   #S_LETTER,d1
+        beq     print_letters
         cmp.w   #S_OPEN,d1
         bne.s   .save
         tst.w   modified
@@ -2550,6 +2559,221 @@ print_labels:
         blo     .page
         bra     prn_end
 
+; ── Letters ─────────────────────────────────────────────────────────────────
+; Print Letters: a letter (Write's .n68w, or a text) printed for each card found, a page each (or
+; more), a field's name in braces ({Name}) its value on that card; as Write prints, 65 letters wide
+
+letter_sheet:
+        tst.w   nfound
+        beq     beep_none
+        sub.l   a0,a0
+        moveq   #FS_OPEN,d0
+        moveq   #S_LETTER,d1
+        lea     letter_kinds,a1
+        lea     txt_t_letter,a2
+        bsr     fs_start
+        bra     redraw_only
+
+; The letter A0 printed to each card found
+print_letters:
+        move.l  fbuf,a1
+        move.l  #FILE_MAX-1,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        bmi     .bad
+        move.l  fbuf,a0                         ; A0 its text, D0 its bytes
+        clr.b   (a0,d0.l)
+        cmp.l   #12,d0
+        blo.s   .text
+        cmp.l   #"N68W",(a0)
+        bne.s   .text
+        move.l  8(a0),d1                        ; (Write's: its text after the head, its styles after it)
+        sub.l   #12,d0
+        cmp.l   d0,d1
+        bhi.s   .bad
+        lea     12(a0),a0
+        clr.b   (a0,d1.l)
+.text:  move.l  a0,a5                           ; A5 the letter
+        lea     prn_reset,a0
+        bsr     prn_str
+        moveq   #0,d6                           ; D6 the card (of those found)
+.card:  cmp.w   nfound,d6
+        bhs.s   .end
+        lea     found,a0
+        move.w  (a0,d6.l*2),d0
+        bsr     card_at
+        move.l  a2,a4                           ; A4 the card
+        bsr     letter_top
+        move.l  a5,a3                           ; each paragraph: its fields put in, then cut into lines
+.para:  tst.b   (a3)
+        beq.s   .done
+        bsr     expand                          ; → exp_buf, A3 past it
+        bsr     wrap_out
+        bra.s   .para
+.done:  lea     prn_ff,a0
+        bsr     prn_str
+        addq.w  #1,d6
+        bra.s   .card
+.end:   bra     prn_end
+.bad:   move.l  #txt_noletter,msg
+        bra     beep_none
+
+; A page begun: its lines over the text; D7 the lines on it
+letter_top:
+        movem.l d1/a0,-(sp)
+        moveq   #PRN_TOP-1,d1
+.over:  lea     prn_crlf,a0
+        bsr     prn_str
+        dbf     d1,.over
+        moveq   #0,d7
+        movem.l (sp)+,d1/a0
+        rts
+
+; The paragraph at A3 (to its line feed or 0) → exp_buf, each {name} of a field its value on card
+; A4 (a name not a field's: as it is); CR and tabs left out; A3 past it
+expand:
+        movem.l d0-d2/a0-a2,-(sp)
+        lea     exp_buf,a1
+.ch:    cmp.l   #exp_buf+EXP_MAX-FLEN-2,a1
+        bhs.s   .skip
+        move.b  (a3),d0
+        beq.s   .end
+        addq.l  #1,a3
+        cmp.b   #10,d0
+        beq.s   .end
+        cmp.b   #13,d0
+        beq.s   .ch
+        cmp.b   #9,d0
+        bne.s   .brace
+        moveq   #' ',d0
+.brace: cmp.b   #'{',d0
+        bne.s   .put
+        bsr     field_named                     ; A3 after the brace → D1 the field (−1), D2 its name's bytes
+        tst.l   d1
+        bmi.s   .put
+        move.l  d1,d0
+        lsl.l   #6,d0
+        lea     (a4,d0.l),a0                    ; its value
+.val:   move.b  (a0)+,(a1)+
+        bne.s   .val
+        subq.l  #1,a1
+        add.l   d2,a3                           ; (past the name and the brace)
+        addq.l  #1,a3
+        bra.s   .ch
+.put:   move.b  d0,(a1)+
+        bra.s   .ch
+.skip:  move.b  (a3),d0                         ; (too long: the rest of it left out)
+        beq.s   .end
+        addq.l  #1,a3
+        cmp.b   #10,d0
+        bne.s   .skip
+.end:   clr.b   (a1)
+        movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; The name at A3 up to a } → D1 the field so named (its case aside; −1 none), D2 its bytes
+field_named:
+        movem.l d0/d3-d4/a0-a2,-(sp)
+        moveq   #0,d2
+.len:   move.b  (a3,d2.l),d0
+        beq.s   .none
+        cmp.b   #10,d0
+        beq.s   .none
+        cmp.b   #'}',d0
+        beq.s   .named
+        addq.l  #1,d2
+        cmp.l   #NAME_LEN,d2
+        blo.s   .len
+.none:  moveq   #-1,d1
+        bra.s   .done
+.named: moveq   #0,d1                           ; each field's name
+.field: cmp.w   nfields,d1
+        bhs.s   .none
+        move.l  d1,d0
+        mulu.w  #NAME_LEN,d0
+        lea     names,a0
+        add.l   d0,a0
+        move.l  a3,a1
+        move.l  d2,d3
+.same:  subq.l  #1,d3
+        bmi.s   .end
+        move.b  (a0)+,d0
+        bsr     lower
+        move.b  d0,d4
+        move.b  (a1)+,d0
+        bsr     lower
+        cmp.b   d0,d4
+        beq.s   .same
+        bra.s   .other
+.end:   tst.b   (a0)                            ; (all of its name)
+        beq.s   .done
+.other: addq.w  #1,d1
+        bra.s   .field
+.done:  movem.l (sp)+,d0/d3-d4/a0-a2
+        rts
+
+; exp_buf printed as lines no more than 65 letters, cut at a space (an empty paragraph: an empty
+; line), each after the margin; a page full: fed out, the next begun
+wrap_out:
+        movem.l d0-d5/a0-a2,-(sp)
+        lea     exp_buf,a0
+        tst.b   (a0)
+        bne.s   .line
+        bsr     .emit0
+        bra.s   .done
+.line:  tst.b   (a0)
+        beq.s   .done
+        move.l  a0,a2                           ; A2 the end, D4 its letters, A1 its last space
+        sub.l   a1,a1
+        moveq   #0,d4
+.scan:  move.b  (a2),d0
+        beq.s   .all
+        cmp.b   #' ',d0
+        bne.s   .letter
+        move.l  a2,a1
+.letter:
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        beq.s   .cont
+        cmp.w   #L_COLS,d4
+        bhs.s   .cut
+        addq.w  #1,d4
+.cont:  addq.l  #1,a2
+        bra.s   .scan
+.cut:   cmp.l   #0,a1                           ; at its last space, if it has one
+        beq.s   .all
+        move.l  a1,a2
+.all:   bsr     .emit                           ; A0 to A2
+        move.l  a2,a0
+        cmp.b   #' ',(a0)
+        bne.s   .line
+        addq.l  #1,a0
+        bra.s   .line
+.done:  movem.l (sp)+,d0-d5/a0-a2
+        rts
+.emit0: move.l  a0,a2
+.emit:  movem.l a0-a2,-(sp)
+        cmp.w   #PAGE_LINES,d7                  ; (a page full: the next)
+        blo.s   .room
+        move.l  a0,-(sp)
+        lea     prn_ff,a0
+        bsr     prn_str
+        move.l  (sp)+,a0
+        bsr     letter_top
+.room:  move.l  a2,d5
+        lea     prn_buf,a1
+        moveq   #L_MARGIN-1,d0
+.sp:    move.b  #' ',(a1)+
+        dbf     d0,.sp
+.cp:    cmp.l   d5,a0
+        bhs.s   .out
+        move.b  (a0)+,(a1)+
+        bra.s   .cp
+.out:   bsr     line_out
+        addq.w  #1,d7
+        movem.l (sp)+,a0-a2
+        rts
+
 ; prn_buf begun: its margin → A1 after it
 prn_margin:
         move.l  d0,-(sp)
@@ -2804,6 +3028,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_print
         dc.w    M_LABELS
         dc.l    txt_m_labels
+        dc.w    M_LETTERS
+        dc.l    txt_m_letters
         dc.w    0
         dc.l    0
         dc.w    M_SORT
@@ -2872,11 +3098,16 @@ txt_save:       dc.b    "Save",0
 txt_cancel:     dc.b    "Cancel",0
 txt_dontsave:   dc.b    "Don't Save",0
 prn_reset:      dc.b    27,"@",0
+prn_ff:         dc.b    12,0
 prn_crlf:       dc.b    13,10,0
 prn_bold:       dc.b    27,"E",0
 prn_plain:      dc.b    27,"F",0
 exts:           dc.b    "cards",0,0
 save_kinds:     dc.b    ".cards",0,".csv",0,0
+letter_kinds:   dc.b    ".n68w",0,".txt",0,0
+txt_m_letters:  dc.b    "Print Letters...",0
+txt_t_letter:   dc.b    "Print a letter to each card found",0
+txt_noletter:   dc.b    "That is not a letter: a Write document or a text",0
         even
 icon_pic:       incbin  "cards_icon.bin"
 
@@ -2930,6 +3161,7 @@ new_path:   ds.b    PATH
 old_path:   ds.b    PATH
 num_buf:    ds.b    12
 status_buf: ds.b    160
+exp_buf:        ds.b    EXP_MAX
 prn_buf:    ds.b    400
         even
 room:                                           ; APP_MEMORY from here: the cards, a file
