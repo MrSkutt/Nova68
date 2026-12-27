@@ -42,6 +42,7 @@
 
 - **Cards** (*Apps → Office → Cards*) is the third of NovaOS's office: index cards with up to 8 fields (addresses to begin with), listed by their first field, found by anything in them as they are typed, sorted by any field as Swedish sorts, their fields added, renamed and removed. A file of cards is a CSV with its fields' names first; any CSV opens. It prints the cards found as a list or as labels three across.
 - Undo and redo (Cmd+Z, Shift+Cmd+Z), typing on in one field one step.
+- On a label the postcode and the city are on one line.
 - *Print Letters...*: a letter from Write printed to each card found, `{Name}` and the other fields put in.
 
 ### Calc, a spreadsheet

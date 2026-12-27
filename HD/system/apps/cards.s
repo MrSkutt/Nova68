@@ -2522,14 +2522,31 @@ print_labels:
         lea     (a2,d0.l),a0
         tst.b   (a0)
         beq.s   .lfn
-        move.l  a0,(a4)+
+        bsr     is_postcode                     ; a postcode: the city after it on its line
+        bne.s   .one
+        move.l  d7,d0
+        lsl.l   #7,d0
+        lea     lab_join,a1
+        add.l   d0,a1
+        move.l  a1,(a4)+
+        bsr     append
+        move.b  #' ',(a1)+
+        move.l  d1,d0
+        addq.l  #1,d0
+        lsl.l   #6,d0
+        lea     (a2,d0.l),a0
+        bsr     append
+        addq.w  #1,d1                           ; (the city done too)
+        addq.w  #1,d2
+        bra.s   .lfn
+.one:   move.l  a0,(a4)+
         addq.w  #1,d2
 .lfn:   addq.w  #1,d1
         bra.s   .lf
 .next:  lea     ((LABEL_LINES-2)*4)(a3),a3
         addq.w  #1,d7
         cmp.w   #3,d7
-        blo.s   .lab
+        blo     .lab
         lea     prn_crlf,a0                     ; (its top)
         bsr     prn_str
         moveq   #0,d2                           ; its lines
@@ -2772,6 +2789,44 @@ wrap_out:
 .out:   bsr     line_out
         addq.w  #1,d7
         movem.l (sp)+,a0-a2
+        rts
+
+; Z set if field D1 of card A2 is a postcode (its name Postcode, Postnummer or Zip, its case aside)
+; and the next one is not empty: they go on one line on a label (222 22 Lund)
+is_postcode:
+        movem.l d0-d1/a0-a1,-(sp)
+        addq.w  #1,d1
+        cmp.w   nfields,d1
+        bhs.s   .no
+        move.l  d1,d0
+        lsl.l   #6,d0
+        tst.b   (a2,d0.l)
+        beq.s   .no
+        subq.w  #1,d1
+        move.l  d1,d0
+        mulu.w  #NAME_LEN,d0
+        lea     names,a0
+        add.l   d0,a0
+        lea     postcode_names,a1
+.word:  tst.b   (a1)
+        beq.s   .no
+        move.l  a0,d1
+.cmp:   move.b  (a0)+,d0
+        bsr     lower
+        cmp.b   (a1)+,d0
+        bne.s   .skip
+        tst.b   d0
+        bne.s   .cmp
+        moveq   #0,d0                           ; (Z set)
+        bra.s   .done
+.skip:  tst.b   -1(a1)
+        beq.s   .nextw
+.sk:    tst.b   (a1)+
+        bne.s   .sk
+.nextw: move.l  d1,a0
+        bra.s   .word
+.no:    moveq   #1,d0
+.done:  movem.l (sp)+,d0-d1/a0-a1
         rts
 
 ; prn_buf begun: its margin → A1 after it
@@ -3104,6 +3159,7 @@ prn_bold:       dc.b    27,"E",0
 prn_plain:      dc.b    27,"F",0
 exts:           dc.b    "cards",0,0
 save_kinds:     dc.b    ".cards",0,".csv",0,0
+postcode_names: dc.b    "postcode",0,"postnummer",0,"zip",0,"zip code",0,0
 letter_kinds:   dc.b    ".n68w",0,".txt",0,0
 txt_m_letters:  dc.b    "Print Letters...",0
 txt_t_letter:   dc.b    "Print a letter to each card found",0
@@ -3162,6 +3218,7 @@ old_path:   ds.b    PATH
 num_buf:    ds.b    12
 status_buf: ds.b    160
 exp_buf:        ds.b    EXP_MAX
+lab_join:       ds.b    3*2*FLEN                ; a row's labels: a postcode and its city
 prn_buf:    ds.b    400
         even
 room:                                           ; APP_MEMORY from here: the cards, a file

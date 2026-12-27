@@ -207,4 +207,26 @@ public class CardsTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void On_a_label_the_postcode_and_the_city_are_on_one_line()
+    {
+        var dir = Drive();
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                s.Card("Anna Lind", "Storgatan 1", "222 22", "Lund");
+                s.Card("Åsa Ek", "Byvägen 2", "", "Uppsala");                   // (no postcode: the city alone)
+                s.Menu(MenuLabels); s.Frames(60);
+            }
+            var lines = Printout(dir).Split("\r\n");
+            static string Labels(params string[] texts) => ("     " + string.Concat(texts.Select(t => t.PadRight(25)))).TrimEnd();
+            Assert.Equal(Labels("Anna Lind", "Åsa Ek"), lines[4]);
+            Assert.Equal(Labels("Storgatan 1", "Byvägen 2"), lines[5]);
+            Assert.Equal(Labels("222 22 Lund", "Uppsala"), lines[6]);
+            Assert.Equal("", lines[7]);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
