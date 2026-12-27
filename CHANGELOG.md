@@ -49,6 +49,7 @@
 - Undo and redo (Cmd+Z, Shift+Cmd+Z), typing on in one field one step.
 - On a label the postcode and the city are on one line.
 - A search can look in one field: `city: lund` (the start of its name will do).
+- Cmd+C with no field in use copies the card as an address, to paste in Write.
 - *Print Letters...*: a letter from Write printed to each card found, `{Name}` and the other fields put in.
 
 ### Calc, a spreadsheet

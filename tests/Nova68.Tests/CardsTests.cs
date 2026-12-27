@@ -259,4 +259,20 @@ public class CardsTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Cmd_C_with_no_field_in_use_copies_the_card_as_an_address()
+    {
+        const int KeyC = 0x06;
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Card("Anna Lind", "Storgatan 1", "222 22", "Lund", "", "anna@example.com");
+            s.Key(Esc);
+            s.Key(KeyC, Cmd);
+            Assert.Equal("Anna Lind\nStorgatan 1\n222 22 Lund\nanna@example.com\n", System.Text.Encoding.UTF8.GetString(s.M.Host.Clipboard));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

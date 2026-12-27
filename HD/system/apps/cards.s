@@ -1591,7 +1591,11 @@ focus_text:
 ; Keys with no field in use: Up and Down, Home, End, Page Up and Down choose in the list; a letter
 ; finds; Return goes to the card's first field
 list_key:
-        moveq   #0,d0
+        btst    #3,d3                           ; Cmd+C: the card as text
+        beq.s   .keys
+        cmp.w   #KEY_C,d2
+        beq     copy_card
+.keys:  moveq   #0,d0
         move.w  cur,d0
         cmp.w   #KEY_UP,d2
         bne.s   .down
@@ -1658,6 +1662,43 @@ list_key:
         move.l  d0,fcur
         bsr     refind
         bra     redraw
+
+; Cmd+C with no field in use: the card shown onto the clipboard as text, a line each field that is
+; not empty (a postcode and its city on one), an address to paste in Write
+copy_card:
+        bsr     shown_card
+        tst.l   d0
+        bmi     none
+        bsr     card_at
+        lea     exp_buf,a1
+        moveq   #0,d1
+.f:     cmp.w   nfields,d1
+        bhs.s   .put
+        move.l  d1,d0
+        lsl.l   #6,d0
+        lea     (a2,d0.l),a0
+        tst.b   (a0)
+        beq.s   .n
+        bsr     is_postcode
+        bne.s   .one
+        bsr     append
+        move.b  #' ',(a1)+
+        addq.w  #1,d1
+        move.l  d1,d0
+        lsl.l   #6,d0
+        lea     (a2,d0.l),a0
+.one:   bsr     append
+        move.b  #10,(a1)+
+.n:     addq.w  #1,d1
+        bra.s   .f
+.put:   move.l  a1,d1
+        lea     exp_buf,a0
+        sub.l   a0,d1
+        move.l  a0,HOST+HOST_ARG0
+        move.l  d1,HOST+HOST_ARG1
+        move.l  #HOST_CLIPPUT,HOST+HOST_CMD
+        move.l  #txt_copied,msg
+        bra     redraw_only
 
 ; Keys with Cmd (D2 the key, D3 those held)
 cmd_key:
@@ -3210,6 +3251,7 @@ txt_card:       dc.b    "Card ",0
 txt_of:         dc.b    " of ",0
 txt_found:      dc.b    " found",0
 txt_field:      dc.b    "Field ",0
+txt_copied:     dc.b    "The card copied: Cmd+V pastes it as text",0
 txt_sorted:     dc.b    "Sorted",0
 txt_removeq:    dc.b    "Remove This Field again takes it out of every card",0
 txt_cards:      dc.b    "Cards",0
