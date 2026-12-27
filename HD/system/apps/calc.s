@@ -3173,8 +3173,17 @@ row_cmp:
         bra.s   .dir
 .gt:    moveq   #1,d0
         bra.s   .dir
-.text:  lea     CE_TEXT(a3),a0
-        lea     CE_TEXT(a2),a1
+.text:  move.l  a2,-(sp)                        ; (a formula's text too)
+        move.l  a3,a2
+        lea     cmp_a,a1
+        bsr     sort_text
+        move.l  a0,-(sp)
+        move.l  4(sp),a2
+        lea     cmp_b,a1
+        bsr     sort_text
+        move.l  a0,a1
+        move.l  (sp)+,a0
+        move.l  (sp)+,a2
         bsr     text_cmp
 .dir:   tst.w   sort_desc
         beq.s   .out
@@ -3201,13 +3210,28 @@ sort_class:
         moveq   #0,d0
         cmp.b   #K_NUMBER,d1
         beq.s   .done
-        moveq   #2,d0                           ; a formula: its number, or nothing if it is an error (or a text)
+        moveq   #2,d0                           ; a formula: its number, its text, or nothing if it is an error
         tst.b   CE_ERR(a0)
         bne.s   .done
+        moveq   #1,d0
         tst.b   CE_ISTEXT(a0)
         bne.s   .done
         moveq   #0,d0
 .done:  rts
+
+; The text cell A2 is sorted by → A0 it, 0-ended (a formula's copied to A1, TEXT_MAX at most)
+sort_text:
+        lea     CE_TEXT(a2),a0
+        cmp.b   #K_FORMULA,CE_KIND(a2)
+        beq.s   .formula
+        rts
+.formula:
+        movem.l d1/a1,-(sp)
+        move.l  CE_VALUE(a2),a0
+        move.w  CE_VALUE+4(a2),d1
+        bsr     copy_n
+        movem.l (sp)+,d1/a0
+        rts
 
 ; The texts A0 and A1 compared, letters' case aside (å, ä, ö after z) → D0 −1, 0, 1
 text_cmp:

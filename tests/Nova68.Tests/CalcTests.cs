@@ -428,4 +428,25 @@ public class CalcTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void A_formulas_text_is_sorted_among_the_texts()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Row("=\"pear\"");
+            s.Row("apple");
+            s.Row("=UPPER(\"banana\")");
+            s.Row("3");
+            s.Row("=\"Cherry\"&\"\"");
+            for (var i = 0; i < 5; i++) s.Key(Up);                             // A1: from it to the last row
+            s.M.Input.MouseMove(307, 8); s.Frames(30); s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20);
+            s.M.Input.MouseMove(340, 253); s.Frames(20); s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20);
+            s.SaveAs("fs.csv");
+            Assert.Equal("3\napple\nBANANA\nCherry\npear\n", File.ReadAllText(Path.Combine(dir, "fs.csv")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
