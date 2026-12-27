@@ -169,6 +169,9 @@ render_menu:
         addq.w  #1,d7
         bra     .item
 .notslider:
+        moveq   #C_TEXTDIM,d2                   ; what cannot be chosen now: dim
+        jsr     item_enabled
+        bne.s   .plain
         moveq   #C_TEXT,d2
         cmp.w   menu_hover,d7
         bne.s   .plain
@@ -461,6 +464,9 @@ menu_item_at:
         bra.s   .item
 .here:  tst.w   d1
         beq.s   .none                           ; a line
+        move.w  d1,d5                           ; (one that cannot be chosen now: as nothing there)
+        jsr     item_enabled
+        bne.s   .none
         move.w  d6,d0
         bra.s   .done
 .none:  moveq   #-1,d0

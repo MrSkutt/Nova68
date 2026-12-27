@@ -16,7 +16,7 @@ public class BaseTests
         return root.FullName;
     }
 
-    private const int Cmd = 0xE3, Shift = 0xE1, Return = 0x28, Esc = 0x29, Backspace = 0x2A, Tab = 0x2B, Down = 0x51,
+    private const int Cmd = 0xE3, Shift = 0xE1, Return = 0x28, Esc = 0x29, Backspace = 0x2A, Tab = 0x2B, Down = 0x51, Left = 0x50,
         KeyO = 0x12, KeyS = 0x16, KeyF = 0x09;
     // Its bar, in its window's contents; its grid's columns (a Text 140 wide, a Number 80) from 121, its rows from 50
     private const int BarY = 16, NewTable = 40, NewField = 120, NewRow = 190, DeleteRow = 268, Number = 320 + 90, YesNo = 320 + 150;
@@ -74,6 +74,25 @@ public class BaseTests
         "row\tbolt\t9,5\t\nrow\tAnvil\t120\t1\nrow\tchisel\t-3\t\nrow\ta\\\\b\\tc\t10.25\t1\n" +
         "table Notes\nfield text Note\n" +
         "row\tSmörgås\n";
+
+    // A new table's and a new field's name ("Table", "Field") is all chosen: what is typed is its name
+    // (it went after it: "TablePeople"); an arrow first, and the name is kept and added to
+    [Fact]
+    public void A_name_just_given_is_typed_over()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Click(NewTable, BarY); s.Type("People\n");
+            s.Click(NewField, BarY); s.Type("Born\n");
+            s.Click(NewField, BarY); s.Key(Left); s.Type("2\n");
+            s.SaveAs("club");
+            Assert.Equal("NovaOS Base 1\ntable People\nfield text Name\nfield text Born\nfield text Fiel2d\n",
+                File.ReadAllText(Path.Combine(dir, "club.base"), Encoding.UTF8));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 
     [Fact]
     public void A_table_is_made_with_its_fields_and_rows_and_saved_as_a_text()

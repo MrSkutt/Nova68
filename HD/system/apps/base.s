@@ -55,6 +55,8 @@ C_TEXT          equ     7
 C_TEXTDIM       equ     8
 C_ACCENT        equ     9
 C_SEPARATOR     equ     12
+C_ONACCENT      equ     255                     ; (white, whatever the look)
+FONT_H          equ     10
 C_TRACK         equ     15
 
 KEY_PAGEUP      equ     $4B
@@ -218,6 +220,7 @@ target: movem.l d0-d2,-(sp)
 
 ; The cursor at the end of what is typed in
 set_cur:
+        clr.w   fresh
         movem.l d0/d4/a0/a4,-(sp)
         bsr     target
         moveq   #0,d4
@@ -233,7 +236,8 @@ set_cur:
         rts
 
 ; Nothing typed in any more (a name left empty is Untitled)
-leave:  movem.l d0/d4/a0-a1/a4,-(sp)
+leave:  clr.w   fresh
+        movem.l d0/d4/a0-a1/a4,-(sp)
         cmp.w   #F_TABLE,focus
         blo.s   .done
         cmp.w   #F_QUERY,focus
@@ -461,6 +465,7 @@ draw_list:
         moveq   #LIST_W-5,d3
         move.l  cur,d5
         rom     ROM_GUIFIELD
+        bsr     draw_fresh
         bra.s   .next
 .chosen:
         moveq   #1,d5
@@ -511,6 +516,7 @@ draw_grid:
         moveq   #HEAD_H-2,d4
         move.l  cur,d5
         rom     ROM_GUIFIELD
+        bsr     draw_fresh
         bra.s   .hnext
 .name:  move.l  d6,d1
         moveq   #BAR_H,d2
@@ -711,6 +717,49 @@ draw_status:
         rom     ROM_GFXTEXT
         rts
 
+; A name just given, in the field drawn (A0 its text, D1, D2 its place, D3, D4 its size): shown as
+; chosen, all of it, since what is typed takes its place
+draw_fresh:
+        tst.w   fresh
+        beq.s   .not
+        movem.l d0-d6,-(sp)
+        move.l  d1,d5
+        move.l  d3,d6
+        moveq   #0,d1
+        rom     ROM_GFXTEXTW                    ; → D0 its width
+        addq.l  #2,d0
+        subq.l  #4,d6                           ; (no wider than the field)
+        cmp.l   d6,d0
+        bls.s   .fits
+        move.l  d6,d0
+.fits:  move.l  d5,d1
+        addq.l  #2,d1
+        addq.l  #2,d2
+        move.l  d0,d3
+        subq.l  #4,d4
+        moveq   #C_ACCENT,d5
+        rom     ROM_GFXFILL
+        add.l   d1,d3                           ; its text on it, cut to it
+        move.l  d4,d6
+        add.l   d2,d4
+        rom     ROM_GFXCLIP
+        addq.l  #1,d1
+        sub.l   #FONT_H,d6
+        asr.l   #1,d6
+        add.l   d6,d2
+        move.l  #C_ONACCENT,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        moveq   #0,d1
+        moveq   #0,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #0,d4
+        move.w  win_h,d4
+        rom     ROM_GFXCLIP
+        movem.l (sp)+,d0-d6
+.not:   rts
+
 ; ── Keys ─────────────────────────────────────────────────────────────────────
 
 key:    clr.w   closing
@@ -742,7 +791,19 @@ key:    clr.w   closing
         bne.s   .other
         bsr     toggle
         bra     redraw
-.field: movem.l d1-d3,-(sp)
+.field: tst.w   fresh                           ; a name just given (Table, Field) is all chosen: a
+        beq.s   .typed                          ; letter typed is in its place, another key keeps it
+        clr.w   fresh
+        tst.l   d1
+        beq.s   .typed
+        btst    #3,d3
+        bne.s   .typed
+        cmp.l   #' ',d1
+        blo.s   .typed
+        bsr     target
+        clr.b   (a0)
+        clr.l   cur
+.typed: movem.l d1-d3,-(sp)
         bsr     target
         move.l  cur,d5
         rom     ROM_GUIFIELDKEY
@@ -930,6 +991,7 @@ new_table:
         bsr     sel_none
         move.w  #F_TABLE,focus
         bsr     set_cur
+        move.w  #1,fresh                        ; (what is typed is its name, not after "Table")
         bsr     touched
         bra     redraw
 
@@ -949,6 +1011,7 @@ new_field:
         move.w  #F_FIELD,focus
         move.w  #1,follow
         bsr     set_cur
+        move.w  #1,fresh
         bsr     touched
         bra     redraw
 
@@ -1096,6 +1159,7 @@ cannot: move.l  #txt_cannot,msg
 
 press:  clr.w   closing
         clr.l   msg
+        clr.w   fresh
         move.l  d1,d5
         move.l  d2,d6
         move.l  d3,p_mods
@@ -1635,6 +1699,7 @@ top:            ds.w    1                       ; the first row shown
 left:           ds.w    1                       ; the first field shown
 vis:            ds.w    1                       ; the rows there is room for
 focus:          ds.w    1                       ; what is typed in (F_…), 0 nothing
+fresh:          ds.w    1                       ; a name just given is typed over, not added to
 follow:         ds.w    1                       ; what is chosen is to be brought in sight
 modified:       ds.w    1
 closing:        ds.w    1

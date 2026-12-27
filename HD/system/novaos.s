@@ -189,8 +189,8 @@ WELL_W          equ     112
 WELL_H          equ     63
 NONE_Y          equ     200
 ROW2_Y          equ     64                      ; General: the double-click and the Dock …
-ROW3_Y          equ     108                     ; … the picture tube and the monitor …
-ROW4_Y          equ     152                     ; … the screen
+ROW3_Y          equ     114                     ; … the picture tube and the monitor (a heading nearer
+ROW4_Y          equ     164                     ; its own control than the one above it) … the screen
 RIGHT_X         equ     230
 SEG_W           equ     60
 STEP_W          equ     180
@@ -198,7 +198,7 @@ THEMES          equ     6
 TUBES           equ     7
 MONITORS        equ     6
 SCREENS         equ     3                       ; 640 × 360, 1280 × 720, 640 × 480
-SCREEN_SEG      equ     80
+SCREEN_SEG      equ     100                     ; (room for "640 x 480 (4:3)")
 DOCK_SEG        equ     60
 LOOKS_MAX       equ     12                      ; the looks (system/themes/*.theme) listed, at most
 LOOK_NAME       equ     24                      ; a look's name, at most (with its 0)

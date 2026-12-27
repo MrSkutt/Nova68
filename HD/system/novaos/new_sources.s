@@ -352,3 +352,177 @@ tpl_write:
         move.l  d4,d1
         rom     ROM_WRITE
 .none:  rts
+
+; Z set if the open menu's item D5 can be chosen now. An app's items always can (its menu, and one
+; it asked for at the pointer), and a submenu; NovaOS's own when what they work on is there
+item_enabled:
+        cmp.w   #MENU_SUB,d5
+        beq.s   .yes
+        cmp.w   #APP_SLOT,menu_open
+        beq.s   .yes
+        cmp.w   #MENUS,menu_open
+        bne.s   enabled
+        tst.w   ctx_app
+        beq.s   enabled
+.yes:   cmp.w   d5,d5
+        rts
+
+; Z set if NovaOS's item D5 (ACT_…) can be chosen now: a file chosen in the folder in front for
+; what is done to a file, a folder to go back to, something to paste, a window to close … as
+; do_action has it, where the others beep or do nothing. Those that cannot are drawn dim
+; (render_menu) and are not under the pointer (menu_item_at)
+enabled:
+        movem.l d0-d2/a0/a3,-(sp)
+        moveq   #0,d2                           ; D2: 1 a window in front, 2 a folder, 4 with a file
+        jsr     front                           ; chosen, 8 an app
+        bmi.s   .known
+        jsr     win_ptr
+        move.l  a0,a3
+        moveq   #1,d2
+        cmp.w   #KIND_APP,W_KIND(a3)
+        bne.s   .notapp
+        addq.w  #8,d2
+.notapp:
+        cmp.w   #KIND_FOLDER,W_KIND(a3)
+        bne.s   .known
+        addq.w  #2,d2
+        tst.w   W_SEL(a3)
+        bmi.s   .known
+        addq.w  #4,d2
+.known: cmp.w   #ACT_CLOSE,d5                   ; a window in front
+        beq     .window
+        cmp.w   #ACT_MINIMIZE,d5
+        beq     .window
+        cmp.w   #ACT_OPEN,d5                    ; a file chosen (Open: or the drive, the Trash)
+        bne.s   .notopen
+        btst    #2,d2
+        bne     .yes
+        btst    #0,d2
+        bne     .no
+        tst.w   desk_sel
+        bne     .yes
+        bra     .no
+.notopen:
+        cmp.w   #ACT_RENAME,d5
+        beq     .chosen
+        cmp.w   #ACT_DUPLICATE,d5
+        beq     .chosen
+        cmp.w   #ACT_PACK,d5
+        beq     .chosen
+        cmp.w   #ACT_TRASH,d5                   ; (not what is in the Trash already)
+        bne.s   .nottrash
+        btst    #2,d2
+        beq     .no
+        jsr     is_trash
+        beq     .no
+        bra     .yes
+.nottrash:
+        cmp.w   #ACT_ASTEXT,d5                  ; a file, not a folder
+        beq.s   .kind
+        cmp.w   #ACT_BUILD,d5                   ; a source
+        beq.s   .kind
+        cmp.w   #ACT_DESKPIC,d5                 ; a picture
+        bne.s   .notkind
+.kind:  btst    #2,d2
+        beq     .no
+        move.w  W_SEL(a3),d0
+        jsr     entry_name                      ; → A0
+        cmp.w   #ACT_BUILD,d5
+        bne.s   .notbuild
+        jsr     is_source
+        bra     .done
+.notbuild:
+        jsr     icon_of                         ; → D0
+        cmp.w   #ACT_DESKPIC,d5
+        bne.s   .astext
+        cmp.w   #I_PIC,d0
+        bra     .done
+.astext:
+        cmp.w   #I_FOLDER,d0
+        beq     .no
+        bra     .yes
+.notkind:
+        cmp.w   #ACT_UP,d5                      ; a folder to go up to …
+        bne.s   .notup
+        btst    #1,d2
+        beq     .no
+.up:    tst.b   W_PATH(a3)
+        bne     .yes
+        bra     .no
+.notup: cmp.w   #ACT_BACK,d5                    ; … back to (or up to: Back goes up with nothing
+        bne.s   .notback                        ; before it) …
+        btst    #1,d2
+        beq     .no
+        tst.w   W_HN(a3)
+        beq.s   .up
+        tst.w   W_HI(a3)
+        beq.s   .up
+        bra     .yes
+.notback:
+        cmp.w   #ACT_FWD,d5                     ; … and forward to
+        bne.s   .notfwd
+        btst    #1,d2
+        beq     .no
+        move.w  W_HI(a3),d0
+        addq.w  #1,d0
+        cmp.w   W_HN(a3),d0
+        blo     .yes
+        bra     .no
+.notfwd:
+        cmp.w   #ACT_NEWFOLDER,d5               ; a folder in front
+        beq.s   .folder
+        cmp.w   #ACT_ICONS,d5
+        beq.s   .folder
+        cmp.w   #ACT_LISTV,d5
+        beq.s   .folder
+        cmp.w   #ACT_SORTNAME,d5
+        blo.s   .notfolder
+        cmp.w   #ACT_SORTREV,d5
+        bhi.s   .notfolder
+.folder:
+        btst    #1,d2
+        bne     .yes
+        bra     .no
+.notfolder:
+        cmp.w   #ACT_UNDO,d5                    ; the Edit menu: an app's keys (it knows), or the
+        blo.s   .notedit                        ; folder's files
+        cmp.w   #ACT_SELALL,d5
+        bhi.s   .notedit
+        btst    #3,d2
+        bne.s   .yes
+        btst    #1,d2
+        beq.s   .no
+        cmp.w   #ACT_CUT,d5
+        blo.s   .no                             ; (Undo, Redo: none for files)
+        cmp.w   #ACT_COPY,d5
+        bls.s   .chosen
+        cmp.w   #ACT_PASTE,d5
+        bne.s   .all
+        tst.w   fclip_has
+        bne.s   .yes
+        bra.s   .no
+.all:   tst.w   W_COUNT(a3)
+        bne.s   .yes
+        bra.s   .no
+.notedit:
+        cmp.w   #ACT_EMPTY,d5                   ; something in the Trash
+        bne.s   .notempty
+        tst.w   trash_full
+        bne.s   .yes
+        bra.s   .no
+.notempty:
+        cmp.w   #ACT_NOAPPS,d5                  ; (the Apps menu with none: what it says)
+        beq.s   .no
+        bra.s   .yes
+.chosen:
+        btst    #2,d2
+        bne.s   .yes
+        bra.s   .no
+.window:
+        btst    #0,d2
+        beq.s   .no
+.yes:   cmp.w   d0,d0                           ; (Z set)
+        bra.s   .done
+.no:    moveq   #1,d0                           ; (Z clear)
+.done:  movem.l (sp)+,d0-d2/a0/a3
+        rts

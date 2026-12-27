@@ -21,6 +21,7 @@
 //   key 0x28 [0xE3 ...]        a key by its USB code (0x28 Return, 0x2B Tab, 0x29 Esc), held with those after it
 //                              (0xE3 Cmd, 0xE1 Shift, 0xE2 Alt)
 //   type some text
+//   pad n [off]                controller n (0 to 3) connected, nothing pressed, or taken away
 //   size                       prints the screen's size
 //   shot name                  name.png of all the screen
 //   shot name x y w h [zoom]   of that part of it, enlarged (twice, if no zoom is given)
@@ -114,6 +115,7 @@ foreach (var raw in File.ReadAllLines(args[0]))
             var text = line[5..];
             for (var i = 0; i < text.Length; i += 7) { m!.Input.Text(text.Substring(i, Math.Min(7, text.Length - i))); Frames(12); }
             break;
+        case "pad": m!.Input.SetPad(N(1), p.Length < 3 || p[2] != "off"); Frames(10); break;
         case "size": Console.WriteLine($"{m!.Video.ScreenWidth} x {m.Video.ScreenHeight}"); break;
         case "shot":
             int w = m!.Video.ScreenWidth, h = m.Video.ScreenHeight;

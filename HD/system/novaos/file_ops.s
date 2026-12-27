@@ -1205,7 +1205,7 @@ drop_target:
         bne.s   .done
         moveq   #0,d0
         bra.s   .done
-.desk:  bsr     desk_at
+.desk:  jsr     desk_at                         ; (too far for a branch)
         tst.w   d0
         beq.s   .done
         addq.w  #2,d0

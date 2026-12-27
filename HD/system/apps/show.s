@@ -1985,8 +1985,19 @@ key:    clr.w   closing
         cmp.w   #KEY_DOWN,d2
         beq     slide_down
         cmp.w   #KEY_RETURN,d2
-        bne     none
-        move.w  #1,field                        ; Return: its title typed in, at its end
+        beq.s   .title
+        tst.l   d1                              ; a letter: its title typed in too, the letter the
+        beq     none                            ; first of it (typing did nothing till Return or a
+        cmp.l   #32,d1                          ; click)
+        blo     none
+        cmp.l   #127,d1
+        beq     none
+        movem.l d1-d3,-(sp)
+        move.w  #1,field
+        bsr     caret_end
+        movem.l (sp)+,d1-d3
+        bra.s   .typing
+.title: move.w  #1,field                        ; Return: its title typed in, at its end
         bsr     caret_end
         bra     redraw
 .typing:

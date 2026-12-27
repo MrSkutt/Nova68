@@ -1225,7 +1225,7 @@ draw_panel:
         lea     txt_remove,a0
         rom     ROM_GUIBUTTON
         move.l  #PANEL_X+PAD+ADD_W+REMOVE_W+14,d1
-        moveq   #11,d2
+        moveq   #13,d2                          ; (its box, 12 high, level with the buttons' middles)
         moveq   #0,d5
         move.w  yearly,d5
         lea     txt_yearly,a0

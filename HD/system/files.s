@@ -336,6 +336,70 @@ fs_y_of:
         add.w   d0,d2
         rts
 
+; What the app drew beside the sheet and under it, faded (every other pixel the window's colour): it
+; is not to be pressed while the sheet is open, and a strip of a toolbar beside it looked like part of it
+fs_veil:
+        movem.l d0-d7/a0-a2,-(sp)
+        moveq   #0,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,a2                           ; the window's pixels …
+        moveq   #1,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,d7                           ; … so many bytes a line
+        move.b  TH_WINDOW(a5),d6
+        moveq   #0,d1                           ; at its left …
+        moveq   #0,d2
+        moveq   #0,d3
+        move.w  fs_x,d3
+        subq.w  #1,d3
+        moveq   #0,d4
+        move.w  fs_h,d4
+        addq.w  #3,d4
+        bsr     .part
+        move.w  fs_x,d1                         ; … at its right …
+        add.w   fs_w,d1
+        addq.w  #3,d1
+        move.w  fs_ww,d3
+        sub.w   d1,d3
+        bsr     .part
+        moveq   #0,d1                           ; … and under it
+        move.w  d4,d2
+        move.w  fs_ww,d3
+        move.w  fs_wh,d4
+        sub.w   d2,d4
+        bsr     .part
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+.part:  movem.l d1-d5,-(sp)                     ; D1, D2, D3 × D4 of it
+        tst.w   d3
+        ble.s   .none
+        tst.w   d4
+        ble.s   .none
+        move.l  d2,d0
+        mulu.w  d7,d0
+        lea     (a2,d0.l),a0
+        add.l   d1,a0
+        subq.w  #1,d4
+.row:   move.l  a0,a1
+        move.w  d1,d0                           ; (a chessboard: the first of a row its place's)
+        add.w   d2,d0
+        and.w   #1,d0
+        add.w   d0,a1
+        move.w  d3,d5
+        sub.w   d0,d5
+        addq.w  #1,d5
+        lsr.w   #1,d5
+        beq.s   .next
+        subq.w  #1,d5
+.dot:   move.b  d6,(a1)
+        addq.l  #2,a1
+        dbf     d5,.dot
+.next:  add.l   d7,a0
+        addq.w  #1,d2
+        dbf     d4,.row
+.none:  movem.l (sp)+,d1-d5
+        rts
+
 fs_draw:
         movem.l d0-d7/a0-a5,-(sp)
         sub.l   a0,a0
@@ -348,6 +412,7 @@ fs_draw:
         moveq   #0,d4
         move.w  fs_wh,d4
         rom     ROM_GFXCLIP
+        bsr     fs_veil
         moveq   #0,d1                           ; its shadow, its edge, its inside
         move.w  fs_x,d1
         subq.w  #1,d1

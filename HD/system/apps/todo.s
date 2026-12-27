@@ -1014,6 +1014,7 @@ draw_rows:
         moveq   #C_TEXTDIM,d3
         bsr     on_chosen
         moveq   #0,d4
+        bsr     fit_text
         rom     ROM_GFXTEXT
         bra     .next
 .task:  moveq   #PAD+6,d1                       ; its box
@@ -1051,6 +1052,7 @@ draw_rows:
         moveq   #C_TEXTDIM,d3
 .col:   bsr     on_chosen
         moveq   #0,d4
+        bsr     fit_text
         rom     ROM_GFXTEXT                     ; → D0 after it
         tst.b   I_DONE(a3)                      ; done: struck through
         beq.s   .next
@@ -1070,6 +1072,7 @@ draw_rows:
         moveq   #C_ACCENT,d3
         bsr     on_chosen
         moveq   #STYLE_BOLD,d4
+        bsr     fit_text
         rom     ROM_GFXTEXT
         moveq   #PAD,d1
         move.l  row_y,d2
@@ -1084,6 +1087,61 @@ draw_rows:
         subq.l  #1,d6
         bra     .row
 .done:  rts
+
+; The row's text (A0: shown) no wider than its row from x D1, in style D4: one too long is cut
+; after a whole letter and ends with two dots, as NovaOS's window titles do (it was cut mid-letter
+; by the scroll bar)
+fit_text:
+        movem.l d0-d7/a0-a2,-(sp)
+        move.l  a0,a2
+        moveq   #0,d5                           ; D5: the room for it
+        move.w  win_w,d5
+        sub.l   #SB_W+6,d5
+        sub.l   d1,d5
+        move.l  d4,d7
+        move.l  d7,d1
+        rom     ROM_GFXTEXTW
+        cmp.l   d5,d0
+        bls.s   .fits
+        lea     txt_dots,a0                     ; (the dots' room off it)
+        move.l  d7,d1
+        rom     ROM_GFXTEXTW
+        sub.l   d0,d5
+        moveq   #0,d6                           ; D6: the width so far
+.letter:
+        lea     one_letter,a1                   ; the next letter, alone: its width
+        move.l  a2,a0
+        move.b  (a0)+,(a1)+
+        beq.s   .cut
+.more:  move.b  (a0),d0                         ; (its other bytes, in UTF-8)
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        bne.s   .whole
+        move.b  (a0)+,(a1)+
+        bra.s   .more
+.whole: clr.b   (a1)
+        move.l  a0,-(sp)
+        lea     one_letter,a0
+        move.l  d7,d1
+        rom     ROM_GFXTEXTW
+        move.l  (sp)+,a0
+        add.l   d0,d6
+        cmp.l   d5,d6
+        bhi.s   .cut
+        move.l  a0,a2
+        bra.s   .letter
+.cut:   lea     shown,a0                        ; (no space before the dots)
+.space: cmp.l   a0,a2
+        bls.s   .dots
+        cmp.b   #' ',-1(a2)
+        bne.s   .dots
+        subq.l  #1,a2
+        bra.s   .space
+.dots:  move.b  #'.',(a2)+
+        move.b  #'.',(a2)+
+        clr.b   (a2)
+.fits:  movem.l (sp)+,d0-d7/a0-a2
+        rts
 
 ; D3 white if the row being drawn is the one chosen (on the accent)
 on_chosen:
@@ -1692,6 +1750,7 @@ txt_hash:       dc.b    "# ",0
 txt_open:       dc.b    "- [ ] ",0
 txt_ticked:     dc.b    "- [x] ",0
 txt_none:       dc.b    0
+txt_dots:       dc.b    "..",0
 prn_head:       dc.b    27,"@",27,"W1",27,"E",0
 prn_title:      dc.b    27,"F",27,"W0",13,10,13,10,0
 prn_headon:     dc.b    13,10,27,"E",0
@@ -1807,6 +1866,7 @@ texts_end:      ds.l    1                       ; where the next line goes in te
 field:          ds.b    FIELD_MAX+8
 line_buf:       ds.b    64
 shown:          ds.b    SHOWN_MAX+8
+one_letter:     ds.b    8                       ; (a letter alone, measured)
         even
 rows:           ds.w    ITEMS_MAX               ; … each one's item
 items:          ds.b    ITEMS_MAX*ITEM

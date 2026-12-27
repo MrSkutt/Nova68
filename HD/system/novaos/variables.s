@@ -145,6 +145,7 @@ menu_x:     ds.w    MENUS
 menu_end:   ds.w    1                           ; where the last menu's name ends, lit
 list_size:  ds.w    1
 list_date:  ds.w    1
+list_room:  ds.w    1                           ; the room a size takes, in the look's letters
 clock:      ds.w    1
 busy:       ds.w    1
 trash_full: ds.w    1

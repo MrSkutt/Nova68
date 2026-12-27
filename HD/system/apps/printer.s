@@ -242,6 +242,7 @@ draw:   moveq   #0,d1                           ; the bar: Again, Finish, Sound;
         rom     ROM_GUIBUTTON
         bra.s   .next
 .check: move.w  sound,d5
+        addq.l  #5,d2                           ; (its box, 12 high, level with the buttons' middles)
         rom     ROM_GUICHECKBOX
 .next:  dbf     d7,.btn
         lea     txt_papers,a0                   ; the paper
@@ -261,7 +262,7 @@ draw:   moveq   #0,d1                           ; the bar: Again, Finish, Sound;
         move.w  head,d5
         rom     ROM_GUISEGMENTS
         move.l  #LAND_X,d1                      ; Landscape
-        moveq   #5,d2
+        moveq   #10,d2
         moveq   #LAND_W,d3
         moveq   #22,d4
         moveq   #0,d5

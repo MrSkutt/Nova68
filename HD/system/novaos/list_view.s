@@ -13,10 +13,22 @@ render_list:
         add.w   #LIST_HEAD+4,d6
         move.l  d6,W_CONTENT(a3)
         bsr     clamp_scroll
-        ; the columns: the date from the right, the size before it
+        ; the columns: the date from the right (as wide as a date is in the look's letters: a look
+        ; with wider ones had its end cut off), the size before it
+        movem.l d0/d3/a0,-(sp)
+        lea     txt_date_room,a0
+        moveq   #0,d3
+        bsr     text_width
         move.w  d0,d4
+        lea     txt_size_room,a0
+        bsr     text_width
+        add.w   #18,d0
+        move.w  d0,list_room
+        movem.l (sp)+,d0/d3/a0
+        neg.w   d4
+        add.w   d0,d4
         add.w   d2,d4
-        sub.w   #96,d4
+        subq.w  #8,d4
         move.w  d4,list_date
         sub.w   #14,d4
         move.w  d4,list_size
@@ -106,7 +118,8 @@ render_list:
         move.w  list_size,d0
         movem.w (sp),d1
         sub.w   d1,d0
-        sub.w   #84,d0
+        sub.w   #28,d0                          ; (after its icon, up to the sizes)
+        sub.w   list_room,d0
         moveq   #0,d3
         bsr     fit_text
         lea     line_buf,a0
@@ -412,10 +425,10 @@ checked:
         move.w  tube,d0
         add.w   #ACT_TUBE0,d0
         cmp.w   #ACT_MON0,d5
-        blo.s   .cmp
+        blo     .cmp
         move.w  monitor,d0
         add.w   #ACT_MON0,d0
-        bra.s   .cmp
+        bra     .cmp
 .notlist:
         cmp.w   #ACT_LOOK0,d5                   ; the looks: the one chosen
         blo.s   .notlook
@@ -433,6 +446,26 @@ checked:
         cmp.w   d0,d0
         bra.s   .done
 .notnew:
+        cmp.w   #ACT_SORTNAME,d5                ; the order the folder in front is in, and whether it
+        blo.s   .notsort                        ; is the other way round
+        cmp.w   #ACT_SORTREV,d5
+        bhi.s   .notsort
+        bsr     front
+        bmi.s   .no
+        bsr     win_ptr
+        cmp.w   #KIND_FOLDER,W_KIND(a0)
+        bne.s   .no
+        move.w  W_SORT(a0),d0
+        cmp.w   #ACT_SORTREV,d5
+        bne.s   .order
+        and.w   #SORT_REVERSE,d0
+        beq.s   .no
+        cmp.w   d0,d0
+        bra.s   .done
+.order: and.w   #SORT_REVERSE-1,d0
+        add.w   #ACT_SORTNAME,d0
+        bra.s   .cmp
+.notsort:
         cmp.w   #ACT_ICONS,d5
         beq.s   .view
         cmp.w   #ACT_LISTV,d5

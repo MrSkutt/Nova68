@@ -52,6 +52,7 @@ C_TITLE         equ     3
 C_TEXT          equ     7
 C_TEXTDIM       equ     8
 C_GREYDARK      equ     22
+C_SEPARATOR     equ     12
 C_GREEN         equ     24
 C_GREENDARK     equ     25
 C_REDDARK       equ     20
@@ -383,11 +384,11 @@ draw:   movem.l d2-d7/a2-a5,-(sp)
         moveq   #0,d2
         move.l  #W,d3
         moveq   #BAND_H,d4
-        moveq   #C_TITLE,d5
-        rom     ROM_GFXFILL
+        moveq   #C_WHITE,d5                     ; (the window's colour, as every app's bar: the
+        rom     ROM_GFXFILL                     ; buttons' corners are of it)
         move.l  #BAND_H,d2
         moveq   #1,d4
-        moveq   #C_GREYDARK,d5
+        moveq   #C_SEPARATOR,d5
         rom     ROM_GFXFILL
         move.l  #FIELD_Y,d2
         move.l  #FIELD_H,d4
@@ -824,7 +825,15 @@ draw_words:
         lea     txt_wake,a0                     ; what to do …
         moveq   #C_TEXTDIM,d3
         bsr     is_real
+        bne.s   .real
+        tst.w   chosen                          ; (the keys that play it, if the keyboard does: the
+        bne.s   .say                            ; headline has no room for them beside the count)
+        move.w  INP+INP_CTRL,d0
+        and.w   #INP_KEYPAD,d0
         beq.s   .say
+        lea     txt_keyed,a0
+        bra.s   .say
+.real:
         lea     txt_try,a0
         cmp.w   #NEEDED_N,d7
         bne.s   .astray
@@ -896,10 +905,11 @@ txt_rt:         dc.b    "RT",0
 txt_controller: dc.b    "Controller ",0
 txt_there:      dc.b    " is connected",0
 txt_absent:     dc.b    " is not connected",0
-txt_keyboard:   dc.b    " is the keyboard: arrows, Z, X, A, S, Return and Tab",0
+txt_keyboard:   dc.b    " is the keyboard",0
 txt_gone:       dc.b    " has been disconnected",0
 txt_of:         dc.b    " of 18 work",0
 txt_wake:       dc.b    "Connect one by cable or Bluetooth, and press a button on it.",0
+txt_keyed:      dc.b    "Arrows, Z, X, A, S, Return and Tab play it. Or connect one, and press a button on it.",0
 txt_try:        dc.b    "Press every button, pull the triggers all the way, and turn each stick round its edge.",0
 txt_whole:      dc.b    "Everything works.",0
 txt_astray_l:   dc.b    "The left stick does not come back to the middle.",0

@@ -41,7 +41,7 @@ TS_X            equ     386                     ; … the tiles' size …
 ZM_X            equ     482                     ; … the zoom
 MW_W            equ     76                      ; (their widths)
 TS_W            equ     90
-ZM_W            equ     96
+ZM_W            equ     110                     ; ("Zoom 200%" between its arrows)
 TB_Y           equ     4
 TB_H           equ     22
 MAX_SIDE        equ     256                     ; a map's cells at most each way

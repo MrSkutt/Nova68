@@ -670,7 +670,7 @@ public class NovaOSTests
             const uint Dock = 0xE8E9EE;                         // its panel, at its left inside
             Click(30, 8); Click(70, 46);                        // NovaOS → Control Panel, above the Dock
             Click(110 + 110 + 150, 42 + 30 + 11);               // its tab General
-            const int Row = 42 + 152 + 16 + 11;                 // its last row: the screen's size
+            const int Row = 42 + 164 + 16 + 11;                 // its last row: the screen's size
             Click(110 + 20 + 80 + 40, Row);                     // 1280 × 720: NovaOS again, in it
             Assert.Equal(1280, m.Video.ScreenWidth);
             Click(110 + 20 + 40, Row);                          // and back to 640 × 360
@@ -707,7 +707,7 @@ public class NovaOSTests
             byte Kept(int at) => File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"))[at];
             Click(30, 8); Click(70, 46);                        // NovaOS → Control Panel, at 110, 42
             Click(110 + 110 + 150, 42 + 30 + 11);               // its tab General
-            const int Box = 42 + 108 + 16;                      // the tube's and the monitor's boxes: their top
+            const int Box = 42 + 114 + 16;                      // the tube's and the monitor's boxes: their top
             // the monitor's name clicked: its list, below it, stays; C64, the third, clicked
             Click(110 + 230 + 90, Box + 11);
             Click(110 + 230 + 90, Box + 22 + 3 + 2 * 17 + 8);
@@ -1460,11 +1460,12 @@ public class NovaOSTests
             m.Input.MouseMove(221, 90); Frames(2);              // a double-click on the form: the designer
             for (var k = 0; k < 2; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2); }
             Frames(20);
-            // its window cascaded at 90, 71: its contents from 91, 93; the toolbox's third (Button, the
-            // first of its second row), then the form (at 142, 12 in them) clicked at 170, 20: a button
-            // there, as far right as fits (130)
-            Click(91 + 8 + 20, 93 + 8 + 23 + 10);
-            Click(91 + 142 + 170, 93 + 12 + 20);
+            // in its window's contents (wherever NovaOS put it: it is 600 wide): the toolbox's third
+            // (Button, the first of its second row), then the form (at 142, 12 in them) clicked at
+            // 170, 20: a button there, as far right as fits (130)
+            var (top, left) = FrontOrigin(m);
+            Click(left + 8 + 20, top + 8 + 23 + 10);
+            Click(left + 142 + 170, top + 12 + 20);
             m.Input.KeyDown(0xE2); Frames(1); m.Input.KeyDown(0x16); Frames(3);    // Alt+S
             m.Input.KeyUp(0x16); m.Input.KeyUp(0xE2); Frames(4);
             var saved = File.ReadAllBytes(Path.Combine(dir, "calc.form"));
@@ -2722,6 +2723,126 @@ public class NovaOSTests
             Assert.All(dots, d => Assert.True(d.X > 560 && d.Y > 295, $"{d}"));   // the terminal's corner, not the drive's
             m.Input.Text("ls\n"); for (var i = 0; i < 30; i++) m.RunFrame();        // (drawn again as it asked: still there)
             Assert.Equal(dots, Dots());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // A menu's items that have nothing to work on are dim, and are not under the pointer: Rename with
+    // no file chosen in the folder in front (it beeped), dark once one is; Close Window is dark with
+    // a window in front. View ticks the order the folder is in
+    [Fact]
+    public void A_menus_items_that_cannot_be_chosen_are_dim()
+    {
+        var dir = DriveWith("x.txt", "x"u8.ToArray());
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(30);
+                m.Input.MouseButton(0, true); Frames(3);
+                m.Input.MouseButton(0, false); Frames(10);
+            }
+            void Key(int code) { m.Input.KeyDown(code); Frames(3); m.Input.KeyUp(code); Frames(8); }
+            int Dark(int item, int lines)                               // the text's dark pixels in File's item
+            {
+                var n = 0;
+                var top = 21 + item * 17 + lines * 7;
+                for (var y = top; y < top + 17; y++)
+                    for (var x = 95; x < 200; x++)
+                        if (Pixel(m, x, y) == 0x181820) n++;
+                return n;
+            }
+            Click(101, 8);                                              // File
+            Assert.True(Dark(3, 0) > 20);                               // Close Window: there is one
+            Assert.Equal(0, Dark(5, 1));                                // Rename: nothing chosen
+            Assert.Equal(0, Dark(0, 0));                                // Open
+            m.Input.MouseMove(130, 21 + 5 * 17 + 7 + 8); Frames(20);    // the pointer on Rename: not lit
+            Assert.Equal(0xFFFFFFu, Pixel(m, 92, 21 + 5 * 17 + 7 + 8));
+            m.Input.MouseMove(130, 21 + 3 * 17 + 8); Frames(20);        // on Close Window: lit
+            Assert.NotEqual(0xFFFFFFu, Pixel(m, 92, 21 + 3 * 17 + 8));
+            Key(0x29);
+            Key(0x4F);                                                  // a file chosen
+            Click(101, 8);
+            Assert.True(Dark(5, 1) > 20);
+            Assert.True(Dark(0, 0) > 10);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // A drive with every app, and the files they read beside them (forms, pictures)
+    private static string DriveWithApps()
+    {
+        var dir = DriveWith("x.txt", "x"u8.ToArray());
+        var apps = Path.Combine(Root(), "HD", "system", "apps");
+        foreach (var f in Directory.GetFiles(apps).Where(f => Path.GetExtension(f) is ".app" or ".form" or ".bin"))
+            File.Copy(f, Path.Combine(dir, "system", "apps", Path.GetFileName(f)), true);
+        return dir;
+    }
+
+    public static TheoryData<string> Apps()
+    {
+        var data = new TheoryData<string>();
+        foreach (var f in Directory.GetFiles(Path.Combine(Root(), "HD", "system", "apps"), "*.app").Order())
+            data.Add(Path.GetFileNameWithoutExtension(f));
+        return data;
+    }
+
+    // Every app, opened, shows something in its window: under its title there is more than the
+    // window's white (most tests read what an app saves, and none saw Write's page stay blank)
+    [Theory]
+    [MemberData(nameof(Apps))]
+    public void An_app_opened_draws_in_its_window(string app)
+    {
+        var dir = DriveWithApps();
+        try
+        {
+            uint[] desk;
+            using (var alone = Boot(dir, frames: 120)) desk = alone.Screen.ToArray();
+            using var m = Boot(dir, $"system/apps/{app}.app", frames: 120);
+            int w = m.Video.ScreenWidth, h = m.Video.ScreenHeight;
+            int left = w, top = h, right = -1, bottom = -1;                 // its window: what is not as without it
+            for (var y = 20; y < h; y++)
+                for (var x = 0; x < w; x++)
+                    if ((m.Screen[y * w + x] & 0xFFFFFF) != (desk[y * w + x] & 0xFFFFFF))
+                    {
+                        left = Math.Min(left, x); right = Math.Max(right, x);
+                        top = Math.Min(top, y); bottom = Math.Max(bottom, y);
+                    }
+            Assert.True(right - left > 100 && bottom - top > 60, $"{app}: no window ({left}, {top}, {right}, {bottom})");
+            var drawn = 0;
+            for (var y = top + 26; y < bottom - 6; y++)
+                for (var x = left + 3; x < right - 6; x++)
+                    if (Pixel(m, x, y) != 0xFFFFFF) drawn++;
+            Assert.True(drawn >= 150, $"{app}: {drawn} pixels drawn in its window");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // What is typed in an app is seen: the screen is another after it (by more than a cursor)
+    [Theory]
+    [InlineData("write", "Hello there")]
+    [InlineData("editor", "Hello there")]
+    [InlineData("calc", "12345")]
+    [InlineData("show", "Hello there")]
+    [InlineData("todo", "Hello there")]
+    [InlineData("terminal", "hello there")]
+    [InlineData("calculator", "12345")]
+    [InlineData("find", "hello")]
+    public void What_is_typed_in_an_app_is_drawn(string app, string text)
+    {
+        var dir = DriveWithApps();
+        try
+        {
+            using var m = Boot(dir, $"system/apps/{app}.app", frames: 120);
+            var before = m.Screen.ToArray();
+            m.Input.Text(text);
+            for (var i = 0; i < 40; i++) m.RunFrame();
+            var after = m.Screen.ToArray();
+            var changed = 0;
+            for (var i = 0; i < before.Length; i++) if ((before[i] & 0xFFFFFF) != (after[i] & 0xFFFFFF)) changed++;
+            Assert.True(changed >= 60, $"{app}: {changed} pixels changed by typing");
         }
         finally { Directory.Delete(dir, true); }
     }

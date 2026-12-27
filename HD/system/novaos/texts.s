@@ -539,6 +539,8 @@ txt_cancel:     dc.b    "Cancel",0
 txt_h_name:     dc.b    "Name",0
 txt_h_size:     dc.b    "Size",0
 txt_h_date:     dc.b    "Modified",0
+txt_date_room:  dc.b    "0000-00-00 00:00",0    ; (the widest a date and a size are)
+txt_size_room:  dc.b    "0000 KB",0
 txt_dashes:     dc.b    "--",0
 ext_png:        dc.b    "png",0
 ext_app:        dc.b    "app",0

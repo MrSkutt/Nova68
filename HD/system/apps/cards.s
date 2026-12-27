@@ -76,6 +76,8 @@ C_BLACK         equ     76
 C_RED           equ     (76+(5*30)+(1*5)+1)     ; the colour cube's 5, 1, 1
 C_RULE          equ     (76+(3*30)+(4*5)+4)     ; 3, 4, 4: a card's light blue lines
 C_SNOW          equ     255
+C_FAINT         equ     (76+(2*30)+(2*5)+2)     ; 2, 2, 2: a field's name on it
+C_EDGE          equ     (76+(4*30)+(4*5)+3)     ; 4, 4, 3: a field's frame on it
 
 ; the keys it uses beyond nova68.i's
 KEY_HOME        equ     $4A
@@ -893,9 +895,10 @@ draw_card_on:
         moveq   #C_BORDER,d5
         rom     ROM_GFXFRAME
         movem.l (sp)+,d1-d4
+        bsr     card_look                       ; (its fields black on white, whatever the look)
         moveq   #0,d6                           ; each field
 .field: cmp.w   nfields,d6
-        bhs     .done
+        bhs     .fields
         movem.l d1-d4,-(sp)
         move.l  d6,d1                           ; its line, under it
         bsr     field_place
@@ -925,7 +928,7 @@ draw_card_on:
         sub.l   d0,d1
         subq.l  #8,d1
         addq.w  #3,d2
-        moveq   #C_TEXTDIM,d3
+        move.l  #C_FAINT,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
         bra.s   .value
@@ -948,6 +951,8 @@ draw_card_on:
         movem.l (sp)+,d1-d4
         addq.w  #1,d6
         bra     .field
+.fields:
+        bra     window_look
 .nocard:
         lea     txt_nocards,a0                  ; none: what to do
         tst.w   ncards
@@ -959,6 +964,35 @@ draw_card_on:
         moveq   #0,d4
         rom     ROM_GFXTEXT
 .done:  rts
+
+; The ROM's colours for what is drawn on the card (a card is white in any look, so its fields are
+; too, and their text black), and the look's again after it
+card_look:
+        movem.l d0/a0-a1,-(sp)
+        sub.l   a0,a0
+        rom     ROM_GUITHEME                    ; → D0 the colours it draws with
+        move.l  d0,a0
+        lea     look_kept,a1
+        move.l  (a0),(a1)+
+        move.l  4(a0),(a1)
+        lea     look_kept,a0
+        lea     look_card,a1
+        move.l  (a0)+,(a1)+
+        move.l  (a0),(a1)
+        lea     look_card,a0
+        move.b  #C_BLACK,TH_TEXT(a0)
+        move.b  #C_FAINT,TH_TEXTDIM(a0)
+        move.b  #C_SNOW,TH_WINDOW(a0)
+        move.b  #C_EDGE,TH_SHADE(a0)
+        rom     ROM_GUITHEME
+        movem.l (sp)+,d0/a0-a1
+        rts
+window_look:
+        movem.l d0/a0,-(sp)
+        lea     look_kept,a0
+        rom     ROM_GUITHEME
+        movem.l (sp)+,d0/a0
+        rts
 
 ; The foot: a message, or which card of how many
 draw_status:
@@ -3544,6 +3578,8 @@ t0:         ds.l    1                           ; (the cursor shown since)
 fcur:       ds.l    1                           ; the cursor in the field in use (letters; −1 its end)
 ncards:     ds.w    1
 nfields:    ds.w    1
+look_kept:  ds.b    8                           ; the look's colours while the card's are the ROM's
+look_card:  ds.b    8
 nfound:     ds.w    1
 cur:        ds.w    1                           ; the card chosen: in those found
 ltop:       ds.w    1                           ; the list's first row shown

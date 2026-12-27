@@ -350,17 +350,17 @@ draw:   move.w  d1,win_w
         bne.s   .list
         lea     txt_hint1,a0                    ; nothing yet: what it is for
         moveq   #PAD*2,d1
-        moveq   #BAR_H+30,d2
+        moveq   #BAR_H-10,d2
         moveq   #C_TEXT,d3
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
         lea     txt_hint2,a0
-        moveq   #BAR_H+50,d2
+        moveq   #BAR_H+10,d2
         moveq   #C_TEXTDIM,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
         lea     txt_hint3,a0
-        moveq   #BAR_H+66,d2
+        moveq   #BAR_H+26,d2
         rom     ROM_GFXTEXT
         bra.s   .status
 .list:  bsr     draw_head
@@ -395,7 +395,7 @@ draw_bar:
         bsr     put_size
         bra.s   .info
 .pack:  move.w  n_pack,d0
-        beq.s   .line
+        beq.s   .none                           ; (nothing open, nothing gathered: no bar, empty)
         ext.l   d0
         bsr     put_num
         lea     txt_topack,a0
@@ -418,7 +418,7 @@ draw_bar:
         moveq   #1,d4
         moveq   #C_SEPARATOR,d5
         rom     ROM_GFXFILL
-        rts
+.none:  rts
 
 ; Button D7 (0 Extract All / Make Zip, 1 Extract / Clear) → D1 … D4 its place, A0 its label (0 none)
 button_place:

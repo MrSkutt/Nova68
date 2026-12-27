@@ -223,11 +223,11 @@ draw:   movem.l d2-d7/a2-a4,-(sp)
         moveq   #C_DESK,d5
         rom     ROM_GFXFILL
         moveq   #BAND_H,d4
-        moveq   #C_TITLE,d5
-        rom     ROM_GFXFILL
+        moveq   #C_WHITE,d5                     ; (the window's colour, as every app's bar: the
+        rom     ROM_GFXFILL                     ; buttons' corners are of it)
         move.l  #BAND_H,d2
         moveq   #1,d4
-        moveq   #C_GREYDARK,d5
+        moveq   #C_SEPARATOR,d5
         rom     ROM_GFXFILL
         lea     txt_banks,a0                    ; the voices shown
         moveq   #PAD,d1
@@ -412,11 +412,13 @@ draw_strip:
 
 ; A small button at D1, BTN_Y: its label A0, lit in colour D2 if D0 ≠ 0
 small_button:
-        movem.l d0-d5,-(sp)
+        movem.l d0-d5/d7,-(sp)
         move.l  #C_BTN,d5
-        tst.b   d0
+        move.l  #C_CAPLINE,d7                   ; (its letter: white on it out, black on it lit,
+        tst.b   d0                              ; whatever the look: the mixer is dark in all)
         beq.s   .off
         move.l  d2,d5
+        move.l  #C_SLOT,d7
 .off:   move.l  #BTN_Y,d2
         moveq   #BTN,d3
         cmp.w   #MAIN,d6                        ; (the master's M: wider)
@@ -437,9 +439,9 @@ small_button:
         add.l   d3,d1
         move.l  #BTN_Y,d2
         subq.l  #1,d2
-        moveq   #C_TEXT,d3
+        move.l  d7,d3
         rom     ROM_GFXTEXT
-        movem.l (sp)+,d0-d5
+        movem.l (sp)+,d0-d5/d7
         rts
 
 ; Meter D0's LEDs at x D1: those lit (lit) and the one held (hold) in their colours, the rest out

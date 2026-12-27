@@ -21,7 +21,7 @@
         include "nova68.i"
 
 W               equ     624                     ; its contents' size
-H               equ     308
+H               equ     320                     ; (the two lines of Basic clear of the status line)
 PATH            equ     192
 SONG_MAX        equ     $40000                  ; an effect played, as an .n68s
 UNDO_N          equ     24                      ; steps undone
@@ -42,7 +42,7 @@ KIND_W          equ     56
 KIND_H          equ     22
 KIND_STEP       equ     60
 WAVE_Y          equ     34                      ; … the waves …
-WAVE_W          equ     52
+WAVE_W          equ     58                      ; (Sawtooth has room; Undo ends where Random does)
 WAVE_H          equ     20
 MUT_X           equ     (AREA_X+(6*WAVE_W)+10)  ; … Mutate and Undo …
 MUT_W           equ     60

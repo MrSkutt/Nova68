@@ -17,7 +17,7 @@
 
         include "nova68.i"
 
-W               equ     540                     ; its contents' size, at first
+W               equ     600                     ; its contents' size, at first (room for a new form, 240 wide)
 H               equ     280
 PATH            equ     192
 MAX_CTL         equ     64                      ; a form's controls, at most
@@ -626,6 +626,9 @@ draw:   move.w  d1,win_w
         bsr     area_box                        ; the area: grey round the form
         moveq   #C_STRIPE,d5
         rom     ROM_GFXFILL
+        add.l   d1,d3                           ; the form and its controls, as the ROM draws them, cut
+        add.l   d2,d4                           ; to it (a form wider than it is not over the properties)
+        rom     ROM_GFXCLIP
         move.l  #FORM_X-1,d1                    ; the form: white, framed
         moveq   #FORM_Y-1,d2
         moveq   #0,d3
@@ -643,10 +646,6 @@ draw:   move.w  d1,win_w
         moveq   #C_WHITE,d5
         rom     ROM_GFXFILL
 
-        bsr     area_box                        ; its controls, as the ROM draws them, cut to it
-        add.l   d1,d3
-        add.l   d2,d4
-        rom     ROM_GFXCLIP
         move.l  #FORM_X,d4
         moveq   #FORM_Y,d5
         bsr     serialize
