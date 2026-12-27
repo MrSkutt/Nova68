@@ -449,4 +449,20 @@ public class CalcTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void TRIM_FIND_and_VALUE_tidy_a_text_find_in_one_letters_counted_and_read_a_number_from_one()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Row("  many   small  words ", "=TRIM(A1)&\"|\"", "=LEN(TRIM(A1))", "=FIND(\"small\";A1)", "=FIND(\"s\";A1;12)", "=FIND(\"x\";A1)");
+            s.Row("Åsa Öberg", "=FIND(\"Ö\";A2)", "=VALUE(\" 12.5 \")", "=VALUE(\"-3,25\")*2", "=VALUE(\"12x\")", "=FIND(\"\";A2;3)");
+            s.SaveAs("tv.csv");
+            Assert.Equal("  many   small  words ,many small words|,16,10,21,#VALUE\nÅsa Öberg,5,12.5,-6.5,#VALUE,3\n",
+                File.ReadAllText(Path.Combine(dir, "tv.csv")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

@@ -4125,6 +4125,147 @@ case_fn:
         move.w  #1,vtext
 .done:  rts
 
+; TRIM(text): its spaces at its start and end taken away, and those between words made one
+fn_trim:
+        bsr     text_arg
+        tst.w   perr
+        bne.s   .done
+        bsr     close_bracket
+        move.l  vptr,a0
+        move.w  vlen,d1
+        move.l  spool_at,a1
+        move.l  a1,vptr
+        moveq   #1,d2                           ; D2: after a space (or at the start)
+        bra.s   .cn
+.each:  cmp.l   #spool+SPOOL_MAX-1,a1
+        bhs.s   .end
+        move.b  (a0)+,d0
+        cmp.b   #' ',d0
+        bne.s   .put
+        tst.w   d2
+        bne.s   .cn
+        moveq   #1,d2
+        move.b  d0,(a1)+
+        bra.s   .cn
+.put:   moveq   #0,d2
+        move.b  d0,(a1)+
+.cn:    dbf     d1,.each
+.end:   cmp.l   vptr,a1                         ; (no space at its end)
+        beq.s   .made
+        cmp.b   #' ',-1(a1)
+        bne.s   .made
+        subq.l  #1,a1
+.made:  move.l  a1,d0
+        sub.l   vptr,d0
+        move.w  d0,vlen
+        move.l  a1,spool_at
+        move.w  #1,vtext
+.done:  rts
+
+; FIND(what, in) or FIND(what, in, from): where what is first in it, from the letter at from on (1 the
+; first), as letters' case has it → its first letter's place (1 the first); not there: #VALUE
+fn_find:
+        bsr     text_arg                        ; what
+        tst.w   perr
+        bne     .done
+        move.l  vptr,-(sp)
+        move.w  vlen,-(sp)
+        bsr     arg_sep
+        bne     .pop2
+        bsr     text_arg                        ; in
+        tst.w   perr
+        bne     .pop2
+        move.l  vptr,-(sp)
+        move.w  vlen,-(sp)
+        moveq   #1,d2
+        bsr     count_arg                       ; from
+        move.w  (sp)+,d1                        ; D1, A0: in; D3, A1: what
+        move.l  (sp)+,a0
+        move.w  (sp)+,d3
+        move.l  (sp)+,a1
+        tst.w   perr
+        bne     .done
+        bsr     close_bracket
+        tst.l   d2
+        ble     .value
+        move.l  d2,d4                           ; D4: the letter it is looked for from
+        subq.l  #1,d2
+        bsr     letters_bytes                   ; (those before it passed by)
+        moveq   #0,d5
+        move.w  d0,d5                           ; D5: the byte looked at
+.look:  move.w  d1,d0                           ; what fits from here?
+        sub.w   d5,d0
+        cmp.w   d3,d0
+        blt.s   .value
+        moveq   #0,d0
+.same:  cmp.w   d3,d0
+        bhs.s   .found
+        move.w  d5,d6
+        add.w   d0,d6
+        move.b  (a0,d6.w),d2
+        cmp.b   (a1,d0.w),d2
+        bne.s   .next
+        addq.w  #1,d0
+        bra.s   .same
+.next:  addq.w  #1,d5                           ; on a letter: past its later bytes
+.later: cmp.w   d1,d5
+        bhs.s   .value
+        move.b  (a0,d5.w),d2
+        and.b   #$C0,d2
+        cmp.b   #$80,d2
+        bne.s   .on
+        addq.w  #1,d5
+        bra.s   .later
+.on:    addq.l  #1,d4
+        bra.s   .look
+.found: fmove.l d4,fp0
+        clr.w   vtext
+.done:  rts
+.pop2:  addq.l  #6,sp
+        rts
+.value: moveq   #E_VALUE,d0
+        bra     set_err
+
+; VALUE(text): the number it is (spaces round it; a comma for the point, as in Sweden, too)
+fn_value:
+        bsr     text_arg
+        tst.w   perr
+        bne.s   .done
+        bsr     close_bracket
+        move.l  vptr,a0
+        lea     cmp_a,a1
+        move.w  vlen,d1
+        bsr     copy_n
+        lea     cmp_a,a0                        ; (a comma: a point)
+.comma: move.b  (a0)+,d0
+        beq.s   .read
+        cmp.b   #',',d0
+        bne.s   .comma
+        move.b  #'.',-1(a0)
+        bra.s   .comma
+.read:  move.l  a4,-(sp)
+        lea     cmp_a,a4
+        bsr     skip_sp
+        moveq   #0,d1                           ; a minus before it
+        cmp.b   #'-',(a4)
+        bne.s   .num
+        moveq   #1,d1
+        addq.l  #1,a4
+.num:   bsr     read_number
+        bne.s   .bad
+        bsr     skip_sp
+        tst.b   (a4)
+        bne.s   .bad
+        move.l  (sp)+,a4
+        tst.w   d1
+        beq.s   .pos
+        fneg.x  fp0,fp0
+.pos:   clr.w   vtext
+.done:  rts
+.bad:   move.l  (sp)+,a4
+        moveq   #E_VALUE,d0
+        bra     set_err
+
 ; A text where a number is needed: #VALUE
 num_only:
         clr.w   vempty
@@ -4582,7 +4723,13 @@ function:
         beq     fn_mid
         subq.w  #1,d0
         beq     fn_upper
-        bra     fn_lower
+        subq.w  #1,d0
+        beq     fn_lower
+        subq.w  #1,d0
+        beq     fn_trim
+        subq.w  #1,d0
+        beq     fn_find
+        bra     fn_value
 .other: tst.b   -1(a1)                          ; the next name
         beq.s   .next
 .skip:  tst.b   (a1)+
@@ -6877,7 +7024,7 @@ fnames:         dc.b    "SUM",0,"AVERAGE",0,"AVG",0,"MIN",0,"MAX",0,"COUNT",0
                 dc.b    "IF",0,"ABS",0,"INT",0,"ROUND",0,"SQRT",0
                 dc.b    "MOD",0,"PI",0,"RAND",0,"RANDBETWEEN",0,"TODAY",0,"DATE",0,"YEAR",0,"MONTH",0
                 dc.b    "DAY",0,"WEEKDAY",0,"ROUNDUP",0,"ROUNDDOWN",0
-                dc.b    "LEN",0,"LEFT",0,"RIGHT",0,"MID",0,"UPPER",0,"LOWER",0,0
+                dc.b    "LEN",0,"LEFT",0,"RIGHT",0,"MID",0,"UPPER",0,"LOWER",0,"TRIM",0,"FIND",0,"VALUE",0,0
         even
 prn_reset:      dc.b    27,"@",0
 prn_crlf:       dc.b    13,10,0
