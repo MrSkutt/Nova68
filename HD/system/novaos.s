@@ -292,9 +292,11 @@ MIX_CFG         equ     (8+(MIX_STRIPS*8))       ; the mixer in novaos.cfg: the 
 BACK_X          equ     64                      ; the back button in a folder window's title bar
 
 ; what the menu bar holds
-MENUS           equ     7                       ; NovaOS's six, and the one an app in front has
+MENUS           equ     10                      ; NovaOS's six, and those of the app in front
 APPS_MENU       equ     5                       ; Apps: those in system/apps, read as it opens
-APP_SLOT        equ     6                       ; (the app's: there when bar_menus is 7)
+APP_SLOT        equ     6                       ; (the app's first: there when bar_menus is over 6)
+APP_MENUS       equ     4                       ; the menus an app has in the bar, at most
+FOLD_MAX        equ     64                      ; the items of its first menu kept when the others are folded into it
 APP_GAP         equ     16                      ; the room between NovaOS's menus and the app's
 APPS_MAX        equ     64                      ; the apps the Apps menu lists, at most
 KINDS           equ     8                       ; the kinds it sorts them into (APPF_KIND: 1–8) …

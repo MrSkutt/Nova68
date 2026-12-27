@@ -259,8 +259,12 @@ APP_MENU        equ     28              ; L  its menu in the menu bar while its 
                                         ;   title.l, then items: id.w (1 on), text.l (a tab before its keys);
                                         ;   0, 0 a line between; −1.w after the last (EV_MENU); MENU_SUB,
                                         ;   a menu (title.l, items …) a submenu beside it; an id with
-                                        ;   MENU_CHECKED a tick before it (the app sets and clears it)
+                                        ;   MENU_CHECKED a tick before it (the app sets and clears it).
+                                        ;   MENU_MORE.w after the last instead of −1: another menu follows
+                                        ;   (title.l, items …), beside it in the bar, up to four in all;
+                                        ;   where the bar has no room they are submenus of the first
 MENU_SUB        equ     $7FFE           ; (an item's id) a submenu: its text.l a menu, as APP_MENU's
+MENU_MORE       equ     -2              ; (after a menu's last item) the app's next menu follows
 MENU_CHECKED    equ     $4000           ; (in an item's id, below $4000) a tick before it: the option on,
                                         ;   or the one chosen; EV_MENU gives the id without it
 APP_KEEP        equ     32              ; L  APP_KEEPSIZE bytes of its own that NovaOS keeps with its window

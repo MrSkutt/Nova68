@@ -359,9 +359,9 @@ item_enabled:
         cmp.w   #MENU_SUB,d5
         beq.s   .yes
         cmp.w   #APP_SLOT,menu_open
-        beq.s   .yes
+        blo.s   enabled
         cmp.w   #MENUS,menu_open
-        bne.s   enabled
+        blo.s   .yes
         tst.w   ctx_app
         beq.s   enabled
 .yes:   cmp.w   d5,d5

@@ -11,7 +11,12 @@ open_menu:
         bne.s   .notapps
         bsr     read_apps
 .notapps:
-        move.w  d0,menu_open
+        cmp.w   #APP_SLOT,d0                    ; the app's first, the others folded into it: as its
+        bne.s   .whole                          ; ticks are now
+        tst.w   bar_folded
+        beq.s   .whole
+        jsr     fold_build
+.whole: move.w  d0,menu_open
         move.w  #-1,menu_hover
         tst.w   d0
         bmi     .shut
@@ -197,10 +202,10 @@ render_menu:
         movem.l (sp)+,d2/a0
         bra.s   .unchecked
 .notsub:
-        cmp.w   #APP_SLOT,menu_open             ; an app's items (its menu, a menu at the pointer it
-        beq.s   .appitem                        ; asked for): a tick where it set MENU_CHECKED
+        cmp.w   #APP_SLOT,menu_open             ; an app's items (its menus, a menu at the pointer it
+        blo.s   .os                             ; asked for): a tick where it set MENU_CHECKED
         cmp.w   #MENUS,menu_open
-        bne.s   .os
+        blo.s   .appitem
         tst.w   ctx_app
         beq.s   .os
 .appitem:

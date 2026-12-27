@@ -672,10 +672,10 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         tst.w   d2
         beq     .done
         move.w  d2,d0
-        cmp.w   #APP_SLOT,d3                    ; the app's menu: its item given to it
-        beq.s   .appmenu
+        cmp.w   #APP_SLOT,d3                    ; one of the app's menus: its item given to it
+        blo.s   .action
         cmp.w   #MENUS,d3                       ; (and one it asked for at the pointer)
-        bne.s   .action
+        blo.s   .appmenu
         tst.w   ctx_app
         bne.s   .appmenu
 .action:

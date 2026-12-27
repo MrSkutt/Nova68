@@ -444,7 +444,7 @@ app_menu_event:
 .done:  movem.l (sp)+,d0-d3/a0/a3
         rts
 
-; The menu bar as the window in front wants it: an app's menu (APP_MENU) after NovaOS's
+; The menu bar as the window in front wants it: an app's menus (APP_MENU) after NovaOS's
 check_bar:
         movem.l d0/a0/a3,-(sp)
         tst.w   menu_open
@@ -457,19 +457,94 @@ check_bar:
         move.l  W_APP(a3),a0
         move.l  APP_MENU(a0),d0
 .have:  cmp.l   bar_app,d0
+        bne.s   .anew
+        move.w  scr_w,a0                        ; (the same app's: again if the screen is another width)
+        cmp.w   bar_w,a0
         beq.s   .done
-        move.l  d0,bar_app
+.anew:  move.l  d0,bar_app
+        move.w  scr_w,bar_w
         move.w  #APP_SLOT,bar_menus
+        clr.w   bar_folded
         tst.l   d0
         beq.s   .laid
         move.l  d0,a0
-        move.l  (a0)+,menu_titles+(APP_SLOT*4)
-        move.l  a0,menu_items+(APP_SLOT*4)
-        move.w  #APP_SLOT+1,bar_menus
+        bsr     app_menus
 .laid:  bsr     layout_menus
         bsr     render_bar
         st      dirty
 .done:  movem.l (sp)+,d0/a0/a3
+        rts
+
+; The menus of the app in front (A0: its APP_MENU) put in the bar after NovaOS's: its first, and
+; those after it (a menu whose items end with MENU_MORE has another after it), APP_MENUS at most.
+; Where the bar has no room for them all before the speaker, those after the first are folded into
+; it as submenus (bar_folded, fold_build)
+app_menus:
+        movem.l d0-d3/a0-a2,-(sp)
+        lea     menu_titles+(APP_SLOT*4),a1
+        lea     menu_items+(APP_SLOT*4),a2
+        moveq   #0,d2                           ; D2 how many
+.menu:  move.l  (a0)+,(a1)+                     ; its title, its items
+        move.l  a0,(a2)+
+        addq.w  #1,d2
+.item:  move.w  (a0)+,d0
+        bmi.s   .ends
+        addq.l  #4,a0
+        bra.s   .item
+.ends:  cmp.w   #MENU_MORE,d0
+        bne.s   .all
+        cmp.w   #APP_MENUS,d2
+        blo.s   .menu
+.all:   move.w  d2,app_nmenus
+        move.l  menu_items+(APP_SLOT*4),app_first
+        add.w   #APP_SLOT,d2
+        move.w  d2,bar_menus
+        cmp.w   #APP_SLOT+1,d2
+        bls.s   .done
+        bsr     layout_menus                    ; room for them all before the speaker?
+        lea     clock_text,a0
+        moveq   #0,d3
+        bsr     text_width
+        cmp.w   #60,d0                          ; (the clock not written yet: as wide as it gets)
+        bhs.s   .clock
+        moveq   #110,d0
+.clock: add.w   #14+VOL_W+12+8,d0
+        neg.w   d0
+        add.w   scr_w,d0
+        cmp.w   menu_end,d0
+        bge.s   .done
+        move.w  #1,bar_folded                   ; none: the others in the first
+        move.w  #APP_SLOT+1,bar_menus
+        bsr     fold_build
+.done:  movem.l (sp)+,d0-d3/a0-a2
+        rts
+
+; The app's first menu with those after it as submenus under a line → fold_items, what its place in
+; the bar shows (made again each time it opens: its ticks as the app has them now)
+fold_build:
+        movem.l d0-d2/a0-a2,-(sp)
+        move.l  app_first,a0
+        lea     fold_items,a1
+        moveq   #FOLD_MAX-1,d1
+.copy:  move.w  (a0)+,d0
+        bmi.s   .rest
+        move.w  d0,(a1)+
+        move.l  (a0)+,(a1)+
+        dbf     d1,.copy
+.rest:  clr.w   (a1)+                           ; a line, then each of the others: its title, an arrow
+        clr.l   (a1)+
+        lea     menu_items+((APP_SLOT+1)*4),a2
+        move.w  app_nmenus,d2
+        subq.w  #2,d2
+        bmi.s   .end
+.sub:   move.w  #MENU_SUB,(a1)+
+        move.l  (a2)+,d0
+        subq.l  #4,d0                           ; (a menu: from its title)
+        move.l  d0,(a1)+
+        dbf     d2,.sub
+.end:   move.w  #-1,(a1)
+        move.l  #fold_items,menu_items+(APP_SLOT*4)
+        movem.l (sp)+,d0-d2/a0-a2
         rts
 
 ; → A3 the front window and Z set if it is an app's (and no menu is open); D0 kept

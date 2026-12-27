@@ -44,6 +44,7 @@
 - The bar's size field opens the sizes to choose from (8 to 96 points) when pressed; typed in, the first digit takes the place of what was there, Esc leaves the size as it was, and Up and Down step it a point at once.
 - A chart in Calc has **Copy** (Cmd+C): it is copied as a picture with a see-through ground, and *Paste* in Folio puts it on the page in a frame of its own. The picture is the scrap's, `/system/scrap.n68i`.
 - Words in a text can be **bold or italic on their own**. While typing, letters are chosen with Shift and the arrows, by dragging over them, a word by a double-click, all with Cmd+A; **B** and **I** (Cmd+B, Cmd+I) then turn those letters alone, and with none chosen what is typed next. Typing takes the place of the letters chosen, and Cmd+C and Cmd+X copy and cut them. *Place Text* reads a Write document's bold and italic. A `.folio` keeps the letters' styles after their text.
+- Folio has **four menus** in the bar: Folio (its file, Print, what is placed), Text (Bold and Italic, linking, page numbers), Page and Frame.
 - The pages in small in a strip at the right (the page whole, more than one page): a click goes to one.
 - A `.folio` keeps the pages; the fonts (`system/fonts/*.n68o`) are made from Tinos and Lato.
 - NovaOS's Map Editor opens Tiled maps (`.tmx`, `.tmj`): the first tile layer with its tileset, saved as the `.amosmap` beside it, never over it (`HOST_MAPREAD` reads them).
@@ -78,6 +79,10 @@
 - **Calc** (*Apps → Office → Calc*) is the second of NovaOS's office: columns A to Z and 250 rows of numbers, texts and formulas (`+ - * / ^`, comparisons, `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `IF`, `ABS`, `INT`, `ROUND`, `SQRT`), worked out again at each change, with `#DIV/0`, `#REF`, `#CIRC` and the rest told in red. Copied cells are pasted with their formulas' cells moved (`$B$3` kept), Fill Down, Fill Right and AutoSum, a range's count, sum and average at the foot. It saves an `.n68c` or a CSV, reads CSVs with commas, semicolons (and decimal commas) or tabs, and prints the cells used.
 - The chart printed (its **Print**, or Cmd+P): 7.5 × 5 inches, a dot a pixel, its colours as greys.
 - Undo and redo (Cmd+Z, Shift+Cmd+Z); rows and columns put in and taken away (Cmd+=, Cmd+-, or the menu), the formulas' cells moved with them, a range shrinking, a cell taken away #REF; rows sorted by a column (Sort Ascending, Sort Descending), numbers first, texts as Swedish sorts them; number formats (Cmd+1): 0.00, 1 234, 1 234.00, 12.5 %, 1 234.00 kr and a date; bold (Cmd+B, printed bold too), seven colours for the letters (Cmd+K) and six for the ground (Shift+Cmd+K); rows frozen at the top (Freeze Rows Above), kept in the file and printed atop each page; *Chart* (Cmd+G): the cells chosen as bars, lines or a pie, their names over them and at their left; texts in formulas: in quotes, joined with `&`, compared and chosen by `IF`; LEN, LEFT, RIGHT, MID, UPPER, LOWER, TRIM, FIND, VALUE and TEXT; the functions ROUNDUP, ROUNDDOWN, MOD, PI, RAND, RANDBETWEEN, TODAY, DATE, YEAR, MONTH, DAY and WEEKDAY.
+
+### More than one menu for an app
+
+- An app can have up to four menus in the menu bar: `MENU_MORE` after a menu's last item says another follows. Where the bar has no room for them all, NovaOS shows the first with the others as submenus at its foot. Folio is the first to have them.
 
 ### An Office in the Apps menu
 

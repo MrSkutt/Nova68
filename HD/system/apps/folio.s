@@ -41,6 +41,9 @@
 ; the window. Cmd+S saves, Shift+Cmd+S saves as, Cmd+O opens: a .folio keeps the frames with their
 ; texts (and after one, if FR_STYLED, its letters' styles) and pictures.
 ;
+; Its menus in the bar are four: Folio (the file, and what is placed), Text, Page and Frame; NovaOS's
+; Edit gives Undo, Cut, Copy, Paste and Select All as their keys.
+;
 ; Build:  rmac -p -m68040 -i../../../sdk -o folio.app folio.s
 
         include "nova68.i"
@@ -292,6 +295,8 @@ M_DELPAGE       equ     15
 M_SYMBOL        equ     16
 M_WRAP          equ     17
 M_PAGEROMAN     equ     18
+M_BOLD          equ     19
+M_ITALIC        equ     20
 WRAP_GAP        equ     20                      ; text flowing around a frame: this far from it (tenths of a mm)
 SH_N            equ     64                      ; a picture's shape for text flowing round it: so many rows, so many across
 WRAP_MIN        equ     100                     ; and a row no narrower (else the next row)
@@ -2405,7 +2410,8 @@ shown_attrs:
         move.b  FR_ALIGN(a2),at_align
         move.w  FR_PT(a2),d0
         bsr     at_typed
-.size:  tst.w   size_focus                      ; (being typed: as it is)
+.size:  bsr     style_ticks
+        tst.w   size_focus                      ; (being typed: as it is)
         bne.s   .done
         lea     size_buf,a1
         and.l   #$FFFF,d0
@@ -8815,6 +8821,10 @@ menu_chosen:
         beq     to_front
         cmp.w   #M_BACK,d1
         beq     to_back
+        cmp.w   #M_BOLD,d1
+        beq     toggle_bold
+        cmp.w   #M_ITALIC,d1
+        beq     toggle_italic
         bra     none
 
 do_save:
@@ -10267,6 +10277,19 @@ ticks:  and.w   #$FFFF-MENU_CHECKED,mi_every
 .nw:    movem.l (sp)+,d0/a2
 .done:  rts
 
+; The Text menu's ticks: Bold and Italic as the bar shows them
+style_ticks:
+        and.w   #$FFFF-MENU_CHECKED,mi_bold
+        and.w   #$FFFF-MENU_CHECKED,mi_italic
+        tst.b   at_bold
+        beq.s   .upright
+        or.w    #MENU_CHECKED,mi_bold
+.upright:
+        tst.b   at_italic
+        beq.s   .done
+        or.w    #MENU_CHECKED,mi_italic
+.done:  rts
+
 ; Its title: its file's name, a star after it when it has changes
 make_title:
         movem.l d0/a0-a1,-(sp)
@@ -10852,34 +10875,48 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_placepic
         dc.w    M_SYMBOL
         dc.l    txt_m_symbol
+        dc.w    MENU_MORE                       ; Text: beside it in the bar
+        dc.l    txt_mt_text
+mi_bold:                                        ; (ticked as the bar's B and I are: style_ticks)
+        dc.w    M_BOLD
+        dc.l    txt_m_bold
+mi_italic:
+        dc.w    M_ITALIC
+        dc.l    txt_m_italic
         dc.w    0
         dc.l    0
         dc.w    M_LINK
         dc.l    txt_m_link
         dc.w    M_UNLINK
         dc.l    txt_m_unlink
-mi_every:
-        dc.w    M_EVERY
-        dc.l    txt_m_every
+        dc.w    0
+        dc.l    0
         dc.w    M_PAGENUM
         dc.l    txt_m_pagenum
         dc.w    M_PAGEROMAN
         dc.l    txt_m_pageroman
-        dc.w    0
-        dc.l    0
+        dc.w    MENU_MORE                       ; Page
+        dc.l    txt_mt_page
         dc.w    M_NEWPAGE
         dc.l    txt_m_newpage
         dc.w    M_DELPAGE
         dc.l    txt_m_delpage
-        dc.w    0
-        dc.l    0
-mi_wrap:
-        dc.w    M_WRAP
-        dc.l    txt_m_wrap
+        dc.w    MENU_MORE                       ; Frame
+        dc.l    txt_mt_frame
         dc.w    M_FRONT
         dc.l    txt_m_front
         dc.w    M_BACK
         dc.l    txt_m_back
+        dc.w    0
+        dc.l    0
+mi_wrap:                                        ; (ticked as the frame chosen is: ticks)
+        dc.w    M_WRAP
+        dc.l    txt_m_wrap
+mi_every:
+        dc.w    M_EVERY
+        dc.l    txt_m_every
+        dc.w    0
+        dc.l    0
         dc.w    M_DELETE
         dc.l    txt_m_delete
         dc.w    -1
@@ -10941,6 +10978,11 @@ font_names:
         dc.b    "/system/fonts/sans_bold.n68o",0
 
 txt_menu:       dc.b    "Folio",0
+txt_mt_text:    dc.b    "Text",0
+txt_mt_page:    dc.b    "Page",0
+txt_mt_frame:   dc.b    "Frame",0
+txt_m_bold:     dc.b    "Bold",9,"Cmd+B",0
+txt_m_italic:   dc.b    "Italic",9,"Cmd+I",0
 txt_m_open:     dc.b    "Open",9,"Cmd+O",0
 txt_m_save:     dc.b    "Save",9,"Cmd+S",0
 txt_m_saveas:   dc.b    "Save As",9,"Shift+Cmd+S",0

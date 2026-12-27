@@ -2,10 +2,10 @@
 ; Texts and tables
 ; ════════════════════════════════════════════════════════════════════════
 
-menu_titles:                                    ; (the last: the app's in front, if it has one)
-        dc.l    txt_m_novaos,txt_m_file,txt_m_new,txt_m_edit,txt_m_view,txt_m_apps,0
+menu_titles:                                    ; (the last four: those of the app in front, if it has them)
+        dc.l    txt_m_novaos,txt_m_file,txt_m_new,txt_m_edit,txt_m_view,txt_m_apps,0,0,0,0
 menu_items:
-        dc.l    items_novaos,items_file,items_new,items_edit,items_view,apps_items,0
+        dc.l    items_novaos,items_file,items_new,items_edit,items_view,apps_items,0,0,0,0
 items_novaos:
         dc.w    ACT_ABOUT
         dc.l    txt_i_about

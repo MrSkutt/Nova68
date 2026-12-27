@@ -1415,6 +1415,105 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void An_app_has_up_to_four_menus_in_the_bar_and_where_it_has_no_room_those_after_the_first_are_its_submenus()
+    {
+        var dir = DriveWith("x", []);
+        File.Delete(Path.Combine(dir, "x"));
+        try
+        {
+            // an app with three menus (MENU_MORE after a menu's last item: another follows), what is chosen at $200000:
+            // short.app's names all have room in the bar, long.app's have not at 640 across
+            foreach (var (name, two, three) in new[] { ("short", "Two", "Three"), ("long", "A Second Menu With A Long Name", "And A Third One As Long As That") })
+            {
+                Build(Path.Combine(dir, name + ".s"), $"""
+                            include "nova68.i"
+                            text
+                            dc.l    "NAPP"
+                            dc.l    event
+                            dc.w    200,100
+                            dc.l    title
+                            dc.l    0,0,0
+                            dc.l    menu
+                    event:  cmp.l   #EV_MENU,d0
+                            bne.s   .none
+                            move.l  d1,$200000
+                    .none:  moveq   #0,d0
+                            rts
+                            data
+                    title:  dc.b    "{name}",0
+                    t1:     dc.b    "One",0
+                    t2:     dc.b    "{two}",0
+                    t3:     dc.b    "{three}",0
+                    i1:     dc.b    "First",0
+                    i2:     dc.b    "Second",0
+                    i3:     dc.b    "Third",0
+                    i4:     dc.b    "Fourth",0
+                            even
+                    menu:   dc.l    t1
+                            dc.w    1
+                            dc.l    i1
+                            dc.w    MENU_MORE
+                            dc.l    t2
+                            dc.w    2
+                            dc.l    i2
+                            dc.w    3+MENU_CHECKED
+                            dc.l    i3
+                            dc.w    MENU_MORE
+                            dc.l    t3
+                            dc.w    4
+                            dc.l    i4
+                            dc.w    -1
+                    """);
+                File.Delete(Path.Combine(dir, name + ".s"));
+                File.Move(Path.Combine(dir, name + ".n68"), Path.Combine(dir, name + ".app"));
+            }
+            var sym = NovaSymbols.Value;
+            uint At(string name) => 0x100000 + (uint)sym[name];
+            foreach (var folded in new[] { false, true })
+            {
+                using var m = Boot(dir, folded ? "long.app" : "short.app");
+                Assert.Equal(640, m.Video.ScreenWidth);
+                void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+                void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(40); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
+                int Word(string name, int at = 0) => (short)m.Bus.Read16(At(name) + (uint)at);
+                uint Chosen() => m.Bus.Read32(0x200000);
+                Frames(20);
+                if (!folded)
+                {
+                    Assert.Equal((9, 0), (Word("bar_menus"), Word("bar_folded")));      // NovaOS's six, and its three
+                    Click(Word("menu_x", 2 * 7) + 4, 8);                                // Two: Second, Third (ticked)
+                    Click(Word("menu_left") + 20, Word("menu_top") + 3 + 17 + 8);
+                    Assert.Equal(3u, Chosen());                                         // (its id, without the tick)
+                    Click(Word("menu_x", 2 * 8) + 4, 8);                                // Three: Fourth
+                    Click(Word("menu_left") + 20, Word("menu_top") + 3 + 8);
+                    Assert.Equal(4u, Chosen());
+                    Click(Word("menu_x", 2 * 6) + 4, 8);                                // One: First
+                    Click(Word("menu_left") + 20, Word("menu_top") + 3 + 8);
+                    Assert.Equal(1u, Chosen());
+                }
+                else
+                {
+                    Assert.Equal((7, 1), (Word("bar_menus"), Word("bar_folded")));      // one in the bar: First, a line, then
+                    Click(Word("menu_x", 2 * 6) + 4, 8);                                // the other two as submenus
+                    m.Input.MouseMove(Word("menu_left") + 20, Word("menu_top") + 3 + 17 + 7 + 17 + 8); Frames(20);
+                    Assert.Equal(3, Word("sub_open"));                                  // its third's, the second of them
+                    Click(Word("sub_left") + 20, Word("sub_top") + 3 + 8);              // Fourth
+                    Assert.Equal(4u, Chosen());
+                    Click(Word("menu_x", 2 * 6) + 4, 8);
+                    m.Input.MouseMove(Word("menu_left") + 20, Word("menu_top") + 3 + 17 + 7 + 8); Frames(20);
+                    Assert.Equal(2, Word("sub_open"));
+                    Click(Word("sub_left") + 20, Word("sub_top") + 3 + 17 + 8);         // Third
+                    Assert.Equal(3u, Chosen());
+                    Click(Word("menu_x", 2 * 6) + 4, 8);                                // and its own item still
+                    Click(Word("menu_left") + 20, Word("menu_top") + 3 + 8);
+                    Assert.Equal(1u, Chosen());
+                }
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Run_in_the_editor_opens_an_apps_source_as_an_app_beside_it()
     {
         // two apps at once: the editor's room first among the apps', the calculator's after it

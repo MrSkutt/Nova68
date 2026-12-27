@@ -478,7 +478,7 @@ render_panels:
         beq.s   .next
         cmp.w   #KIND_PANEL,W_KIND(a0)
         bne.s   .next
-        bsr     render_window
+        jsr     render_window                   ; (far)
         st      dirty
 .next:  lea     W_SIZE(a0),a0
         dbf     d0,.win

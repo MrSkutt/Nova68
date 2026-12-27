@@ -18,7 +18,12 @@ run_path:   ds.b    PATH_ROOM                  ; the program an app asked to be 
 keep_tmp:   ds.b    APP_KEEPSIZE                ; what an app kept, from novaos.cfg
 app_a0:     ds.l    1                           ; an app's A0 after its event routine
 bar_app:    ds.l    1                           ; the menu of the app in front in the bar, or 0
-bar_menus:  ds.w    1                           ; the menus in the bar: NovaOS's 4, and the app's
+bar_menus:  ds.w    1                           ; the menus in the bar: NovaOS's 6, and the app's
+bar_w:      ds.w    1                           ; the screen's width they were laid out for
+bar_folded: ds.w    1                           ; no room for the app's menus: those after its first are in it, as submenus
+app_nmenus: ds.w    1                           ; the menus the app in front has
+app_first:  ds.l    1                           ; its first menu's items, as its own
+fold_items: ds.b    ((FOLD_MAX+1+APP_MENUS)*6)+2 ; … and with the others after them (bar_folded)
 app_opened: ds.w    1                           ; the window open_app opened, or −1                  ; the app that opens a file ("/system/apps/…")
 types_info: ds.b    ENTRY                       ; (an entry of system/apps/)
 apps_items: ds.b    (APPS_MAX+KINDS_ALL+3)*6+2  ; the Apps menu's items: action.w, text.l; −1 after

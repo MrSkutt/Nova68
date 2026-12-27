@@ -24,8 +24,12 @@ public class FolioTests
     private const int Cols2 = 777, PageNext = 1226, PageY = 664, InkSwatch = 873, FillSwatch = 927, Lw2 = 1040, SwatchY = 119;
     private const int KeyZ = 0x1D, KeyC = 0x06, KeyV = 0x19;
     private const int KeyP = 0x13, PageDown = 0x4E;
-    private const int MenuPrint = 79, MenuPlaceText = 103, MenuPlacePicture = 120, MenuPlaceSymbol = 137, MenuLink = 161, MenuEvery = 195,
-        MenuPageNumber = 212, MenuPageRoman = 229, MenuNewPage = 253, MenuWrap = 294;
+    // Its four menus in the bar (Folio, Text, Page, Frame): each item's menu's name across, and the item down
+    private const int BarFolio = 309, BarText = 350, BarPage = 391, BarFrame = 436;
+    private static readonly (int X, int Y) MenuPrint = (BarFolio, 79), MenuPlaceText = (BarFolio, 103), MenuPlacePicture = (BarFolio, 120),
+        MenuPlaceSymbol = (BarFolio, 137), MenuBold = (BarText, 28), MenuItalic = (BarText, 45), MenuLink = (BarText, 69), MenuUnlink = (BarText, 86),
+        MenuPageNumber = (BarText, 110), MenuPageRoman = (BarText, 127), MenuNewPage = (BarPage, 28), MenuWrap = (BarFrame, 69),
+        MenuEvery = (BarFrame, 86);
 
     /// <summary>A place on the page (tenths of a mm) on the screen, the page seen whole in the window at 1280 × 720:
     /// its left 421, top 66 in the window (its content at 65, 71), 11077 pixels a tenth of a mm (16.16).</summary>
@@ -89,8 +93,8 @@ public class FolioTests
             Frames(4);
         }
         public void Type(string text) { foreach (var ch in text) { M.Input.Text(ch.ToString()); Frames(4); } Frames(6); }
-        public void Menu(int y) { Click(309, 9); Frames(8); Click(330, y); Frames(15); }
-        public void Place(int item, string name) { Menu(item); Type(name); Key(Return); Frames(60); }
+        public void Menu((int X, int Y) item) { Click(item.X, 9); Frames(8); Click(item.X + 21, item.Y); Frames(15); }
+        public void Place((int X, int Y) item, string name) { Menu(item); Type(name); Key(Return); Frames(60); }
         public void SaveAs(string name) { Key(KeyS, Cmd, Shift); Frames(10); Type(name); Key(Return); Frames(30); }
         public uint Pixel(int x, int y) => M.Screen[y * M.Video.ScreenWidth + x] & 0xFFFFFF;
         public void Dispose() => M.Dispose();
@@ -429,10 +433,10 @@ public class FolioTests
                 var (x0, y0) = At(200, 200);
                 s.DoubleClick(x0 + 45, y0 + 12);                        // into it …
                 s.DoubleClick(x0 + 45, y0 + 12);                        // … and the word there chosen: "three!"
-                s.Key(KeyB, Cmd);                                       // bold
+                s.Menu(MenuBold);                                       // bold, from the Text menu
                 s.SaveAs("word");
                 s.Drag(x0 + 2, y0 + 12, x0 + 560, y0 + 14);             // the line from end to end
-                s.Key(KeyI, Cmd);                                       // italic, all of it as its first letter was not
+                s.Menu(MenuItalic);                                     // italic, all of it as its first letter was not
                 s.SaveAs("mouse");
             }
             f = Assert.Single(Page(Path.Combine(dir, "word.folio")));
@@ -566,7 +570,6 @@ public class FolioTests
     [Fact]
     public void Letters_styles_go_with_their_text_as_frames_are_linked_unlinked_and_copied()
     {
-        const int MenuUnlink = 178;
         var dir = Drive();
         // two text frames, the first with room for one line, each with letters of a style of their own
         File.WriteAllBytes(Path.Combine(dir, "two.folio"), Make(1, [],
