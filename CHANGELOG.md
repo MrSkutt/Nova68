@@ -38,6 +38,9 @@
 - **Tabs:** while typing, Tab goes on to the next tab stop. A text's stops are shown at the foot of the top ruler while it is typed in: a press there sets one (up to 12), dragging moves it, dragged off the ruler it is taken away; with none, a tab goes on to the next whole centimetre.
 - **A text frame is turned** about its middle (*Frame → Turn Left*, *Turn Right*, 15 degrees each, *Quarter Turn* and *Upright*), its letters with it, on the screen and printed. It is chosen where it is seen and typed in upright.
 - A Calamus document's turned text frames are turned, its tabs go on to the stops of its rulers, and in its vector pictures the lines, circles and arcs are drawn too, and what is grouped (the bubbles and the drawings of the examples). A line of no colour is not drawn.
+- On a laser printer Folio's letters are sharp: a dot is the letter's or it is not, where their edges were greys made of dots and the smallest sizes broke up.
+- The Printer says when a printout's pictures were made for the other kind of printer (a page Folio printed for pins, shown by the laser printer, and the other way round): *print it again from its app* (`HOST_PRNVIEW` answers `$4000` too).
+- `tools/shots.cs` has `fetch`: a file of the drive's copy (a printout) kept with the pictures.
 - A `.folio` is version 3: a frame's record is 64 bytes, with its angle and its text's tab stops; version 2 and 1 are read.
 - A Calamus picture's points may lie before their box (letters set round a circle were drawn as black blots), and a path that is its line alone is no longer filled (the compass rose was a black disc): in Folio, Paint, Basic's `IMAGE LOAD` and wherever else a `.cvg` is drawn.
 - Columns (1–4 in a text frame), text running on from frame to frame (*Link Text To*, *Unlink*), up to 99 pages, frames on every page with the page number (in Roman numerals too), rulers in centimetres with guides dragged from them that frames snap to.
@@ -93,6 +96,13 @@
 ### An Office in the Apps menu
 
 - NovaOS's Apps menu has an *Office* group (`APPK_OFFICE`, after Games) with Write, Calc, Cards and Folio, which were under Tools.
+
+### Curves, tables made by eye
+
+- **Curves** (*Apps → Development → Curves*) makes tables of numbers for a program: a sine, a triangle, a saw or a square of 16 to 4096 entries, so many waves across them, so high, round 0 or from 0 up, begun anywhere in the wave; bytes, words or longs.
+- Two curves, **X** and **Y**, each on its own, drawn in one diagram in two colours on one scale.
+- **Test** (Space) moves a ball as the two take it, a step a frame, with its whole way as dots behind it and the frames until both begin again; the controls go on working while it moves.
+- **Copy** (Cmd+C) puts the curve chosen on the clipboard as assembler (`curve_x:` and `dc.w` lines) or Basic (`DATA`), **Copy Both** (Shift+Cmd+C) X and then Y.
 
 ### The Calculator, for who writes programs
 

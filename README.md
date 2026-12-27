@@ -96,6 +96,7 @@ Its apps, each in windows of its own beside the others ([HD/system/apps](HD/syst
 | Fonts | A program's own bitmap font, a letter at a time: 8 × 8 for the console, or proportional, up to 16 × 32; the `.n68f` that Basic's `FONT LOAD` and the ROM draw with |
 | Tracker | Music in the tracker's songs (`.amostrk`, the editor's and AMOS Like Basic's), MOD and XM too: notes from the letters as a piano, heard as they are typed, effects, blocks, transposing, undo; played from the song, the pattern or the cursor |
 | Sound Effects | A game's sounds made with a press on their kind (coin, laser, explosion, jump …), mutated, shaped with sliders and their curve drawn; banks a Basic program plays with `TRACK SFX`, and instruments for the tracker |
+| Curves | Tables of numbers for a program, made by eye: two curves, X and Y (sine, triangle, saw, square), drawn in one diagram, a ball that moves as they take it, and Copy as `dc.w` lines or `DATA` |
 | Form designer | Lays out an app's window as a form (labels, buttons, boxes to tick, segments, sliders, fields, steppers and frames), saved as a `.form` with its controls' ids for assembler |
 | Terminal | A shell as on Linux: `ls`, `cd`, `cp`, `mv`, `rm`, `grep`, `cat` and more, `*` and `?`, `>` into a file, Tab to complete and a history; a program's name runs it |
 | Music player | A list of songs (MOD, XM, YM, SID, SNDH, MP3, the tracker's and `.n68s`), what each file says about itself, a scope and a spectrum |

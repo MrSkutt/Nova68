@@ -291,6 +291,7 @@ public sealed class PrintJob
         for (var c = 0; c < n && i < d.Length; c++, i++)
         {
             if (_x > _left + _width) continue;
+            if (d[i] != 0) { if (own) _ownPictures = true; else _pinPictures = true; }
             if (Laser) { Squares(_x, d[i], 1f / dpi, own); _x += 1f / dpi; continue; }
             _columns.Add((_x, own ? d[i] | LaserRows : d[i]));
             _x += 1f / dpi;
@@ -313,6 +314,15 @@ public sealed class PrintJob
     }
 
     private readonly List<(float X, float Y, float Width, byte Colour, bool Own)> _squares = [];
+    private bool _pinPictures, _ownPictures;                            // graphics for pins printed; a laser printer's own (ESC * 30)
+
+    /// <summary>
+    /// Its pictures were made for another kind of printer than it is printed with: for pins, their dots printed
+    /// between the pins' rows (the paper fed less than a row, as Folio does: dots that run together there, and
+    /// stand apart as a laser printer's), on a laser printer; or a laser printer's own (ESC * 30), on pins. The
+    /// program that printed it prints it better for this one.
+    /// </summary>
+    public bool OtherHead => Laser ? _pinPictures && _rows < PinPitch - 0.0005f : _ownPictures;
     private float _rows = PinPitch;                                     // the closest the paper was fed: a dot's height
 
     // … and then each the whole square its column and its row give it: a row the pins' 1/72 inch, or,

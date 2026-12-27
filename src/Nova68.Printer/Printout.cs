@@ -12,6 +12,7 @@ public sealed class Printout(PrintJob job) : IPrintout
     public PaperKind Paper { get => Job.Laser ? PaperKind.Laser : _paper; set => _paper = value; }
     private PaperKind _paper;
 
+    public bool OtherHead => Job.OtherHead;
     int IPrintout.Paper { get => (int)Paper; set => Paper = (PaperKind)value; }
 
     public PrintJob Job { get; } = job;

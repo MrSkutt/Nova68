@@ -15,6 +15,9 @@
 ; the printer (with the paper: PRN_24PIN, PRN_LASER): 9 pins print a draft, each dot seen, 24 letter
 ; quality, the letters' strokes whole, slower and not as loud; Laser is a laser printer, 300 dots an
 ; inch, a sheet at a time (so Sheets is chosen with it), letters and pictures smooth and black.
+; A printout's pictures are the dots its program sent: where they were made for the other kind of
+; printer (Folio's page for pins, shown by the laser printer; its page for the laser printer, on
+; pins), the line under it says so, as printing it again from its program does it better.
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o printer.app printer.s
 
@@ -292,6 +295,8 @@ draw:   moveq   #0,d1                           ; the bar: Again, Finish, Sound;
         move.l  #HOST_PRNVIEW,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
         bmi.s   .status
+        btst    #14,d0                          ; (its pictures made for another kind of printer)
+        sne     other
         swap    d0
         and.l   #$7FFF,d0
         move.l  d0,sheet
@@ -348,7 +353,15 @@ draw_status:
         lea     txt_printing,a0
         tst.w   printing
         bne.s   .what
-        lea     txt_ready,a0
+        tst.b   other                           ; made for another kind of printer than the one chosen:
+        beq.s   .ours                           ; said, as the program that printed it does it better
+        lea     txt_forpins,a0
+        cmp.w   #2,head
+        beq.s   .other
+        lea     txt_forlaser,a0
+.other: bsr     copy_str
+        bra.s   .say
+.ours:  lea     txt_ready,a0
         tst.w   ready
         bne.s   .what
         lea     txt_printed,a0
@@ -584,6 +597,8 @@ txt_printing:   dc.b    "Printing ",0
 txt_printed:    dc.b    "Printed ",0
 txt_ready:      dc.b    "Ready (choose the paper and the head, then Print): ",0
 txt_sheet:      dc.b    "  -  sheet ",0
+txt_forpins:    dc.b    "Made for pins: print it again from its app to have the laser printer's dots",0
+txt_forlaser:   dc.b    "Made for the laser printer: print it again from its app to have the pins' dots",0
 txt_hint1:      dc.b    "Nothing printed yet",0
 txt_hint2:      dc.b    "Print from the editor or To Do (File > Print), the terminal (lpr),",0
 txt_hint3:      dc.b    "or open a printout (.prn) in /Printouts to watch it printed again.",0
@@ -607,6 +622,7 @@ paper:          ds.w    1                       ; the paper (HOST_PRNPAPER's)
 playing:        ds.w    1                       ; its sound playing now
 printing:       ds.w    1
 loaded:         ds.w    1
+other:          ds.w    1                       ; its pictures were made for another kind of printer (HOST_PRNVIEW's $4000)
 path:           ds.b    PATH
 num_buf:        ds.b    16
 line_buf:       ds.b    PATH+64

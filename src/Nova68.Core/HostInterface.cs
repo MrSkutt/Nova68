@@ -64,7 +64,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnWrite = 37;   // Arg0 = bytes for the printer (text, ESC/P), Arg1 = how many → how many it took
     public const uint CmdPrnEnd = 38;     // Arg0 = the printout's name or 0, Arg1 = a buffer (256) for its PDF's path → its pages: /Printouts/name.pdf (and .prn)
     public const uint CmdPrnOpen = 39;    // Arg0 = a printout's .prn, Arg1 = a buffer for its sound (N68P header and ring) or 0 → its length in ms: it is watched (PRNVIEW)
-    public const uint CmdPrnView = 40;    // Arg0 = pixels, Arg1 = width << 16 | height, Arg2 = the moment (ms), Arg3 = a line's bytes (0: the width) → its sheet (from 1) << 16, 0x8000 when it is all printed
+    public const uint CmdPrnView = 40;    // Arg0 = pixels, Arg1 = width << 16 | height, Arg2 = the moment (ms), Arg3 = a line's bytes (0: the width) → its sheet (from 1) << 16, 0x4000 if its pictures were made for another kind of printer, 0x8000 when it is all printed
     public const uint CmdPrnPaper = 41;   // Arg0 = the paper: 0 green-bar, 1 white fan-fold, 2 laser sheets, + 16 sideways (landscape), + 32 a 24-pin head, or −1 to ask → the paper (kept in /system/printer.cfg)
     public const uint CmdPrnScroll = 42;  // Arg0 = how far the paper is pulled back (1/72 inch, from the view's own), Arg1 = width << 16 | height, Arg2 = the moment (ms) → as far as it went
     public const uint CmdPicRead = 43;    // Arg0 = a picture of the Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF), Arg1 = a buffer, Arg2 = its size, Arg3 = 1: an .n68i of its own palette if it has one → it as a PNG (or that .n68i; as much as fits), its whole length
@@ -325,7 +325,7 @@ public sealed class HostInterface : IDevice, IDisposable
         Wrote(pixels, (long)line * (h - 1) + w);
         var done = t >= printout.Duration - 0.005;
         var sheet = printout.Scroll > 0 ? printout.SheetInView(w, h, t) : done ? printout.Pages : printout.PageAt(t);
-        return sheet << 16 | (done ? 0x8000 : 0);
+        return sheet << 16 | (done ? 0x8000 : 0) | (printout.OtherHead ? 0x4000 : 0);
     }
 
     private int PrnScroll(int back, uint size, uint ms)

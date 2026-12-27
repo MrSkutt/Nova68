@@ -34,6 +34,10 @@ public interface IPrintout
     /// <summary>Its sheets.</summary>
     int Pages { get; }
 
+    /// <summary>Its pictures were made for another kind of printer than it is printed with (pins' dots printed close,
+    /// on a laser printer; a laser printer's own, on pins): the program that printed it prints it better for this one.</summary>
+    bool OtherHead { get; }
+
     /// <summary>The paper it is shown on (as <see cref="IPrinter.Paper"/>).</summary>
     int Paper { get; set; }
 

@@ -163,6 +163,7 @@ LZ_H            equ     3000                    ;   way, A4 made 10 inches high 
 LZ_SCALE        equ     66198                   ;   pixels a tenth of a mm (16.16)
 LZ_PW           equ     2121
 LZ_LEFT         equ     139                     ; the columns left blank before it (in the middle of 8 inches)
+LZ_EDGE         equ     6                       ; a letter's dot is printed where so many of its 16 parts are the letter's
 ACC_MAX         equ     2048                    ; a letter or picture: at most so many pixels across
 BMP_MAX         equ     2048                    ; … and down
 PAGE_W          equ     2100                    ; A4, in tenths of a millimetre
@@ -1161,7 +1162,13 @@ make_ramp:
 .pr:    move.l  d3,d5
         muls.w  d4,d5
         divs.w  #16,d5
-        add.w   d2,d5
+        tst.w   laser                           ; (a laser printer's dots are sharp: a letter is there
+        beq.s   .soft                           ; or not, where LZ_EDGE of a dot's 16 parts are its,
+        moveq   #0,d5                           ; and no greys at its edges to be made of dots)
+        cmp.w   #LZ_EDGE,d4
+        blo.s   .soft
+        move.l  d3,d5
+.soft:  add.w   d2,d5
         move.b  d5,(a1,d4.w)
         addq.w  #1,d4
         cmp.w   #17,d4
@@ -2120,6 +2127,10 @@ draw_frame:
         beq.s   .plain
         moveq   #0,d6
         bsr     turned_rect
+        move.w  tr_pts+8,d3                     ; (its corner where it is turned to, for the +)
+        ext.l   d3
+        move.w  tr_pts+10,d4
+        ext.l   d4
         bra.s   .over
 .plain: bsr     dashed_rect
         cmp.b   #K_PICTURE,FR_KIND(a2)          ; an empty picture frame: a cross
@@ -2542,7 +2553,7 @@ draw_status:
 .where: lea     txt_a4,a0                       ; A4, the frame chosen: its kind, place and size
         bsr     append
 .frame: move.w  sel,d0                          ; the frame chosen: its kind, place and size
-        bmi.s   .draw
+        bmi     .draw
         bsr     frame_at
         moveq   #0,d0
         move.b  FR_KIND(a2),d0
@@ -2568,6 +2579,21 @@ draw_status:
         move.w  FR_H(a2),d0
         bsr     mm
         lea     txt_mm,a0
+        bsr     append
+        cmp.b   #K_TEXT,FR_KIND(a2)             ; turned: how far, to the left or the right
+        bne.s   .draw
+        moveq   #0,d0
+        move.w  FR_ANGLE(a2),d0
+        beq.s   .draw
+        lea     txt_turnl,a0
+        cmp.w   #1800,d0
+        bls.s   .turn
+        neg.w   d0
+        add.w   #3600,d0
+        lea     txt_turnr,a0
+.turn:  bsr     append
+        bsr     mm
+        lea     txt_degrees,a0
         bsr     append
 .draw:  lea     status_buf,a0
         moveq   #8,d1
@@ -12008,7 +12034,7 @@ greys:          dc.b    40,40,44,60, 45,110,120,142, 52,150,154,168, 44,150,160,
 lw_vals:        dc.b    0,2,4,8,16
         even
 
-; How dark a pixel of a letter printed is: its coverage as it is
+; How dark a pixel of a letter printed is: its coverage as it is (pins; a laser printer: make_ramp)
 dark_ramp:
         dc.b    0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16
 
@@ -12097,6 +12123,9 @@ txt_i:          dc.b    "I",0
 txt_a4:         dc.b    "A4",0
 txt_comma:      dc.b    ", ",0
 txt_mm:         dc.b    " mm",0
+txt_turnl:      dc.b    ", turned left ",0
+txt_turnr:      dc.b    ", turned right ",0
+txt_degrees:    dc.b    " degrees",0
 txt_textframe:  dc.b    "     a text frame at ",0
 txt_picframe:   dc.b    "     a picture frame at ",0
 txt_boxframe:   dc.b    "     a rectangle at ",0

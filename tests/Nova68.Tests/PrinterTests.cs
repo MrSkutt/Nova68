@@ -172,6 +172,16 @@ public class PrinterTests
         Assert.Equal(4, close.Marks.Count);
         Assert.InRange(close.Marks.Sum(m => m.W * m.H), 2 / 240f * 2 / 216f * 0.6f, 2 / 240f * 2 / 216f * 1.5f);     // (on its own dots)
         Assert.All(close.Marks, m => Assert.InRange(m.H, 1 / 300f - 1e-5f, 2 / 300f + 1e-5f));
+        // … made for pins, whose dots run together there: said (the program that printed it prints it better for this
+        // printer), as its own graphics are on pins; not a picture a dot a row, nor letters
+        Assert.True(close.OtherHead);
+        Assert.False(PrintJob.Print(between).OtherHead);
+        Assert.False(black.OtherHead);
+        Assert.False(job.OtherHead);
+        byte[] lasers = [27, (byte)'*', 30, 2, 0, 0x80, 0x80, 27, (byte)'+', 8];
+        Assert.False(PrintJob.Print(lasers, pins: 300).OtherHead);
+        Assert.True(PrintJob.Print(lasers).OtherHead);
+        Assert.True(PrintJob.Print(lasers, pins: 24).OtherHead);
         // its own graphics, ESC * 30: 300 dots an inch either way, 8 rows of its dots a column, the paper
         // on by ESC + n (n of its dots) — a band under the other without a gap, each dot one of its own
         byte[] own = [27, (byte)'*', 30, 3, 0, 0xFF, 0x81, 0xFF, 13, 27, (byte)'+', 8, 27, (byte)'*', 30, 3, 0, 0xFF, 0xFF, 0xFF];

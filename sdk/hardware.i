@@ -481,7 +481,9 @@ HOST_PRNVIEW    equ     40              ; ARG0 = pixels (a byte each, NovaOS's c
                                         ;   height, ARG2 = the moment (ms), ARG3 = a line's bytes (0: the
                                         ;   width; an app's canvas: ROM_GFXCANVASGET's) → the printer then:
                                         ;   the paper out of it as far as printed, its head; its sheet << 16,
-                                        ;   $8000 at the end
+                                        ;   $8000 at the end, $4000 if its pictures were made for another kind
+                                        ;   of printer than it is shown on (pins' dots printed close, on a
+                                        ;   laser printer; a laser printer's own, on pins)
 HOST_PRNPAPER   equ     41              ; ARG0 = the paper printed on: 0 green-bar fan-fold, 1 white
                                         ;   fan-fold, 2 a laser printer's sheets; + 16 sideways (landscape:
                                         ;   PRN_LANDSCAPE), + 32 a 24-pin head (PRN_24PIN) or + 64 a laser printer (PRN_LASER); −1 asks → the

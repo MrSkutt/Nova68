@@ -28,6 +28,8 @@
 //   keep                       remembers the screen as it is (the desktop, before an app is opened)
 //   shot name changed [zoom]   of the part that is not as the screen kept (an app's window, opened since:
 //                              boot, keep, then boot with the app), enlarged
+//   fetch Printouts            a file of the drive's copy, or a folder's files, into the pictures' folder
+//                              (a printout, a file an app saved: the copy is thrown away after)
 //
 //   boot system/apps/write.app
 //   type Hello there
@@ -145,6 +147,12 @@ foreach (var raw in File.ReadAllLines(args[0]))
             }
             using (var composer = new PictureComposer())
                 File.WriteAllBytes(Path.Combine(outDir, p[1] + ".png"), PictureComposer.Png(composer.Compose(pixels, w, h, null, null, w * zoom, h * zoom)));
+            break;
+        case "fetch":
+            var from = Path.Combine(drive!, line[5..].Trim().TrimStart('/'));
+            if (Directory.Exists(from)) foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(outDir, Path.GetFileName(f)), true);
+            else if (File.Exists(from)) File.Copy(from, Path.Combine(outDir, Path.GetFileName(from)), true);
+            else Console.Error.WriteLine($"{line}: not on the drive");
             break;
         default: Console.WriteLine("? " + line); break;
     }
