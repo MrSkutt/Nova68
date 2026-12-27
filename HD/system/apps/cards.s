@@ -445,7 +445,8 @@ choose_card:
 
 ; The cards found again: those with the search's text in a field (all if it is empty), in the
 ; order; the one chosen kept if it still is
-refind: movem.l d0-d3/a0-a3,-(sp)
+refind: movem.l d0-d4/a0-a4,-(sp)
+        bsr     search_in                       ; → D4 the one field looked in (or -1), A4 what is looked for
         bsr     shown_card
         move.l  d0,d3                           ; (the one chosen)
         lea     found,a3
@@ -453,10 +454,13 @@ refind: movem.l d0-d3/a0-a3,-(sp)
         moveq   #0,d0
 .card:  cmp.w   ncards,d0
         bhs.s   .done
-        tst.b   search
+        tst.b   (a4)
         beq.s   .take
-        bsr     card_at                         ; any of its fields with it
+        bsr     card_at                         ; any of its fields with it (or the one)
         moveq   #0,d1
+        tst.w   d4
+        bmi.s   .field
+        move.w  d4,d1
 .field: cmp.w   nfields,d1
         bhs.s   .next
         move.l  d1,-(sp)
@@ -464,11 +468,13 @@ refind: movem.l d0-d3/a0-a3,-(sp)
         lsl.l   #6,d1
         lea     (a2,d1.l),a0
         move.l  (sp)+,d1
-        lea     search,a1
+        move.l  a4,a1
         move.l  d0,-(sp)
         bsr     contains
         movem.l (sp)+,d0                        ; (the flags kept)
         beq.s   .take
+        tst.w   d4
+        bpl.s   .next
         addq.w  #1,d1
         bra.s   .field
 .take:  move.w  d0,(a3)+
@@ -489,7 +495,80 @@ refind: movem.l d0-d3/a0-a3,-(sp)
         bra.s   .find
 .is:    move.w  d0,cur
 .kept:  bsr     clamp_list
-        movem.l (sp)+,d0-d3/a0-a3
+        movem.l (sp)+,d0-d4/a0-a4
+        rts
+
+; The search's text: "name: text" looks only in the field whose name begins with name (City: Lund,
+; post: 22) → D4 that field (-1: all of them), A4 the text looked for
+search_in:
+        movem.l d0-d3/a0-a3,-(sp)
+        moveq   #-1,d4
+        lea     search,a4
+        move.l  a4,a0
+.colon: move.b  (a0)+,d0
+        beq     .done
+        cmp.b   #':',d0
+        bne.s   .colon
+        lea     search,a2                       ; the word before it, its spaces taken off
+.sk:    cmp.b   #' ',(a2)
+        bne.s   .cw
+        addq.l  #1,a2
+        bra.s   .sk
+.cw:    lea     sw_buf,a1
+        move.l  a0,d1
+        subq.l  #1,d1                           ; (the colon)
+.cpy:   cmp.l   d1,a2
+        bhs.s   .cend
+        move.b  (a2)+,(a1)+
+        bra.s   .cpy
+.cend:  cmp.l   #sw_buf,a1
+        beq.s   .done                           ; (nothing before it)
+.trim:  cmp.b   #' ',-1(a1)
+        bne.s   .term
+        subq.l  #1,a1
+        bra.s   .trim
+.term:  clr.b   (a1)
+        moveq   #0,d3                           ; each field's name
+.name:  cmp.w   nfields,d3
+        bhs.s   .done
+        move.l  d3,d0
+        mulu.w  #NAME_LEN,d0
+        lea     names,a2
+        add.l   d0,a2
+        lea     sw_buf,a3
+        bsr     begins
+        beq.s   .found
+        addq.w  #1,d3
+        bra.s   .name
+.found: move.l  d3,d4
+.sp:    cmp.b   #' ',(a0)                       ; what is looked for: after the colon
+        bne.s   .at
+        addq.l  #1,a0
+        bra.s   .sp
+.at:    move.l  a0,a4
+.done:  movem.l (sp)+,d0-d3/a0-a3
+        rts
+
+; Z set if the text A2 begins with the text A3, letters taken as sort_key has them
+begins: movem.l d0-d2/a0-a1,-(sp)
+        move.l  a2,a0
+        move.l  a3,a1
+.cmp:   tst.b   (a1)
+        beq.s   .yes
+        tst.b   (a0)
+        beq.s   .no
+        bsr     sort_key
+        move.l  d0,d2
+        exg     a0,a1
+        bsr     sort_key
+        exg     a0,a1
+        cmp.l   d0,d2
+        beq.s   .cmp
+.no:    moveq   #1,d1                           ; (Z clear: movem keeps it)
+        movem.l (sp)+,d0-d2/a0-a1
+        rts
+.yes:   moveq   #0,d1
+        movem.l (sp)+,d0-d2/a0-a1
         rts
 
 ; Z set (D0 = 0) if the text A0 has the text A1 in it, letters taken as sort_key has them (A as a,
@@ -3209,6 +3288,7 @@ u_focus:    ds.w    1                           ; … field
 u_old:      ds.b    FLEN                        ; the field as it was before a key
 u_new:      ds.b    FLEN
 search:     ds.b    FLEN
+sw_buf:     ds.b    FLEN                        ; the search's field name, before its colon
 line_buf:   ds.b    FLEN+8
 sort_buf:   ds.b    CARD
 lab_ptrs:   ds.l    3*(LABEL_LINES-2)

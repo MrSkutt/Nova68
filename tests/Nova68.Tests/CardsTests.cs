@@ -229,4 +229,34 @@ public class CardsTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void A_field_named_before_a_colon_is_the_only_one_searched()
+    {
+        var dir = Drive();
+        try
+        {
+            string Found(string search)                                       // (a session each: the printer's window comes in front)
+            {
+                var printouts = Path.Combine(dir, "Printouts");
+                if (Directory.Exists(printouts)) Directory.Delete(printouts, true);
+                File.Delete(Path.Combine(dir, "system", "novaos.cfg"));
+                using var s = new Session(dir);
+                s.Card("Lund Berg", "Byvägen 1", "111 11", "Umeå");
+                s.Card("Anna Lind", "Storgatan 1", "222 22", "Lund");
+                s.Key(Esc);
+                s.Type(search);
+                s.Key(KeyP, Cmd); s.Frames(60);
+                if (!Directory.Exists(printouts)) return "";                   // (none found: nothing printed)
+                var text = Printout(dir);
+                return string.Join(",", new[] { "Lund Berg", "Anna Lind" }.Where(text.Contains));
+            }
+            Assert.Equal("Lund Berg,Anna Lind", Found("lund"));               // every field
+            Assert.Equal("Anna Lind", Found("city: lund"));                   // City only
+            Assert.Equal("Lund Berg", Found("Name:lund"));
+            Assert.Equal("Anna Lind", Found("post: 22"));                     // (Postcode: its name begun)
+            Assert.Equal("", Found("phone: lund"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
