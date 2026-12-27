@@ -141,6 +141,10 @@
 
 ### And else
 
+- NovaOS: an app's window that can be sized has its corner to size it by again (Write, Calc, the Terminal and the others had none since the system began to draw with the ROM's calls: only folders' windows showed theirs).
+- Write shows what is typed again: its page stayed blank, the text only in the file saved.
+- NovaOS: a menu's corners are rounded on its frame, not inside it, and an app's window has its whole name in its title ("About NovaOS" was cut short for arrows only a folder's window has).
+- `tools/shots.cs` drives NovaOS from a script and saves pictures of its screen, in any look: for looking over how the system and its apps look.
 - `SPRITE HANDLE` counts with `SPRITE ZOOM`: the chip zooms a sprite about its middle, and the handle stayed where it was unzoomed, so a figure zoomed by its feet stood in the ground (Bean in `walk.bas` sank 20 pixels into it). The handle is now zoomed and turned over with the picture.
 - Little Hours: fireworks at the turn of the year, in Nova 68's village and the Mac's.
 - Little Hours in Nova 68: the wedding day is heard too, on the sound chip: the six bells pealed in rounds after noon's strokes and at a quarter to three, and the fiddle's waltz under the tree from three to five.

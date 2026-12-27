@@ -2698,6 +2698,59 @@ public class NovaOSTests
         Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "terminal.app")), r.Output);
     }
 
+    // A window that can be sized shows it: the three diagonals in its bottom right corner (21 dots in
+    // the grip's colour, Light's #9698A4), an app's as a folder's. The terminal's here: it lies over the
+    // drive's window's corner. (An app's was not drawn: the ROM's canvas was still the app's contents.)
+    [Fact]
+    public void An_apps_window_that_can_be_sized_has_the_sizing_corner()
+    {
+        var dir = DriveWith("x.txt", "x"u8.ToArray());
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "terminal.app"), Path.Combine(dir, "system", "apps", "terminal.app"));
+        try
+        {
+            using var m = Boot(dir, "system/apps/terminal.app", frames: 120);
+            List<(int X, int Y)> Dots()
+            {
+                var dots = new List<(int, int)>();
+                for (var y = 0; y < m.Video.ScreenHeight; y++)
+                    for (var x = 0; x < m.Video.ScreenWidth; x++)
+                        if (Pixel(m, x, y) == 0x9698A4) dots.Add((x, y));
+                return dots;
+            }
+            var dots = Dots();
+            Assert.Equal(21, dots.Count);
+            Assert.All(dots, d => Assert.True(d.X > 560 && d.Y > 295, $"{d}"));   // the terminal's corner, not the drive's
+            m.Input.Text("ls\n"); for (var i = 0; i < 30; i++) m.RunFrame();        // (drawn again as it asked: still there)
+            Assert.Equal(dots, Dots());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // A menu's frame goes round at its corners: the corner itself shows what is under it, and no
+    // pixel inside the frame does (they did: a dot of the desktop in each corner)
+    [Fact]
+    public void A_menus_corners_are_its_frames()
+    {
+        var dir = DriveWith("x.txt", "x"u8.ToArray());
+        try
+        {
+            using var m = Boot(dir);
+            m.Input.MouseMove(101, 8); for (var i = 0; i < 30; i++) m.RunFrame();
+            m.Input.MouseButton(0, true); for (var i = 0; i < 3; i++) m.RunFrame();
+            m.Input.MouseButton(0, false); for (var i = 0; i < 10; i++) m.RunFrame();
+            int left = 0, top = 0;                                          // File's menu: its frame's left and top
+            for (var x = 60; x < 120 && left == 0; x++) if (Pixel(m, x, 60) == 0xB0B2BE) left = x;
+            for (var y = 15; y < 40 && top == 0; y++) if (Pixel(m, left + 60, y) == 0xB0B2BE) top = y;   // (clear of the pointer)
+            Assert.True(left > 0 && top > 0);
+            Assert.Equal(0xFFFFFFu, Pixel(m, left + 1, top + 2));           // inside the frame: the menu's white
+            Assert.Equal(0xFFFFFFu, Pixel(m, left + 2, top + 1));
+            Assert.Equal(0xB0B2BEu, Pixel(m, left + 1, top + 1));           // the frame, gone round
+            Assert.NotEqual(0xB0B2BEu, Pixel(m, left, top));                // the corner: not the menu's
+            Assert.NotEqual(0xFFFFFFu, Pixel(m, left, top));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void NovaOS_is_byte_for_byte_the_program_rmac_builds()
     {

@@ -257,4 +257,29 @@ public class WriteTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    // What is typed is seen: black letters on the page, and none where nothing is (the tests above
+    // read the file, and were as glad when the page stayed white)
+    [Fact]
+    public void What_is_typed_is_drawn_on_the_page()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            int Black(int x0, int y0, int x1, int y1)
+            {
+                var n = 0;
+                for (var y = y0; y < y1; y++)
+                    for (var x = x0; x < x1; x++)
+                        if ((s.M.Screen[y * s.M.Video.ScreenWidth + x] & 0xFF_FFFF) == 0) n++;
+                return n;
+            }
+            s.Type("Hello there"); s.Key(Return); s.Key(Return); s.Type("Yours"); s.Frames(40);
+            Assert.InRange(Black(140, 140, 300, 160), 60, 400);                // the first line's letters
+            Assert.Equal(0, Black(140, 162, 300, 170));                        // the empty line
+            Assert.InRange(Black(140, 172, 300, 184), 20, 300);                // the third
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

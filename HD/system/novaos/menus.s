@@ -139,6 +139,10 @@ render_menu:
         subq.w  #2,d3
         moveq   #C_WHITE,d4
         bsr     fill_rect
+        moveq   #0,d0                           ; (its frame's corners, not its inside's)
+        moveq   #0,d1
+        move.w  menu_mw,d2
+        move.w  menu_mh,d3
         bsr     round_corners
         moveq   #3,d6                           ; the line
         moveq   #0,d7                           ; the item

@@ -270,6 +270,13 @@ render_app:
         move.w  d3,d2
         moveq   #0,d3
         bsr     app_event
+        move.l  a0,-(sp)                        ; NovaOS's canvas again, all the window: the ROM's was
+        move.l  W_BUF(a3),a0                    ; the app's contents while it drew (its corner is
+        move.w  W_W(a3),d0                      ; drawn after)
+        move.w  W_W(a3),d1
+        move.w  W_H(a3),d2
+        bsr     use_canvas
+        move.l  (sp)+,a0
         movem.l (sp)+,d0-d4
         rts
 

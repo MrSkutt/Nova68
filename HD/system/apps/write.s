@@ -729,10 +729,10 @@ draw_line:
         clr.w   ln_cols
 .run:   cmp.l   a4,a3
         bhs     .end
-        move.w  ln_cols,d0                      ; (the spaces past its end: no more)
-        subq.w  #2,d0
-        cmp.w   cols,d0
-        bhs     .end
+        move.w  cols,d0                         ; (the spaces past its end: no more)
+        addq.w  #2,d0
+        cmp.w   ln_cols,d0
+        bls     .end
         move.l  styles,a1
         move.b  (a1,a3.l),d6
         and.b   #B_STYLE,d6                     ; its style

@@ -558,8 +558,8 @@ render_window:
         lea     line_buf,a1
         move.w  W_W(a3),d0
         sub.w   #200,d0                         ; (clear of the buttons at the left)
-        cmp.w   #KIND_APP,W_KIND(a3)            ; (an app's: two of them, no arrows)
-        bne.s   .twide
+        cmp.w   #KIND_FOLDER,W_KIND(a3)         ; (any but a folder's: no arrows)
+        beq.s   .twide
         add.w   #100,d0
 .twide: cmp.w   #40,d0
         bge.s   .tw
