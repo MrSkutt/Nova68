@@ -95,6 +95,23 @@ public class LittleHoursTests
     }
 
     [Fact]
+    public void Lucia_carries_her_crown_of_candles_and_the_star_boy_his_star_in_the_dark_morning_only()
+    {
+        using var v = new Village();
+        var first = (int)v.Symbol("SPR_CARRY");
+        int Lit() { var n = 0; for (var k = 0; k < 6; k++) if (v.SpriteCtrl(first + k) != 0) n++; return n; }
+        v.Set(new DateTime(2027, 12, 13, 6, 45, 0)); v.Frames(200);         // singing at the clockmaker's, in the dark
+        Assert.Equal(4, Lit());                                              // two shines, two flames
+        var images = Enumerable.Range(0, 6).Select(k => v.SpriteImage(first + k)).ToList();
+        Assert.Contains(v.Symbol("dots_crown"), images);
+        Assert.Contains(v.Symbol("dots_bulb") + 9, images);
+        v.Set(new DateTime(2027, 12, 13, 11, 40, 0)); v.Frames(200);         // still Lucia, at noon: no light to be seen
+        Assert.Equal(0, Lit());
+        v.Set(new DateTime(2027, 12, 14, 6, 45, 0)); v.Frames(200);          // the day after: nobody carries one
+        Assert.Equal(0, Lit());
+    }
+
+    [Fact]
     public void The_code_opens_the_clockmakers_drawer_where_the_day_the_pace_and_the_weather_are_set()
     {
         using var v = new Village();
@@ -270,6 +287,10 @@ public class LittleHoursTests
         public int Word(string name) => (short)_m.Bus.Read16(At(name));
         public int Word(string name, int offset) => (short)_m.Bus.Read16(At(name, offset));
         public int Byte(string name) => _m.Bus.Read8(At(name));
+        // Sprite n's control word (0: not shown) and its image
+        public int SpriteCtrl(int n) => _m.Bus.Read16(0xFF012000u + (uint)n * 32);
+        public long SpriteImage(int n) => _m.Bus.Read32(0xFF012000u + (uint)n * 32 + 12) - 0x100000;
+        public long Symbol(string name) => _symbols[name];
         public float Single(string name) => BitConverter.Int32BitsToSingle((int)_m.Bus.Read32(At(name)));
         private void SetWord(string name, int value) => _m.Bus.Write16(At(name), (ushort)value);
         public string Folder => _dir;

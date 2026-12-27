@@ -3,7 +3,7 @@
 import Foundation
 import simd
 
-struct Line { var minute: Int; var place: Int; var how: String; var text: String }
+struct Line { var minute: Int; var place: Int; var how: String; var text: String; var carry = "" }     // (carry: candles, star or lantern, said after how)
 final class Person {
     let key: String; let who: Int; var name = "", about = "", follows: String?, lines: [Line] = []
     var here = false, inside: Int?, at = F3(), way: Float = -.pi / 2, turned: Float = -.pi / 2, stride: Float = 0, walks: Float = 0, works: Float = 0, skates = false, swims = false, time = 0.0, line: Line?
@@ -47,7 +47,7 @@ final class Life {
                 person = skip ? nil : people.first { $0.key == about }; person?.lines = []; continue
             }
             if skip { continue }
-            if l.first!.isNumber { let parts = l.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }, words = parts[0].split(separator: " ").map(String.init), t = words[0].split(separator: ".").map { Int($0) ?? 0 }; guard parts.count == 2, words.count > 1, t.count == 2 else { continue }; let line = Line(minute: t[0] * 60 + t[1], place: place[words[1]] ?? 0, how: words.count > 2 ? words[2] : words[1], text: parts[1]); if about == "train" { trains.append(line) } else { person?.lines.append(line) }; continue }
+            if l.first!.isNumber { let parts = l.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }, words = parts[0].split(separator: " ").map(String.init), t = words[0].split(separator: ".").map { Int($0) ?? 0 }; guard parts.count == 2, words.count > 1, t.count == 2 else { continue }; let line = Line(minute: t[0] * 60 + t[1], place: place[words[1]] ?? 0, how: words.count > 2 ? words[2] : words[1], text: parts[1], carry: words.count > 3 ? words[3] : ""); if about == "train" { trains.append(line) } else { person?.lines.append(line) }; continue }
             let parts = l.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }; guard parts.count == 2 else { continue }
             switch parts[0] { case "latitude": latitude = Double(parts[1]) ?? 59; case "follows": person?.follows = parts[1]; case "name": if let person { person.name = parts[1] } else { houses[about, default: ("", "")].name = parts[1] }; case "is": if let person { person.about = parts[1] } else { houses[about, default: ("", "")].about = parts[1] }; default: break }
         }

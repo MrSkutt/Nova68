@@ -200,9 +200,9 @@ is = is out with the farmer. Or the other way round.
 [girl on 12-13]
 00.00 cottage sleep : sleeps. She is Lucia tomorrow, and has been since November.
 05.30 cottage in : is putting on the white gown. The crown of candles waits on the table, and Gustav has the matches.
-06.15 bakery stands : is Lucia, with candles in her hair, singing at the bakery door. The baker has to sit down.
-06.35 clock stands : sings for the clockmaker. Forty-one clocks stop to listen. Well, one.
-06.55 hill stands : sings for Hedda, who has been up since four so as not to miss it.
+06.15 bakery stands candles : is Lucia, with candles in her hair, singing at the bakery door. The baker has to sit down.
+06.35 clock stands candles : sings for the clockmaker. Forty-one clocks stop to listen. Well, one.
+06.55 hill stands candles : sings for Hedda, who has been up since four so as not to miss it.
 07.20 school in : sings in the classroom, and the stove joins in.
 11.30 school plays : is still Lucia, out in the snow. Lucia may throw snowballs.
 12.10 school in : eats a saffron bun the size of her head.
@@ -214,9 +214,9 @@ is = is out with the farmer. Or the other way round.
 [boy on 12-13]
 00.00 last sleep : sleeps with his boots on, and a star boy's hat on the bedpost.
 05.40 last in : is putting on the star boy's hat. It's paper, and very tall, and he is very serious.
-06.15 bakery stands : is a star boy, with the star on a stick. He sings the low part. There is no low part.
-06.35 clock stands : holds the star up for the clockmaker. It has gone a bit bent.
-06.55 hill stands : sings for Hedda. He knows all the words, in another order.
+06.15 bakery stands star : is a star boy, with the star on a stick. He sings the low part. There is no low part.
+06.35 clock stands star : holds the star up for the clockmaker. It has gone a bit bent.
+06.55 hill stands star : sings for Hedda. He knows all the words, in another order.
 07.20 school in : has a saffron bun in each pocket, for later. Later is now.
 11.30 school plays : is still wearing the hat. It's a star boy's snowball fight.
 12.10 school in : has a frog in his desk. It's made of paper, and has a little hat on.

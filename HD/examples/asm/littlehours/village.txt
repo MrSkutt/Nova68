@@ -11,6 +11,8 @@
 #           east eastlane eastend platform stationlane fork road south wood wild
 #           ("tree" is the middle of the square, whatever stands there; "ice" is the pond, also when it is water)
 #   how     in (indoors, with the light on), sleep (indoors, dark), stands, works, strolls, plays, skates, swims, gone
+#           and after it, if they carry a light that is seen in the dark: candles (a crown of them), star (on a stick) or
+#           lantern: "06.15 bakery stands candles : ..."
 #
 # They leave for the place at that time, and walk there along the ways. A light is on in a house while somebody is in there
 # and awake, and it is dark outside. The order of the lines must be the day's. Somebody without a line is not there at all.

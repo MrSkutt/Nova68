@@ -126,7 +126,8 @@ EN_TIME         equ     0                       ; W  minutes
 EN_PLACE        equ     2                       ; W
 EN_HOW          equ     4                       ; W
 EN_TEXT         equ     6                       ; L
-EN_SIZE         equ     10
+EN_LIGHT        equ     10                      ; W  what they carry: 0 nothing, 1 candles, 2 a star, 3 a lantern
+EN_SIZE         equ     12
 HOW_IN          equ     0
 HOW_SLEEP       equ     1
 HOW_STANDS      equ     2
@@ -150,7 +151,9 @@ SPR_BULBS       equ     (SPR_STEAM+STEAMS)
 BULBS           equ     30
 SPR_SHINE       equ     (SPR_BULBS+BULBS)       ; round the street's lamps
 SHINES          equ     13
-SPR_SNOW        equ     (SPR_SHINE+SHINES)
+SPR_CARRY       equ     (SPR_SHINE+SHINES)      ; a light somebody carries: its shine, its flame
+CARRIES         equ     6
+SPR_SNOW        equ     (SPR_CARRY+CARRIES)
 SNOW            equ     84
 SPR_WORDS       equ     (SPR_SNOW+SNOW)
 WORDS_N         equ     26
@@ -307,6 +310,7 @@ loop:   rom     ROM_WAITVBL
         bsr     sky_sprites
         bsr     smoke
         bsr     bulbs
+        bsr     carried
         bsr     birds
         bsr     snow
         bsr     fireworks
@@ -2714,7 +2718,7 @@ read_village:
         move.w  d2,EN_TIME(a6)
         bsr     .word
         cmp.w   #2,d7
-        beq.s   .rails
+        beq     .rails
         cmp.w   #1,d7
         bne     .past
         lea     word_now,a1
@@ -2743,6 +2747,29 @@ read_village:
         bne.s   .how
         moveq   #HOW_STANDS,d0
 .done1: move.w  d0,EN_HOW(a6)
+        clr.w   EN_LIGHT(a6)                    ; a word after it: what they carry (stands candles)
+        move.l  a0,-(sp)
+.lspace: cmp.b  #' ',(a0)
+        bne.s   .lpeek
+        addq.l  #1,a0
+        bra.s   .lspace
+.lpeek: cmp.b   #':',(a0)
+        beq.s   .unlit
+        bsr     .word
+        lea     word_now,a1
+        lea     carry_words,a3
+        moveq   #1,d0
+.lword: tst.b   (a3)
+        beq.s   .unlit
+        move.l  a3,a2
+        bsr     same_word
+        beq.s   .carries
+        addq.l  #8,a3
+        addq.w  #1,d0
+        bra.s   .lword
+.carries:
+        move.w  d0,EN_LIGHT(a6)
+.unlit: move.l  (sp)+,a0
         bsr     .colon
         move.l  a0,EN_TEXT(a6)
         lea     EN_SIZE(a6),a6
@@ -3810,6 +3837,106 @@ bulbs:  lea     VID+VID_SPRITE+(SPR_BULBS*VID_SPRITE_SIZE),a0
         cmp.w   #SHINES,d7
         bne     .shine
         rts
+
+; Lights people carry in the dark: Lucia's candles, the star boy's star, a lantern; a soft shine round each, and its flame
+carried:
+        lea     VID+VID_SPRITE+(SPR_CARRY*VID_SPRITE_SIZE),a0
+        moveq   #CARRIES-1,d0
+.off:   clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d0,.off
+        fmove.s sun_up,fp0                      ; (by day they are not seen)
+        fcmp.s  #2.5,fp0
+        fbge    .rts
+        lea     VID+VID_SPRITE+(SPR_CARRY*VID_SPRITE_SIZE),a0
+        moveq   #0,d6                           ; D6: the sprites used
+        lea     persons,a5
+        moveq   #ENGINE-1,d7
+.each:  tst.w   PE_HERE(a5)
+        beq     .next
+        tst.w   PE_INSIDE(a5)
+        bne     .next
+        move.l  PE_LINE(a5),d0
+        beq     .next
+        move.l  d0,a1
+        move.w  EN_LIGHT(a1),d5
+        beq     .next
+        tst.w   PE_BOX+6(a5)
+        beq     .next
+        cmp.w   #CARRIES,d6
+        bhs     .rts
+        move.w  PE_SX(a5),d1                    ; D1, D2: the flame, at the top of their head (a star above it)
+        move.w  PE_BOX+6(a5),d2                 ; (seven sixteenths down what is drawn of them)
+        sub.w   PE_BOX+2(a5),d2
+        mulu.w  #7,d2
+        lsr.w   #4,d2
+        add.w   PE_BOX+2(a5),d2
+        subq.w  #1,d2
+        cmp.w   #2,d5
+        bne.s   .shine
+        subq.w  #4,d2
+        addq.w  #3,d1
+.shine: move.w  d1,d0
+        sub.w   #32,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_X(a0)
+        move.w  d2,d0
+        sub.w   #32,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_Y(a0)
+        move.l  #soft64,SPR_IMAGE(a0)
+        move.w  #64,SPR_W(a0)
+        move.w  #64,SPR_H(a0)
+        move.w  d7,d0                           ; (the flames flicker, each its own way: the shine grows and shrinks)
+        mulu.w  #23,d0
+        add.w   frame,d0
+        and.w   #63,d0
+        lea     sines,a3
+        move.b  (a3,d0.w),d0
+        ext.w   d0
+        asl.w   #5,d0
+        ext.l   d0
+        add.l   #$C000,d0
+        move.l  d0,SPR_SCALEX(a0)
+        move.l  d0,SPR_SCALEY(a0)
+        clr.w   SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        move.w  d1,d0
+        subq.w  #1,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_X(a0)
+        move.w  d2,d0
+        subq.w  #1,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_Y(a0)
+        move.w  #3,SPR_W(a0)
+        move.w  #3,SPR_H(a0)
+        move.l  #dots_light,SPR_IMAGE(a0)       ; a lantern
+        cmp.w   #2,d5
+        bne.s   .crown
+        move.l  #dots_bulb+9,SPR_IMAGE(a0)      ; a star
+        bra.s   .flame
+.crown: cmp.w   #1,d5
+        bne.s   .flame
+        move.l  #dots_crown,SPR_IMAGE(a0)       ; three candles in a crown
+        move.w  #5,SPR_W(a0)
+        move.w  #2,SPR_H(a0)
+        sub.l   #$10000,SPR_X(a0)
+.flame:
+        clr.l   SPR_SCALEX(a0)
+        clr.l   SPR_SCALEY(a0)
+        clr.w   SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        addq.w  #2,d6
+.next:  lea     PE_BYTES(a5),a5
+        dbf     d7,.each
+.rts:   rts
 
 ; ── The turn of the year ─────────────────────────────────────────
 ; Fireworks from a quarter to twelve on New Year's Eve till a quarter to one: now and then a rocket before twelve, at twelve
@@ -6111,6 +6238,7 @@ dots_bulb:  dc.b    0,C_BULB,0, C_BULB,C_BULB,C_BULB, 0,C_BULB,0
             dc.b    0,C_BULB+2,0, C_BULB+2,C_BULB+2,C_BULB+2, 0,C_BULB+2,0
             dc.b    0,C_BULB+3,0, C_BULB+3,C_BULB+3,C_BULB+3, 0,C_BULB+3,0
             dc.b    0,C_BULB+4,0, C_BULB+4,C_BULB+4,C_BULB+4, 0,C_BULB+4,0
+dots_crown: dc.b    C_BULB+1,0,C_BULB+1,0,C_BULB+1, C_MOON,C_MOON,C_MOON,C_MOON,C_MOON
 dot_point:  dc.b    0,C_INK,C_INK,C_INK,0, C_INK,C_POINT,C_POINT,C_POINT,C_INK, C_INK,C_POINT,C_POINT,C_POINT,C_INK, C_INK,C_POINT,C_POINT,C_POINT,C_INK, 0,C_INK,C_INK,C_INK,0
             even
 drops:      dc.l    $90000,$80000,$68000,$58000
@@ -6192,6 +6320,8 @@ word_name:  dc.b    "name",0
 word_is:    dc.b    "is",0
 word_follows: dc.b  "follows",0
 word_latitude: dc.b "latitude",0
+carry_words: dc.b   "candles",0,"star",0,0,0,0,"lantern",0,0
+            even
 hows:       dc.b    "in",0,0,0,0,0,0
             dc.b    "sleep",0,0,0
             dc.b    "stands",0,0
