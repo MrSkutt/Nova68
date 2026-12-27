@@ -7,7 +7,8 @@ namespace Nova68.Core;
 /// the words 1000 and 3, a long (the bytes after the head of 22), the picture's width and height (only their ratio
 /// counts); then records, of which a path (kind 4) is drawn: its box in the picture (0–16384), whether it is filled
 /// and how dark (%), whether its line is drawn and how dark, then its commands (0 a move, 1 a line, 2 a curve of three
-/// points, 15 its end; points 0–16384 in the box). Paths are filled non-zero, so a hole is a contour wound the other way.
+/// points, 15 its end; points 0–16384 in the box, signed: letters set round a circle have points before their box's
+/// corner). Paths are filled non-zero, so a hole is a contour wound the other way.
 /// </summary>
 public static class CvgFile
 {
@@ -53,8 +54,9 @@ public static class CvgFile
     private static void Path(byte[] rec, int width, int height, float[] grey, float[] alpha)
     {
         int U(int o) => BinaryPrimitives.ReadUInt16BigEndian(rec.AsSpan(o));
-        int bx = U(6), by = U(8), bw = U(10), bh = U(12), filled = U(14), fillDark = U(16) & 0xFF, lined = U(18), lineDark = U(20) & 0xFF;
-        (double X, double Y) P(int o) => ((bx + U(o) * (double)bw / 16384) / 16384 * width, (by + U(o + 2) * (double)bh / 16384) / 16384 * height);
+        int S(int o) => BinaryPrimitives.ReadInt16BigEndian(rec.AsSpan(o));     // (a box may begin, and a point lie, before 0)
+        int bx = S(6), by = S(8), bw = S(10), bh = S(12), filled = U(14), fillDark = U(16) & 0xFF, lined = U(18), lineDark = U(20) & 0xFF;
+        (double X, double Y) P(int o) => ((bx + S(o) * (double)bw / 16384) / 16384 * width, (by + S(o + 2) * (double)bh / 16384) / 16384 * height);
 
         var contours = new List<List<(double X, double Y)>>();
         List<(double X, double Y)>? c = null;
@@ -79,7 +81,7 @@ public static class CvgFile
             }
             else break;
         }
-        if (filled != 0) Fill(contours, width, height, Math.Min(100, fillDark) / 100f, grey, alpha);
+        if (filled != 0 && rec[22] != 1) Fill(contours, width, height, Math.Min(100, fillDark) / 100f, grey, alpha);    // (1: its line alone, a ring)
         if (lined != 0) Stroke(contours, width, height, Math.Min(100, lineDark) / 100f, grey, alpha);
     }
 

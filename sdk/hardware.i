@@ -534,6 +534,10 @@ HOST_TRACKMAKE  equ     58              ; ARG0 = an image (TRK_SIZE of room), AR
                                         ;   to do with it (TMK_…), ARG3 = its value → what that gives, or an
                                         ;   error: made by chance, a ready-made one taken, put in the image's
                                         ;   pattern, kept on the drive
+HOST_DOCREAD    equ     61              ; ARG0 = a Calamus document of the Atari ST's (.cdk), ARG1 = a buffer,
+                                        ;   ARG2 = its size → it as a .folio (as much as fits), its whole
+                                        ;   length: its pages, frames, texts, lines, rectangles and vector
+                                        ;   pictures; ERR_NOT_DOCUMENT if it is none.
 HOST_PACK       equ     60              ; ARG0 = a program on the drive (.n68) → it packed beside it as
                                         ;   name-packed.n68 (an unpacker in front of it squeezed): its size;
                                         ;   0 if it would not get smaller (nothing written), or an error
@@ -600,3 +604,4 @@ ERR_NOT_SONG    equ     -22             ; from the ROM, and HOST_SONG: not a son
 ERR_NOT_ARCHIVE equ     -23             ; HOST_ARCLIST, ARCEXTRACT: not an archive that can be read
 ERR_DAMAGED     equ     -24             ; HOST_ARCEXTRACT: damaged, or packed in a way that cannot be read
 ERR_NOT_PICTURE equ     -25             ; HOST_PICREAD: not one of the old computers' pictures
+ERR_NOT_DOCUMENT equ    -26             ; HOST_DOCREAD: not a Calamus document

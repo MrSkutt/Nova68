@@ -26,7 +26,7 @@ public class FolioTests
     private const int KeyP = 0x13, PageDown = 0x4E;
     // Its four menus in the bar (Folio, Text, Page, Frame): each item's menu's name across, and the item down
     private const int BarFolio = 309, BarText = 350, BarPage = 391, BarFrame = 436;
-    private static readonly (int X, int Y) MenuPrint = (BarFolio, 79), MenuPlaceText = (BarFolio, 103), MenuPlacePicture = (BarFolio, 120),
+    private static readonly (int X, int Y) MenuOpen = (BarFolio, 28), MenuPrint = (BarFolio, 79), MenuPlaceText = (BarFolio, 103), MenuPlacePicture = (BarFolio, 120),
         MenuPlaceSymbol = (BarFolio, 137), MenuBold = (BarText, 28), MenuItalic = (BarText, 45), MenuLink = (BarText, 69), MenuUnlink = (BarText, 86),
         MenuPageNumber = (BarText, 110), MenuPageRoman = (BarText, 127), MenuNewPage = (BarPage, 28), MenuWrap = (BarFrame, 69),
         MenuEvery = (BarFrame, 86);
@@ -252,6 +252,62 @@ public class FolioTests
             s.SaveAs("page");
             var f = Assert.Single(Page(Path.Combine(dir, "page.folio")));
             Assert.Equal(new Frame(1, 1, 0, 3, 170, 270, 1900, 800, 20, "Folio, a page\nÅsa läser.", []), f with { Picture = [] });
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_Calamus_document_is_opened_whole_as_a_new_page_and_a_pictures_ring_and_points_before_its_box_are_drawn_so()
+    {
+        var dir = Drive();
+        var cdk = Cdk.Sample();
+        File.WriteAllBytes(Path.Combine(dir, "paper.cdk"), cdk);
+        // a square's line alone (a ring), and a square whose points lie before its box: the picture's top left quarter
+        File.WriteAllBytes(Path.Combine(dir, "ring.cvg"), Cdk.Cvg(1000, (2048, 2048, 12288, 12288), 0x0100, (0, 0), (16384, 0), (16384, 16384), (0, 16384)));
+        File.WriteAllBytes(Path.Combine(dir, "quarter.cvg"), Cdk.Cvg(1000, (8192, 8192, 8192, 8192), 0x0200, (-16384, -16384), (0, -16384), (0, 0), (-16384, 0)));
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                s.Menu(MenuOpen); s.Type("paper.cdk"); s.Key(Return); s.Frames(60);     // read by the host as a page (HOST_DOCREAD)
+                var (gx, gy) = At(400, 40);                             // its first page: the rectangle's light grey ground,
+                Assert.Equal(0xBAC2D2u, s.Pixel(gx, gy));               // (left of the text, which lies over part of it)
+                var (tx0, ty0) = At(254, 508); var (tx1, ty1) = At(1524, 762);
+                Assert.True(Ink(s, tx0, ty0, tx1, ty1) > 40);           // … and the text, in its frame
+                s.SaveAs("paper");                                      // a new page: it has no file yet
+            }
+            Assert.Equal(cdk, File.ReadAllBytes(Path.Combine(dir, "paper.cdk")));      // (the document itself: as it was)
+            var doc = Read(Path.Combine(dir, "paper.folio"));
+            Assert.Equal(2, doc.Pages);
+            var f = doc.Frames;
+            Assert.Equal([(4, 255), (1, 0), (3, 0), (2, 1), (4, 1)], f.Select(x => (x.Kind, x.Page)));
+            Assert.Equal((254, 2552, 1524, 0), (f[0].X, f[0].Y, f[0].W, f[0].H));       // the master page's line, on every page
+            Assert.Equal((254, 508, 1270, 254, 24, 1, 0, 0), (f[1].X, f[1].Y, f[1].W, f[1].H, f[1].Pt, f[1].Align, f[1].Font, f[1].Bold));
+            Assert.Equal("Gr\u00FCn and bold\nend", f[1].Text);
+            Assert.Equal("0000000000" + "1111" + "0000", f[1].Styles);
+            Assert.True(Nova68.Core.CvgFile.IsCvg(f[3].Picture));
+            Assert.Equal((1018, 254, 0, 508), (f[4].X, f[4].Y, f[4].W, f[4].H));        // the group's line, upright
+
+            using (var s = new Session(dir))
+            {
+                s.Place(MenuPlacePicture, "ring.cvg");                  // a new picture frame: 75 × 60 mm on, 60 × 60 mm
+                s.Frames(20);
+                var (ix0, iy0) = At(900, 750); var (ix1, iy1) = At(1200, 1050);
+                Assert.Equal(0, Ink(s, ix0, iy0, ix1, iy1));            // the ring's inside: the page
+                var (lx0, ly0) = At(805, 800); var (lx1, ly1) = At(845, 1000);
+                Assert.True(Ink(s, lx0, ly0, lx1, ly1) > 10);           // its line, down its left side (82.5 mm)
+                s.Place(MenuPlacePicture, "quarter.cvg");               // in the frame chosen, the one just made
+                s.Frames(20);
+                var (qx, qy) = At(900, 750); var (wx, wy) = At(1200, 1050);
+                Assert.Equal(0x000000u, s.Pixel(qx, qy));               // the quarter: black
+                Assert.Equal(0xFFFFFFu, s.Pixel(wx, wy));               // the rest: the page
+                s.Menu(MenuOpen); s.Type("paper.cdk"); s.Key(Return);   // this page is not empty: NovaOS gives the
+                s.Frames(120);                                          // document to a window of its own, opened whole
+                s.SaveAs("again");                                      // there too
+            }
+            var again = Read(Path.Combine(dir, "again.folio"));
+            Assert.Equal((2, 5), (again.Pages, again.Frames.Count));
+            Assert.Equal("Gr\u00FCn and bold\nend", again.Frames[1].Text);
         }
         finally { Directory.Delete(dir, true); }
     }

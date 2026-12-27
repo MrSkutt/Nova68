@@ -33,7 +33,8 @@
 ; and Paste (Cmd+X, C, V) a frame, and paste text while typing.
 ;
 ; Place Text puts a text in the chosen text frame (or a new one): a .txt, a Write .n68w (its bold and italic with it), or the texts of a Calamus
-; document (.cdk: read from its Atari characters; its frames and fonts are not read yet). Place
+; document (.cdk: read from its Atari characters). Open takes a Calamus document whole (the host reads it
+; as a page, HOST_DOCREAD: its pages, frames, texts, lines, rectangles and vector pictures), as a new page. Place
 ; Picture puts a picture in the chosen picture frame (or a new one): a .cvg, or pixels (a PNG, an
 ; .n68i, or by HOST_PICREAD one of the Atari ST's and the Amiga's), kept in NovaOS's colours and saved
 ; after the page's frames (see Pictures of pixels); Place Symbol the same, from the
@@ -323,7 +324,7 @@ S_TEXT          equ     4
 event:  move.w  page,show_page                  ; (the page shown: its frames, its number)
         move.w  page,pg_num
         addq.w  #1,pg_num
-        bsr     ticks
+        jsr     ticks                           ; (too far for a branch)
         tst.w   fs_on                           ; the file sheet open: it first (files.s)
         beq.s   app_event
         pea     fs_event                        ; (too far for a branch)
@@ -507,7 +508,14 @@ file:   bsr     remember
         beq.s   .page
         move.l  d0,d1
         move.l  a2,a0
-        bra     place_file
+        cmp.w   #S_TEXT,d1                      ; a Calamus document: opened whole if this page is
+        bne     place_file                      ; empty, else its text placed
+        bsr     cdk_name
+        bne     place_file
+        tst.w   modified
+        bne     place_file
+        tst.w   nz
+        bne     place_file
 .page:  tst.w   modified                        ; a page: here, if this one is empty
         bne     beep_none
         tst.w   nz
@@ -587,6 +595,25 @@ kind_of:
         bne.s   .done
 .text:  moveq   #S_TEXT,d0
 .done:  movem.l (sp)+,d1/a0-a1
+        rts
+
+; Whether the path A0 ends in .cdk, a Calamus document's → Z set if it does
+cdk_name:
+        movem.l d0/a0,-(sp)
+.end:   tst.b   (a0)+
+        bne.s   .end
+        subq.l  #5,a0                           ; (the four before its end)
+        moveq   #0,d0
+        cmp.b   #'.',(a0)+
+        bne.s   .no
+        move.b  (a0)+,d0
+        lsl.l   #8,d0
+        move.b  (a0)+,d0
+        lsl.l   #8,d0
+        move.b  (a0)+,d0
+        or.l    #$202020,d0                     ; (as small letters)
+        cmp.l   #$63646B,d0                     ; cdk
+.no:    movem.l (sp)+,d0/a0
         rts
 
 ; Its window closes: with changes, asked first (and kept open)
@@ -5534,7 +5561,10 @@ cvg_path:
         move.w  10(a0),rec_w
         move.w  12(a0),rec_h
         move.w  14(a0),rec_ff                   ; filled, how dark (%)
-        move.w  16(a0),rec_fa
+        cmp.b   #1,22(a0)                       ; (its line alone, a ring round what is under it: not)
+        bne.s   .dark
+        clr.w   rec_ff
+.dark:  move.w  16(a0),rec_fa
         move.w  18(a0),rec_lf                   ; its line, how dark
         move.w  20(a0),rec_la
         lea     26(a0),a1                       ; its commands
@@ -5604,32 +5634,35 @@ cvg_path:
 .done:  movem.l (sp)+,d0-d7/a0-a2
         rts
 
-; A point of a Calamus path at A1 (0–16384 in its box) → D0, D1 in the picture drawn (1/16 px)
+; A point of a Calamus path at A1 (0–16384 in its box, signed: it may lie before the box's corner,
+; as the box may before the picture's) → D0, D1 in the picture drawn (1/16 px), kept within it
 cvg_point:
         move.l  d2,-(sp)
-        moveq   #0,d0
         move.w  (a1)+,d0
-        mulu.w  rec_w,d0
+        muls.w  rec_w,d0
         moveq   #14,d2
-        lsr.l   d2,d0
-        moveq   #0,d2
+        asr.l   d2,d0
         move.w  rec_x,d2
+        ext.l   d2
         add.l   d2,d0
-        cmp.l   #$FFFF,d0
+        bpl.s   .xin
+        moveq   #0,d0
+.xin:   cmp.l   #$FFFF,d0
         bls.s   .xok
         move.l  #$FFFF,d0
 .xok:   mulu.w  pic_dw,d0
         moveq   #10,d2
         lsr.l   d2,d0
-        moveq   #0,d1
         move.w  (a1)+,d1
-        mulu.w  rec_h,d1
+        muls.w  rec_h,d1
         moveq   #14,d2
-        lsr.l   d2,d1
-        moveq   #0,d2
+        asr.l   d2,d1
         move.w  rec_y,d2
+        ext.l   d2
         add.l   d2,d1
-        cmp.l   #$FFFF,d1
+        bpl.s   .yin
+        moveq   #0,d1
+.yin:   cmp.l   #$FFFF,d1
         bls.s   .yok
         move.l  #$FFFF,d1
 .yok:   mulu.w  pic_dh,d1
@@ -8856,7 +8889,7 @@ open_sheet:
         sub.l   a0,a0
 .file:  moveq   #FS_OPEN,d0
         moveq   #S_OPEN,d1
-        lea     save_kinds,a1
+        lea     open_kinds,a1
         lea     txt_t_open,a2
         bsr     fs_start
         bra     redraw_only
@@ -9913,7 +9946,37 @@ load_doc:
         bsr     empty
         moveq   #1,d0
         rts
-.page:  bsr     parse_doc
+.page:  move.l  a0,-(sp)
+        bsr.s   .read
+        move.l  (sp)+,a0
+        tst.l   d0
+        rts
+.read:  cmp.l   #16,d0
+        blo.s   .own
+        move.l  fbuf,a0
+        cmp.l   #"DMC ",(a0)                    ; a Calamus document ("DMC CALAMUS "): the host reads it
+        bne.s   .own                            ; as a page (HOST_DOCREAD), a new one without a file
+        cmp.l   #"CALA",4(a0)
+        bne.s   .own
+        move.l  #keep,HOST+HOST_ARG0
+        move.l  a0,HOST+HOST_ARG1
+        move.l  #FILE_MAX,HOST+HOST_ARG2
+        move.l  #HOST_DOCREAD,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .none
+        cmp.l   #FILE_MAX,d0
+        bhi.s   .none
+        bsr     parse_doc
+        bne.s   .done
+        clr.b   keep
+        move.w  #1,modified
+        move.l  #txt_calamus,msg
+        moveq   #0,d0
+        rts
+.none:  bsr     empty
+        moveq   #1,d0
+        rts
+.own:   bsr     parse_doc
         bne.s   .done
         bsr     load_pixels                     ; (its pictures of pixels, after its frames)
         moveq   #0,d0
@@ -11069,6 +11132,7 @@ txt_badpic:     dc.b    "That picture could not be read.",0
 txt_nomem:      dc.b    "There is not enough memory for that picture.",0
 txt_scrap:      dc.b    "/system/scrap.n68i",0
 txt_nocdk:      dc.b    "No text was found in that Calamus document.",0
+txt_calamus:    dc.b    "Read from a Calamus document: Save keeps it as a new .folio.",0
 txt_nofonts:    dc.b    "The fonts are missing from /system/fonts/.",0
 txt_ask:        dc.b    "Save the changes to this page?",0
 txt_save:       dc.b    "Save",0
@@ -11076,6 +11140,7 @@ txt_dontsave:   dc.b    "Don't Save",0
 txt_cancel:     dc.b    "Cancel",0
 exts:           dc.b    "folio",0,"cvg",0,"cdk",0,0
 save_kinds:     dc.b    ".folio",0,0
+open_kinds:     dc.b    ".folio",0,".cdk",0,0
 pic_kinds:      dc.b    ".png",0,".n68i",0,".cvg",0,".pi1",0,".pi2",0,".pi3",0,".pc1",0,".pc2",0,".pc3",0
                 dc.b    ".neo",0,".spu",0,".spc",0,".iff",0,".ilbm",0,".lbm",0,0
 text_kinds:     dc.b    ".txt",0,".n68w",0,".cdk",0,0

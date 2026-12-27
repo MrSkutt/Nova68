@@ -407,7 +407,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_PRNPAPER` | `41` | ARG0 = the paper printed on: 0 green-bar fan-fold, 1 white |
 | `HOST_PRNSCROLL` | `42` | ARG0 = how far the paper watched is pulled back (1/72 inch, from |
 | `HOST_PICREAD` | `43` | ARG0 = a picture of the Atari ST's or the Amiga's (DEGAS .pi1–.pi3, |
-| `HOST_MAPREAD` | `48` | ARG0 = a map (.amosmap, the map editors' JSON), ARG1 = a buffer, ARG2 = |
+| `HOST_MAPREAD` | `48` | ARG0 = a map (.amosmap, the map editors' JSON; a Tiled .tmx or .tmj: |
 | `HOST_MAPWRITE` | `49` | ARG0 = a path (.amosmap), ARG1 = an image as HOST_MAPREAD's → 0: saved |
 | `MAP_HEADER` | `140` | (the image: the cells after so many bytes …) |
 | `MAP_TILESET` | `128` | (… the tileset's path, at 12, at most so long) |
@@ -419,6 +419,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_SFXINST` | `56` | ARG0 = a path (.amosinst), ARG1 = a bank's image, ARG2 = an effect (from |
 | `HOST_ALIGNASM` | `57` | ARG0 = assembler (UTF-8), ARG1 = its length, ARG2 = a buffer, ARG3 = |
 | `HOST_TRACKMAKE` | `58` | ARG0 = an image (TRK_SIZE of room), ARG1 = a 303's line or a drum |
+| `HOST_DOCREAD` | `61` | ARG0 = a Calamus document of the Atari ST's (.cdk), ARG1 = a buffer, |
 | `HOST_PACK` | `60` | ARG0 = a program on the drive (.n68) → it packed beside it as |
 | `HOST_SAY` | `59` | ARG0 = a speech block (SPK_SIZE), ARG1 = a buffer, ARG2 = its size → |
 | `SPK_TEXT` | `0` | L  the words (UTF-8) |
@@ -439,7 +440,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `NET_ANYCERT` | `1` | (HOST_OPEN's mode for tls://: any certificate trusted, as Gemini's) |
 | `PRN_LANDSCAPE` | `16` | (HOST_PRNPAPER: its pages turned, landscape) |
 | `PRN_24PIN` | `32` | (HOST_PRNPAPER: a 24-pin head, letter quality; else 9 pins) |
-| `PRN_LASER` | `64` | (HOST_PRNPAPER: a laser printer, 300 dots an inch, on sheets; not with PRN_24PIN) |
+| `PRN_LASER` | `64` | (HOST_PRNPAPER: a laser printer, 300 dots an inch, on sheets; not with PRN_24PIN: |
 | `PRN_SOUND` | `(64+(8192*4))` |  |
 | `ARC_ENTRY` | `128` | an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l, |
 | `ARC_SIZE` | `0` | 0.l, its path from 16 (UTF-8, "/" between its folders) |
@@ -465,6 +466,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ERR_NOT_ARCHIVE` | `-23` | HOST_ARCLIST, ARCEXTRACT: not an archive that can be read |
 | `ERR_DAMAGED` | `-24` | HOST_ARCEXTRACT: damaged, or packed in a way that cannot be read |
 | `ERR_NOT_PICTURE` | `-25` | HOST_PICREAD: not one of the old computers' pictures |
+| `ERR_NOT_DOCUMENT` | `-26` | HOST_DOCREAD: not a Calamus document |
 
 ## The system ROM and the SDK
 
@@ -651,6 +653,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APP_ICON` | `24` | L  its icon, or 0 (NovaOS's for apps): 32 × 32, a byte a pixel in |
 | `APP_MENU` | `28` | L  its menu in the menu bar while its window is in front, or 0: its |
 | `MENU_SUB` | `$7FFE` | (an item's id) a submenu: its text.l a menu, as APP_MENU's |
+| `MENU_MORE` | `-2` | (after a menu's last item) the app's next menu follows |
 | `MENU_CHECKED` | `$4000` | (in an item's id, below $4000) a tick before it: the option on, |
 | `APP_KEEP` | `32` | L  APP_KEEPSIZE bytes of its own that NovaOS keeps with its window |
 | `APP_FLAGS` | `36` | L  APPF_… |

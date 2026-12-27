@@ -68,6 +68,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnPaper = 41;   // Arg0 = the paper: 0 green-bar, 1 white fan-fold, 2 laser sheets, + 16 sideways (landscape), + 32 a 24-pin head, or −1 to ask → the paper (kept in /system/printer.cfg)
     public const uint CmdPrnScroll = 42;  // Arg0 = how far the paper is pulled back (1/72 inch, from the view's own), Arg1 = width << 16 | height, Arg2 = the moment (ms) → as far as it went
     public const uint CmdPicRead = 43;    // Arg0 = a picture of the Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF), Arg1 = a buffer, Arg2 = its size, Arg3 = 1: an .n68i of its own palette if it has one → it as a PNG (or that .n68i; as much as fits), its whole length
+    public const uint CmdDocRead = 61;    // Arg0 = a Calamus document (.cdk), Arg1 = a buffer, Arg2 = its size → it as a .folio (CalamusDocument; as much as fits), its whole length
     public const uint CmdMapRead = 48;    // Arg0 = a map (.amosmap), Arg1 = a buffer, Arg2 = its size → its image (MapImage), its length
     public const uint CmdAppReload = 50;  // Arg0 = a buffer, Arg1 = its size → 0, or an app to open again (AppToReload): its path's length
     public const uint CmdMapWrite = 49;   // Arg0 = a path (.amosmap), Arg1 = an image → 0: saved (the file's other fields kept)
@@ -110,6 +111,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const int ErrNotSong = -22;
     public const int ErrNotArchive = -23; // ARCLIST, ARCEXTRACT: not an archive that can be read
     public const int ErrNotPicture = -25; // PICREAD: not one of the old computers' pictures (or damaged)
+    public const int ErrNotDocument = -26; // DOCREAD: not a Calamus document (or damaged)
     public const int ErrDamaged = -24;    // ARCEXTRACT: the archive is damaged, or packed in a way that cannot be read    // SONG: not a song that can be read (as the ROM's ERR_NOT_SONG)
 
     public const int MaxFiles = 16;
@@ -944,6 +946,28 @@ public sealed class HostInterface : IDevice, IDisposable
         return png.Length;
     }
 
+    // A Calamus document (CalamusDocument) as a .folio into the buffer: as much as fits, its whole length
+    private int DocRead(uint pathAddress, uint buffer, uint size)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (!System.IO.File.Exists(full)) return ErrNotFound;
+        byte[] folio;
+        try
+        {
+            var file = System.IO.File.ReadAllBytes(full);
+            if (!CalamusDocument.IsCdk(file)) return ErrNotDocument;
+            folio = CalamusDocument.ToFolio(file);
+        }
+        catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException or ArgumentException) { return ErrNotDocument; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
+        Array.Copy(folio, 0, _ram, buffer, Math.Min(folio.Length, (int)size));
+        Wrote(buffer, Math.Min(folio.Length, (int)size));
+        return folio.Length;
+    }
+
     // The image at an address: its length, as its header says (0: not one, or not all in RAM)
     private int TrackLength(uint address)
     {
@@ -1253,6 +1277,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdSoundStop => Sounds.Stop((int)_arg0),
                 CmdTrackRead => TrackRead(_arg0, _arg1, _arg2),
                 CmdPicRead => PicRead(_arg0, _arg1, _arg2, _arg3),
+                CmdDocRead => DocRead(_arg0, _arg1, _arg2),
                 CmdNetState => NetState(_arg0),
                 CmdNetSize => NetSize(_arg0, _arg1, _arg2),
                 CmdTrackWrite => TrackWrite(_arg0, _arg1),
@@ -1290,6 +1315,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdSong or CmdSongInfo or CmdTrackRead or CmdTrackSong or CmdTrackInsts => ErrNotSong,
                 CmdArcList or CmdArcExtract => ErrDamaged,
                 CmdPicRead => ErrNotPicture,
+                CmdDocRead => ErrNotDocument,
                 _ => ErrIo,
             };
         }
