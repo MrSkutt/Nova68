@@ -205,7 +205,7 @@ public class WriteTests
                 s.Type("Letter to Hedda"); s.Key(Tab);
                 for (var i = 0; i < 5; i++) s.Key(Backspace);                  // "- # -" taken away
                 s.Type("Page #");
-                Click(s, 425, 231); Click(s, 400, 266);                        // Double, OK
+                Click(s, 425, 218); Click(s, 400, 279);                        // Double, OK
                 s.Key(KeyS, Cmd); s.Type("long"); s.Key(Return); s.Frames(20);
             }
             File.Delete(Path.Combine(dir, "system", "novaos.cfg"));
@@ -218,6 +218,41 @@ public class WriteTests
                 Assert.StartsWith("\u001b@\r\n" + new string(' ', 35) + "Letter to Hedda\r\n\r\n\u001bA\u0018", pages[0]);
                 Assert.EndsWith("\u001b2\r\n\r\n" + new string(' ', 39) + "Page 2\r\n", pages[1]);
                 Assert.Equal(27, pages[1].Split("of a long letter.").Length - 1);
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Page_Setup_gives_a_narrower_line_laid_out_kept_in_the_file_and_printed_in_the_middle()
+    {
+        var dir = Drive();
+        try
+        {
+            void Click(Session s, int x, int y) { s.M.Input.MouseMove(x, y); s.Frames(20); s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20); }
+            using (var s = new Session(dir))
+            {
+                s.Type(Letter);
+                Click(s, 308, 8); Click(s, 330, 77);                           // Write → Page Setup...
+                Click(s, 259, 244); Click(s, 400, 279);                        // 50, OK
+                s.Key(KeyS, Cmd); s.Type("narrow"); s.Key(Return); s.Frames(20);
+            }
+            var file = File.ReadAllBytes(Path.Combine(dir, "narrow.n68w"));
+            Assert.Equal(50, file[6] << 8 | file[7]);
+            File.Delete(Path.Combine(dir, "system", "novaos.cfg"));
+            using (var s = new Session(dir))                                   // opened again: 50, printed so
+            {
+                s.Key(KeyO, Cmd); s.Type("na"); s.Key(Return); s.Frames(20);
+                s.Key(KeyP, Cmd); s.Frames(90);
+                var lines = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(Directory.GetFiles(Path.Combine(dir, "Printouts"), "*.prn").Single()))
+                    .Split("\r\n").Where(l => l.Contains("radio") || l.Contains("bridge") || l.Contains("food")).ToList();
+                Assert.NotEmpty(lines);
+                foreach (var l in lines)
+                {
+                    Assert.StartsWith(new string(' ', 17), l);                 // (85 − 50) / 2 in
+                    Assert.InRange(l.TrimEnd().Length - 17, 40, 50);
+                }
+                Assert.Equal("Dear June, the radio works again. We heard voices", lines[0].Trim());
             }
         }
         finally { Directory.Delete(dir, true); }

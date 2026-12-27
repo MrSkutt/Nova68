@@ -56,12 +56,13 @@ FB_AW           equ     30
 FB_MSG          equ     450
 FILE_HEAD       equ     12
 FILE_MAX        equ     (FILE_HEAD+(2*TEXT_MAX))
-COLS            equ     65                      ; a line's letters
+COLS            equ     65                      ; a line's letters, as it begins (Page Setup: cols)
+COLS_MIN        equ     30
+COLS_MAX        equ     75
 CELL            equ     6                       ; a letter's width (STYLE_FIXED)
 LINE_H          equ     12
 PAGE_LINES      equ     54                      ; a page's lines
 MARGIN          equ     5                       ; the paper's letters at each side, on the screen
-PAPER_W         equ     ((COLS+(2*MARGIN))*CELL)
 TOOL_H          equ     30                      ; the buttons' band
 RULER_H         equ     14
 STATUS_H        equ     18
@@ -131,7 +132,7 @@ M_FIND          equ     15
 M_FINDNEXT      equ     16
 M_SETUP         equ     17
 SU_W            equ     380                     ; Page Setup's sheet
-SU_H            equ     178
+SU_H            equ     204
 SU_LX           equ     16                      ; its labels, its fields
 SU_FX           equ     86
 SU_FW           equ     276
@@ -409,7 +410,7 @@ geom:   movem.l d0-d1,-(sp)
         move.w  win_w,d0
         sub.w   #SB_W,d0
         move.w  d0,area_w
-        sub.w   #PAPER_W,d0
+        sub.w   paper_w,d0
         asr.w   #1,d0
         cmp.w   #4,d0
         bge.s   .xoff
@@ -524,7 +525,7 @@ draw_ruler:
         moveq   #0,d4
         rom     ROM_GFXTEXT
 .next:  addq.w  #1,d6
-        cmp.w   #COLS,d6
+        cmp.w   cols,d6
         bls.s   .tick
         move.w  text_x,d1                       ; the margins: marks at both ends
         subq.w  #2,d1
@@ -533,7 +534,9 @@ draw_ruler:
         moveq   #3,d4
         moveq   #C_ACCENT,d5
         rom     ROM_GFXFILL
-        add.w   #COLS*CELL,d1
+        move.w  cols,d0
+        mulu.w  #CELL,d0
+        add.w   d0,d1
         rom     ROM_GFXFILL
         moveq   #0,d1                           ; a line under it
         move.w  page_y0,d2
@@ -557,14 +560,15 @@ draw_page:
         moveq   #C_TRACK,d5
         rom     ROM_GFXFILL
         move.w  paper_x,d1
-        move.w  #PAPER_W,d3
+        move.w  paper_w,d3
         moveq   #C_SNOW,d5
         rom     ROM_GFXFILL
         subq.w  #1,d1                           ; its edges
         moveq   #1,d3
         moveq   #C_BORDER,d5
         rom     ROM_GFXFILL
-        add.w   #PAPER_W+1,d1
+        add.w   paper_w,d1
+        addq.w  #1,d1
         rom     ROM_GFXFILL
         bsr     page_clip
         tst.l   top                             ; its top: a little of the ground over it
@@ -572,7 +576,8 @@ draw_page:
         move.w  paper_x,d1
         subq.w  #1,d1
         move.w  page_y0,d2
-        move.w  #PAPER_W+2,d3
+        move.w  paper_w,d3
+        addq.w  #2,d3
         moveq   #3,d4
         moveq   #C_TRACK,d5
         rom     ROM_GFXFILL
@@ -636,7 +641,8 @@ page_break:
         move.w  paper_x,d6
         addq.w  #4,d6
         move.w  paper_x,d5
-        add.w   #PAPER_W-4,d5
+        add.w   paper_w,d5
+        subq.w  #4,d5
         move.l  d5,-(sp)
 .dash:  cmp.w   (sp),d6
         bge.s   .number
@@ -659,7 +665,8 @@ page_break:
         moveq   #STYLE_FIXED,d1
         rom     ROM_GFXTEXTW
         move.w  paper_x,d1
-        add.w   #PAPER_W-6,d1
+        add.w   paper_w,d1
+        subq.w  #6,d1
         sub.w   d0,d1
         subq.w  #8,d2
         moveq   #C_SILVER,d3
@@ -676,7 +683,9 @@ page_clip:
         moveq   #0,d2
         move.w  page_y0,d2
         move.l  d1,d3
-        add.l   #PAPER_W,d3
+        moveq   #0,d0
+        move.w  paper_w,d0
+        add.l   d0,d3
         moveq   #0,d4
         move.w  page_y1,d4
         movem.w d1-d4,clip_box
@@ -720,7 +729,9 @@ draw_line:
         clr.w   ln_cols
 .run:   cmp.l   a4,a3
         bhs     .end
-        cmp.w   #COLS+2,ln_cols                 ; (the spaces past its end: no more)
+        move.w  ln_cols,d0                      ; (the spaces past its end: no more)
+        subq.w  #2,d0
+        cmp.w   cols,d0
         bhs     .end
         move.l  styles,a1
         move.b  (a1,a3.l),d6
@@ -2120,7 +2131,7 @@ layout: movem.l d0-d7/a0-a4,-(sp)
         and.b   #$C0,d4
         cmp.b   #$80,d4                         ; (a letter's later byte)
         beq.s   .next
-        cmp.w   #COLS,d1
+        cmp.w   cols,d1
         blo.s   .room
         cmp.b   #' ',d3                         ; full: spaces hang past it
         beq.s   .next
@@ -2263,7 +2274,8 @@ x_off:  movem.l d1-d4/a0,-(sp)
 .on:    addq.l  #1,d0
         bra.s   .each
 .counted:
-        move.l  #COLS,d0
+        moveq   #0,d0
+        move.w  cols,d0
         sub.l   d3,d0
         bpl.s   .room
         moveq   #0,d0
@@ -3056,6 +3068,8 @@ load_doc:
         blo     .text
         cmp.l   #"N68W",(a0)
         bne     .text
+        move.w  6(a0),d0                        ; its line's letters
+        bsr     set_cols
         move.l  8(a0),d1                        ; its text's length
         beq     .fail
         cmp.l   #TEXT_MAX-1,d1
@@ -3194,7 +3208,8 @@ save_doc:
         lea     keep,a0
         bsr     is_n68w
         bne.s   .text
-        lea     file_head,a0                    ; its head: "N68W", 1, COLS, its length
+        lea     file_head,a0                    ; its head: "N68W", 1, its line's letters, its length
+        move.w  cols,6(a0)
         move.l  len,8(a0)
         move.l  d3,d1
         moveq   #FILE_HEAD,d2
@@ -3379,12 +3394,13 @@ prn_centred:
         beq.s   .end
         lea     hf_buf,a0
         bsr     letters
-        moveq   #COLS,d1
+        moveq   #0,d1
+        move.w  cols,d1
         sub.l   d0,d1
         bpl.s   .half
         moveq   #0,d1
 .half:  lsr.l   #1,d1
-        add.l   #PRN_MARGIN,d1
+        add.w   prn_margin,d1
         bra.s   .pn
 .pad:   move.b  #' ',(a1)+
 .pn:    dbf     d1,.pad
@@ -3400,6 +3416,10 @@ prn_centred:
 
 ; The page's settings as they always are: single lines, no header, its number in the footer
 page_defaults:
+        move.l  d0,-(sp)
+        moveq   #COLS,d0
+        bsr     set_cols
+        move.l  (sp)+,d0
         clr.w   spacing
         clr.b   hdr_buf
         movem.l a0-a1,-(sp)
@@ -3408,6 +3428,27 @@ page_defaults:
 .c:     move.b  (a0)+,(a1)+
         bne.s   .c
         movem.l (sp)+,a0-a1
+        rts
+
+; A line's letters D0 (others: 65): the paper as wide on the screen, the margin printed (the line in
+; the middle of the 85 letters of a sheet's width)
+set_cols:
+        movem.l d0-d1,-(sp)
+        cmp.w   #COLS_MIN,d0
+        blo.s   .std
+        cmp.w   #COLS_MAX,d0
+        bls.s   .ok
+.std:   moveq   #COLS,d0
+.ok:    move.w  d0,cols
+        moveq   #2*MARGIN,d1
+        add.w   d0,d1
+        mulu.w  #CELL,d1
+        move.w  d1,paper_w
+        moveq   #85,d1
+        sub.w   d0,d1
+        lsr.w   #1,d1
+        move.w  d1,prn_margin
+        movem.l (sp)+,d0-d1
         rts
 
 ; The page's settings as a file has them (after its styles) → A0 them, D2 their bytes (0: as always)
@@ -3454,6 +3495,7 @@ open_setup:
 .keep:  move.b  (a0)+,(a1)+
         dbf     d0,.keep
         move.w  spacing,su_spacing
+        move.w  cols,su_cols
         move.w  #1,setup
         clr.w   su_focus
         lea     hdr_buf,a0
@@ -3550,6 +3592,24 @@ draw_setup:
         addq.w  #1,d7
         cmp.w   #3,d7
         blo.s   .radio
+        movem.l (sp),d1-d2                      ; the line's letters: four of them
+        add.w   #SU_LX,d1
+        add.w   #38+52+24+26,d2
+        lea     txt_width,a0
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        moveq   #0,d7
+.wradio:
+        bsr     su_wradio                       ; → D1, D2, A0, D3 its letters
+        moveq   #0,d5
+        cmp.w   cols,d3
+        bne.s   .w0
+        moveq   #1,d5
+.w0:    rom     ROM_GUIRADIO
+        addq.w  #1,d7
+        cmp.w   #4,d7
+        blo.s   .wradio
         moveq   #0,d7
 .button:
         bsr     su_button                       ; → D1–D4, A0
@@ -3573,6 +3633,21 @@ su_radio:
         add.w   d0,d1
         add.w   #38+52+22,d2
         lea     su_spacings,a0
+        move.l  (a0,d7.w*4),a0
+        rts
+
+; Its width D7 (0–3) → D1, D2 its place, A0 its label, D3 its letters
+su_wradio:
+        bsr     setup_box
+        add.w   #SU_FX,d1
+        move.w  d7,d0
+        mulu.w  #70,d0
+        add.w   d0,d1
+        add.w   #38+52+22+26,d2
+        lea     su_widths,a0
+        moveq   #0,d3
+        move.w  (a0,d7.w*2),d3
+        lea     su_wlabels,a0
         move.l  (a0,d7.w*4),a0
         rts
 
@@ -3647,6 +3722,24 @@ setup_press:
 .nr:    addq.w  #1,d7
         cmp.w   #3,d7
         blo.s   .radio
+        moveq   #0,d7                           ; the line's letters
+.wradio:
+        bsr     su_wradio
+        move.l  d3,-(sp)
+        moveq   #56,d3
+        moveq   #14,d4
+        rom     ROM_GUIHIT
+        move.l  (sp)+,d3
+        tst.l   d0
+        beq.s   .nw
+        move.l  d3,d0
+        bsr     set_cols
+        bsr     layout
+        bsr     geom
+        bra     redraw_only
+.nw:    addq.w  #1,d7
+        cmp.w   #4,d7
+        blo.s   .wradio
         moveq   #0,d7                           ; the buttons
 .button:
         bsr     su_button
@@ -3706,6 +3799,13 @@ setup_cancel:
 .back:  move.b  (a0)+,(a1)+
         dbf     d0,.back
         move.w  su_spacing,spacing
+        moveq   #0,d0
+        move.w  su_cols,d0
+        cmp.w   cols,d0
+        beq     redraw_only
+        bsr     set_cols
+        bsr     layout
+        bsr     geom
         bra     redraw_only
 
 ; Line D0 to the printer: the margin, its place's spaces, its letters with their styles
@@ -3713,7 +3813,8 @@ prn_line:
         movem.l d0-d7/a0-a3,-(sp)
         move.l  d0,d7
         lea     prn_buf,a1
-        moveq   #PRN_MARGIN-1,d1
+        move.w  prn_margin,d1
+        subq.w  #1,d1
 .margin:
         move.b  #' ',(a1)+
         dbf     d1,.margin
@@ -4046,6 +4147,11 @@ txt_footer:     dc.b    "Footer",0
 txt_footer0:    dc.b    "- # -",0
 txt_hash:       dc.b    "# is the page's number",0
 txt_spacing:    dc.b    "Lines",0
+txt_width:      dc.b    "Width",0
+txt_w50:        dc.b    "50",0
+txt_w60:        dc.b    "60",0
+txt_w65:        dc.b    "65",0
+txt_w75:        dc.b    "75",0
 txt_single:     dc.b    "Single",0
 txt_onehalf:    dc.b    "1.5",0
 txt_twice:      dc.b    "Double",0
@@ -4053,6 +4159,8 @@ txt_ok:         dc.b    "OK",0
         even
 prn_spacings:   dc.l    prn_single,prn_half,prn_double
 su_spacings:    dc.l    txt_single,txt_onehalf,txt_twice
+su_wlabels:     dc.l    txt_w50,txt_w60,txt_w65,txt_w75
+su_widths:      dc.w    50,60,65,75
 page_lines:     dc.w    PAGE_LINES,(PAGE_LINES*2)/3,PAGE_LINES/2
 prn_crlf:       dc.b    13,10,0
 exts:           dc.b    "n68w",0,0
@@ -4084,6 +4192,10 @@ su_focus:   ds.w    1                           ; its field typed in: 0 Header, 
 su_cur0:    ds.w    1
 su_cur1:    ds.w    1
 su_spacing: ds.w    1                           ; as it was
+su_cols:    ds.w    1
+cols:       ds.w    1                           ; a line's letters (COLS_MIN–COLS_MAX)
+paper_w:    ds.w    1                           ; the paper's width on the screen
+prn_margin: ds.w    1                           ; the margin printed, in letters
 spacing:    ds.w    1                           ; its lines printed: 0 single, 1 one and a half, 2 double
 prn_page:   ds.w    1                           ; the page being printed (1 the first)
 hdr_buf:    ds.b    FB_ROOM                     ; (the two one after the other)

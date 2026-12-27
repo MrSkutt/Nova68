@@ -64,6 +64,7 @@
 - **Write** (*Apps → Office → Write*) is the first of NovaOS's office: a page 65 letters wide as on 1st Word, paragraphs at the left, in the middle or at the right, letters bold, italic or underlined, a page's end dashed. It saves an `.n68w` (or plain text), opens both, and prints on the dot matrix printer as the screen shows the page, a number under each.
 - Undo and redo (Cmd+Z, Shift+Cmd+Z), typing on from one place one step; find and replace (Cmd+F, Cmd+G), letters' case aside, a bar with Next, Replace and All; the words counted in the status line.
 - Page Setup: a header and a footer on each printed page (`#` its number), and its lines printed single, 1.5 or double apart, kept in the `.n68w`; a short last page has its footer at its foot too.
+- Page Setup's *Width*: a line of 50, 60, 65 or 75 letters, on the screen and printed in the middle of the sheet.
 
 ### A look's own letters
 
