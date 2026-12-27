@@ -15,6 +15,7 @@ The format (big-endian), as sdk/nova68.i and docs/manual/36-apps.md describe it:
   python3 tools/form.py --notes         writes only the notes example's forms, and their ids
   python3 tools/form.py --wave          writes only the wave example's form (PROC Draw draws above it)
   python3 tools/form.py --sketch        writes only the sketch example's form (drawn on with PROC Press)
+  python3 tools/form.py --curves        writes only Curves' form (HD/system/apps), and its ids
 
 Beside a form x.form, the form designer writes x_form.i: its controls' ids for assembler, a line for
 each control with a name and an id ("ID_PRESS        equ     1"); ids_text makes the same.
@@ -151,6 +152,9 @@ def apps(root):
         dict(kind='label', id=4, name='Letters', text='', flags=['dim'], x=16, y=88, w=228, h=12),
     ]))
 
+    # the curve maker: what makes the curve, at the right of it
+    write('HD/system/apps/curves.form', curves())
+
     # every kind of control there is, for HD/examples/apps/gallery (gallery.bas and gallery_asm.s)
     write('HD/examples/apps/gallery/gallery.form', gallery())
 
@@ -193,6 +197,25 @@ def wave():
         dict(kind='label', id=4, name='FreqText', text='Waves: 3', flags=['dim'], x=16, y=214, w=288, h=12),
         dict(kind='slider', id=5, name='Freq', x=16, y=232, w=288, h=14),
     ])
+
+
+def curves():
+    """Curves' form: at the right of the curve it draws (10, 10 to 340, 214), what makes it, a row each"""
+    rows = [('Entries', dict(kind='stepper', id=2, name='Entries', text='256', h=20)),
+            ('Waves', dict(kind='stepper', id=3, name='Waves', text='1', h=20)),
+            ('Height', dict(kind='stepper', id=4, name='Height', text='127', h=20)),
+            ('Range', dict(kind='segments', id=5, name='Range', text=['Round 0', 'From 0'], h=20)),
+            ('Begins', dict(kind='slider', id=6, name='Phase', h=14)),
+            ('Entry', dict(kind='segments', id=7, name='Size', text=['Byte', 'Word', 'Long'], h=20)),
+            ('For', dict(kind='segments', id=8, name='As', text=['Assembler', 'Basic'], h=20))]
+    controls = [dict(kind='segments', id=1, name='Shape', text=['Sine', 'Triangle', 'Saw', 'Square'],
+                     x=352, y=10, w=238, h=20)]
+    for r, (label, control) in enumerate(rows):
+        y = 40 + r * 26
+        controls.append(dict(kind='label', text=label, x=352, y=y + 5, w=76, h=10))
+        controls.append(dict(control, x=432, y=y + (20 - control['h']) // 2, w=158))
+    controls.append(dict(kind='button', id=9, name='Copy', text='Copy', flags=['default'], x=490, y=234, w=100, h=22))
+    return build('Curves', 600, 264, controls)
 
 
 def sketch():
@@ -272,6 +295,13 @@ if __name__ == '__main__':
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'HD/examples/apps/sketch/sketch.form')
         os.makedirs(os.path.dirname(path), exist_ok=True)
         open(path, 'wb').write(sketch())
+        print('wrote', path)
+    elif sys.argv[1:] == ['--curves']:
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+        path = 'HD/system/apps/curves.form'
+        form = curves()
+        open(os.path.join(root, path), 'wb').write(form)
+        open(os.path.join(root, path[:-5] + '_form.i'), 'w').write(ids_text('curves.form', read(form)['controls']))
         print('wrote', path)
     elif sys.argv[1:] == ['--gallery']:
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
