@@ -1,17 +1,19 @@
 // The village's sounds, made as they are heard (nothing is recorded): birds by day from spring to autumn, a cuckoo on spring
-// mornings, crickets on summer nights, an owl on autumn and winter nights, rain, the wind, the church striking the hours, and
-// the fireworks at the turn of the year. As HD/examples/asm/littlehours/littlehours.s has rain and birdsong on the sound chip.
+// mornings, crickets on summer nights, an owl on autumn and winter nights, rain, the wind, the church striking the hours, the
+// fireworks at the turn of the year, and on the wedding day (10 July 2027) the bells pealing and a fiddle for the dancers. As HD/examples/asm/littlehours/littlehours.s has rain and birdsong on the sound chip.
 // Only the app's window is heard: the desktop and the screen saver are silent.
 import AVFoundation
 import os
 
 // What the village is like this moment, for the sounds
 struct Moment {
-    var season = Season.spring, sunUp = 30.0, cloudy = 0.3, falling = 0.0, seconds = 43200.0, bangs = 0, steady = true
+    var season = Season.spring, sunUp = 30.0, cloudy = 0.3, falling = 0.0, seconds = 43200.0, bangs = 0, steady = true, day = 0
     init() {}
     init(_ now: Almanac, bangs: Int, steady: Bool) {
         season = now.season; sunUp = now.sun.up; let w = now.weather; cloudy = w.cloudy; falling = w.snowing; seconds = now.seconds; self.bangs = bangs; self.steady = steady
+        let d = now.date; day = (d.year ?? 0) * 10000 + (d.month ?? 0) * 100 + (d.day ?? 0)
     }
+    var wedding: Bool { day == 20270710 }                                    // (the clockmaker and the teacher: summer.txt)
     var raining: Double { season == .winter ? 0 : min(1, falling * 1.4) }     // (snow falls without a sound)
 }
 
@@ -27,8 +29,9 @@ final class Ambience {
 
     // ── What happens: notes that are playing (a bird's, the owl's, the bell's), each a sine sliding and dying away ──
     private struct Note { var at: Double; var length: Double; var from: Double; var to: Double; var loud: Double; var pan: Double; var phase = 0.0; var shape: Shape; var partials: [(Double, Double, Double)] = [] }    // (partials: ratio, loudness, how fast it dies away)
-    private enum Shape { case chirp, flute, hoot, bell }
+    private enum Shape { case chirp, flute, hoot, bell, fiddle }
     private var notes: [Note] = [], time = 0.0, nextBird = 2.0, nextOwl = 12.0, nextCuckoo = 10.0, strikes: [Double] = []
+    private var pealUntil = -1.0, nextPeal = 0.0, pealStep = 0, nextTune = 0.0
     private var bangs: [(at: Double, pan: Double, far: Double)] = []
 
     // The moment changes: the church strikes when an hour has gone by (if time goes as it does), the fireworks bang
@@ -37,7 +40,11 @@ final class Ambience {
             var gone = m.seconds - lastSeconds; if gone < -80000 { gone += 86400 }                     // (over midnight)
             let hour = Int(m.seconds / 3600), was = Int(lastSeconds / 3600)
             if hour != was && gone > 0 && gone < 10 { let n = hour % 12 == 0 ? 12 : hour % 12; strikes = (0..<n).map { time + 0.4 + Double($0) * 2.4 } }
-        } else if !m.steady { strikes = [] }
+            // the wedding: the bells peal at noon (two hours early, to be on the safe side) and as the two come out
+            for at in [12 * 3600.0, 14 * 3600.0 + 45 * 60] where m.wedding && lastSeconds < at && m.seconds >= at && gone < 10 {
+                pealUntil = time + 75; nextPeal = time + (at == 12 * 3600 ? 31 : 0.5); pealStep = 0
+            }
+        } else if !m.steady { strikes = []; pealUntil = -1 }
         if m.bangs > lastBangs { for _ in 0..<min(4, m.bangs - lastBangs) { bangs.append((time + 0.6 + random() * 0.3, random() * 1.4 - 0.7, 0.5 + random() * 0.5)) } }    // (heard a little after they are seen: they are far)
         lastBangs = m.bangs; lastSeconds = m.seconds; moment = m
     }
@@ -82,6 +89,40 @@ final class Ambience {
         notes.append(Note(at: at, length: 7, from: 293, to: 293, loud: 0.2, pan: -0.25, shape: .bell, partials: [(0.5, 0.5, 0.35), (1, 1, 0.6), (1.19, 0.6, 0.9), (1.5, 0.35, 1.2), (2, 0.45, 1.5), (2.52, 0.2, 2.2), (3.01, 0.12, 2.8)]))
     }
 
+    // ── The wedding's bells: six rung in rounds, from the highest down, a pause after each round ──
+    private func peal() {
+        guard time < pealUntil, time >= nextPeal else { return }
+        let bells = [587.0, 494, 440, 370, 330, 294], k = pealStep % 7
+        if k < 6 {
+            let f = bells[k], pan = -0.45 + Double(k) * 0.08
+            notes.append(Note(at: time, length: 3.5, from: f, to: f, loud: 0.07, pan: pan, shape: .bell, partials: [(0.5, 0.35, 0.8), (1, 1, 1.1), (1.2, 0.5, 1.6), (1.5, 0.3, 2), (2, 0.4, 2.4), (2.5, 0.15, 3)]))
+        }
+        pealStep += 1; nextPeal += 0.3
+    }
+
+    // ── The fiddle under the tree: the one tune he knows, a waltz, over and over with a rest between ──
+    private static let tune: [(Int, Double)] = [                  // (MIDI, beats), in D: A and B, each twice
+        (69, 1), (74, 1), (78, 1), (76, 2), (74, 1), (73, 1), (76, 1), (81, 1), (79, 2), (78, 1),
+        (76, 1), (78, 1), (79, 1), (81, 1), (78, 1), (74, 1), (76, 1), (73, 1), (69, 1), (74, 3),
+        (78, 1), (81, 1), (78, 1), (79, 1), (83, 1), (79, 1), (78, 1), (74, 1), (78, 1), (76, 3),
+        (79, 1), (78, 1), (76, 1), (78, 1), (76, 1), (74, 1), (73, 1), (76, 1), (73, 1), (74, 3)]
+    private func fiddle(_ m: Moment) {
+        let playing = m.wedding && m.steady && m.seconds >= 15 * 3600 && m.seconds < 17 * 3600
+        guard playing, time >= nextTune else { return }
+        let beat = 0.34; var at = time + 0.5
+        for _ in 0..<2 {
+            for half in [0, 20] {
+                for _ in 0..<2 {
+                    for (midi, beats) in Ambience.tune[half..<(half + 20)] {
+                        let f = 440 * pow(2, Double(midi - 69) / 12), l = beats * beat
+                        notes.append(Note(at: at, length: l + 0.03, from: f, to: f, loud: 0.045, pan: 0.35, shape: .fiddle)); at += l
+                    }
+                }
+            }
+        }
+        nextTune = at + 8
+    }
+
     // ── The continuous: rain, the wind, crickets ──
     private var rainLow = (0.0, 0.0), rainHigh = (0.0, 0.0), windLow = (0.0, 0.0, 0.0, 0.0), gust = 0.0, gustTo = 0.0, gustAt = 0.0, crickets = 0.0
     private var drops: [(at: Double, f: Double, pan: Double, y1: Double, y2: Double)] = []
@@ -91,7 +132,7 @@ final class Ambience {
     func render(_ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>, _ count: Int) {
         let m = moment, dt = 1 / rate
         // a block's worth of what begins
-        birds(m); owl(m)
+        birds(m); owl(m); peal(); fiddle(m)
         while let s = strikes.first, s <= time + Double(count) * dt { strikes.removeFirst(); strike(s) }
         let rain = m.raining, wind = min(1, 0.15 + m.cloudy * 0.45 + [0.25, 0.1, 0.0, 0.2][m.season.rawValue] + rain * 0.2)
         let chirping = m.season == .summer && m.sunUp < 2 && rain < 0.2 ? min(1, (2 - m.sunUp) / 6) : 0
@@ -125,12 +166,17 @@ final class Ambience {
             for k in notes.indices where notes[k].at <= time {
                 var n = notes[k]; let age = time - n.at
                 if age > n.length { continue }
-                let p = age / n.length, f = n.from + (n.to - n.from) * p, v: Double
+                let p = age / n.length, v: Double
+                var f = n.from + (n.to - n.from) * p
+                if n.shape == .fiddle { f *= 1 + 0.006 * sin(2 * .pi * 5.6 * age) * min(1, age * 3) }        // (vibrato, as the note goes on)
                 switch n.shape {
                 case .chirp: v = sin(n.phase) * sin(.pi * p)
                 case .flute: v = (sin(n.phase) + 0.15 * sin(2 * n.phase)) * pow(sin(.pi * p), 0.7) * (1 + 0.15 * sin(age * 2 * .pi * 28))
                 case .hoot: v = (sin(n.phase) + 0.08 * sin(2 * n.phase)) * pow(sin(.pi * p), 1.5)
                 case .bell: v = n.partials.reduce(0.0) { $0 + sin(n.phase * $1.0) * $1.1 * exp(-age * $1.2) } * min(1, age * 400) * 0.4
+                case .fiddle:                                                                        // a bowed string: its partials, a soft start and end
+                    var sum = 0.0; for h in 1...8 { sum += sin(Double(h) * n.phase) / Double(h) * (h == 2 ? 1.3 : 1) }
+                    v = sum * 0.5 * min(1, age / 0.06) * min(1, max(0, n.length - age) / 0.05)
                 }
                 n.phase += 2 * .pi * f * dt; if n.phase > 2000 * .pi && n.shape != .bell { n.phase -= 2000 * .pi }
                 notes[k] = n
