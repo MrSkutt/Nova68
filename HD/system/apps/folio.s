@@ -27,7 +27,7 @@
 ; Undo and redo (Cmd+Z, Shift+Cmd+Z) as far back as 6 MB of the document's states go; Cut, Copy
 ; and Paste (Cmd+X, C, V) a frame, and paste text while typing.
 ;
-; Place Text puts a text in the chosen text frame (or a new one): a .txt, or the texts of a Calamus
+; Place Text puts a text in the chosen text frame (or a new one): a .txt, a Write .n68w, or the texts of a Calamus
 ; document (.cdk: read from its Atari characters; its frames and fonts are not read yet). Place
 ; Picture puts a .cvg in the chosen picture frame (or a new one); Place Symbol the same, from the
 ; symbols in system/symbols (made by tools/assets/system/make_symbols.py), as do a picture or a text dropped on
@@ -486,7 +486,7 @@ file:   bsr     remember
         move.l  #txt_notread,msg
         bra     redraw
 
-; What the path A0 is → D0 S_PIC (.cvg), S_TEXT (.txt, .cdk) or 0
+; What the path A0 is → D0 S_PIC (.cvg), S_TEXT (.txt, .cdk, .n68w) or 0
 kind_of:
         movem.l d1/a0-a1,-(sp)
         move.l  a0,a1
@@ -498,7 +498,22 @@ kind_of:
         sub.l   a0,d1
         cmp.l   #5,d1
         blo.s   .done
-        cmp.b   #'.',-4(a1)
+        cmp.b   #'.',-5(a1)                     ; .n68w, Write's
+        bne.s   .three
+        moveq   #0,d1
+        move.b  -4(a1),d1
+        or.b    #$20,d1
+        cmp.b   #'n',d1
+        bne.s   .three
+        cmp.b   #'6',-3(a1)
+        bne.s   .three
+        cmp.b   #'8',-2(a1)
+        bne.s   .three
+        move.b  -1(a1),d1
+        or.b    #$20,d1
+        cmp.b   #'w',d1
+        beq.s   .text
+.three: cmp.b   #'.',-4(a1)
         bne.s   .done
         moveq   #0,d1
         move.b  -3(a1),d1
@@ -7275,6 +7290,8 @@ place_file:
         move.l  #TEXT_MAX-1,d1
         move.l  fbuf,a0
         move.l  d7,d0
+        bsr     is_n68w
+        beq.s   .write
         bsr     is_cdk
         bne.s   .plain
         bsr     cdk_text
@@ -7284,6 +7301,16 @@ place_file:
         bsr     beep
         bra.s   .texted
 .plain: bsr     txt_text
+        move.w  d0,FR_LEN(a2)
+        bra.s   .texted
+.write: move.l  8(a0),d0                        ; Write's: its text (the styles after it left out)
+        move.l  d7,d2
+        sub.l   #12,d2
+        cmp.l   d2,d0
+        bls.s   .wlen
+        move.l  d2,d0
+.wlen:  lea     12(a0),a0
+        bsr     txt_text
         move.w  d0,FR_LEN(a2)
 .texted:
         move.w  d5,sel
@@ -7326,6 +7353,17 @@ is_cvg: cmp.l   #26,d7
         cmp.w   #"VG",8(a0)
 .done:  rts
 .no:    moveq   #1,d0                           ; (Z clear)
+        rts
+
+; Whether the bytes at A0 (D0 of them) are a Write document → Z set if they are
+is_n68w:
+        cmp.l   #12,d0
+        blo.s   .no
+        cmp.l   #"N68W",(a0)
+        rts
+.no:    move.l  d0,-(sp)
+        moveq   #1,d0
+        movem.l (sp)+,d0                        ; (Z clear: from moveq)
         rts
 
 ; Whether the bytes at A0 (D0 of them) are a Calamus document → Z set if they are
@@ -8691,7 +8729,7 @@ txt_cancel:     dc.b    "Cancel",0
 exts:           dc.b    "folio",0,"cvg",0,"cdk",0,0
 save_kinds:     dc.b    ".folio",0,0
 pic_kinds:      dc.b    ".cvg",0,0
-text_kinds:     dc.b    ".txt",0,".cdk",0,0
+text_kinds:     dc.b    ".txt",0,".n68w",0,".cdk",0,0
         even
 icon_pic:       incbin  "folio_icon.bin"
 

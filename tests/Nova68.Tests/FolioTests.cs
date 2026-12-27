@@ -272,6 +272,34 @@ public class FolioTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public void A_Write_documents_text_is_placed_without_its_styles()
+    {
+        var dir = Drive();
+        // an .n68w: N68W, version 1, width 65, the text's length, the text, a style byte for each of its bytes
+        var text = "Dear June,\nthe radio works.\n"u8.ToArray();
+        var n68w = new List<byte>("N68W"u8.ToArray()) { 0, 1, 0, 65 };
+        n68w.AddRange(BitConverter.GetBytes(text.Length).Reverse());
+        n68w.AddRange(text);
+        n68w.AddRange(Enumerable.Repeat((byte)1, text.Length));
+        n68w.AddRange("PAGE"u8.ToArray()); n68w.AddRange([2, 0, 0]);
+        File.WriteAllBytes(Path.Combine(dir, "letter.n68w"), [.. n68w]);
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                var (nx, ny) = At(1250, 2752);
+                s.Click(nx, ny);
+                s.Place(MenuPlaceText, "letter.n68w");
+                s.SaveAs("w");
+            }
+            var frames = Page(Path.Combine(dir, "w.folio"));
+            Assert.Single(frames);
+            Assert.Equal("Dear June,\nthe radio works.\n", frames[0].Text);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     private const string Story = "The valley lies still under the snow, and the river has frozen from the mill to the bridge. " +
         "In the evenings the lamps are lit one by one along the road, and the children skate until they are called in. ";
 
