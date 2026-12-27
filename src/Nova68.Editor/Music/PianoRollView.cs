@@ -1,0 +1,608 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+
+namespace Nova68.Editor.Music;
+
+// A clip as a piano roll, the tracker's DAW view: the rows of a channel's column across, the keys of a piano
+// down the left, and each note a bar from its row to where it ends (the next note, a note-off, the pattern's
+// end: ClipNotes). The other channels' notes at the same place lie behind, dim. The pattern is the song, so
+// what is changed here is changed in the pattern view, and the other way round.
+//
+// A click on an empty place puts a note there, of the instrument chosen and the length the last one was given
+// (drag on to make it longer); a note is dragged to another row and pitch, by its end to another length, and
+// taken away with the right button (or Alt and a click). Which of the two a press would do is seen before it
+// is made: the pointer is a cross of arrows over a note's body (move) and a pair of arrows over its end
+// (length), the note under it is outlined, its end lit, and the ruler's right says "move" or "length". The end
+// is the last third of the note (at most 8 pixels) and the 4 pixels after it; Shift makes a drag anywhere on a
+// note its length. Cmd and the wheel make the rows wider and narrower, so that short notes have room for both.
+// A click on a key plays it. The keys of the keyboard are the pattern view's: the window hands them on. A
+// kit's sounds are hits, a row wide, with their names on them and on the keys: they are put and moved, and
+// have no length.
+//
+// Under the notes lies the automation lane: the values the clip's column sets with its volume column and its
+// effects (ClipAutomation: the volume, the filter's cut-off and resonance, the pulse width, the place between
+// the speakers), each a curve in a colour of its own over the same rows; at its left their names, lit where
+// the clip has such values. A click on a name shows that one alone, again all of them.
+public class PianoRollView : Control
+{
+    public TrackerSong? Song { get; set; }
+    public int Position { get; set; }           // the clip shown: its place in the order list …
+    public int Channel { get; set; }            // … and its channel
+    public int CursorRow { get; set; }
+    public int PlayRow { get; set; } = -1;      // the row playing in it, −1 none
+    public int Instrument { get; set; } = 1;    // the instrument a new note gets
+    public bool EditMode { get; set; }
+    public Func<int, int, string?>? NoteLabel { get; set; }    // a kit's sound's name for a note of an instrument
+    public Func<int, bool>? IsKit { get; set; }                 // whether an instrument is a kit: its notes are hits
+
+    public event Action? BeforeEdit;            // before the pattern changes, for undo
+    public event Action? Edited;
+    public event Action<int, int, int>? NotePreview;    // channel (1 – the song's channels), note, instrument
+    public event Action<int>? NoteRelease;
+    public event Action<int>? RowChosen;        // a click: the cursor's row
+
+    private const double KeysW = 48, RulerH = 18, NoteH = 11, MinRowW = 7, MaxRowW = 30, LaneH = 68, LegendRow = 12;
+    private const double ZoomMin = 4, ZoomMax = 64;
+    private double _scrollX;
+    private double? _rowW;                      // a row's width as it was zoomed to (Cmd and the wheel); else what fits
+    private int _only = -1;                     // the one kind the automation lane shows (its place in ClipAutomation.Kinds), −1 all
+    private (int Row, bool End)? _hover;        // the note under the pointer, and whether its end is: a press would give it a length
+    private static readonly Cursor MoveCursor = new(StandardCursorType.SizeAll), LengthCursor = new(StandardCursorType.SizeWestEast);
+    private int _topNote = 84;                  // the note of the top line shown
+    private (int Pattern, int Channel) _shown = (-1, -1);
+    private int _length = 4;                    // the length a new note gets: the last one set
+
+    private enum Drag { None, Move, Length, Key }
+    private Drag _drag;
+    private int _dragRow, _dragGrab;            // the note dragged: its row, and how far into it it was taken
+    private int _dragFrom;                      // … the row it had when the drag began …
+    private TrackerCell[]? _dragColumn;         // … and the column as it was then: each move is made from it
+    private bool _dragOneShot;                  // a kit's hit
+    private int _dragLength;                    // … and the length the drag last gave it
+    private bool _dragChanged;
+    private int _sounding = -1;                 // the note heard while the button is down
+
+    private readonly Typeface _typeface = new("Menlo, Consolas, Courier New, " + Themes.JetBrainsMono);
+    private readonly Dictionary<(string, IBrush, double), FormattedText> _textCache = new();
+
+    public PianoRollView()
+    {
+        Focusable = true;
+        ClipToBounds = true;
+        ResourcesChanged += (_, _) => { _textCache.Clear(); InvalidateVisual(); };
+    }
+
+    private IBrush Res(string key, IBrush fallback) =>
+        this.TryFindResource(key, ActualThemeVariant, out var o) && o is IBrush b ? b : fallback;
+
+    private FormattedText Text(string s, IBrush brush, double size)
+    {
+        if (!_textCache.TryGetValue((s, brush, size), out var ft))
+        {
+            if (_textCache.Count > 2000) _textCache.Clear();
+            ft = new FormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, _typeface, size, brush);
+            _textCache[(s, brush, size)] = ft;
+        }
+        return ft;
+    }
+
+    /// <summary>The pattern whose column the clip is, and the rows of it that are played there (the place's own
+    /// pattern's, if that is shorter).</summary>
+    private (TrackerPattern Pattern, int Index, int Rows)? Clip
+    {
+        get
+        {
+            if (Song is not { } song || Position < 0 || Position >= song.Order.Count) return null;
+            int index = song.PatternAt(Position, Channel);
+            if (index < 0 || index >= song.Patterns.Count) return null;
+            var main = song.Patterns[Math.Clamp(song.Order[Position], 0, song.Patterns.Count - 1)];
+            return (song.Patterns[index], index, Math.Min(main.Rows, song.Patterns[index].Rows));
+        }
+    }
+
+    private bool OneShot(int instrument) => IsKit?.Invoke(instrument) == true;
+
+    // The rows a note is drawn over, and taken hold of by: a kit's hit one
+    private int Span(RollNote n, int rows) => OneShot(n.Instrument) ? 1 : Math.Max(1, Math.Min(n.Length, rows - n.Row));
+
+    private RollNote? NoteAt(TrackerPattern p, int rows, int row, int note)
+    {
+        foreach (var n in ClipNotes.Of(p, Channel))
+            if (n.Note == note && row >= n.Row && row < n.Row + Span(n, rows)) return n;
+        return null;
+    }
+
+    private double RowW(int rows) => _rowW ?? Math.Clamp((Bounds.Width - KeysW) / Math.Max(1, rows), MinRowW, MaxRowW);
+
+    // The automation lane's height (none where the view is too low for it), and where the notes end above it
+    private double Lane => Bounds.Height >= 190 ? LaneH : 0;
+    private double Bottom => Bounds.Height - Lane;
+    private int VisibleNotes => Math.Max(1, (int)((Bottom - RulerH) / NoteH));
+
+    /// <summary>A curve's colour: the volume's, the cut-off's, the resonance's, the pulse width's, the pan's.</summary>
+    public static Color AutoColor(AutoKind kind, byte alpha = 255) => kind switch
+    {
+        AutoKind.Volume => Color.FromArgb(alpha, 240, 196, 64),
+        AutoKind.Cutoff => Color.FromArgb(alpha, 80, 200, 255),
+        AutoKind.Resonance => Color.FromArgb(alpha, 255, 120, 170),
+        AutoKind.Width => Color.FromArgb(alpha, 130, 230, 140),
+        _ => Color.FromArgb(alpha, 190, 150, 255),
+    };
+
+    // What a press at a point would take hold of: the note there, and whether by its end (its length) or its body
+    // (to move it). The end is the last third of it, at most 8 pixels, and the 4 pixels after it where no other
+    // note is; a kit's hit has none.
+    private (RollNote Note, bool End)? Grab(TrackerPattern p, int rows, Point at)
+    {
+        int row = RowAt(at.X, rows), note = NoteAt(at.Y);
+        if (row < 0 || row >= rows) return null;
+        double rowW = RowW(rows);
+        double X(int r) => KeysW + r * rowW - _scrollX;
+        if (NoteAt(p, rows, row, note) is { } n)
+        {
+            if (OneShot(n.Instrument)) return (n, false);
+            double end = X(n.Row + Span(n, rows));
+            return (n, end - at.X <= Math.Clamp((end - X(n.Row)) / 3, 3, 8));
+        }
+        if (row > 0 && at.X - X(row) <= 4 && NoteAt(p, rows, row - 1, note) is { } before && !OneShot(before.Instrument)
+            && before.Row + Span(before, rows) == row)
+            return (before, true);
+        return null;
+    }
+    private static bool IsBlack(int note) => (note % 12) is 1 or 3 or 6 or 8 or 10;
+
+    /// <summary>An instrument's colour: its notes the same wherever they are.</summary>
+    public static Color InstrumentColor(int instrument, byte alpha = 255) => ArrangeView.PatternColor(instrument * 3 + 1, alpha);
+
+    // A clip shown for the first time: the keys its notes are on in the middle (none: around C-4)
+    private void Centre(TrackerPattern pattern, int index)
+    {
+        if (_shown == (index, Channel)) return;
+        _shown = (index, Channel);
+        int lo = int.MaxValue, hi = int.MinValue;
+        foreach (var n in ClipNotes.Of(pattern, Channel)) { lo = Math.Min(lo, n.Note); hi = Math.Max(hi, n.Note); }
+        int mid = lo > hi ? 66 : (lo + hi) / 2;
+        _topNote = mid + VisibleNotes / 2;
+        _scrollX = 0;
+    }
+
+    private void ClampScroll(int rows, double rowW)
+    {
+        _topNote = Math.Clamp(_topNote, Math.Min(ClipNotes.HighestNote, ClipNotes.LowestNote + VisibleNotes - 1), ClipNotes.HighestNote);
+        _scrollX = Math.Clamp(_scrollX, 0, Math.Max(0, rows * rowW - (Bounds.Width - KeysW)));
+    }
+
+    private double NoteY(int note) => RulerH + (_topNote - note) * NoteH;
+    private int NoteAt(double y) => _topNote - (int)Math.Floor((y - RulerH) / NoteH);
+
+    public override void Render(DrawingContext ctx)
+    {
+        var bg = Res("AmosCanvasBg", Brushes.Black);
+        var fg = Res("AmosInputFg", Brushes.White);
+        var label = Res("AmosLabelFg", Brushes.LightBlue);
+        var title = Res("AmosTitleFg", Brushes.Yellow);
+        var panel = Res("AmosPanelBg", Brushes.DarkBlue);
+        var border = Res("AmosPanelBorder", Brushes.LightBlue);
+        double w = Bounds.Width, h = Bounds.Height;
+        ctx.FillRectangle(bg, new Rect(Bounds.Size));
+        if (Clip is not { } clip || Song is not { } song) return;
+        Centre(clip.Pattern, clip.Index);
+        double rowW = RowW(clip.Rows);
+        ClampScroll(clip.Rows, rowW);
+        double lane = Lane, full = h;
+        h = Bottom;                                 // (the notes: above the automation lane)
+
+        var fgColor = fg is ISolidColorBrush sb ? sb.Color : Colors.White;
+        IBrush Faint(byte a) => new SolidColorBrush(Color.FromArgb(a, fgColor.R, fgColor.G, fgColor.B));
+        var blackKey = Faint(14);
+        var rowLine = new Pen(Faint(16));
+        var beatLine = new Pen(Faint(40));
+        var barLine = new Pen(Faint(80));
+        var octaveLine = new Pen(Faint(46));
+        double X(int row) => KeysW + row * rowW - _scrollX;
+
+        using (ctx.PushClip(new Rect(KeysW, RulerH, Math.Max(0, w - KeysW), Math.Max(0, h - RulerH))))
+        {
+            // The keys' lines: the black keys' darker, a line under each C
+            for (int n = _topNote; n >= ClipNotes.LowestNote && NoteY(n) < h; n--)
+            {
+                double y = NoteY(n);
+                if (IsBlack(n)) ctx.FillRectangle(blackKey, new Rect(KeysW, y, w - KeysW, NoteH));
+                if (n % 12 == 0) ctx.DrawLine(octaveLine, new Point(KeysW, y + NoteH), new Point(w, y + NoteH));
+            }
+            // The rows: every fourth a beat, every sixteenth a bar
+            for (int r = 0; r <= clip.Rows; r++)
+            {
+                double x = X(r);
+                if (x < KeysW - 1 || x > w) continue;
+                ctx.DrawLine(r % 16 == 0 ? barLine : r % 4 == 0 ? beatLine : rowLine, new Point(x, RulerH), new Point(x, h));
+            }
+            if (X(clip.Rows) < w) ctx.FillRectangle(Faint(20), new Rect(X(clip.Rows), RulerH, w - X(clip.Rows), h - RulerH));
+            if (CursorRow >= 0 && CursorRow < clip.Rows)
+                ctx.FillRectangle(new SolidColorBrush(EditMode ? Color.FromArgb(70, 200, 40, 40) : Color.FromArgb(60, 60, 120, 255)),
+                    new Rect(X(CursorRow), RulerH, rowW, h - RulerH));
+            if (PlayRow >= 0 && PlayRow < clip.Rows)
+                ctx.FillRectangle(new SolidColorBrush(Color.FromArgb(80, 40, 200, 80)), new Rect(X(PlayRow), RulerH, rowW, h - RulerH));
+
+            // The other channels' notes there, behind
+            var ghost = Faint(46);
+            for (int c = 0; c < song.Channels; c++)
+            {
+                if (c == Channel) continue;
+                var other = song.Patterns[song.PatternAt(Position, c)];
+                foreach (var n in ClipNotes.Of(other, c))
+                {
+                    if (n.Row >= clip.Rows) break;
+                    double y = NoteY(n.Note);
+                    if (y + NoteH < RulerH || y > h) continue;
+                    ctx.FillRectangle(ghost, new Rect(X(n.Row) + 1, y + 3, Math.Max(2, Span(n, clip.Rows) * rowW - 2), NoteH - 6));
+                }
+            }
+
+            // Its own notes
+            foreach (var n in ClipNotes.Of(clip.Pattern, Channel))
+            {
+                if (n.Row >= clip.Rows) break;
+                double y = NoteY(n.Note);
+                if (y + NoteH < RulerH || y > h) continue;
+                double x = X(n.Row), len = Math.Max(3, Span(n, clip.Rows) * rowW - 1);
+                var r = new Rect(x + 0.5, y + 0.5, len, NoteH - 1);
+                byte alpha = (byte)(n.Volume == TrackerCell.NoVolume ? 235 : 110 + Math.Clamp(n.Volume, 0, 64) * 125 / 64);
+                ctx.DrawRectangle(new SolidColorBrush(InstrumentColor(n.Instrument, alpha)), new Pen(new SolidColorBrush(InstrumentColor(n.Instrument))), r, 2, 2);
+                if (n.Ended && !OneShot(n.Instrument)) ctx.FillRectangle(new SolidColorBrush(Color.FromArgb(150, 20, 22, 32)), new Rect(r.Right - 2, r.Y + 1, 2, r.Height - 2));
+                if (_hover is { } hover && hover.Row == n.Row)
+                {
+                    // The note a press would take: outlined, and its end lit where the press would give it its length
+                    ctx.DrawRectangle(null, new Pen(fg, 1.5), r, 2, 2);
+                    if (hover.End)
+                    {
+                        double grip = Math.Clamp(len / 3, 3, 8);
+                        ctx.FillRectangle(fg, new Rect(r.Right - grip, r.Y, grip, r.Height));
+                    }
+                }
+                if (NoteLabel?.Invoke(n.Instrument, n.Note) is { } name && len >= 10)
+                {
+                    // A hit's name beside it, where the hit itself has no room for it
+                    bool inside = len >= 22;
+                    ctx.DrawText(Text(name.Trim(), inside ? new SolidColorBrush(Color.FromRgb(20, 22, 32)) : Faint(150), 8), new Point(inside ? x + 3 : x + len + 3, y));
+                }
+            }
+        }
+
+        // The ruler: the rows' numbers at the beats
+        ctx.FillRectangle(panel, new Rect(0, 0, w, RulerH));
+        using (ctx.PushClip(new Rect(KeysW, 0, Math.Max(0, w - KeysW), RulerH)))
+        {
+            for (int r = 0; r < clip.Rows; r += rowW >= 14 ? 4 : 16)
+            {
+                double x = X(r);
+                if (x >= KeysW - 20 && x <= w)
+                    ctx.DrawText(Text(r.ToString("D2", CultureInfo.InvariantCulture), r % 16 == 0 ? title : label, 10), new Point(x + 2, 3));
+            }
+        }
+        if (_hover is { } over)                     // what a press would do, said at the ruler's right
+        {
+            var says = Text(over.End ? "drag: length" : "drag: move  ·  Shift: length", title, 10);
+            ctx.FillRectangle(panel, new Rect(w - says.Width - 12, 0, says.Width + 12, RulerH));
+            ctx.DrawText(says, new Point(w - says.Width - 6, 3));
+        }
+
+        // The keys
+        ctx.FillRectangle(panel, new Rect(0, RulerH, KeysW, Math.Max(0, h - RulerH)));
+        using (ctx.PushClip(new Rect(0, RulerH, KeysW, Math.Max(0, h - RulerH))))
+        {
+            var white = new SolidColorBrush(Color.FromRgb(232, 232, 226));
+            var black = new SolidColorBrush(Color.FromRgb(36, 38, 48));
+            var edge = new Pen(new SolidColorBrush(Color.FromArgb(70, 0, 0, 0)));
+            for (int n = _topNote; n >= ClipNotes.LowestNote && NoteY(n) < h; n--)
+            {
+                double y = NoteY(n);
+                var key = new Rect(0, y, IsBlack(n) ? KeysW * 0.62 : KeysW - 1, NoteH);
+                ctx.DrawRectangle(n == _sounding ? title : IsBlack(n) ? black : white, edge, key);
+                string? name = NoteLabel?.Invoke(Instrument, n)?.Trim();
+                if (name == "??") continue;                     // (a kit, and no sound of it on that key)
+                if (name is { Length: > 0 } || n % 12 == 0)
+                    ctx.DrawText(Text(name is { Length: > 0 } ? name : TrackerCell.NoteName(n), IsBlack(n) && n != _sounding ? white : black, 8),
+                        new Point(KeysW - 26, y - 0.5));
+            }
+        }
+        ctx.FillRectangle(panel, new Rect(0, 0, KeysW, RulerH));
+        ctx.DrawText(Text($"{Position:D2}·{Channel + 1:D2}", title, 10), new Point(4, 3));
+        if (lane > 0) DrawLane(ctx, clip.Pattern, clip.Rows, rowW, h, lane, Faint, panel, border, label);
+        ctx.DrawLine(new Pen(border), new Point(KeysW, 0), new Point(KeysW, full));
+        ctx.DrawLine(new Pen(border), new Point(0, RulerH), new Point(w, RulerH));
+    }
+
+    // The automation lane, from top down lane pixels: the kinds' names at the left, and across the rows each kind's
+    // values as a curve: level while a value lasts, a slope where the player glides to the next row's, a dot at
+    // each row that sets one
+    private void DrawLane(DrawingContext ctx, TrackerPattern pattern, int rows, double rowW, double top, double lane,
+        Func<byte, IBrush> faint, IBrush panel, IBrush border, IBrush label)
+    {
+        double w = Bounds.Width, x0 = KeysW;
+        double X(int row) => KeysW + row * rowW - _scrollX;
+        double inTop = top + 5, inH = lane - 10;
+        ctx.FillRectangle(faint(10), new Rect(x0, top, Math.Max(0, w - x0), lane));
+        using (ctx.PushClip(new Rect(x0, top, Math.Max(0, w - x0), lane)))
+        {
+            for (int r = 0; r <= rows; r += 4)
+            {
+                double x = X(r);
+                if (x >= x0 - 1 && x <= w) ctx.DrawLine(new Pen(faint((byte)(r % 16 == 0 ? 70 : 30))), new Point(x, top), new Point(x, top + lane));
+            }
+            ctx.DrawLine(new Pen(faint(24)), new Point(x0, inTop + inH / 2), new Point(w, inTop + inH / 2));
+            if (CursorRow >= 0 && CursorRow < rows)
+                ctx.FillRectangle(new SolidColorBrush(EditMode ? Color.FromArgb(50, 200, 40, 40) : Color.FromArgb(44, 60, 120, 255)), new Rect(X(CursorRow), top, rowW, lane));
+            if (PlayRow >= 0 && PlayRow < rows)
+                ctx.FillRectangle(new SolidColorBrush(Color.FromArgb(60, 40, 200, 80)), new Rect(X(PlayRow), top, rowW, lane));
+            for (int k = 0; k < ClipAutomation.Kinds.Length; k++)
+            {
+                if (_only >= 0 && _only != k) continue;
+                var kind = ClipAutomation.Kinds[k];
+                var points = ClipAutomation.Points(pattern, Channel, rows, kind);
+                if (points.Count == 0) continue;
+                double Y(int value) => inTop + inH - inH * value / ClipAutomation.Max(kind);
+                var line = new Pen(new SolidColorBrush(AutoColor(kind)), 1.6);
+                var step = new Pen(new SolidColorBrush(AutoColor(kind, 110)), 1);
+                var dot = new SolidColorBrush(AutoColor(kind));
+                for (int i = 0; i < points.Count; i++)
+                {
+                    var pt = points[i];
+                    double x = X(pt.Row), y = Y(pt.Value);
+                    bool next = i + 1 < points.Count && points[i + 1].Row == pt.Until;
+                    if (pt.Glides && next) ctx.DrawLine(line, new Point(x, y), new Point(X(pt.Until), Y(points[i + 1].Value)));
+                    else
+                    {
+                        ctx.DrawLine(line, new Point(x, y), new Point(X(pt.Until), y));
+                        if (next) ctx.DrawLine(step, new Point(X(pt.Until), y), new Point(X(pt.Until), Y(points[i + 1].Value)));
+                    }
+                    if (rowW >= 6) ctx.FillRectangle(dot, new Rect(x - 1.5, y - 1.5, 3, 3));
+                }
+            }
+        }
+        // Their names: lit where the clip sets such values, the one shown alone marked
+        ctx.FillRectangle(panel, new Rect(0, top, KeysW, lane));
+        for (int k = 0; k < ClipAutomation.Kinds.Length; k++)
+        {
+            var kind = ClipAutomation.Kinds[k];
+            bool has = ClipAutomation.Has(pattern, Channel, rows, kind);
+            double y = top + 4 + k * LegendRow;
+            if (_only == k) ctx.FillRectangle(faint(40), new Rect(2, y, KeysW - 4, LegendRow));
+            ctx.FillRectangle(new SolidColorBrush(AutoColor(kind, (byte)(has ? 255 : 70))), new Rect(5, y + 4, 6, 4));
+            ctx.DrawText(Text(ClipAutomation.Name(kind), has ? new SolidColorBrush(AutoColor(kind)) : faint(90), 9), new Point(15, y));
+        }
+        ctx.DrawLine(new Pen(border), new Point(0, top), new Point(w, top));
+    }
+
+    private int RowAt(double x, int rows) => (int)Math.Floor((x - KeysW + _scrollX) / RowW(rows));
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        Focus();
+        if (Clip is not { } clip) return;
+        var p = e.GetPosition(this);
+        var props = e.GetCurrentPoint(this).Properties;
+        if (p.Y < RulerH)
+        {
+            if (p.X >= KeysW) Choose(RowAt(p.X, clip.Rows), clip.Rows);
+            return;
+        }
+        if (Lane > 0 && p.Y >= Bottom)              // the automation lane: a name shows it alone, a row is chosen
+        {
+            e.Handled = true;
+            if (p.X >= KeysW) { Choose(RowAt(p.X, clip.Rows), clip.Rows); return; }
+            int k = (int)Math.Floor((p.Y - Bottom - 4) / LegendRow);
+            if (k < 0 || k >= ClipAutomation.Kinds.Length) return;
+            _only = _only == k ? -1 : k;
+            InvalidateVisual();
+            return;
+        }
+        int note = NoteAt(p.Y);
+        if (note < ClipNotes.LowestNote || note > ClipNotes.HighestNote) return;
+        e.Handled = true;
+        if (p.X < KeysW)                            // a key: heard
+        {
+            _drag = Drag.Key;
+            Sound(note, Instrument);
+            e.Pointer.Capture(this);
+            return;
+        }
+        int row = RowAt(p.X, clip.Rows);
+        if (row < 0 || row >= clip.Rows) return;
+        var grab = Grab(clip.Pattern, clip.Rows, p);
+        RollNote? at = grab?.Note;
+        bool hit = at != null;
+        bool erase = props.IsRightButtonPressed || e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+        if (erase)
+        {
+            if (!hit) return;
+            BeforeEdit?.Invoke();
+            ClipNotes.Erase(clip.Pattern, Channel, at!.Value.Row, OneShot(at.Value.Instrument));
+            Edited?.Invoke();
+            InvalidateVisual();
+            return;
+        }
+        if (!props.IsLeftButtonPressed) return;
+        e.Pointer.Capture(this);
+        if (hit)
+        {
+            var n = at!.Value;
+            _dragOneShot = OneShot(n.Instrument);
+            _drag = !_dragOneShot && (grab!.Value.End || e.KeyModifiers.HasFlag(KeyModifiers.Shift)) ? Drag.Length : Drag.Move;
+            _dragRow = _dragFrom = n.Row;
+            _dragGrab = Math.Clamp(row - n.Row, 0, Math.Max(0, Span(n, clip.Rows) - 1));
+            _hover = (n.Row, _drag == Drag.Length);
+            Cursor = _drag == Drag.Length ? LengthCursor : MoveCursor;
+            _dragLength = n.Ended ? n.Length : -1;
+            _dragChanged = false;
+            _dragColumn = ClipNotes.Column(clip.Pattern, Channel);
+            Choose(n.Row, clip.Rows);
+            if (_drag == Drag.Move) Sound(n.Note, n.Instrument);
+            return;
+        }
+        // An empty place: a note there, and the drag goes on to give it its length (a kit's hit: to move it)
+        BeforeEdit?.Invoke();
+        _dragOneShot = OneShot(Instrument);
+        ClipNotes.Put(clip.Pattern, Channel, row, note, Instrument, _dragOneShot ? 0 : _length);
+        _drag = _dragOneShot ? Drag.Move : Drag.Length;
+        _dragRow = _dragFrom = row;
+        _dragGrab = 0;
+        _dragLength = _length;
+        _dragChanged = true;
+        _dragColumn = ClipNotes.Column(clip.Pattern, Channel);
+        Choose(row, clip.Rows);
+        Sound(note, Instrument);
+        Edited?.Invoke();
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (Clip is not { } clip) return;
+        var p = e.GetPosition(this);
+        if (_drag == Drag.None)                     // over a note: what a press would do is shown
+        {
+            var over = p.X >= KeysW && p.Y >= RulerH && p.Y < Bottom ? Grab(clip.Pattern, clip.Rows, p) : null;
+            bool length = over is { } o && !OneShot(o.Note.Instrument) && (o.End || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+            Hover(over is { } g ? (g.Note.Row, length) : null);
+            return;
+        }
+        int note = Math.Clamp(NoteAt(p.Y), ClipNotes.LowestNote, ClipNotes.HighestNote);
+        if (_drag == Drag.Key)
+        {
+            if (note != _sounding) Sound(note, Instrument);
+            return;
+        }
+        int row = Math.Clamp(RowAt(p.X, clip.Rows), 0, clip.Rows - 1);
+        var cell = clip.Pattern[_dragRow, Channel];
+        if (cell.Note < 0 || _dragColumn == null || _dragColumn.Length != clip.Pattern.Rows) { _drag = Drag.None; return; }
+        if (_drag == Drag.Length)
+        {
+            int length = Math.Max(1, row - _dragRow + 1);
+            if (length == _dragLength) return;
+            _dragLength = length;
+            Change();
+            ClipNotes.Restore(clip.Pattern, Channel, _dragColumn);
+            ClipNotes.SetLength(clip.Pattern, Channel, _dragRow, length);
+            _length = length;
+        }
+        else
+        {
+            int to = Math.Clamp(row - _dragGrab, 0, clip.Rows - 1);
+            if (to == _dragRow && note == cell.Note) return;
+            Change();
+            // Moved from where it was when the drag began: a note it is dragged across is as it was after it
+            ClipNotes.Restore(clip.Pattern, Channel, _dragColumn);
+            if (!ClipNotes.Move(clip.Pattern, Channel, _dragFrom, to, note, _dragOneShot)) return;
+            _dragRow = to;
+            _hover = (to, false);
+            Choose(to, clip.Rows);
+            if (note != _sounding) Sound(note, cell.Instrument);
+        }
+        Edited?.Invoke();
+        InvalidateVisual();
+    }
+
+    // The first change of a drag: the song as it was is kept, to go back to
+    private void Change()
+    {
+        if (_dragChanged) return;
+        _dragChanged = true;
+        BeforeEdit?.Invoke();
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        _drag = Drag.None;
+        _dragColumn = null;
+        e.Pointer.Capture(null);
+        Silence();
+        Hover(null);
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        if (_drag == Drag.None) Hover(null);
+    }
+
+    // The note under the pointer, and whether a press would give it its length: seen on it, and by the pointer
+    private void Hover((int Row, bool End)? hover)
+    {
+        if (hover == _hover) return;
+        _hover = hover;
+        Cursor = hover is { } h ? h.End ? LengthCursor : MoveCursor : Cursor.Default;
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        _drag = Drag.None;
+        _dragColumn = null;
+        Silence();
+    }
+
+    private void Choose(int row, int rows)
+    {
+        if (row < 0 || row >= rows) return;
+        RowChosen?.Invoke(row);
+    }
+
+    private void Sound(int note, int instrument)
+    {
+        if (_sounding >= 0) NoteRelease?.Invoke(Channel + 1);
+        _sounding = note;
+        NotePreview?.Invoke(Channel + 1, note, instrument > 0 ? instrument : Instrument);
+        InvalidateVisual();
+    }
+
+    private void Silence()
+    {
+        if (_sounding < 0) return;
+        _sounding = -1;
+        NoteRelease?.Invoke(Channel + 1);
+        InvalidateVisual();
+    }
+
+    /// <summary>The row brought into view, if the clip is wider than the view: the cursor's, the playing row.</summary>
+    public void Show(int row)
+    {
+        if (Clip is not { } clip || Bounds.Width <= KeysW) return;
+        double rowW = RowW(clip.Rows), x = row * rowW, view = Bounds.Width - KeysW;
+        if (x < _scrollX) _scrollX = Math.Max(0, x - view * 0.1);
+        else if (x + rowW > _scrollX + view) _scrollX = x - view * 0.1;
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Meta) || e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            // Cmd and the wheel: the rows wider or narrower, the row under the pointer staying where it is
+            if (Clip is { } clip)
+            {
+                double was = RowW(clip.Rows), x = Math.Max(0, e.GetPosition(this).X - KeysW);
+                double now = Math.Clamp(was * Math.Pow(1.15, e.Delta.Y), ZoomMin, ZoomMax);
+                _rowW = now;
+                _scrollX = (_scrollX + x) / was * now - x;
+            }
+        }
+        else if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) _scrollX -= (e.Delta.Y + e.Delta.X) * 48;
+        else
+        {
+            _topNote += (int)Math.Round(e.Delta.Y * 3);
+            _scrollX -= e.Delta.X * 48;
+        }
+        InvalidateVisual();
+        e.Handled = true;
+    }
+}

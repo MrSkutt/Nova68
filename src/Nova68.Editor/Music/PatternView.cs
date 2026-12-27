@@ -660,6 +660,13 @@ public class PatternView : Control
             NoteRelease?.Invoke(channel);
     }
 
+    /// <summary>A key pressed or let go elsewhere, handed on: the DAW view's piano roll has the pattern's keys.</summary>
+    public void HandKey(KeyEventArgs e, bool down)
+    {
+        if (down) OnKeyDown(e);
+        else OnKeyUp(e);
+    }
+
     private void ReleaseHeldNotes()
     {
         foreach (var ch in _heldNotes.Values) NoteRelease?.Invoke(ch);

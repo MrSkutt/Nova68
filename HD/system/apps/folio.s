@@ -43,6 +43,13 @@
 ; too. Its letters are drawn by the FPU, each turned to the nearest 3 degrees and kept in a list of
 ; their own (arc_list); it is typed in as any other frame.
 ;
+; Letters have a size and a font of their own (the bar's size and font button with letters chosen
+; while typing, or for what is typed next; with a frame chosen and not typed in, the frame's own): a
+; letter's style names one of its text's seven looks (LS_LOOK; FR_LOOKS in its first frame: a font's
+; family and a size, either the frame's where it is 0), found or made by look_put and free again when
+; no letter is in it (looks_tidy). A line is as tall as the largest of its letters (line_tall: LN_ASC,
+; LN_AD, LN_H), all on one baseline.
+;
 ; A text frame has 1–4 columns (Cols in the bar). Link Text To, then a click on another text frame:
 ; the text goes on in it, frame to frame and page to page; the letters are the text's (its first
 ; frame's), and Unlink ends it at the frame chosen. Up to 99 pages: New Page, Delete Page, PageUp and
@@ -68,8 +75,9 @@
 ; after the page's frames (see Pictures of pixels); Place Symbol the same, from the
 ; symbols in system/symbols (made by tools/assets/system/make_symbols.py), as do a picture or a text dropped on
 ; the window. Cmd+S saves, Shift+Cmd+S saves as, Cmd+O opens: a .folio keeps the frames with their
-; texts (and after one, if FR_STYLED, its letters' styles) and pictures (version 3: a frame's record
-; is 64 bytes, with its angle and its text's tab stops; before it, its first 32).
+; texts (and after one, if FR_STYLED, its letters' styles) and pictures (version 5: a frame's record
+; is 80 bytes, with its letters' own sizes and fonts; version 3: 64, with its angle and its text's
+; tab stops; before it, its first 32).
 ;
 ; Its menus in the bar are four: Folio (the file, and what is placed), Text, Page and Frame; NovaOS's
 ; Edit gives Undo, Cut, Copy, Paste and Select All as their keys.
@@ -111,8 +119,13 @@ FR_TABN         equ     34                      ; B its text's (its first frame'
 FR_TABS         equ     36                      ; MAX_TABS W: each from its column's left (tenths of a mm), the lowest first
 FR_TX           equ     60                      ; W turned, its middle is then moved this far (tenths of a mm, signed):
 FR_TY           equ     62                      ;   a frame read from a document where it lay off the page
-FR_SIZE         equ     64
+FR_LOOKS        equ     64                      ; NLOOKS × 2 B: sizes and fonts of its text's (its first frame's) letters' own
+                                                ;   (a letter's style, LS_LOOK: which of them): the font's family + 1
+                                                ;   (0: the frame's), its points (0: the frame's)
+FR_SIZE         equ     80
 FR_SIZE2        equ     32                      ; (in a file before version 3: no more of it)
+FR_SIZE4        equ     64                      ; (… before version 5: no sizes and fonts of letters' own)
+NLOOKS          equ     7
 MAX_TABS        equ     12
 TAB_EVERY       equ     100                     ; past the last of them a tab goes to the next whole centimetre
 TAB_NEAR        equ     15                      ; a press on the ruler takes the stop 1.5 mm from it or nearer
@@ -140,6 +153,7 @@ LS_ITALIC       equ     2                       ; that is), bit 1 its italic
 LS_UNDER        equ     4                       ; bit 2: a line under it (the font's own underscore, drawn along it)
 LS_SUPER        equ     8                       ; bit 3: raised, and smaller (a superscript)
 LS_SUB          equ     16                      ; bit 4: lowered, and smaller (a subscript)
+LS_LOOK         equ     $E0                     ; bits 5–7: a size and a font of its own (1–7: which of FR_LOOKS; 0 the frame's)
 LIFT_UP         equ     330                     ; a raised letter's baseline: so far up (thousandths of its frame's em)
 LIFT_DOWN       equ     150                     ; … and a lowered one's so far down
 PIC_MAX         equ     32768                   ; a picture's
@@ -175,7 +189,7 @@ NBUILT          equ     4                       ; … those of Serif and Sans, a
 FL_MAX          equ     20                      ; the fonts the bar's menu lists beside Serif and Sans
 POOL_MAX        equ     1048576                 ; the letters drawn, kept to be drawn again
 PC_MAX          equ     4194304                 ; the pictures drawn, kept
-SLOTS           equ     8                       ; letters kept for so many fonts and sizes at once
+SLOTS           equ     16                      ; letters kept for so many fonts and sizes at once
 AC_MAX          equ     512                     ; letters along arcs kept, each turned its own way (arc_list)
 ARC_STEP        equ     30                      ; a letter along an arc is turned to the nearest of these (tenths of a degree)
 ARC_MIN         equ     20                      ; an arc's chord, at least (tenths of a mm)
@@ -267,7 +281,10 @@ LN_X            equ     16                      ; L its column's left, its top, 
 LN_Y            equ     20                      ;   (tenths of a mm, 16.16)
 LN_COLW         equ     24
 LN_OFF          equ     28                      ; L its start from its column's left (tab stops are counted from there)
-LN_SIZE         equ     32
+LN_ASC          equ     32                      ; L its letters' ascent, the largest of them (16.16): its baseline from its top
+LN_AD           equ     36                      ; L … their ascent and descent
+LN_H            equ     40                      ; L … and its height, to the next line's top
+LN_SIZE         equ     44
 
 ; an edge to fill by (E_SIZE bytes), in 16ths of a pixel, its top first
 E_Y0            equ     0
@@ -1427,7 +1444,7 @@ frame_px:
 frame_at:
         move.l  d0,-(sp)
         and.l   #$FFFF,d0
-        lsl.l   #6,d0                           ; (× FR_SIZE)
+        mulu.l  #FR_SIZE,d0
         lea     frame_tab,a2
         add.l   d0,a2
         move.l  (sp)+,d0
@@ -2635,6 +2652,12 @@ shown_attrs:
         move.b  FR_ALIGN(a2),at_align
         move.w  FR_PT(a2),d0
         bsr     at_typed
+        tst.w   editing                         ; (typing: the size and the font of the letters chosen,
+        bmi.s   .size                           ; or of those typed next)
+        move.l  d1,-(sp)
+        jsr     look_now                        ; → D0 its points, D1 its family
+        move.b  d1,at_font
+        move.l  (sp)+,d1
 .size:  bsr     style_ticks
         tst.w   size_focus                      ; (being typed: as it is)
         bne.s   .done
@@ -2858,7 +2881,14 @@ ask_button:
 ; lay_asc its ascent, lay_ad its ascent and descent (tenths of a mm, 16.16)
 frame_font:
         movem.l d0-d1/a3,-(sp)
-        moveq   #0,d0                           ; (its own letters: none of a letter's style on them)
+        moveq   #0,d0                           ; (its own letters: none of a letter's style, size or
+        move.b  FR_FONT(a2),d0                  ; font on them)
+        cmp.w   #NFAM,d0
+        blo.s   .fam
+        moveq   #0,d0
+.fam:   move.w  d0,lay_fam
+        clr.w   lay_look
+        moveq   #0,d0
         bsr     style_font
         move.l  lay_font,a3
         moveq   #0,d0
@@ -2886,8 +2916,8 @@ frame_font:
         movem.l (sp)+,d0-d1/a3
         rts
 
-; The font of frame A2's letters of style D0 (LS_BOLD, LS_ITALIC: each turns the frame's own)
-; → lay_font, lay_fidx, lay_slant, gl_font; lay_cur the style
+; The font of frame A2's letters of style D0 (LS_BOLD, LS_ITALIC: each turns the frame's own), in
+; the family lay_fam → lay_font, lay_fidx, lay_slant, gl_font; lay_cur the style
 style_font:
         movem.l d0-d2/a3,-(sp)
         and.w   #3,d0
@@ -2899,12 +2929,8 @@ style_font:
         lsr.b   #1,d0
         eor.b   d0,d2
         and.w   #1,d2                           ; D2 italic
-        moveq   #0,d0
-        move.b  FR_FONT(a2),d0
-        cmp.w   #NFAM,d0
-        blo.s   .fam
-        moveq   #0,d0
-.fam:   add.w   d0,d0
+        move.w  lay_fam,d0                      ; (the frame's family, or the letter's own: look_set)
+        add.w   d0,d0
         add.w   d1,d0
         move.w  d0,d1
         mulu.w  #FN_SIZE,d1
@@ -2936,8 +2962,13 @@ letter_font:
         moveq   #3,d0
         and.b   (a0,d1.l),d0
         cmp.w   lay_cur,d0
-        beq.s   .lift
+        beq.s   .look
         bsr     style_font
+.look:  move.b  (a0,d1.l),d0                    ; a size or a font of its own
+        and.w   #LS_LOOK,d0
+        cmp.w   lay_look,d0
+        beq.s   .lift
+        jsr     look_set
 .lift:  moveq   #LS_SUPER+LS_SUB,d0             ; raised or lowered: its size and its baseline
         and.b   (a0,d1.l),d0
         cmp.w   lay_lift,d0
@@ -3000,9 +3031,7 @@ layout: movem.l d0-d7/a0-a4,-(sp)
         moveq   #0,d5                           ; D5 where the line starts
 .line:  cmp.w   #MAX_LINES,nlines
         bhs     .over
-        moveq   #0,d2
-        move.w  lay_row,d2
-        mulu.l  lay_lh,d2                       ; its top in the box
+        move.l  lay_top,d2                      ; its top in the box
         move.l  d2,d3
         add.l   lay_ad,d3
         cmp.l   lay_bh,d3
@@ -3016,17 +3045,49 @@ layout: movem.l d0-d7/a0-a4,-(sp)
         move.l  lay_rw,d7                       ; (narrowed by a frame: too narrow, the next row)
         cmp.l   lay_bw,d7
         beq.s   .wide
-        addq.w  #1,lay_row
+.down:  move.l  lay_lh,d7
+        add.l   d7,lay_top
         bra     .line
 .wide:  move.l  lay_rw,d7
+        move.l  d5,lay_from
         bsr     lay_line                        ; → D5 the next one's start, D1 = 1 the text's end
-        move.w  lay_bf,LN_FRAME(a1)
+        jsr     line_tall                       ; → LN_ASC, LN_AD, LN_H: as tall as its letters
+        tst.w   lay_arc                         ; (along an arc: the one line, whatever its letters)
+        bne     .fits
+        move.l  LN_AD(a1),d3
+        cmp.l   lay_ad,d3                       ; letters larger than the frame's own in it: has the
+        bls.s   .fits                           ; box room for it still, and is its row as wide?
+        add.l   d2,d3
+        cmp.l   lay_bh,d3
+        bls.s   .tall
+        move.l  lay_from,d5
+        bsr     next_box
+        bne     .over
+        bra     .line
+.tall:  move.l  lay_rx,d0
+        move.l  lay_rw,d4
+        bsr     row_span
+        cmp.l   lay_rx,d0
+        bne.s   .again
+        cmp.l   lay_rw,d4
+        beq.s   .fits
+.again: move.l  lay_from,d5                     ; (not as wide: broken again in what it has)
+        cmp.l   #WRAP_MIN<<16,lay_rw
+        bge.s   .redo
+        move.l  lay_rw,d7
+        cmp.l   lay_bw,d7
+        bne     .down
+.redo:  move.l  lay_rw,d7
+        bsr     lay_line
+        jsr     line_tall
+.fits:  move.w  lay_bf,LN_FRAME(a1)
         move.l  lay_rx,LN_X(a1)
         move.l  lay_off,LN_OFF(a1)
+        move.l  LN_H(a1),d0
+        add.l   d0,lay_top
         add.l   lay_by,d2
         move.l  d2,LN_Y(a1)
         move.l  lay_rw,LN_COLW(a1)
-        addq.w  #1,lay_row
         lea     LN_SIZE(a1),a1
         addq.w  #1,nlines
         tst.l   d1
@@ -3446,8 +3507,9 @@ box_set:
         move.w  FR_H(a2),d0
         swap    d0
         move.l  d0,lay_bh
+        clr.w   lay_arc
         jsr     arc_box                         ; (along an arc: one line, as long as the arc)
-        clr.w   lay_row
+        clr.l   lay_top
         movem.l (sp)+,d0-d4/a2
         rts
 
@@ -3632,9 +3694,12 @@ tab_stop:
         movem.l (sp)+,d1-d3/a0
         rts
 
-; The tab stops of the frame at A1 given to the one at A2
+; The tab stops of the frame at A1 given to the one at A2, and its letters' own sizes and fonts
 tabs_give:
         movem.l d0/a1-a2,-(sp)
+        moveq   #NLOOKS-1,d0
+.look:  move.w  FR_LOOKS(a1,d0.w*2),FR_LOOKS(a2,d0.w*2)
+        dbf     d0,.look
         move.b  FR_TABN(a1),FR_TABN(a2)
         lea     FR_TABS(a1),a1
         lea     FR_TABS(a2),a2
@@ -3734,7 +3799,7 @@ cursor_line:
 line_at:
         move.l  d0,-(sp)
         and.l   #$FFFF,d0
-        lsl.l   #5,d0                           ; (× LN_SIZE)
+        mulu.l  #LN_SIZE,d0
         lea     lines,a1
         add.l   d0,a1
         move.l  (sp)+,d0
@@ -3812,7 +3877,7 @@ draw_text_frame:
         cmp.w   LN_FRAME(a1),d7
         bne     .lined
         move.l  LN_Y(a1),d0                     ; its baseline
-        add.l   lay_asc,d0
+        add.l   LN_ASC(a1),d0
         move.l  d0,base_du
         bsr     px_y
         move.w  d0,base_px
@@ -3906,7 +3971,7 @@ draw_text_frame:
         bsr     px_y
         move.l  d0,d6                           ; its top …
         move.l  d4,d0
-        add.l   lay_ad,d0
+        add.l   LN_AD(a1),d0
         bsr     px_y                            ; … and bottom
         move.l  d0,d4
         sub.l   d6,d4
@@ -4196,7 +4261,7 @@ sel_bar:
         bsr     px_y
         move.l  d0,d2                           ; D2 its top
         move.l  d4,d0
-        add.l   lay_lh,d0
+        add.l   LN_H(a1),d0
         bsr     px_y
         move.l  d0,d4
         sub.l   d2,d4                           ; D4 its height
@@ -4238,19 +4303,23 @@ sel_bar:
         rts
 
 ; Frame A2's em in 1/16 pixels → gl_em, its font → gl_font
-em_of:  movem.l d0-d2,-(sp)
-        moveq   #0,d0
-        move.w  FR_PT(a2),d0
+em_of:  move.l  d0,-(sp)
+        clr.w   lay_lift
+        moveq   #0,d0                           ; (its own letters' size and font: look_set, which makes
+        jsr     look_set                        ; gl_em0 of its points, and lift_set gl_em of that)
+        move.w  lay_fidx,gl_font
+        move.l  (sp)+,d0
+        rts
+
+; D0 points → D0 an em of them in 1/16 pixels, as the page is seen
+pt_em:  move.l  d2,-(sp)
         mulu.l  #PT_DU,d0                       ; tenths of a mm an em (16.16)
         mulu.l  scale,d2:d0                     ; × pixels a tenth of a mm (16.16): 32 bits after the point
         lsl.l   #4,d2                           ; (× 16) >> 32
         rol.l   #4,d0
         and.l   #15,d0
         or.l    d2,d0
-        move.l  d0,gl_em0                       ; (its letters' own: lift_set makes gl_em of it)
-        jsr     lift_none
-        move.w  lay_fidx,gl_font
-        movem.l (sp)+,d0-d2
+        move.l  (sp)+,d2
         rts
 
 ; The letter D2 drawn with its pen at D0 across, base_px down, in the clip
@@ -7327,7 +7396,7 @@ place_cursor:
         bpl.s   .below
         neg.l   d0
         bra.s   .dy
-.below: sub.l   lay_lh,d0
+.below: sub.l   LN_H(a1),d0
         bpl.s   .dy
         moveq   #0,d0
 .dy:    move.l  d1,d4                           ; across: 0 within its column
@@ -8049,7 +8118,7 @@ type_style:
         beq.s   .at
         subq.l  #1,d4
 .at:    move.b  (a0,d4.l),d4
-        and.l   #$1F,d4
+        and.l   #$FF,d4
 .done:  move.l  (sp)+,a0
         rts
 
@@ -8865,7 +8934,12 @@ set_pt: movem.l d0-d1/a2,-(sp)
 .low:   cmp.l   #PT_MAX,d0
         bls.s   .high
         move.l  #PT_MAX,d0
-.high:  move.w  d0,def_pt
+.high:  tst.w   editing                         ; typing: the letters chosen, or those typed next
+        bmi.s   .frame
+        moveq   #-1,d1
+        jsr     look_put
+        bra.s   .out
+.frame: move.w  d0,def_pt
         tst.w   sel
         bmi.s   .out
         move.w  d0,d1
@@ -8885,7 +8959,11 @@ set_pt: movem.l d0-d1/a2,-(sp)
 
 ; The size in force → D0: the text frame chosen's (its text's first frame's), or new ones'
 cur_pt: move.l  a2,-(sp)
-        moveq   #0,d0
+        tst.w   editing                         ; (typing: the letters chosen's, or those typed next)
+        bmi.s   .sel
+        jsr     look_now                        ; → D0 its points
+        bra.s   .done
+.sel:   moveq   #0,d0
         move.w  sel,d0
         bmi.s   .def
         bsr     frame_at
@@ -11266,7 +11344,10 @@ parse_doc:
         moveq   #0,d6
 .frame: cmp.w   d7,d6
         bhs     .read
-        moveq   #FR_SIZE,d2                     ; its record (before version 3: the first half of it)
+        moveq   #FR_SIZE,d2                     ; its record (before version 5: without its letters'
+        cmp.w   #5,d5                           ; own sizes and fonts; before version 3: the first
+        bhs.s   .whole                          ; half of it)
+        moveq   #FR_SIZE4,d2
         cmp.w   #3,d5
         bhs.s   .whole
         moveq   #FR_SIZE2,d2
@@ -11274,7 +11355,7 @@ parse_doc:
         cmp.l   a4,a0
         bhi     .fail
         move.l  d6,d0
-        bsr     frame_at
+        jsr     frame_at
         move.l  a2,a1
         moveq   #(FR_SIZE/4)-1,d1
 .zero:  clr.l   (a1)+
@@ -11318,24 +11399,25 @@ parse_doc:
         bls.s   .pthigh
         move.w  #PT_MAX,FR_PT(a2)
 .pthigh:
+        jsr     looks_valid
         move.l  d6,d0
-        bsr     text_of
+        jsr     text_of
         moveq   #0,d1
         move.w  FR_LEN(a2),d1
         bsr     take_bytes
         bne     .fail
         move.l  d6,d0
-        bsr     sty_clear                       ; its letters' styles, if it has them
+        jsr     sty_clear                       ; its letters' styles, if it has them
         cmp.b   #1,FR_STYLED(a2)
         bne.s   .plain
-        bsr     sty_of
+        jsr     sty_of
         moveq   #0,d1
         move.w  FR_LEN(a2),d1
         bsr     take_bytes
         bne     .fail
 .plain: clr.b   FR_STYLED(a2)
         move.l  d6,d0
-        bsr     pic_of
+        jsr     pic_of
         move.l  FR_PLEN(a2),d1
         bsr     take_bytes
         bne     .fail
@@ -11472,7 +11554,7 @@ make_doc:
         move.l  fbuf,a1
         move.l  #"FOLI",(a1)+
         move.w  #$4F31,(a1)+
-        move.w  #4,(a1)+
+        move.w  #5,(a1)+
         move.w  nz,(a1)+
         move.w  npages,(a1)+
         move.w  nguides,(a1)+
@@ -13038,7 +13120,13 @@ font_chosen:
 use_font:
         bsr     fam_of                          ; → D0 its family in the page
         bmi.s   .full
-        move.b  d0,def_font
+        tst.w   editing                         ; typing: the letters chosen, or those typed next
+        bmi.s   .frame
+        move.l  d0,d1
+        moveq   #-1,d0
+        jsr     look_put
+        jmp     redraw
+.frame: move.b  d0,def_font
         moveq   #FR_FONT,d1
         tst.w   sel                             ; (no frame chosen: the next frame's, and the page has it)
         bpl.s   .set
@@ -13106,6 +13194,14 @@ fam_used:
 .each:  tst.b   FR_KIND(a2)
         beq.s   .next
         cmp.b   FR_FONT(a2),d0
+        beq.s   .used
+        movem.l d1-d2,-(sp)                     ; (nor letters of their own font in one)
+        moveq   #NLOOKS-1,d1
+        move.b  d0,d2
+        addq.b  #1,d2
+.look:  cmp.b   FR_LOOKS(a2,d1.w*2),d2
+        dbeq    d1,.look
+        movem.l (sp)+,d1-d2
         beq.s   .used
 .next:  lea     FR_SIZE(a2),a2
         dbf     d1,.each
@@ -13368,6 +13464,7 @@ arc_box:
         bsr     arc_set
         move.l  arc_len,lay_bw
         move.l  lay_ad,lay_bh
+        move.w  #1,lay_arc
         move.w  #1,lay_cols
         moveq   #0,d0
         move.w  FR_X(a2),d0
@@ -13632,8 +13729,8 @@ under_mark:
         movem.l d0/a0,-(sp)
         move.l  a4,a0
         add.l   #STY,a0
-        moveq   #$1F,d0
-        and.b   (a0,d1.l),d0
+        moveq   #0,d0
+        move.b  (a0,d1.l),d0
         btst    #2,d0
         beq.s   .done
         tst.w   under_on                        ; (its run goes on: under_flush saw to that)
@@ -13669,8 +13766,8 @@ under_flush:
         bhs.s   .ends
         move.l  a4,a0
         add.l   #STY,a0
-        moveq   #$1F,d2
-        and.b   (a0,d1.l),d2
+        moveq   #0,d2
+        move.b  (a0,d1.l),d2
         btst    #2,d2
         beq.s   .ends
         bsr.s   under_chosen
@@ -13897,6 +13994,359 @@ rise_px:
         move.l  d3,d0
         jmp     px_x
 
+; ── Sizes and fonts of letters' own ──────────────────────────────────────────
+; A letter's style has in its bits 5–7 (LS_LOOK) which of its text's seven looks it is in (0: the
+; frame's own size and font); a look (FR_LOOKS of the text's first frame, two bytes) is a font's family
+; + 1 and a size in points, each 0 where the frame's own is meant, so that such letters follow the
+; frame's. lay_look is the look the letters are measured and drawn in now, lay_fam its family (which
+; style_font takes the font of), lay_k0 and gl_em0 its size; a line is as tall as the largest of its
+; letters (line_tall: LN_ASC, LN_AD, LN_H).
+
+; Look D0 (a style's bits) of the text whose first frame is A2 → D1 its points, D2 its family
+look_vals:
+        move.l  d0,-(sp)
+        and.w   #LS_LOOK,d0
+        lsr.w   #5,d0
+        moveq   #0,d1
+        move.w  FR_PT(a2),d1
+        moveq   #0,d2
+        move.b  FR_FONT(a2),d2
+        subq.w  #1,d0
+        bmi.s   .have
+        tst.b   FR_LOOKS(a2,d0.w*2)
+        beq.s   .size
+        move.b  FR_LOOKS(a2,d0.w*2),d2
+        subq.b  #1,d2
+.size:  tst.b   FR_LOOKS+1(a2,d0.w*2)
+        beq.s   .have
+        moveq   #0,d1
+        move.b  FR_LOOKS+1(a2,d0.w*2),d1
+.have:  cmp.w   #NFAM,d2
+        blo.s   .done
+        moveq   #0,d2
+.done:  move.l  (sp)+,d0
+        rts
+
+; The letters from here on in look D0 (a style's bits; 0: the frame's own size and font), A2 their
+; text's first frame: lay_k0 and gl_em0 its size, lay_fam its family and the font of that; raised or
+; lowered as they were
+look_set:
+        movem.l d0-d2,-(sp)
+        and.w   #LS_LOOK,d0
+        move.w  d0,lay_look
+        bsr.s   look_vals
+        move.l  d1,d0
+        mulu.l  #PT_DU,d0
+        divu.l  #1000,d0
+        move.l  d0,lay_k0
+        move.l  d1,d0
+        jsr     pt_em
+        move.l  d0,gl_em0
+        cmp.w   lay_fam,d2
+        beq.s   .lift
+        move.w  d2,lay_fam
+        move.w  lay_cur,d0
+        jsr     style_font
+.lift:  move.w  lay_lift,d0
+        bsr     lift_set
+        movem.l (sp)+,d0-d2
+        rts
+
+; Line A1 of the text A4 (D6 its length, A2 its first frame): as tall as the largest of its letters
+; → LN_ASC, LN_AD, LN_H. A line of none: as the line feed that ends it (the text's end: the letter
+; before it; a text of none: the frame's own)
+line_tall:
+        movem.l d0-d1/d5/d7/a0,-(sp)
+        clr.l   LN_ASC(a1)
+        clr.l   LN_AD(a1)
+        clr.l   LN_H(a1)
+        moveq   #0,d1
+        move.w  LN_START(a1),d1
+        moveq   #0,d5
+        move.w  LN_END(a1),d5
+        cmp.l   d5,d1
+        blo.s   .some
+        move.l  d1,d5                           ; none: one byte, the line feed's or the one before
+        addq.l  #1,d5
+        cmp.l   d6,d1
+        blo.s   .some
+        moveq   #0,d0
+        tst.l   d1
+        beq.s   .one
+        subq.l  #1,d1
+        move.l  d1,d5
+        addq.l  #1,d5
+.some:  move.l  a4,a0
+        add.l   #STY,a0
+        moveq   #-1,d7                          ; D7 the look measured last
+.each:  move.b  (a4,d1.l),d0
+        and.b   #$C0,d0
+        cmp.b   #$80,d0                         ; (a letter's later bytes: as its first)
+        beq.s   .next
+        moveq   #0,d0
+        move.b  (a0,d1.l),d0
+        and.w   #LS_LOOK,d0
+        cmp.w   d7,d0
+        beq.s   .next
+        move.w  d0,d7
+        bsr.s   look_tall
+.next:  addq.l  #1,d1
+        cmp.l   d5,d1
+        blo.s   .each
+        tst.l   LN_H(a1)                        ; (nothing but later bytes: the frame's own)
+        bne.s   .done
+        moveq   #0,d0
+.one:   bsr.s   look_tall
+.done:  movem.l (sp)+,d0-d1/d5/d7/a0
+        rts
+
+; Look D0's letters' sizes, where they are the largest so far of line A1: LN_ASC, LN_AD, LN_H
+look_tall:
+        movem.l d0/a3,-(sp)
+        cmp.w   lay_look,d0
+        beq.s   .same
+        bsr     look_set
+.same:  tst.w   lay_cur                         ; (its family's own letters': not a bold font's)
+        beq.s   .own
+        moveq   #0,d0
+        jsr     style_font
+.own:   move.l  lay_font,a3
+        moveq   #0,d0
+        move.w  FN_ASC(a3),d0
+        mulu.l  lay_k0,d0
+        cmp.l   LN_ASC(a1),d0
+        bls.s   .asc
+        move.l  d0,LN_ASC(a1)
+.asc:   moveq   #0,d0
+        move.w  FN_ASC(a3),d0
+        add.w   FN_DESC(a3),d0
+        mulu.l  lay_k0,d0
+        cmp.l   LN_AD(a1),d0
+        bls.s   .ad
+        move.l  d0,LN_AD(a1)
+.ad:    moveq   #0,d0
+        move.w  FN_ASC(a3),d0
+        add.w   FN_DESC(a3),d0
+        add.w   FN_GAP(a3),d0
+        mulu.l  lay_k0,d0
+        cmp.l   LN_H(a1),d0
+        bls.s   .h
+        move.l  d0,LN_H(a1)
+.h:     movem.l (sp)+,d0/a3
+        rts
+
+; Typing: the look (a style's bits) of the first of the letters chosen, or of those typed next
+; → D0 its points, D1 its family
+look_now:
+        movem.l d2/d4/a0/a2/a4,-(sp)
+        moveq   #0,d0
+        move.w  editing,d0
+        jsr     frame_at
+        jsr     text_of
+        move.l  a0,a4
+        jsr     sel_range
+        beq.s   .next
+        add.l   #STY,a0
+        moveq   #0,d4
+        move.b  (a0,d0.l),d4
+        bra.s   .have
+.next:  jsr     type_style                      ; → D4
+.have:  move.l  d4,d0
+        bsr     look_vals
+        move.l  d1,d0
+        move.l  d2,d1
+        movem.l (sp)+,d2/d4/a0/a2/a4
+        rts
+
+; Typing: the size D0 (points; −1: as it is) and the font's family D1 (−1: as it is) for the
+; letters chosen, or for those typed next. No look left for them: a beep, and the foot says so
+look_put:
+        movem.l d0-d7/a0-a4,-(sp)
+        move.l  d0,d6                           ; D6 the size, D7 the family
+        move.l  d1,d7
+        moveq   #0,d0
+        move.w  editing,d0
+        jsr     frame_at
+        jsr     text_of
+        move.l  a0,a4
+        move.l  a0,a3
+        add.l   #STY,a3                         ; A3 its letters' styles
+        jsr     sel_range
+        beq.s   .next
+        move.l  d0,d4                           ; D4 the byte, D5 after the last
+        move.l  d1,d5
+        moveq   #-1,d3                          ; D3 the look turned last, D2 what it became
+.each:  moveq   #0,d0
+        move.b  (a3,d4.l),d0
+        and.w   #LS_LOOK,d0
+        cmp.w   d3,d0
+        beq.s   .put
+        move.w  d0,d3
+        bsr     look_turn
+        bmi.s   .full
+        move.w  d0,d2
+.put:   and.b   #$FF-LS_LOOK,(a3,d4.l)
+        or.b    d2,(a3,d4.l)
+        addq.l  #1,d4
+        cmp.l   d5,d4
+        blo.s   .each
+        bsr     looks_tidy                      ; (the looks none of its letters are in any more: free again)
+        bra.s   .laid
+.next:  jsr     type_style                      ; → D4 as the next letter would be typed
+        move.l  d4,d0
+        and.w   #LS_LOOK,d0
+        bsr     look_turn
+        bmi.s   .full
+        and.b   #$FF-LS_LOOK,d4
+        or.b    d0,d4
+        move.b  d4,ty_style
+        move.w  cur,ty_at
+        move.w  editing,ty_fr
+        bra.s   .done
+.full:  jsr     beep
+        move.l  #txt_looksfull,msg
+.laid:  jsr     edited
+        jsr     dirty
+.done:  movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; Look D0 (a style's bits) with the size D6 and the family D7 put on it (−1: as it is) → D0 the
+; look that is (a style's bits): one the text has, or a new one of its seven; −1, N set: none left
+look_turn:
+        movem.l d1-d3/a0,-(sp)
+        lsr.w   #5,d0
+        moveq   #0,d1                           ; D1 its family + 1, D2 its points (0: the frame's)
+        moveq   #0,d2
+        subq.w  #1,d0
+        bmi.s   .size
+        move.b  FR_LOOKS(a2,d0.w*2),d1
+        move.b  FR_LOOKS+1(a2,d0.w*2),d2
+.size:  tst.l   d6
+        bmi.s   .fam
+        move.l  d6,d2
+        cmp.w   FR_PT(a2),d2
+        bne.s   .fam
+        moveq   #0,d2
+.fam:   tst.l   d7
+        bmi.s   .find
+        move.l  d7,d1
+        addq.l  #1,d1
+        cmp.b   FR_FONT(a2),d7
+        bne.s   .find
+        moveq   #0,d1
+.find:  moveq   #0,d0
+        move.w  d1,d3
+        or.w    d2,d3
+        beq.s   .done                           ; the frame's own both: none
+        lea     FR_LOOKS(a2),a0
+.same:  addq.w  #1,d0
+        cmp.b   (a0),d1
+        bne.s   .not
+        cmp.b   1(a0),d2
+        beq.s   .found
+.not:   addq.l  #2,a0
+        cmp.w   #NLOOKS,d0
+        blo.s   .same
+        bsr.s   look_free                       ; → D0 one free (1–7), or 0
+        beq.s   .none
+        move.b  d1,FR_LOOKS-2(a2,d0.w*2)
+        move.b  d2,FR_LOOKS-1(a2,d0.w*2)
+.found: lsl.w   #5,d0
+.done:  movem.l (sp)+,d1-d3/a0
+        tst.l   d0
+        rts
+.none:  moveq   #-1,d0
+        bra.s   .done
+
+; A look of the text A4 (A3 its styles, A2 its first frame) that is free → D0 (1–7; 0, Z set:
+; none): one never taken, or the first that no letter of the text, nor the next typed, is in
+look_free:
+        movem.l d1-d2,-(sp)
+        moveq   #1,d0
+.empty: tst.w   FR_LOOKS-2(a2,d0.w*2)
+        beq.s   .done
+        addq.w  #1,d0
+        cmp.w   #NLOOKS,d0
+        bls.s   .empty
+        bsr.s   looks_used                      ; → D2
+        moveq   #1,d0
+.unused:
+        btst    d0,d2
+        beq.s   .free
+        addq.w  #1,d0
+        cmp.w   #NLOOKS,d0
+        bls.s   .unused
+        moveq   #0,d0
+        bra.s   .done
+.free:  clr.w   FR_LOOKS-2(a2,d0.w*2)
+.done:  movem.l (sp)+,d1-d2
+        tst.w   d0
+        rts
+
+; The looks of the text (A3 its styles, A2 its first frame) that a letter of it, or the next typed
+; in it, is in → D2 a bit for each (bit 1 – 7)
+looks_used:
+        movem.l d1/d3/a0,-(sp)
+        moveq   #0,d2
+        moveq   #0,d1
+        move.w  FR_LEN(a2),d1
+        move.l  a3,a0
+        bra.s   .count
+.used:  moveq   #0,d3
+        move.b  (a0)+,d3
+        lsr.b   #5,d3
+        bset    d3,d2
+.count: dbf     d1,.used
+        move.w  ty_fr,d3                        ; (the next typed: while the cursor is where it was chosen)
+        cmp.w   editing,d3
+        bne.s   .done
+        move.w  ty_at,d3
+        cmp.w   cur,d3
+        bne.s   .done
+        moveq   #0,d3
+        move.b  ty_style,d3
+        lsr.b   #5,d3
+        bset    d3,d2
+.done:  movem.l (sp)+,d1/d3/a0
+        rts
+
+; … and those none is in: free again
+looks_tidy:
+        movem.l d0/d2,-(sp)
+        bsr.s   looks_used
+        moveq   #1,d0
+.each:  btst    d0,d2
+        bne.s   .next
+        clr.w   FR_LOOKS-2(a2,d0.w*2)
+.next:  addq.w  #1,d0
+        cmp.w   #NLOOKS,d0
+        bls.s   .each
+        movem.l (sp)+,d0/d2
+        rts
+
+; Frame A2 read from a file: its looks as they may be (a family the page has, a size letters have)
+looks_valid:
+        movem.l d0-d1/a0,-(sp)
+        lea     FR_LOOKS(a2),a0
+        moveq   #NLOOKS-1,d1
+.each:  cmp.b   #NFAM,(a0)
+        bls.s   .fam
+        clr.b   (a0)
+.fam:   moveq   #0,d0
+        move.b  1(a0),d0
+        beq.s   .next
+        cmp.b   #PT_MIN,d0
+        bhs.s   .low
+        move.b  #PT_MIN,1(a0)
+.low:   cmp.b   #PT_MAX,d0
+        bls.s   .next
+        move.b  #PT_MAX,1(a0)
+.next:  addq.l  #2,a0
+        dbf     d1,.each
+        clr.w   FR_LOOKS+(2*NLOOKS)(a2)
+        movem.l (sp)+,d0-d1/a0
+        rts
+
         data
 
 menu:   dc.l    txt_menu
@@ -14112,6 +14562,7 @@ font_kinds:     dc.b    ".cfn",0,0
 txt_notfont:    dc.b    "That is not a Calamus font.",0
 txt_fontkept:   dc.b    "The font could not be kept in /system/fonts/.",0
 txt_fontsfull:  dc.b    "A page has room for six fonts beside Serif and Sans.",0
+txt_looksfull:  dc.b    "A text has room for seven sizes and fonts of its letters' own.",0
 txt_aligns:     dc.b    "Left",0,"Centre",0,"Right",0,"Justify",0,0
 txt_zooms:      dc.b    "Page",0,"100 %",0,"200 %",0,0
 txt_cols_l:     dc.b    "Cols",0
@@ -14420,7 +14871,11 @@ lay_head:   ds.w    1
 lay_pg:     ds.w    1
 lay_bf:     ds.w    1                           ; the box: its frame, its column, its lines so far
 lay_bc:     ds.w    1
-lay_row:    ds.w    1
+lay_look:   ds.w    1                           ; the look its letters are measured and drawn in now (LS_LOOK) …
+lay_fam:    ds.w    1                           ; … and its font's family (style_font)
+lay_top:    ds.l    1                           ; the next line's top in the box
+lay_from:   ds.l    1                           ; where the line being broken starts
+lay_arc:    ds.w    1                           ; the box is a line along an arc (arc_box)
 lay_cols:   ds.w    1
 lay_guard:  ds.w    1
 lay_sp:     ds.w    1
@@ -14438,8 +14893,8 @@ gl_cos:     ds.w    1                           ; its cosine and sine (× 16384)
 gl_sin:     ds.w    1
 rot_a:      ds.w    1                           ; the text frame drawn is turned so (pen_px)
 arc_on:     ds.w    1                           ; the text frame drawn lies along an arc (1 an arch, 2 a bowl; 0: not)
-lay_k0:     ds.l    1                           ; the frame's letters' own lay_k, and gl_em: a raised or lowered
-gl_em0:     ds.l    1                           ; letter's are five eighths of them (lift_set)
+lay_k0:     ds.l    1                           ; the letters' own lay_k, and gl_em (the frame's or their look's,
+gl_em0:     ds.l    1                           ; look_set): a raised or lowered letter's are five eighths of them (lift_set)
 lay_rise:   ds.l    1                           ; … its baseline so far above its line's (tenths of a mm, 16.16)
 lay_lift:   ds.w    1                           ; … which is set: LS_SUPER, LS_SUB, 0 neither
 under_on:   ds.w    1                           ; a run of underlined letters is being drawn, its line still to be

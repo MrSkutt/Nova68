@@ -35,8 +35,21 @@ public sealed class SampleFinder(string songPath, IEnumerable<string>? extraFold
     {
         if (Kept is not null && Kept.TryGetValue(path, out var kept)) return kept;
         if (_cache.TryGetValue(path, out var s)) return s;
-        try { s = Find(path) is { } file ? WavFile.Read(File.ReadAllBytes(file)) : null; }
+        try { s = Find(path) is { } file ? Read(file) : null; }
         catch (InvalidDataException) { s = null; }
         return _cache[path] = s;
+    }
+
+    // The files read last, while somebody has use for them (the tracker makes the song anew at each change)
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Changed, long Size, WeakReference<SampleData> Sound)> Recent = new();
+
+    private static SampleData Read(string file)
+    {
+        var info = new FileInfo(file);
+        if (Recent.TryGetValue(file, out var known) && known.Changed == info.LastWriteTimeUtc && known.Size == info.Length && known.Sound.TryGetTarget(out var there)) return there;
+        var sound = WavFile.Read(File.ReadAllBytes(file));
+        if (Recent.Count > 200) Recent.Clear();
+        Recent[file] = (info.LastWriteTimeUtc, info.Length, new WeakReference<SampleData>(sound));
+        return sound;
     }
 }

@@ -71,6 +71,8 @@
             <MenuItem Header="_View">
                 <MenuItem Header="_Pattern" InputGesture="F3" Click="PatternTab_OnClick"/>
                 <MenuItem Header="_Instrument" InputGesture="F4" Click="InstrumentTab_OnClick"/>
+                <MenuItem Header="_Arrange" InputGesture="F8" Click="ArrangeTab_OnClick"
+                          ToolTip.Tip="The DAW view: the song as clips on the channels' lanes, and the clip chosen as a piano roll"/>
             </MenuItem>
             <MenuItem Header="_MIDI" Name="MidiMenu">
                 <MenuItem Header="_Velocity Sets the Volume" Name="MenuMidiVelocity" ToggleType="CheckBox" Click="MenuMidiVelocity_OnClick"
@@ -236,6 +238,8 @@
                 <StackPanel Orientation="Horizontal" Spacing="4">
                     <ToggleButton Name="PatternTab" Content="PATTERN" Classes="amos-button" IsChecked="True" Focusable="False" Click="PatternTab_OnClick" ToolTip.Tip="F3"/>
                     <ToggleButton Name="InstrumentTab" Content="INSTRUMENT" Classes="amos-button" Focusable="False" Click="InstrumentTab_OnClick" ToolTip.Tip="F4"/>
+                    <ToggleButton Name="ArrangeTab" Content="ARRANGE" Classes="amos-button" Focusable="False" Click="ArrangeTab_OnClick"
+                                  ToolTip.Tip="F8: the DAW view, the song as clips on the channels' lanes with a piano roll under them"/>
                 </StackPanel>
             </Border>
             <Grid>
@@ -244,6 +248,12 @@
                     <local:ChannelScopes Name="Scopes" DockPanel.Dock="Top"/>
                     <local:PatternView Name="Pattern"/>
                 </DockPanel>
+                <!-- The DAW view: the song's clips on the channels' lanes, and the clip chosen as a piano roll -->
+                <Grid Name="ArrangePage" IsVisible="False" RowDefinitions="2*,5,3*">
+                    <local:ArrangeView Name="Arrange" Grid.Row="0"/>
+                    <GridSplitter Grid.Row="1" ResizeDirection="Rows" Background="{DynamicResource AmosPanelBorder}"/>
+                    <local:PianoRollView Name="Roll" Grid.Row="2"/>
+                </Grid>
                 <!-- The scroll bar is kept outside the settings, so that it never covers them -->
                 <ScrollViewer Name="InstrumentPage" IsVisible="False" AllowAutoHide="False"
                               HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">

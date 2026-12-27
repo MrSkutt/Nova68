@@ -111,7 +111,15 @@ public class FolioTests
     /// <summary>Styles: a digit for each byte of its text, if any of its letters has a style of its own (1 turns the
     /// frame's bold, 2 its italic, 3 both). Curve: its line along an arch (1) or a bowl (2).</summary>
     private sealed record Frame(int Kind, int Font, int Bold, int Align, int X, int Y, int W, int H, int Pt, string Text, byte[] Picture,
-        int Page = 0, int Next = 0, int Cols = 1, int Wrap = 0, int Italic = 0, string Styles = "", int[]? Tabs = null, int Angle = 0, int Curve = 0);
+        int Page = 0, int Next = 0, int Cols = 1, int Wrap = 0, int Italic = 0, string Styles = "", int[]? Tabs = null, int Angle = 0, int Curve = 0,
+        string Looks = "")
+    {
+        /// <summary>Which of its text's looks (0: the frame's own size and font; 1–7) each byte of its text is in.</summary>
+        public string LookOf => string.Concat(Styles.Select(c => (char)('0' + ((c - '0') >> 5))));
+
+        /// <summary>Its letters' styles without their looks: the bits of bold, italic, underlined, raised and lowered.</summary>
+        public string Plain => string.Concat(Styles.Select(c => (char)('0' + ((c - '0') & 31))));
+    }
 
     private sealed record Doc(int Pages, int[] Guides, List<Frame> Frames, List<Pixels> Pixels, int Paper = 0, int Landscape = 0, int Dpi = 2, string[]? Fonts = null);
 
@@ -128,18 +136,23 @@ public class FolioTests
     /// own fonts' names (6 of 24).</summary>
     private const int Frames0 = 14 + 4 + 6 * 24;
 
+    /// <summary>A frame's record in a saved page: so many bytes.</summary>
+    private const int Record = 80;
+
     private static List<Frame> Page(string path) => Read(path).Frames;
 
-    /// <summary>A .folio read: "FOLIO1", its version (4), its frames, pages and guides, the guides, its paper (which, lying
+    /// <summary>A .folio read: "FOLIO1", its version (5), its frames, pages and guides, the guides, its paper (which, lying
     /// or not, how fine it is printed) and the names of its six own fonts (24 bytes each), then its frames each
-    /// (a record of 64 bytes: after the first 32, a word kept for an angle, its tab stops: how many, and twelve words)
+    /// (a record of 80 bytes: after the first 32, a word kept for an angle, its tab stops: how many, and twelve words;
+    /// after 64, its letters' seven looks, each a font's family + 1 and a size in points, 0 where the frame's own is
+    /// meant: Looks has those taken, as "family+1/points" with spaces between)
     /// with its text, its letters' styles if it has them (a byte for each of its text's) and its picture (each padded
     /// even).</summary>
     private static Doc Read(string path)
     {
         var b = File.ReadAllBytes(path);
         Assert.Equal("FOLIO1", Encoding.ASCII.GetString(b, 0, 6));
-        Assert.Equal(4, Be16(b, 6));
+        Assert.Equal(5, Be16(b, 6));
         var frames = new List<Frame>();
         var guides = Enumerable.Range(0, Be16(b, 12)).Select(i => Be16(b, 14 + 2 * i)).ToArray();
         var o = 14 + 2 * guides.Length;
@@ -149,7 +162,7 @@ public class FolioTests
         o += 4 + 6 * 24;
         for (var i = 0; i < Be16(b, 8); i++)
         {
-            var r = o; o += 64;
+            var r = o; o += Record;
             var len = Be16(b, r + 14);
             var plen = (b[r + 16] << 24) | (b[r + 17] << 16) | (b[r + 18] << 8) | b[r + 19];
             var text = Encoding.UTF8.GetString(b, o, len); o += len + (len & 1);
@@ -159,7 +172,9 @@ public class FolioTests
             var pic = b[o..(o + plen)]; o += plen + (plen & 1);
             frames.Add(new Frame(b[r], b[r + 1], b[r + 2], b[r + 3], Be16(b, r + 4), Be16(b, r + 6), Be16(b, r + 8), Be16(b, r + 10), Be16(b, r + 12), text, pic,
                 b[r + 21], b[r + 22], b[r + 23], b[r + 28], b[r + 29], styles,
-                b[r + 34] == 0 ? null : [.. Enumerable.Range(0, b[r + 34]).Select(t => Be16(b, r + 36 + 2 * t))], Be16(b, r + 32), b[r + 31]));
+                b[r + 34] == 0 ? null : [.. Enumerable.Range(0, b[r + 34]).Select(t => Be16(b, r + 36 + 2 * t))], Be16(b, r + 32), b[r + 31],
+                string.Join(" ", Enumerable.Range(0, 7).Where(k => b[r + 64 + 2 * k] != 0 || b[r + 65 + 2 * k] != 0).Select(k => $"{b[r + 64 + 2 * k]}/{b[r + 65 + 2 * k]}"))));
+            Assert.Equal(0, Be16(b, r + 78));
         }
         var pixels = new List<Pixels>();
         if (o < b.Length)                                               // its pictures of pixels: "RAST", how many, then each
@@ -309,7 +324,8 @@ public class FolioTests
             Assert.Equal((254, 2552, 1524, 0), (f[0].X, f[0].Y, f[0].W, f[0].H));       // the master page's line, on every page
             Assert.Equal((254, 508, 1270, 254, 24, 1, 0, 0), (f[1].X, f[1].Y, f[1].W, f[1].H, f[1].Pt, f[1].Align, f[1].Font, f[1].Bold));
             Assert.Equal("Gr\u00FCn and bold\n\tend", f[1].Text);               // (its tab kept, and its tab stops)
-            Assert.Equal("0000000000" + "1111" + "00000", f[1].Styles);
+            // ("bold" is in the bold sans: bold, and its family a look of the text's, as its line's end is)
+            Assert.Equal(("0000000000" + "1111" + "00000", "0000000000" + "1111" + "10000", "2/0"), (f[1].Plain, f[1].LookOf, f[1].Looks));
             Assert.Equal([254, 508], f[1].Tabs);
             Assert.True(Nova68.Core.CvgFile.IsCvg(f[3].Picture));
             Assert.Equal((1018, 254, 0, 508), (f[4].X, f[4].Y, f[4].W, f[4].H));        // the group's line, upright
@@ -971,6 +987,109 @@ public class FolioTests
         finally { Directory.Delete(dir, true); }
     }
 
+    /// <summary>The letters in a part of the screen, from the left: each one's columns of ink, and its first and last
+    /// row (a thin stroke is grey: any pixel that is not nearly the paper's white counts).</summary>
+    private static List<(int Left, int Right, int Top, int Bottom)> InkLetters(Session s, int x0, int y0, int x1, int y1)
+    {
+        bool Ink(int x, int y) { var p = s.Pixel(x, y); return ((p >> 16 & 255) + (p >> 8 & 255) + (p & 255)) < 600; }
+        var found = new List<(int, int, int, int)>();
+        int left = -1, top = 0, bottom = 0, blank = 0;
+        for (var x = x0; x <= x1; x++)
+        {
+            int t = int.MaxValue, b = -1;
+            if (x < x1) for (var y = y0; y < y1; y++) if (Ink(x, y)) { t = Math.Min(t, y); b = y; }
+            if (b >= 0)
+            {
+                if (left < 0) { left = x; top = t; bottom = b; }
+                top = Math.Min(top, t); bottom = Math.Max(bottom, b); blank = 0;
+            }
+            else if (left >= 0 && ++blank >= 3) { found.Add((left, x - blank, top, bottom)); left = -1; }
+        }
+        return found;
+    }
+
+    [Fact]
+    public void Letters_have_sizes_and_fonts_of_their_own_a_line_as_tall_as_its_largest_letter_and_they_are_kept_in_the_file()
+    {
+        const int KeyA = 0x04, Left = 0x50, End = 0x4D, Home = 0x4A;
+        var dir = Drive();
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                s.Click(SizeField, BarY); s.Type("24"); s.Key(Return);
+                s.Click(ToolText, BarY);
+                var (x0, y0) = At(300, 600); var (x1, y1) = At(1900, 1500);
+                s.Drag(x0, y0, x1, y1);
+                s.Type("H  H"); s.Key(Return); s.Type("H  H");          // (two spaces: the letters well apart)
+                s.Key(Esc); s.Frames(10); s.Click(x1 + 60, y1 + 200); s.Frames(10);
+                // Two lines of letters all alike: the second line's are a line under the first's
+                var first0 = InkLetters(s, x0 + 3, y0 + 3, x1 - 3, y0 + 19);
+                Assert.Equal(2, first0.Count);
+                int tall = first0[0].Bottom - first0[0].Top + 1;                         // an H of 24 points, the page seen small
+                Assert.InRange(tall, 7, 13);
+                var second0 = InkLetters(s, x0 + 3, first0[0].Bottom + 2, x1 - 3, y1 - 3);
+                Assert.Equal(2, second0.Count);
+                int pitch = second0[0].Top - first0[0].Top;
+                Assert.InRange(pitch, tall + 2, tall * 2 + 2);
+
+                // The second H of the first line, alone, twice as large: it stands on the line the first does, the
+                // line is as tall as it is (the small one that much further down in it), and the next line comes
+                // as much further down the page
+                s.DoubleClick(x0 + 20, y0 + 10); s.Frames(10);                           // typed in again, in its first line
+                s.Key(End); s.Key(Left, Shift); s.Frames(6);
+                s.Click(SizeField, BarY); s.Type("48"); s.Key(Return); s.Frames(20);
+                s.SaveAs("large");
+                s.Key(Esc); s.Frames(10); s.Click(x1 + 60, y1 + 200); s.Frames(10);
+                var first = InkLetters(s, x0 + 3, y0 + 3, x1 - 3, y0 + 3 + tall * 3);    // the first line alone
+                Assert.Equal(2, first.Count);
+                int small = first[0].Bottom - first[0].Top + 1, large = first[1].Bottom - first[1].Top + 1;
+                Assert.InRange(small, tall - 1, tall + 1);
+                Assert.InRange(large, small * 17 / 10, small * 23 / 10);
+                Assert.InRange(first[1].Bottom - first[0].Bottom, -1, 1);               // one baseline
+                Assert.InRange(first[0].Top - first0[0].Top, tall - 1, pitch + 2);      // (about a small line further down)
+                var second = InkLetters(s, x0 + 3, first[1].Bottom + 2, x1 - 3, y1 - 3);
+                Assert.Equal(2, second.Count);
+                Assert.InRange(second[0].Bottom - second[0].Top + 1, tall - 1, tall + 1);
+                Assert.InRange(second[0].Top - second0[0].Top, pitch - 2, pitch + 2);   // the first line is as tall as two were
+
+                // A font of its own: the second line's first H in Sans; and what is typed next, small, after it
+                s.DoubleClick(x0 + 20, y0 + 10); s.Frames(10);
+                s.Key(Down); s.Key(Home); s.Key(Right, Shift); s.Frames(6);
+                s.Font(1); s.Frames(10);
+                s.SaveAs("sans");
+                s.Key(End); s.Frames(6);
+                s.Click(SizeField, BarY); s.Type("12"); s.Key(Return); s.Frames(10);
+                s.Type("h");
+                s.SaveAs("typed");
+                // The frame's own size changed: its own letters follow, and the Sans one (which has the frame's size);
+                // the large one and the small one keep theirs
+                s.Key(Esc); s.Frames(10); s.Click(x0 + 20, y0 + 10); s.Frames(10);       // (the frame chosen, not typed in)
+                s.Click(SizeField, BarY); s.Type("30"); s.Key(Return); s.Frames(20);
+                s.SaveAs("frame");
+                // All of them the frame's size again: the sizes of their own are gone, the font is not
+                s.DoubleClick(x0 + 20, y0 + 10); s.Frames(10); s.Key(KeyA, Cmd); s.Frames(6);
+                s.Click(SizeField, BarY); s.Type("30"); s.Key(Return); s.Frames(20);
+                s.SaveAs("level");
+                s.Key(KeyZ, Cmd); s.Frames(30);                                         // … and undone
+                s.SaveAs("undone");
+            }
+            var f = Assert.Single(Page(Path.Combine(dir, "large.folio")));
+            Assert.Equal(("H  H\nH  H", 24, "000100000", "0/48"), (f.Text, f.Pt, f.LookOf, f.Looks));
+            f = Assert.Single(Page(Path.Combine(dir, "sans.folio")));
+            Assert.Equal(("000102000", "0/48 2/0"), (f.LookOf, f.Looks));                  // (a font's family + 1: Sans is 2; its size the frame's)
+            f = Assert.Single(Page(Path.Combine(dir, "typed.folio")));
+            Assert.Equal(("H  H\nH  Hh", "0001020003", "0/48 2/0 0/12", "0000000000"), (f.Text, f.LookOf, f.Looks, f.Plain));
+            f = Assert.Single(Page(Path.Combine(dir, "frame.folio")));
+            Assert.Equal((30, "0001020003", "0/48 2/0 0/12"), (f.Pt, f.LookOf, f.Looks));
+            f = Assert.Single(Page(Path.Combine(dir, "level.folio")));
+            Assert.Equal((30, "0000020000", "2/0"), (f.Pt, f.LookOf, f.Looks));
+            f = Assert.Single(Page(Path.Combine(dir, "undone.folio")));
+            Assert.Equal((30, "0001020003", "0/48 2/0 0/12"), (f.Pt, f.LookOf, f.Looks));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void The_pages_are_shown_in_small_at_the_right_and_one_is_gone_to_by_a_click()
     {
@@ -1394,7 +1513,7 @@ public class FolioTests
             Assert.Equal((4, 1200, 1000, 700, 0), (line.Kind, line.X, line.Y, line.W, line.H));
             Assert.Equal((3, 250, 250, 800, 600), (copy.Kind, copy.X, copy.Y, copy.W, copy.H));
             var b = File.ReadAllBytes(Path.Combine(dir, "shapes.folio"));
-            int Look(int frame, int field) => b[Frames0 + frame * 64 + field];
+            int Look(int frame, int field) => b[Frames0 + frame * Record + field];
             Assert.Equal((10, 5, 8), (Look(0, 24), Look(0, 25), Look(0, 26)));   // blue + 1, red, 2 points in quarters
             Assert.Equal((0, 5, 8), (Look(1, 24), Look(1, 25), Look(1, 26)));
             Assert.Equal((10, 5, 8), (Look(2, 24), Look(2, 25), Look(2, 26)));
@@ -1486,7 +1605,7 @@ public class FolioTests
             s.Menu(MenuWrap); s.Frames(60);
             Assert.InRange(Ink(s, l, t, r, b), 500, 60000);              // the text over it again
             s.SaveAs("around2");
-            Assert.Equal(0, File.ReadAllBytes(Path.Combine(dir, "around2.folio"))[Frames0 + 64 + 28 + ((Story.Length * 14) + 1 & ~1)]);
+            Assert.Equal(0, File.ReadAllBytes(Path.Combine(dir, "around2.folio"))[Frames0 + Record + 28 + ((Story.Length * 14) + 1 & ~1)]);
         }
         finally { Directory.Delete(dir, true); }
     }

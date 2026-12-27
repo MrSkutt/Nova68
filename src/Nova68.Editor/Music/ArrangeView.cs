@@ -1,0 +1,366 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+
+namespace Nova68.Editor.Music;
+
+// The song as an arrangement, the tracker's DAW view: time across, a lane for each channel, and on a lane a
+// clip for each place in the order list: the column of the pattern the channel plays there (its own, where
+// it has one: TrackerSong.PatternAt), its notes drawn small. Clips of the same pattern have the same colour,
+// so what comes again is seen. A click chooses a clip (the pattern view's place, channel and row), a
+// double-click opens it in the pattern, a click on a channel's number mutes it (the right button, or Shift: alone).
+// The wheel moves along the song (with Cmd: nearer and further away), a click on the corner's ALL shows all of it.
+// The corner's wave shows the clips' values instead of their notes (Curves): what each sets of the volume, the
+// cut-off, the resonance, the pulse's width and the place between the speakers, as curves in the piano roll's
+// colours (ClipAutomation), so a filter opened through a whole song is seen as one line across its clips.
+public class ArrangeView : Control
+{
+    public TrackerSong? Song { get; set; }
+    public int Position { get; set; }           // the clip chosen: its place in the order list …
+    public int Channel { get; set; }            // … and its channel
+    public int CursorRow { get; set; }          // the row of the cursor in it
+    public int PlayPosition { get; set; } = -1; // where the song plays (−1: it does not)
+    public int PlayRow { get; set; } = -1;
+    public bool[]? Muted { get; set; }
+    /// <summary>The clips show their values' curves, their notes faint under them.</summary>
+    public bool Curves { get => _curves; set { _curves = value; InvalidateVisual(); } }
+
+    public event Action<int, int, int>? Chosen;     // place, channel, row
+    public event Action<int, int>? Opened;          // place, channel: a double-click
+    public event Action<int, bool>? MuteToggled;    // channel, alone
+
+    private const double HeadW = 44, RulerH = 20, MinLaneH = 16, MaxLaneH = 44;
+    private const double CurvesX = 25;          // the corner: ALL before it, the wave from it on
+    private bool _curves;
+    private const double MinRowW = 0.4, MaxRowW = 16;
+    private double _rowW = 3;                   // pixels a row
+    private double _scrollX, _scrollY;
+    private bool _fitted;                       // the first time it is shown: as much of the song as is still read easily
+
+    private readonly Typeface _typeface = new("Menlo, Consolas, Courier New, " + Themes.JetBrainsMono);
+    private readonly Dictionary<(string, IBrush, double), FormattedText> _textCache = new();
+
+    public ArrangeView()
+    {
+        ClipToBounds = true;
+        ResourcesChanged += (_, _) => { _textCache.Clear(); InvalidateVisual(); };
+    }
+
+    private int Channels => Song?.Channels ?? TrackerSong.DefaultChannels;
+    private double LaneH => Math.Clamp((Bounds.Height - RulerH) / Math.Max(1, Channels), MinLaneH, MaxLaneH);
+
+    /// <summary>The row each place of the order list starts at, and after the last the song's rows in all.</summary>
+    public static int[] Starts(TrackerSong song)
+    {
+        var starts = new int[song.Order.Count + 1];
+        for (int i = 0; i < song.Order.Count; i++)
+            starts[i + 1] = starts[i] + song.Patterns[Math.Clamp(song.Order[i], 0, song.Patterns.Count - 1)].Rows;
+        return starts;
+    }
+
+    private IBrush Res(string key, IBrush fallback) =>
+        this.TryFindResource(key, ActualThemeVariant, out var o) && o is IBrush b ? b : fallback;
+
+    private FormattedText Text(string s, IBrush brush, double size)
+    {
+        if (!_textCache.TryGetValue((s, brush, size), out var ft))
+        {
+            if (_textCache.Count > 2000) _textCache.Clear();
+            ft = new FormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, _typeface, size, brush);
+            _textCache[(s, brush, size)] = ft;
+        }
+        return ft;
+    }
+
+    /// <summary>A pattern's colour: the same pattern the same wherever it comes, its neighbours unlike it.</summary>
+    public static Color PatternColor(int pattern, byte alpha = 255)
+    {
+        double h = (pattern * 137.5) % 360, s = 0.55, v = 0.80;
+        double c = v * s, x = c * (1 - Math.Abs(h / 60 % 2 - 1)), m = v - c;
+        var (r, g, b) = ((int)(h / 60)) switch
+        {
+            0 => (c, x, 0.0), 1 => (x, c, 0.0), 2 => (0.0, c, x), 3 => (0.0, x, c), 4 => (x, 0.0, c), _ => (c, 0.0, x)
+        };
+        return Color.FromArgb(alpha, (byte)((r + m) * 255), (byte)((g + m) * 255), (byte)((b + m) * 255));
+    }
+
+    public override void Render(DrawingContext ctx)
+    {
+        var bg = Res("AmosCanvasBg", Brushes.Black);
+        var fg = Res("AmosInputFg", Brushes.White);
+        var label = Res("AmosLabelFg", Brushes.LightBlue);
+        var title = Res("AmosTitleFg", Brushes.Yellow);
+        var panel = Res("AmosPanelBg", Brushes.DarkBlue);
+        var border = Res("AmosPanelBorder", Brushes.LightBlue);
+        ctx.FillRectangle(bg, new Rect(Bounds.Size));
+        var song = Song;
+        if (song == null) return;
+
+        var fgColor = fg is ISolidColorBrush sb ? sb.Color : Colors.White;
+        var faint = new SolidColorBrush(Color.FromArgb(18, fgColor.R, fgColor.G, fgColor.B));
+        var line = new Pen(new SolidColorBrush(Color.FromArgb(50, fgColor.R, fgColor.G, fgColor.B)));
+        var barLine = new Pen(new SolidColorBrush(Color.FromArgb(26, fgColor.R, fgColor.G, fgColor.B)));
+        var starts = Starts(song);
+        int channels = Channels;
+        double laneH = LaneH, w = Bounds.Width, h = Bounds.Height;
+        if (!_fitted && w > HeadW + 100)
+        {
+            _fitted = true;
+            _rowW = Math.Clamp((w - HeadW - 24) / Math.Max(1, starts[^1]), 1.5, 4);
+        }
+        ClampScroll(starts[^1], channels, laneH);
+
+        // The lanes, and on each its clips
+        using (ctx.PushClip(new Rect(HeadW, RulerH, Math.Max(0, w - HeadW), Math.Max(0, h - RulerH))))
+        {
+            for (int c = 0; c < channels; c++)
+            {
+                double y = RulerH + c * laneH - _scrollY;
+                if (y + laneH < RulerH || y > h) continue;
+                if (c % 2 == 1) ctx.FillRectangle(faint, new Rect(HeadW, y, w - HeadW, laneH));
+                bool muted = Muted != null && c < Muted.Length && Muted[c];
+                for (int pos = 0; pos < song.Order.Count; pos++)
+                {
+                    double x0 = HeadW + starts[pos] * _rowW - _scrollX, x1 = HeadW + starts[pos + 1] * _rowW - _scrollX;
+                    if (x1 < HeadW || x0 > w) continue;
+                    DrawClip(ctx, song, pos, c, new Rect(x0 + 1, y + 2, Math.Max(1, x1 - x0 - 2), laneH - 4), muted, title, fgColor);
+                }
+            }
+            // Bars (16 rows), and the places' edges
+            for (int pos = 0; pos < song.Order.Count; pos++)
+            {
+                for (int r = 16; r < starts[pos + 1] - starts[pos]; r += 16)
+                {
+                    double bx = HeadW + (starts[pos] + r) * _rowW - _scrollX;
+                    if (bx >= HeadW && bx <= w && _rowW * 16 >= 12) ctx.DrawLine(barLine, new Point(bx, RulerH), new Point(bx, h));
+                }
+                double x = HeadW + starts[pos] * _rowW - _scrollX;
+                if (x >= HeadW && x <= w) ctx.DrawLine(line, new Point(x, RulerH), new Point(x, h));
+            }
+        }
+
+        // The ruler: each place's number, and the cursor's and the playing row's marks
+        ctx.FillRectangle(panel, new Rect(0, 0, w, RulerH));
+        using (ctx.PushClip(new Rect(HeadW, 0, Math.Max(0, w - HeadW), h)))
+        {
+            for (int pos = 0; pos < song.Order.Count; pos++)
+            {
+                double x = HeadW + starts[pos] * _rowW - _scrollX;
+                if (x + 40 < HeadW || x > w) continue;
+                ctx.DrawLine(line, new Point(x, 0), new Point(x, RulerH));
+                double room = (starts[pos + 1] - starts[pos]) * _rowW;
+                if (room >= 20 || pos % 4 == 0 || pos == Position)
+                    ctx.DrawText(Text(pos.ToString("D2", CultureInfo.InvariantCulture), pos == Position ? title : label, room >= 20 ? 11 : 9), new Point(x + 3, 3));
+            }
+            if (Position >= 0 && Position < song.Order.Count)
+            {
+                double cx = HeadW + (starts[Position] + Math.Max(0, CursorRow)) * _rowW - _scrollX;
+                ctx.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(220, 90, 150, 255)), 1.5), new Point(cx, 0), new Point(cx, h));
+            }
+            if (PlayPosition >= 0 && PlayPosition < song.Order.Count && PlayRow >= 0)
+            {
+                double px = HeadW + (starts[PlayPosition] + PlayRow) * _rowW - _scrollX;
+                ctx.DrawLine(new Pen(new SolidColorBrush(Color.FromRgb(60, 210, 100)), 2), new Point(px, 0), new Point(px, h));
+            }
+        }
+
+        // The channels' numbers, at the left of their lanes
+        ctx.FillRectangle(panel, new Rect(0, RulerH, HeadW, Math.Max(0, h - RulerH)));
+        using (ctx.PushClip(new Rect(0, RulerH, HeadW, Math.Max(0, h - RulerH))))
+        {
+            for (int c = 0; c < channels; c++)
+            {
+                double y = RulerH + c * laneH - _scrollY;
+                if (y + laneH < RulerH || y > h) continue;
+                bool muted = Muted != null && c < Muted.Length && Muted[c];
+                if (c == Channel) ctx.FillRectangle(new SolidColorBrush(Color.FromArgb(60, 90, 150, 255)), new Rect(0, y, HeadW, laneH));
+                var t = Text((c + 1).ToString("D2", CultureInfo.InvariantCulture) + (muted ? " M" : ""), muted ? label : title, 11);
+                ctx.DrawText(t, new Point(6, y + (laneH - t.Height) / 2));
+                ctx.DrawLine(barLine, new Point(0, y + laneH), new Point(HeadW, y + laneH));
+            }
+        }
+        ctx.FillRectangle(panel, new Rect(0, 0, HeadW, RulerH));
+        ctx.DrawText(Text("ALL", label, 9), new Point(4, 4));
+        // … and the wave: the clips' curves shown (lit) or their notes
+        if (_curves) ctx.FillRectangle(new SolidColorBrush(Color.FromArgb(70, 90, 150, 255)), new Rect(CurvesX, 2, HeadW - CurvesX - 2, RulerH - 4), 3);
+        var wave = new Pen(_curves ? title : label, 1.4);
+        for (int i = 0; i < 12; i++)
+            ctx.DrawLine(wave, new Point(CurvesX + 2 + i, RulerH / 2 - 4 * Math.Sin(i * Math.PI / 6)), new Point(CurvesX + 3 + i, RulerH / 2 - 4 * Math.Sin((i + 1) * Math.PI / 6)));
+        ctx.DrawLine(new Pen(border), new Point(HeadW, 0), new Point(HeadW, h));
+        ctx.DrawLine(new Pen(border), new Point(0, RulerH), new Point(w, RulerH));
+    }
+
+    private void DrawClip(DrawingContext ctx, TrackerSong song, int pos, int channel, Rect r, bool muted, IBrush title, Color fg)
+    {
+        int index = song.PatternAt(pos, channel);
+        var pattern = song.Patterns[index];
+        int rows = Math.Min(pattern.Rows, song.Patterns[Math.Clamp(song.Order[pos], 0, song.Patterns.Count - 1)].Rows);
+        bool chosen = pos == Position && channel == Channel;
+
+        var notes = ClipNotes.Of(pattern, channel);
+        notes.RemoveAll(n => n.Row >= rows);
+        var curves = _curves ? ClipAutomation.Kinds.Select(k => (Kind: k, Points: ClipAutomation.Points(pattern, channel, rows, k))).Where(c => c.Points.Count > 0).ToList() : null;
+        if (curves != null && (notes.Count > 0 || curves.Count > 0))
+        {
+            // Its values: the clip dark, its notes faint, and each kind's curve as the player plays it (level while a
+            // value lasts, a slope where it glides to the next row's)
+            ctx.DrawRectangle(new SolidColorBrush(PatternColor(index, (byte)(muted ? 26 : 46))),
+                chosen ? new Pen(title, 2) : new Pen(new SolidColorBrush(PatternColor(index, (byte)(muted ? 70 : 150)))), r, 3, 3);
+            double inTop = r.Y + 3, inH = Math.Max(2, r.Height - 6);
+            using (ctx.PushClip(r))
+            {
+                if (notes.Count > 0)
+                {
+                    int low = notes.Min(n => n.Note), high = notes.Max(n => n.Note);
+                    var dim = new SolidColorBrush(PatternColor(index, (byte)(muted ? 50 : 90)));
+                    foreach (var n in notes)
+                    {
+                        double x = r.X + n.Row * _rowW, len = Math.Max(2, Math.Min(n.Length, rows - n.Row) * _rowW - 1);
+                        double y = high == low ? inTop + inH / 2 : inTop + inH - (n.Note - low) * inH / (high - low);
+                        ctx.FillRectangle(dim, new Rect(x, Math.Min(y, r.Bottom - 4) - 1, len, 2));
+                    }
+                }
+                foreach (var (kind, points) in curves)
+                {
+                    double Y(int value) => inTop + inH - inH * value / ClipAutomation.Max(kind);
+                    double X(int row) => r.X + row * _rowW;
+                    var pen = new Pen(new SolidColorBrush(PianoRollView.AutoColor(kind, (byte)(muted ? 120 : 255))), 1.4);
+                    var step = new Pen(new SolidColorBrush(PianoRollView.AutoColor(kind, (byte)(muted ? 50 : 100))), 1);
+                    for (int i = 0; i < points.Count; i++)
+                    {
+                        var pt = points[i];
+                        bool next = i + 1 < points.Count && points[i + 1].Row == pt.Until;
+                        if (pt.Glides && next) ctx.DrawLine(pen, new Point(X(pt.Row), Y(pt.Value)), new Point(X(pt.Until), Y(points[i + 1].Value)));
+                        else
+                        {
+                            ctx.DrawLine(pen, new Point(X(pt.Row), Y(pt.Value)), new Point(X(pt.Until), Y(pt.Value)));
+                            if (next) ctx.DrawLine(step, new Point(X(pt.Until), Y(pt.Value)), new Point(X(pt.Until), Y(points[i + 1].Value)));
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        if (notes.Count == 0)
+        {
+            // Nothing played there: its place only, so that the song's shape is still seen
+            if (chosen) ctx.DrawRectangle(null, new Pen(title, 1.5), r, 3, 3);
+            else ctx.DrawRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb(22, fg.R, fg.G, fg.B))), r, 3, 3);
+            return;
+        }
+        var color = PatternColor(index, (byte)(muted ? 70 : 200));
+        ctx.DrawRectangle(new SolidColorBrush(color), chosen ? new Pen(title, 2) : new Pen(new SolidColorBrush(PatternColor(index, (byte)(muted ? 110 : 255)))), r, 3, 3);
+
+        int lo = int.MaxValue, hi = int.MinValue;
+        foreach (var n in notes) { lo = Math.Min(lo, n.Note); hi = Math.Max(hi, n.Note); }
+        var ink = new SolidColorBrush(Color.FromArgb((byte)(muted ? 120 : 235), 20, 22, 32));
+        bool numbered = r.Width >= 26 && r.Height >= 15;
+        double top = r.Y + (numbered ? 11 : 3), span = Math.Max(2, r.Bottom - 3 - top);
+        using (ctx.PushClip(r))
+        {
+            foreach (var n in notes)
+            {
+                double x = r.X + n.Row * _rowW, len = Math.Max(2, Math.Min(n.Length, rows - n.Row) * _rowW - 1);
+                double y = hi == lo ? top + span / 2 : top + span - (n.Note - lo) * span / (hi - lo);
+                ctx.FillRectangle(ink, new Rect(x, Math.Min(y, r.Bottom - 4) - 1, len, 2));
+            }
+            if (numbered) ctx.DrawText(Text(index.ToString("D2", CultureInfo.InvariantCulture), ink, 9), new Point(r.X + 3, r.Y));
+        }
+    }
+
+    private void ClampScroll(int rows, int channels, double laneH)
+    {
+        _scrollX = Math.Clamp(_scrollX, 0, Math.Max(0, rows * _rowW - (Bounds.Width - HeadW) + 24));
+        _scrollY = Math.Clamp(_scrollY, 0, Math.Max(0, channels * laneH - (Bounds.Height - RulerH)));
+    }
+
+    /// <summary>The row of the song at a place across the view (0 at the song's start; not kept within the song).</summary>
+    private double RowAt(double x) => (x - HeadW + _scrollX) / _rowW;
+
+    private (int Position, int Row) PlaceAt(TrackerSong song, double x)
+    {
+        var starts = Starts(song);
+        int row = (int)Math.Clamp(Math.Floor(RowAt(x)), 0, Math.Max(0, starts[^1] - 1));
+        int pos = 0;
+        while (pos < song.Order.Count - 1 && starts[pos + 1] <= row) pos++;
+        return (pos, row - starts[pos]);
+    }
+
+    /// <summary>The song's row brought into view, if it is not: the cursor's when it moves, the playing row as it goes.</summary>
+    public void Show(int position, int row)
+    {
+        if (Song is not { } song || position < 0 || position >= song.Order.Count || Bounds.Width <= HeadW) return;
+        double x = (Starts(song)[position] + Math.Max(0, row)) * _rowW, view = Bounds.Width - HeadW;
+        if (x < _scrollX) _scrollX = Math.Max(0, x - view * 0.1);
+        else if (x > _scrollX + view - 8) _scrollX = x - view * 0.1;
+    }
+
+    /// <summary>The channel's lane brought into view.</summary>
+    public void ShowLane(int channel)
+    {
+        double laneH = LaneH, y = channel * laneH, view = Bounds.Height - RulerH;
+        if (view <= 0) return;
+        if (y < _scrollY) _scrollY = y;
+        else if (y + laneH > _scrollY + view) _scrollY = y + laneH - view;
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (Song is not { } song) return;
+        var p = e.GetPosition(this);
+        var point = e.GetCurrentPoint(this);
+        int channel = (int)Math.Floor((p.Y - RulerH + _scrollY) / LaneH);
+        // A channel's number: muted; with the right button (as on the pattern's headings) or Shift, heard alone
+        bool alone = point.Properties.IsRightButtonPressed || e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        if (!point.Properties.IsLeftButtonPressed && !(point.Properties.IsRightButtonPressed && p.X < HeadW)) return;
+        if (p.X < HeadW)
+        {
+            if (p.Y >= RulerH && channel >= 0 && channel < Channels)
+                MuteToggled?.Invoke(channel, alone);
+            else if (p.Y < RulerH && p.X >= CurvesX)        // the corner's wave: the clips' curves, or their notes
+                Curves = !Curves;
+            else if (p.Y < RulerH)                          // the corner's ALL: the whole song in view
+            {
+                _rowW = Math.Clamp((Bounds.Width - HeadW - 24) / Math.Max(1, Starts(song)[^1]), MinRowW, MaxRowW);
+                _scrollX = 0;
+                InvalidateVisual();
+            }
+            return;
+        }
+        var (pos, row) = PlaceAt(song, p.X);
+        if (p.Y < RulerH) channel = Channel;                // (the ruler: the cursor moved along the song)
+        channel = Math.Clamp(channel, 0, Channels - 1);
+        if (e.ClickCount >= 2 && p.Y >= RulerH) Opened?.Invoke(pos, channel);
+        else Chosen?.Invoke(pos, channel, row);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        bool zoom = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        if (zoom)
+        {
+            // Zoomed about the pointer: the row under it stays under it
+            double x = e.GetPosition(this).X, row = RowAt(x);
+            _rowW = Math.Clamp(_rowW * (e.Delta.Y > 0 ? 1.25 : 0.8), MinRowW, MaxRowW);
+            _scrollX = row * _rowW - (x - HeadW);
+        }
+        else
+        {
+            bool tall = Channels * LaneH > Bounds.Height - RulerH + 1;
+            double dx = e.Delta.X, dy = e.Delta.Y;
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) || !tall) { dx += dy; dy = 0; }
+            _scrollX -= dx * 48;
+            _scrollY -= dy * 32;
+        }
+        InvalidateVisual();
+        e.Handled = true;
+    }
+}

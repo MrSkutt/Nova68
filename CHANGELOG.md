@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### The tracker: an arrangement and a piano roll
+
+- **ARRANGE** (F8), a third tab in the editor's tracker, shows the song as a studio program does (a wish of XiA's): a lane for each channel with a clip for each place in the order list, clips of the same pattern in the same colour, and under them the clip chosen as a piano roll. It is the pattern's song, cursor and undo: a click chooses a clip, a double-click opens it on the pattern page, a click on a channel's number mutes it, **ALL** shows the whole song.
+- **The piano roll:** a click puts a note of the instrument chosen, a note is dragged by its body to another row and pitch and by its end to another length, the right button takes it away; a drum kit's sounds are hits with their names. Whether a press moves a note or lengthens it is seen before it is made (the pointer, an outline, the ruler's *drag: move* or *drag: length*); Shift is always the length, Cmd and the wheel make the rows wider.
+- **The values' curves:** under the notes, what the clip sets of the volume, the cut-off, the resonance, the pulse's width and the pan, drawn as the player plays them (a slope where it glides from row to row, a step where a value lasts); a click on a name shows one alone. The wave in the arrangement's corner shows every clip's curves instead of its notes: a filter opened through a whole song as one line.
+- The kit page's text boxes no longer count showing a sound's name as a change to the song, and a sample changed on the disk is read anew (one read last is kept while it is used).
+
+### Folio: sizes and fonts of letters' own
+
+- **A size and a font for letters alone:** with letters chosen while a text frame is typed in, the bar's size and its font button set those letters alone (a heading's line larger than the text under it, a word in Sans in a text in Serif), and with none chosen what is typed next; the bar shows the size and the font at the cursor. With a frame chosen and not typed in they set the frame's own as before, which every letter without a size or a font of its own follows.
+- A line is as tall as the largest of its letters, all standing on one baseline, and the lines after it are as much further down; so it is in a turned frame, along an arc and printed. A text has room for seven such looks beside the frame's own (a size, a font or both); one no letter has any more is free again.
+- **A Calamus document** keeps its letters' sizes and families: the frame takes those most of its letters have, and letters of another keep it as their own (of more than seven in one text, the rarest take the nearest in size).
+- A `.folio` is version 5: a frame's record is 80 bytes, its last 16 its letters' looks; versions 1 to 4 are read as before.
+
 ### The manual: the tracker's effects
 
 - [The effects](docs/manual/11-getting-started.md#the-effects) says what every effect of the tracker does, each with its parameter: the pitch (`0xy`, `1xx`, `2xx`, `3xx`, `4xy`, `Jxy`, `E1y`–`E5y`), the volume (`Cxx`, `Axy`, `5xy`, `6xy`, `7xy`, `Txy`, `Vxx`, `Wxy`, `Xxx`), the sound (`Gxx`, `Hxx`, `Ixx`, `8xx`, `Pxy`, `9xx`, `Lxx`, `E0y`), the notes (`Kxx`, `ECy`, `EDy`, `E9y`, `Rxy`, `Zxx`) and the song (`Fxx`, `Bxx`, `Dxx`, `E6y`, `EEy`, `Sxx`), as the ROM's player plays them. The manual named them and said they all worked, and nothing more.

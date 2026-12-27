@@ -143,16 +143,19 @@ public class CalamusDocumentTests
 {
     private static int Be16(byte[] b, int o) => (b[o] << 8) | b[o + 1];
 
-    /// <summary>A .folio's frames (version 3): each its record of 64 bytes, its text, its letters' styles and its picture.</summary>
+    /// <summary>A .folio's frames (version 5: after its head its paper, A4 upright, and no fonts of its own): each its
+    /// record of 80 bytes, its text, its letters' styles and its picture.</summary>
     private static List<(byte[] Rec, string Text, byte[] Styles, byte[] Picture)> Frames(byte[] b)
     {
         Assert.Equal("FOLIO1", Encoding.ASCII.GetString(b, 0, 6));
-        Assert.Equal((3, 0), (Be16(b, 6), Be16(b, 12)));
+        Assert.Equal((5, 0), (Be16(b, 6), Be16(b, 12)));
+        Assert.Equal(new byte[] { 0, 0, 2, 6 }, b[14..18]);
+        Assert.All(b[18..(18 + 6 * 24)], v => Assert.Equal(0, v));
         var frames = new List<(byte[], string, byte[], byte[])>();
-        var o = 14;
+        var o = 18 + 6 * 24;
         for (var i = 0; i < Be16(b, 8); i++)
         {
-            var rec = b[o..(o + 64)]; o += 64;
+            var rec = b[o..(o + 80)]; o += 80;
             int len = Be16(rec, 14), plen = (Be16(rec, 16) << 16) | Be16(rec, 18);
             var text = Encoding.UTF8.GetString(b, o, len); o += len + (len & 1);
             byte[] styles = [];
@@ -180,12 +183,14 @@ public class CalamusDocumentTests
         Assert.Equal((0, 2), (f[0].Rec[25], f[0].Rec[26]));
 
         // the text: 1/720 inch as tenths of a millimetre; centred, serif, 24 points; a wrapped line's end a space,
-        // a paragraph's end a new line, a tab kept, the Atari's ü; "bold" bold (the bold sans), letter by letter;
-        // its tab stops the lowest first (an inch, two), the one beyond the frame left
+        // a paragraph's end a new line, a tab kept, the Atari's ü; "bold" bold and sans (the bold sans), letter by
+        // letter: its family a look of the text's, the first (Sans: 2, the frame's size), and so the line's end
+        // after it; its tab stops the lowest first (an inch, two), the one beyond the frame left
         Assert.Equal((1, 254, 508, 1270, 254, 0), Where(1));
         Assert.Equal("Grün and bold\n\tend", f[1].Text);
         Assert.Equal((0, 0, 1, 24, 0), (f[1].Rec[1], f[1].Rec[2], f[1].Rec[3], Be16(f[1].Rec, 12), f[1].Rec[29]));
-        Assert.Equal("0000000000" + "1111" + "00000", string.Concat(f[1].Styles.Select(s => (char)('0' + s))));
+        Assert.Equal(new[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x21, 0x21, 0x21, 0x21, 0x20, 0, 0, 0, 0 }, f[1].Styles.Select(s => (int)s));
+        Assert.Equal(new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, f[1].Rec[64..80]);
         Assert.Equal((0, 2, 254, 508, 0), (Be16(f[1].Rec, 32), f[1].Rec[34], Be16(f[1].Rec, 36), Be16(f[1].Rec, 38), Be16(f[1].Rec, 40)));
         Assert.Equal(0, f[0].Rec[34]);
 
@@ -217,6 +222,37 @@ public class CalamusDocumentTests
         Assert.Equal((0, 508, 1270, 254, 900, -254, 0), Where(0));             // (put on the page: an inch to the right)
         Assert.Equal((508, 1270, 762, 254, 3600 - 333, 0, 0), Where(1));       // (clockwise: as an angle anticlockwise)
         Assert.Equal("up the side", f[0].Text);
+    }
+
+    [Fact]
+    public void Letters_of_another_size_or_family_keep_them_as_looks_of_the_text_and_past_seven_take_the_nearest()
+    {
+        var c = new Cdk();
+        // A heading of 30 points in the sans, an empty line of its size, a body of 12 with one word of 9 and one in
+        // the sans at 12: the frame is the body's (12, serif); the looks, those most letters have first
+        var mixed = c.Text(Cdk.Ruler(0), Cdk.Style(300, 1), "Head"u8.ToArray(), [10, 10], Cdk.Style(120, 0), "body text with "u8.ToArray(),
+            Cdk.Style(90, 0), "small"u8.ToArray(), Cdk.Style(120, 0), " and "u8.ToArray(), Cdk.Style(120, 1), "sans"u8.ToArray(), [10, 11]);
+        // Nine sizes other than the frame's own (the letters x: 10 points): the seven most letters have are kept, and
+        // those of the two left take the nearest of them in size (40 the 36; 13 the 12, as near as the 14 and more
+        // letters')
+        byte[] Sized(int pt, int n) => [.. Cdk.Style(pt * 10, 0), .. Enumerable.Repeat((byte)('a' + pt % 26), n)];
+        var many = c.Text(Cdk.Ruler(0), Cdk.Style(100, 0), "xxxxxxxxxxxxxxxxxxxx"u8.ToArray(), Sized(8, 9), Sized(12, 8), Sized(14, 7), Sized(18, 6), Sized(24, 5), Sized(30, 4),
+            Sized(36, 3), Sized(13, 1), Sized(40, 2), [11]);
+        var page = c.Node(2, c.Place(0, 0, 1, 0), c.Frame(720, 720, 3600, 1440, mixed), c.Frame(720, 2880, 3600, 1440, many));
+        var f = Frames(CalamusDocument.Read(c.File([page], "TIME__50.CFN", "SWIS__50.CFN")).Folio);
+        Assert.Equal(2, f.Count);
+
+        Assert.Equal("Head\n\nbody text with small and sans", f[0].Text);
+        Assert.Equal((0, 12), (f[0].Rec[1], Be16(f[0].Rec, 12)));
+        // (the heading's six bytes, its line's end and the empty line's among them: the first look; then 9 points; then the sans)
+        Assert.Equal(new byte[] { 2, 30, 0, 9, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, f[0].Rec[64..80]);
+        Assert.Equal("111111" + "000000000000000" + "22222" + "00000" + "3333", string.Concat(f[0].Styles.Select(v => (char)('0' + (v >> 5)))));
+        Assert.All(f[0].Styles, v => Assert.Equal(0, v & 0x1F));               // (none bold or italic: the fonts are the plain ones)
+
+        Assert.Equal(10, Be16(f[1].Rec, 12));
+        Assert.Equal(new byte[] { 0, 8, 0, 12, 0, 14, 0, 18, 0, 24, 0, 30, 0, 36, 0, 0 }, f[1].Rec[64..80]);
+        Assert.Equal(new string('0', 20) + new string('1', 9) + new string('2', 8) + new string('3', 7) + new string('4', 6) + new string('5', 5) + new string('6', 4)
+            + new string('7', 3) + "2" + "77", string.Concat(f[1].Styles.Select(v => (char)('0' + (v >> 5)))));
     }
 
     [Fact]

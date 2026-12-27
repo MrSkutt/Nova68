@@ -85,17 +85,18 @@ public partial class TrackerWindow
         var soundCard = SynthLook.Section(row, "Sound", 300);
         _kitHeading = new TextBlock { FontFamily = SynthLook.Mono, FontSize = 11, Foreground = new SolidColorBrush(SynthLook.Phosphor) };
         soundCard.Children.Add(_kitHeading);
-        TextBox Box(string label, Action<string> set, int max = 40)
+        // (told of the text a moment after it is shown: not a change, then, nor a step to undo)
+        TextBox Box(string label, Func<string?> now, Action<string> set, int max = 40)
         {
             soundCard.Children.Add(SynthLook.Printed(label, 9.5, dim: true));
             var box = new TextBox { FontFamily = SynthLook.Mono, MaxLength = max };
-            box.TextChanged += (_, _) => { if (!_loading) set(box.Text ?? ""); };
+            box.TextChanged += (_, _) => { if (!_loading && (box.Text ?? "") != (now() ?? "")) set(box.Text ?? ""); };
             soundCard.Children.Add(box);
             return box;
         }
-        _kitName = Box("KIT", text => EditKit("kit name", (kit, _) => kit.Name = text, refreshList: true));
-        _soundName = Box("SOUND", text => EditKit("sound name", (_, s) => s.Name = s.Sound.Name = text));
-        _soundShort = Box("SHORT NAME (THE PATTERN SHOWS IT)", text => EditKit("short", (_, s) => s.Short = text.ToUpperInvariant()), max: 3);
+        _kitName = Box("KIT", () => SongInstrument?.Name, text => EditKit("kit name", (kit, _) => kit.Name = text, refreshList: true));
+        _soundName = Box("SOUND", () => CurrentKitSound?.Name, text => EditKit("sound name", (_, s) => s.Name = s.Sound.Name = text));
+        _soundShort = Box("SHORT NAME (THE PATTERN SHOWS IT)", () => CurrentKitSound?.Short, text => EditKit("short", (_, s) => s.Short = text.ToUpperInvariant()), max: 3);
         soundCard.Children.Add(SynthLook.Printed("NOTE IT SOUNDS AT", 9.5, dim: true));
         var noteRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         _soundNote = new TextBlock { FontFamily = SynthLook.Mono, FontSize = 15, Width = 46, VerticalAlignment = VerticalAlignment.Center };

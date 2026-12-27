@@ -48,7 +48,7 @@ public partial class TrackerWindow : Window
 
     private const string KeyHelp =
         "Z–M, Q–P: notes · 1: note off · Space: edit on/off · F5 song · F6 pattern · F7 from cursor · Esc stop · " +
-        "F1/F2 octave · F3 pattern · F4 instrument · Shift+arrows select · Cmd+C/X/V · Cmd+↑/↓ transpose · Cmd+I / Cmd+Backspace rows · Cmd+Z undo";
+        "F1/F2 octave · F3 pattern · F4 instrument · F8 arrange · Shift+arrows select · Cmd+C/X/V · Cmd+↑/↓ transpose · Cmd+I / Cmd+Backspace rows · Cmd+Z undo";
 
     public TrackerWindow()
     {
@@ -75,6 +75,7 @@ public partial class TrackerWindow : Window
         Pattern.MuteChanged += ApplyMutes;
         Pattern.NoteLabel = KitLabel;
         Pattern.Command += OnPatternCommand;
+        InitArrange();
 
         OrderList.SelectionChanged += (_, _) =>
         {
@@ -90,6 +91,7 @@ public partial class TrackerWindow : Window
             Pattern.Instrument = InstrumentList.SelectedIndex + 1;
             KitOctave();
             RefreshInstrumentPanel();
+            RefreshArrange();
             KeepTypingFocus();
         };
 
@@ -310,6 +312,7 @@ public partial class TrackerWindow : Window
 
         // If a pattern is playing while switching, play the new one instead
         if (_playMode == PlayMode.Pattern) TryEngine(() => ChiptuneSynth.TrackPlayPattern(Heard, pattern, 0, PositionToPlay));
+        RefreshArrange();
     }
 
     // When channels have orders of their own, what the shown place plays (else the pattern itself)
@@ -1162,6 +1165,7 @@ public partial class TrackerWindow : Window
         _dirty = true;
         UpdateTitle();
         Pattern.InvalidateVisual();
+        RefreshArrange();
         if (_playMode == PlayMode.Song) TryEngine(() => ChiptuneSynth.TrackUpdate(Heard));
         else if (_playMode == PlayMode.Pattern) TryEngine(() => ChiptuneSynth.TrackUpdate(Heard, Pattern.PatternIndex, PositionToPlay));
     }
@@ -1218,6 +1222,7 @@ public partial class TrackerWindow : Window
         Pattern.PlayRow = -1;
         EndKnobRecording();
         Pattern.InvalidateVisual();
+        ArrangePlayback();
     }
 
     private void UpdatePlayback()
@@ -1229,6 +1234,7 @@ public partial class TrackerWindow : Window
             Pattern.PlayRow = -1;
             EndKnobRecording();
             Pattern.InvalidateVisual();
+            ArrangePlayback();
             return;
         }
 
@@ -1247,6 +1253,7 @@ public partial class TrackerWindow : Window
         if (follow && Pattern.PlayRow >= 0) Pattern.FollowRow(row);
         KeepTouch();
         Pattern.InvalidateVisual();
+        ArrangePlayback();
     }
 
     private void OnPatternCommand(string cmd)
@@ -1306,6 +1313,7 @@ public partial class TrackerWindow : Window
     {
         if (_acid is { IsActive: true } || _grooves is { IsActive: true }) return;       // (it was asked for there, and the keys are to stay there)
         if (InstrumentPage.IsVisible) InstrumentKeys.Focus();
+        else if (ArrangePage.IsVisible) Roll.Focus();
         else Pattern.Focus();
     }, DispatcherPriority.Input);
 
@@ -1318,8 +1326,10 @@ public partial class TrackerWindow : Window
         ReleasePageNotes();
         PatternPage.IsVisible = !show;
         InstrumentPage.IsVisible = show;
+        ArrangePage.IsVisible = false;
         PatternTab.IsChecked = !show;
         InstrumentTab.IsChecked = show;
+        ArrangeTab.IsChecked = false;
         if (show) RefreshInstrumentPanel();
         KeepTypingFocus();
     }
@@ -1379,6 +1389,7 @@ public partial class TrackerWindow : Window
         Pattern.EditMode = on;
         EditToggle.IsChecked = on;
         Pattern.InvalidateVisual();
+        RefreshArrange();
     }
 
     // Keys that should work even when the focus is in the lists
@@ -1394,6 +1405,7 @@ public partial class TrackerWindow : Window
             case Key.F7: PlayPattern(Pattern.CursorRow); break;
             case Key.F3: ShowInstrumentPage(false); break;
             case Key.F4: ShowInstrumentPage(true); break;
+            case Key.F8: ShowArrangePage(); break;
             case Key.Escape: if (!StopLearning()) Stop(); break;
             case Key.S when cmd: _ = SaveAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift)); break;
             case Key.N when cmd: New_OnClick(this, e); break;
