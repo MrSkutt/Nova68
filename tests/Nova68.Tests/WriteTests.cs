@@ -117,7 +117,8 @@ public class WriteTests
                 + margin + "we will meet there when the snow is gone.\r\n"
                 + margin + "\r\n"
                 + margin + new string(' ', 55) + "Yours, \u001bE\u001b4Pip\u001bF\u001b5\r\n"
-                + "\r\n\r\n" + new string(' ', 40) + "- 1 -\f",
+                + string.Concat(Enumerable.Repeat("\r\n", 54 - 8))           // (the page made up: its foot in its place)
+                + "\r\n\r\n" + new string(' ', 40) + "- 1 -\r\n\f",
                 System.Text.Encoding.UTF8.GetString(printed));
             File.Delete(Path.Combine(dir, "Printouts", "letter.prn"));
             File.Delete(Path.Combine(dir, "system", "novaos.cfg"));            // (NovaOS afresh: not the windows it had)
@@ -185,6 +186,39 @@ public class WriteTests
             s.Key(KeyZ, Cmd); s.Key(KeyZ, Cmd);                                // back to the start
             s.Key(KeyS, Cmd); s.Frames(10);
             Assert.Equal("The river is frozen.\nThe River runs.\n", File.ReadAllText(path));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Page_Setup_gives_a_header_a_footer_with_its_page_number_and_double_lines_kept_in_the_file()
+    {
+        const int Tab = 0x2B, Backspace = 0x2A;
+        var dir = Drive();
+        try
+        {
+            void Click(Session s, int x, int y) { s.M.Input.MouseMove(x, y); s.Frames(20); s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20); }
+            using (var s = new Session(dir))
+            {
+                for (var p = 0; p < 70; p++) { s.Type($"Line {p + 1} of a long letter."); s.Key(Return); }
+                Click(s, 308, 8); Click(s, 330, 77);                           // Write → Page Setup...
+                s.Type("Letter to Hedda"); s.Key(Tab);
+                for (var i = 0; i < 5; i++) s.Key(Backspace);                  // "- # -" taken away
+                s.Type("Page #");
+                Click(s, 425, 231); Click(s, 400, 266);                        // Double, OK
+                s.Key(KeyS, Cmd); s.Type("long"); s.Key(Return); s.Frames(20);
+            }
+            File.Delete(Path.Combine(dir, "system", "novaos.cfg"));
+            using (var s = new Session(dir))                                   // opened again: the same, printed
+            {
+                s.Key(KeyO, Cmd); s.Type("lo"); s.Key(Return); s.Frames(20);
+                s.Key(KeyP, Cmd); s.Frames(90);
+                var pages = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(Directory.GetFiles(Path.Combine(dir, "Printouts"), "*.prn").Single())).Split('\f');
+                Assert.Equal(4, pages.Length);                                 // 70 lines, 27 a page: three
+                Assert.StartsWith("\u001b@\r\n" + new string(' ', 35) + "Letter to Hedda\r\n\r\n\u001bA\u0018", pages[0]);
+                Assert.EndsWith("\u001b2\r\n\r\n" + new string(' ', 39) + "Page 2\r\n", pages[1]);
+                Assert.Equal(27, pages[1].Split("of a long letter.").Length - 1);
+            }
         }
         finally { Directory.Delete(dir, true); }
     }

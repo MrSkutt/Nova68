@@ -129,6 +129,12 @@ M_PASTE         equ     13
 M_ALL           equ     14
 M_FIND          equ     15
 M_FINDNEXT      equ     16
+M_SETUP         equ     17
+SU_W            equ     380                     ; Page Setup's sheet
+SU_H            equ     178
+SU_LX           equ     16                      ; its labels, its fields
+SU_FX           equ     86
+SU_FW           equ     276
 S_OPEN          equ     1                       ; what the file sheet is for
 S_SAVE          equ     2
 
@@ -241,6 +247,7 @@ empty:  move.l  text,a0
         clr.l   u_top                           ; nothing to undo or redo
         move.l  #UNDO_MAX,r_bot
         clr.w   u_kind
+        bsr     page_defaults
         bra     layout
 
 ; A file given (D1 its path, D2 = 1 dropped)
@@ -432,7 +439,10 @@ draw:   move.w  d1,win_w
         bsr     draw_page
         bsr     draw_bar
         bsr     draw_status
-        tst.w   asking
+        tst.w   setup
+        beq.s   .ask
+        bsr     draw_setup
+.ask:   tst.w   asking
         beq.s   .done
         bsr     draw_ask
 .done:  moveq   #0,d0
@@ -1100,6 +1110,8 @@ ask_button:
 
 press:  tst.w   asking
         bne     ask_press
+        tst.w   setup
+        bne     setup_press
         move.l  d1,d5                           ; the point
         move.l  d2,d6
         move.l  d3,d7                           ; the keys held
@@ -1315,6 +1327,8 @@ ask_answer:
 ; ── Keys ─────────────────────────────────────────────────────────────────────
 
 key:    move.w  #0,dragging
+        tst.w   setup
+        bne     setup_key
         tst.w   asking
         beq.s   .keys
         cmp.w   #KEY_RETURN,d2                  ; Return saves, Esc cancels
@@ -1595,6 +1609,8 @@ menu_chosen:
         beq     open_find
         cmp.w   #M_FINDNEXT,d1
         beq     find_again
+        cmp.w   #M_SETUP,d1
+        beq     open_setup
         move.l  d1,d0
         sub.w   #M_LEFT,d0
         bmi     none
@@ -3037,9 +3053,9 @@ load_doc:
         bsr     empty
         move.l  fbuf,a0
         cmp.l   #FILE_HEAD,d3
-        blo.s   .text
+        blo     .text
         cmp.l   #"N68W",(a0)
-        bne.s   .text
+        bne     .text
         move.l  8(a0),d1                        ; its text's length
         beq     .fail
         cmp.l   #TEXT_MAX-1,d1
@@ -3062,8 +3078,48 @@ load_doc:
 .sc:    move.b  (a1)+,(a2)+
 .sn:    subq.l  #1,d2
         bpl.s   .sc
+        move.l  d1,d2                           ; after them: PAGE, its spacing, its header and footer
+        add.l   d2,d2
+        add.l   #FILE_HEAD+5,d2
+        cmp.l   d3,d2
+        bhi.s   .nopage
+        cmp.b   #'P',(a1)
+        bne.s   .nopage
+        cmp.b   #'A',1(a1)
+        bne.s   .nopage
+        cmp.b   #'G',2(a1)
+        bne.s   .nopage
+        cmp.b   #'E',3(a1)
+        bne.s   .nopage
+        move.l  a1,-(sp)
+        add.l   d3,(sp)                         ; (its end, past which nothing is read)
+        move.l  d2,d0
+        sub.l   #5,d0
+        sub.l   d0,(sp)
+        addq.l  #4,a1
+        moveq   #0,d0
+        move.b  (a1)+,d0
+        cmp.w   #2,d0
+        bls.s   .sp
+        moveq   #0,d0
+.sp:    move.w  d0,spacing
+        lea     hdr_buf,a2
+        bsr     .hf
+        lea     ftr_buf,a2
+        bsr     .hf
+        addq.l  #4,sp
+.nopage:
         move.l  d1,len
-        bra.s   .ended
+        bra     .ended
+.hf:    moveq   #FB_ROOM-2,d0                   ; a 0-ended text at A1 (no further than the end pushed before) → A2
+.hfc:   cmp.l   4(sp),a1
+        bhs.s   .hfe
+        move.b  (a1)+,(a2)
+        beq.s   .hfd
+        addq.l  #1,a2
+        dbf     d0,.hfc
+.hfe:   clr.b   (a2)
+.hfd:   rts
 .text:  move.l  text,a1                         ; a text: its letters, a 10 a line, tabs as spaces
         move.l  styles,a2
         moveq   #0,d1                           ; its length
@@ -3155,6 +3211,16 @@ save_doc:
         move.l  styles,a0
         move.l  len,d2
         rom     ROM_WRITE
+        cmp.l   len,d0
+        bne.s   .close
+        bsr     page_block                      ; its page's settings, if they are not the usual
+        tst.l   d2
+        beq.s   .close
+        move.l  d3,d1
+        rom     ROM_WRITE
+        cmp.l   d2,d0
+        bne.s   .close
+        move.l  len,d0
         bra.s   .close
 .text:  move.l  d3,d1
         move.l  text,a0
@@ -3218,40 +3284,48 @@ print_doc:
         lea     prn_reset,a0
         bsr     prn_str
         moveq   #0,d7                           ; the line
-.page:  moveq   #PRN_TOP-1,d1
-.over:  lea     prn_crlf,a0
+        clr.w   prn_page
+.page:  addq.w  #1,prn_page
+        lea     prn_crlf,a0                     ; over it: a line, its header (or another), a line
         bsr     prn_str
-        dbf     d1,.over
+        lea     hdr_buf,a0
+        bsr     prn_centred
+        lea     prn_crlf,a0
+        bsr     prn_str
+        move.w  spacing,d0                      ; its lines as far apart as it says
+        beq.s   .single
+        lea     prn_spacings,a0
+        move.l  (a0,d0.w*4),a0
+        bsr     prn_str
+.single:
         moveq   #0,d6                           ; its lines
+        lea     page_lines,a0
+        move.w  (a0,d0.w*2),d5                  ; D5 how many
 .line:  cmp.l   nlines,d7
         bhs.s   .foot
-        cmp.w   #PAGE_LINES,d6
+        cmp.w   d5,d6
         bhs.s   .foot
         move.l  d7,d0
         bsr     prn_line
         addq.l  #1,d7
         addq.w  #1,d6
         bra.s   .line
-.foot:  lea     prn_crlf,a0                     ; its number, in the middle under it
+.foot:  move.w  d5,d0                           ; (a short last page's lines made up, so its foot is in its place)
+        sub.w   d6,d0
+        bra.s   .fn
+.fill:  lea     prn_crlf,a0
+        bsr     prn_str
+.fn:    dbf     d0,.fill
+        tst.w   spacing                         ; its footer, in the middle under it
+        beq.s   .foot1
+        lea     prn_single,a0
+        bsr     prn_str
+.foot1: lea     prn_crlf,a0
         bsr     prn_str
         bsr     prn_str
-        lea     prn_buf,a1
-        moveq   #PRN_MARGIN+(COLS/2)-3,d0
-.pad:   move.b  #' ',(a1)+
-        dbf     d0,.pad
-        move.b  #'-',(a1)+
-        move.b  #' ',(a1)+
-        move.l  d7,d0
-        subq.l  #1,d0
-        divu.w  #PAGE_LINES,d0
-        and.l   #$FFFF,d0
-        addq.l  #1,d0
-        bsr     number
-        move.b  #' ',(a1)+
-        move.b  #'-',(a1)+
-        move.b  #12,(a1)+                       ; (fed out)
-        clr.b   (a1)
-        lea     prn_buf,a0
+        lea     ftr_buf,a0
+        bsr     prn_centred
+        lea     prn_ff,a0                       ; (fed out)
         bsr     prn_str
         cmp.l   nlines,d7
         blo     .page
@@ -3281,6 +3355,357 @@ print_doc:
         move.l  #APP_OPEN|APP_RELOAD|APP_REDRAW,d0
         rts
 .none:  move.l  #txt_noprinter,msg
+        bra     redraw_only
+
+; The header or footer at A0 to the printer, in the middle of the line, # its page's number; nothing
+; but the line's end if it is empty
+prn_centred:
+        movem.l d0-d2/a0-a2,-(sp)
+        lea     hf_buf,a1                       ; # made the number
+.each:  move.b  (a0)+,d0
+        beq.s   .made
+        cmp.b   #'#',d0
+        bne.s   .put
+        moveq   #0,d0
+        move.w  prn_page,d0
+        bsr     number
+        bra.s   .each
+.put:   move.b  d0,(a1)+
+        cmp.l   #hf_buf+FB_ROOM+16,a1
+        blo.s   .each
+.made:  clr.b   (a1)
+        lea     prn_buf,a1
+        tst.b   hf_buf
+        beq.s   .end
+        lea     hf_buf,a0
+        bsr     letters
+        moveq   #COLS,d1
+        sub.l   d0,d1
+        bpl.s   .half
+        moveq   #0,d1
+.half:  lsr.l   #1,d1
+        add.l   #PRN_MARGIN,d1
+        bra.s   .pn
+.pad:   move.b  #' ',(a1)+
+.pn:    dbf     d1,.pad
+        lea     hf_buf,a0
+        bsr     append
+.end:   move.b  #13,(a1)+
+        move.b  #10,(a1)+
+        clr.b   (a1)
+        lea     prn_buf,a0
+        bsr     prn_str
+        movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; The page's settings as they always are: single lines, no header, its number in the footer
+page_defaults:
+        clr.w   spacing
+        clr.b   hdr_buf
+        movem.l a0-a1,-(sp)
+        lea     txt_footer0,a0
+        lea     ftr_buf,a1
+.c:     move.b  (a0)+,(a1)+
+        bne.s   .c
+        movem.l (sp)+,a0-a1
+        rts
+
+; The page's settings as a file has them (after its styles) → A0 them, D2 their bytes (0: as always)
+page_block:
+        movem.l d0/a1,-(sp)
+        moveq   #0,d2
+        tst.w   spacing
+        bne.s   .make
+        tst.b   hdr_buf
+        bne.s   .make
+        lea     ftr_buf,a0
+        lea     txt_footer0,a1
+.same:  move.b  (a0)+,d0
+        cmp.b   (a1)+,d0
+        bne.s   .make
+        tst.b   d0
+        bne.s   .same
+        bra.s   .done
+.make:  lea     page_buf,a1
+        move.b  #'P',(a1)+
+        move.b  #'A',(a1)+
+        move.b  #'G',(a1)+
+        move.b  #'E',(a1)+
+        move.b  spacing+1,(a1)+
+        lea     hdr_buf,a0
+.h:     move.b  (a0)+,(a1)+
+        bne.s   .h
+        lea     ftr_buf,a0
+.f:     move.b  (a0)+,(a1)+
+        bne.s   .f
+        move.l  a1,d2
+        sub.l   #page_buf,d2
+.done:  lea     page_buf,a0
+        movem.l (sp)+,d0/a1
+        rts
+
+; ── Page Setup ──────────────────────────────────────────────────────────────
+; A sheet over it: its header and footer (# is a page's number), and how far apart its lines are printed
+
+open_setup:
+        lea     hdr_buf,a0                      ; (as they were, should it be cancelled)
+        lea     su_keep,a1
+        move.w  #(2*FB_ROOM)-1,d0
+.keep:  move.b  (a0)+,(a1)+
+        dbf     d0,.keep
+        move.w  spacing,su_spacing
+        move.w  #1,setup
+        clr.w   su_focus
+        lea     hdr_buf,a0
+        bsr     letters
+        move.w  d0,su_cur0
+        lea     ftr_buf,a0
+        bsr     letters
+        move.w  d0,su_cur1
+        bra     redraw_only
+
+; Its box → D1, D2 its top left
+setup_box:
+        moveq   #0,d1
+        move.w  win_w,d1
+        sub.w   #SU_W,d1
+        asr.w   #1,d1
+        moveq   #0,d2
+        move.w  win_h,d2
+        sub.w   #SU_H,d2
+        asr.w   #1,d2
+        rts
+
+draw_setup:
+        bsr     setup_box
+        movem.l d1-d2,-(sp)
+        move.l  #SU_W,d3
+        move.l  #SU_H,d4
+        moveq   #C_WHITE,d5
+        rom     ROM_GFXFILL
+        moveq   #C_BORDER,d5
+        rom     ROM_GFXFRAME
+        movem.l (sp),d1-d2
+        lea     txt_setup,a0
+        add.w   #SU_LX,d1
+        add.w   #12,d2
+        moveq   #C_TEXT,d3
+        moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+        moveq   #0,d7                           ; the two fields
+.field: movem.l (sp),d1-d2
+        move.l  d7,d0
+        mulu.w  #26,d0
+        add.w   d0,d2
+        add.w   #38,d2
+        movem.l d1-d2,-(sp)
+        add.w   #SU_LX,d1
+        addq.w  #3,d2
+        lea     txt_header,a0
+        tst.w   d7
+        beq.s   .lab
+        lea     txt_footer,a0
+.lab:   moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        movem.l (sp)+,d1-d2
+        add.w   #SU_FX,d1
+        move.l  #SU_FW,d3
+        moveq   #FB_H+2,d4
+        lea     hdr_buf,a0
+        moveq   #0,d5
+        move.w  su_cur0,d5
+        tst.w   d7
+        beq.s   .f0
+        lea     ftr_buf,a0
+        move.w  su_cur1,d5
+.f0:    cmp.w   su_focus,d7
+        beq.s   .f1
+        moveq   #-1,d5
+.f1:    rom     ROM_GUIFIELD
+        addq.w  #1,d7
+        cmp.w   #2,d7
+        blo     .field
+        movem.l (sp),d1-d2                      ; (a word on #)
+        add.w   #SU_FX,d1
+        add.w   #38+52+2,d2
+        lea     txt_hash,a0
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        movem.l (sp),d1-d2                      ; how far apart: three of them, one chosen
+        add.w   #SU_LX,d1
+        add.w   #38+52+24,d2
+        lea     txt_spacing,a0
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        moveq   #0,d7
+.radio: bsr     su_radio                        ; → D1, D2, A0
+        moveq   #0,d5
+        cmp.w   spacing,d7
+        bne.s   .r0
+        moveq   #1,d5
+.r0:    rom     ROM_GUIRADIO
+        addq.w  #1,d7
+        cmp.w   #3,d7
+        blo.s   .radio
+        moveq   #0,d7
+.button:
+        bsr     su_button                       ; → D1–D4, A0
+        moveq   #0,d5                           ; (OK the one Return presses)
+        tst.w   d7
+        bne.s   .b1
+        moveq   #1,d5
+.b1:    rom     ROM_GUIBUTTON
+        addq.w  #1,d7
+        cmp.w   #2,d7
+        blo.s   .button
+        addq.l  #8,sp
+        rts
+
+; Its radio D7 (0 single, 1 one and a half, 2 double) → D1, D2 its place, A0 its label
+su_radio:
+        bsr     setup_box
+        add.w   #SU_FX,d1
+        move.w  d7,d0
+        mulu.w  #84,d0
+        add.w   d0,d1
+        add.w   #38+52+22,d2
+        lea     su_spacings,a0
+        move.l  (a0,d7.w*4),a0
+        rts
+
+; Its button D7 (0 OK, 1 Cancel) → D1–D4 its place, A0 its label
+su_button:
+        bsr     setup_box
+        add.w   #SU_W-(2*(BTN_W+8)),d1
+        move.w  d7,d0
+        mulu.w  #BTN_W+8,d0
+        add.w   d0,d1
+        add.w   #SU_H-BTN_H-14,d2
+        moveq   #BTN_W,d3
+        moveq   #BTN_H,d4
+        lea     txt_ok,a0
+        tst.w   d7
+        beq.s   .done
+        lea     txt_cancel,a0
+.done:  rts
+
+; A press on it (D1, D2): a field to type in, how far apart, OK or Cancel
+setup_press:
+        move.l  d1,d5
+        move.l  d2,d6
+        moveq   #0,d7                           ; the fields
+.field: bsr     setup_box
+        add.w   #SU_FX,d1
+        move.l  d7,d0
+        mulu.w  #26,d0
+        add.w   d0,d2
+        add.w   #38,d2
+        move.l  #SU_FW,d3
+        moveq   #FB_H+2,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .nf
+        move.l  d5,d2                           ; the letter pressed: its cursor there
+        moveq   #-1,d5                          ; (its cursor as it was drawn)
+        cmp.w   su_focus,d7
+        bne.s   .drawn
+        moveq   #0,d5
+        move.w  su_cur0,d5
+        tst.w   d7
+        beq.s   .drawn
+        move.w  su_cur1,d5
+.drawn: move.w  d7,su_focus
+        lea     hdr_buf,a0
+        tst.w   d7
+        beq.s   .h0
+        lea     ftr_buf,a0
+.h0:    rom     ROM_GUIFIELDHIT
+        tst.l   d0
+        bpl.s   .cur
+        bsr     letters                         ; (past its end: there)
+.cur:   tst.w   su_focus
+        bne.s   .c1
+        move.w  d0,su_cur0
+        bra     redraw_only
+.c1:    move.w  d0,su_cur1
+        bra     redraw_only
+.nf:    addq.w  #1,d7
+        cmp.w   #2,d7
+        blo     .field
+        moveq   #0,d7                           ; how far apart
+.radio: bsr     su_radio
+        moveq   #60,d3
+        moveq   #14,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .nr
+        move.w  d7,spacing
+        bra     redraw_only
+.nr:    addq.w  #1,d7
+        cmp.w   #3,d7
+        blo.s   .radio
+        moveq   #0,d7                           ; the buttons
+.button:
+        bsr     su_button
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .nb
+        tst.w   d7
+        beq     setup_ok
+        bra     setup_cancel
+.nb:    addq.w  #1,d7
+        cmp.w   #2,d7
+        blo.s   .button
+        bra     none
+
+; A key on it: typed in its field, Tab the other, Return OK, Esc Cancel
+setup_key:
+        tst.l   d1
+        bne.s   .field
+        cmp.w   #KEY_RETURN,d2
+        beq     setup_ok
+        cmp.w   #KEY_ENTER,d2
+        beq     setup_ok
+        cmp.w   #KEY_ESC,d2
+        beq     setup_cancel
+        cmp.w   #KEY_TAB,d2
+        bne.s   .field
+        eor.w   #1,su_focus
+        bra     redraw_only
+.field: lea     hdr_buf,a0
+        moveq   #0,d5
+        move.w  su_cur0,d5
+        tst.w   su_focus
+        beq.s   .f0
+        lea     ftr_buf,a0
+        move.w  su_cur1,d5
+.f0:    moveq   #FB_ROOM,d4
+        rom     ROM_GUIFIELDKEY
+        tst.l   d0
+        bmi     none
+        tst.w   su_focus
+        bne.s   .c1
+        move.w  d0,su_cur0
+        bra     redraw_only
+.c1:    move.w  d0,su_cur1
+        bra     redraw_only
+
+setup_ok:
+        clr.w   setup
+        move.w  #1,modified                     ; (changed, should it differ)
+        bsr     make_title
+        bra     redraw_only
+setup_cancel:
+        clr.w   setup
+        lea     su_keep,a0
+        lea     hdr_buf,a1
+        move.w  #(2*FB_ROOM)-1,d0
+.back:  move.b  (a0)+,(a1)+
+        dbf     d0,.back
+        move.w  su_spacing,spacing
         bra     redraw_only
 
 ; Line D0 to the printer: the margin, its place's spaces, its letters with their styles
@@ -3498,6 +3923,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_save
         dc.w    M_SAVEAS
         dc.l    txt_m_saveas
+        dc.w    M_SETUP
+        dc.l    txt_m_setup
         dc.w    M_PRINT
         dc.l    txt_m_print
         dc.w    0
@@ -3608,6 +4035,25 @@ txt_save:       dc.b    "Save",0
 txt_cancel:     dc.b    "Cancel",0
 txt_dontsave:   dc.b    "Don't Save",0
 prn_reset:      dc.b    27,"@",0
+prn_single:     dc.b    27,"2",0                ; 1/6 inch a line
+prn_half:       dc.b    27,"A",18,0             ; 18/72
+prn_double:     dc.b    27,"A",24,0             ; 24/72
+prn_ff:         dc.b    12,0
+txt_m_setup:    dc.b    "Page Setup...",0
+txt_setup:      dc.b    "Page Setup",0
+txt_header:     dc.b    "Header",0
+txt_footer:     dc.b    "Footer",0
+txt_footer0:    dc.b    "- # -",0
+txt_hash:       dc.b    "# is the page's number",0
+txt_spacing:    dc.b    "Lines",0
+txt_single:     dc.b    "Single",0
+txt_onehalf:    dc.b    "1.5",0
+txt_twice:      dc.b    "Double",0
+txt_ok:         dc.b    "OK",0
+        even
+prn_spacings:   dc.l    prn_single,prn_half,prn_double
+su_spacings:    dc.l    txt_single,txt_onehalf,txt_twice
+page_lines:     dc.w    PAGE_LINES,(PAGE_LINES*2)/3,PAGE_LINES/2
 prn_crlf:       dc.b    13,10,0
 exts:           dc.b    "n68w",0,0
 save_kinds:     dc.b    ".n68w",0,".txt",0,0
@@ -3633,6 +4079,18 @@ finding:    ds.w    1                           ; the find bar shown
 ffocus:     ds.w    1                           ; its field typed in: 0 Find, 1 Replace, −1 none
 fcur0:      ds.w    1                           ; the fields' cursors (letters)
 fcur1:      ds.w    1
+setup:      ds.w    1                           ; Page Setup's sheet open
+su_focus:   ds.w    1                           ; its field typed in: 0 Header, 1 Footer
+su_cur0:    ds.w    1
+su_cur1:    ds.w    1
+su_spacing: ds.w    1                           ; as it was
+spacing:    ds.w    1                           ; its lines printed: 0 single, 1 one and a half, 2 double
+prn_page:   ds.w    1                           ; the page being printed (1 the first)
+hdr_buf:    ds.b    FB_ROOM                     ; (the two one after the other)
+ftr_buf:    ds.b    FB_ROOM
+su_keep:    ds.b    2*FB_ROOM
+hf_buf:     ds.b    FB_ROOM+32
+page_buf:   ds.b    (2*FB_ROOM)+8
 find_buf:   ds.b    FB_ROOM
 repl_buf:   ds.b    FB_ROOM
 rep_msg:    ds.b    24
