@@ -20,7 +20,7 @@ public static class ProgramPacker
 
     // The unpacker. All of it PC-relative; info and what is packed come after it, and from `moved` on it is
     // moved to start + HIGH before it unpacks (or it would write over itself).
-    private const string Stub = """
+    private const string StubHead = """
         TEXT    equ     0                       ; the program's text and data, bytes
         BSS     equ     4                       ; its BSS
         TOTAL   equ     8                       ; what is unpacked: text, data and the relocation table
@@ -41,48 +41,9 @@ public static class ProgramPacker
                 bne.s   .move
                 jmp     (a5)
 
-        moved:  lea     packed(pc),a0           ; A0 what is packed, A1 where it goes, A2 its end
-                move.l  a4,a1
-                move.l  a4,a2
-                add.l   info+TOTAL(pc),a2
-        .seq:   moveq   #0,d0                   ; a token: literals (high 4 bits), then a match (low 4)
-                move.b  (a0)+,d0
-                move.l  d0,d1
-                lsr.b   #4,d1
-                cmp.b   #15,d1
-                bne.s   .lit
-        .lmore: moveq   #0,d2
-                move.b  (a0)+,d2
-                add.l   d2,d1
-                cmp.b   #255,d2
-                beq.s   .lmore
-        .lit:   subq.l  #1,d1
-                bcs.s   .lend
-        .lcopy: move.b  (a0)+,(a1)+
-                subq.l  #1,d1
-                bcc.s   .lcopy
-        .lend:  cmp.l   a2,a1
-                bhs.s   .reloc
-                moveq   #0,d2                   ; how far back the match is, …
-                move.b  (a0)+,d2
-                lsl.w   #8,d2
-                move.b  (a0)+,d2
-                move.l  a1,a3
-                sub.l   d2,a3
-                and.w   #15,d0                  ; … and how long, less 4
-                cmp.w   #15,d0
-                bne.s   .mlen
-        .mmore: moveq   #0,d2
-                move.b  (a0)+,d2
-                add.l   d2,d0
-                cmp.b   #255,d2
-                beq.s   .mmore
-        .mlen:  addq.l  #3,d0
-        .mcopy: move.b  (a3)+,(a1)+
-                subq.l  #1,d0
-                bcc.s   .mcopy
-                bra.s   .seq
+        """;
 
+    private const string StubTail = """
         .reloc: move.l  a4,a1                   ; relocated: the table is after the text and data
                 add.l   info+TEXT(pc),a1
                 move.l  (a1)+,d0
@@ -126,30 +87,137 @@ public static class ProgramPacker
         packed:
         """;
 
-    private static byte[]? _stub;
-    private static int _infoAt;
+    private const string LzLoop = """
+        moved:  lea     packed(pc),a0           ; A0 what is packed, A1 where it goes, A2 its end
+                move.l  a4,a1
+                move.l  a4,a2
+                add.l   info+TOTAL(pc),a2
+        .seq:   moveq   #0,d0                   ; a token: literals (high 4 bits), then a match (low 4)
+                move.b  (a0)+,d0
+                move.l  d0,d1
+                lsr.b   #4,d1
+                cmp.b   #15,d1
+                bne.s   .lit
+        .lmore: moveq   #0,d2
+                move.b  (a0)+,d2
+                add.l   d2,d1
+                cmp.b   #255,d2
+                beq.s   .lmore
+        .lit:   subq.l  #1,d1
+                bcs.s   .lend
+        .lcopy: move.b  (a0)+,(a1)+
+                subq.l  #1,d1
+                bcc.s   .lcopy
+        .lend:  cmp.l   a2,a1
+                bhs.s   .reloc
+                moveq   #0,d2                   ; how far back the match is, …
+                move.b  (a0)+,d2
+                lsl.w   #8,d2
+                move.b  (a0)+,d2
+                move.l  a1,a3
+                sub.l   d2,a3
+                and.w   #15,d0                  ; … and how long, less 4
+                cmp.w   #15,d0
+                bne.s   .mlen
+        .mmore: moveq   #0,d2
+                move.b  (a0)+,d2
+                add.l   d2,d0
+                cmp.b   #255,d2
+                beq.s   .mmore
+        .mlen:  addq.l  #3,d0
+        .mcopy: move.b  (a3)+,(a1)+
+                subq.l  #1,d0
+                bcc.s   .mcopy
+                bra.s   .seq
 
-    private static byte[] StubCode()
+        """;
+
+    private const string TightLoop = """
+        moved:  lea     packed(pc),a0           ; A0 what is packed, A1 where it goes, A2 its end
+                move.l  a4,a1
+                move.l  a4,a2
+                add.l   info+TOTAL(pc),a2
+                moveq   #-128,d7                ; the bits: none yet
+                moveq   #1,d6                   ; the last distance back
+        .lits:  bsr.s   .gamma                  ; literals: how many, then them
+        .lcopy: move.b  (a0)+,(a1)+
+                subq.l  #1,d0
+                bne.s   .lcopy
+                cmp.l   a2,a1
+                bhs.s   .reloc
+                bsr.s   .bit                    ; 0: as far back as the last, 1: a new distance
+                bcs.s   .new
+                bsr.s   .gamma
+        .copy:  move.l  a1,a3
+                sub.l   d6,a3
+        .mcopy: move.b  (a3)+,(a1)+
+                subq.l  #1,d0
+                bne.s   .mcopy
+                cmp.l   a2,a1
+                bhs.s   .reloc
+                bsr.s   .bit                    ; 0: literals, 1: a new distance
+                bcc.s   .lits
+        .new:   bsr.s   .gamma                  ; its high byte + 1, its low byte, its length − 1
+                subq.l  #1,d0
+                lsl.l   #8,d0
+                move.b  (a0)+,d0
+                addq.l  #1,d0
+                move.l  d0,d6
+                bsr.s   .gamma
+                addq.l  #1,d0
+                bra.s   .copy
+        .bit:   add.b   d7,d7                   ; a bit → C and X (a byte read when they run out)
+                bne.s   .got
+                move.b  (a0)+,d7
+                addx.b  d7,d7
+        .got:   rts
+        .gamma: moveq   #1,d0                   ; Elias gamma, interlaced: 0 and a bit, …, 1
+        .g:     bsr.s   .bit
+                bcs.s   .gend
+                bsr.s   .bit
+                addx.l  d0,d0
+                bra.s   .g
+        .gend:  rts
+
+        """;
+
+    private const string Stub = StubHead + "\n" + LzLoop + "\n" + StubTail;
+    private const string StubTight = StubHead + "\n" + TightLoop + "\n" + StubTail;
+
+    private static readonly Dictionary<bool, (byte[] Code, int InfoAt)> Stubs = [];
+
+    // The unpacker assembled (tight: the bits' one) → its code, and where its info is in it
+    private static (byte[] Code, int InfoAt) StubCode(bool tight = false)
     {
-        if (_stub is not null) return _stub;
-        var r = M68kAssembler.AssembleText(Stub, "unpacker.s");
-        if (r.Errors.Count > 0) throw new InvalidOperationException("The unpacker: " + string.Join("; ", r.Errors));
-        var text = BinaryPrimitives.ReadInt32BigEndian(r.Output.AsSpan(2));
-        _infoAt = (int)r.Symbols["info"];
-        return _stub = r.Output.AsSpan(Header, text).ToArray();
+        lock (Stubs)
+        {
+            if (Stubs.TryGetValue(tight, out var made)) return made;
+            var r = M68kAssembler.AssembleText(tight ? StubTight : Stub, "unpacker.s");
+            if (r.Errors.Count > 0) throw new InvalidOperationException("The unpacker: " + string.Join("; ", r.Errors));
+            var text = BinaryPrimitives.ReadInt32BigEndian(r.Output.AsSpan(2));
+            return Stubs[tight] = (r.Output.AsSpan(Header, text).ToArray(), (int)r.Symbols["info"]);
+        }
     }
 
-    /// <summary>Whether a program is one this packed (its unpacker in front).</summary>
+    /// <summary>Whether a program is one this packed (either unpacker in front).</summary>
     public static bool IsPacked(ReadOnlySpan<byte> program)
     {
-        var stub = StubCode();
-        return program.Length > Header + stub.Length && BinaryPrimitives.ReadUInt16BigEndian(program) == 0x601A
-            && program.Slice(Header, _infoAt).SequenceEqual(stub.AsSpan(0, _infoAt));
+        foreach (var tight in new[] { false, true })
+        {
+            var (stub, infoAt) = StubCode(tight);
+            if (program.Length > Header + stub.Length && BinaryPrimitives.ReadUInt16BigEndian(program) == 0x601A
+                && program.Slice(Header, infoAt).SequenceEqual(stub.AsSpan(0, infoAt))) return true;
+        }
+        return false;
     }
 
-    /// <summary>The program packed: a program again, that unpacks itself as it starts.</summary>
+    /// <summary>The largest program packed both ways to see which is smaller (the tight way takes longer).</summary>
+    public const int TightMost = 1 << 20;
+
+    /// <summary>The program packed: a program again, that unpacks itself as it starts. <paramref name="mode"/>:
+    /// Best packs it both ways (up to <see cref="TightMost"/>) and keeps the smaller.</summary>
     /// <exception cref="InvalidDataException">It is not a program, or is packed already.</exception>
-    public static byte[] Pack(ReadOnlySpan<byte> program)
+    public static byte[] Pack(ReadOnlySpan<byte> program, PackMode mode = PackMode.Best)
     {
         if (program.Length < Header || BinaryPrimitives.ReadUInt16BigEndian(program) != 0x601A) throw new InvalidDataException("Not a program ($601A)");
         if (IsPacked(program)) throw new InvalidDataException("Packed already");
@@ -163,9 +231,12 @@ public static class ProgramPacker
         var plain = new byte[text + table.Length];
         program.Slice(Header, text).CopyTo(plain);
         table.CopyTo(plain.AsSpan(text));
-        var packed = Compress(plain);
+        var packed = mode == PackMode.Tight ? CompressTight(plain) : Compress(plain);
+        var tight = mode == PackMode.Tight;
+        if (mode == PackMode.Best && plain.Length <= TightMost && CompressTight(plain) is var bits && bits.Length + 40 < packed.Length)
+            (packed, tight) = (bits, true);
 
-        var stub = StubCode();
+        var (stub, infoAt) = StubCode(tight);
         var movedAt = MovedFrom(stub);                  // (from `moved`: all after the first part's jump)
         var body = stub.Length + packed.Length;
         body = (body + 3) & ~3;
@@ -178,7 +249,7 @@ public static class ProgramPacker
         BinaryPrimitives.WriteInt32BigEndian(output.AsSpan(10), high + moved + 16 - body);   // room for it all, cleared by the ROM
         BinaryPrimitives.WriteUInt16BigEndian(output.AsSpan(26), 1);                       // absolute: nothing for the ROM to relocate
         stub.CopyTo(output, Header);
-        var info = output.AsSpan(Header + _infoAt);
+        var info = output.AsSpan(Header + infoAt);
         BinaryPrimitives.WriteInt32BigEndian(info, text);
         BinaryPrimitives.WriteInt32BigEndian(info[4..], bss);
         BinaryPrimitives.WriteInt32BigEndian(info[8..], plain.Length);
@@ -298,4 +369,227 @@ public static class ProgramPacker
             for (var k = 0; k < match; k++, o++) output[o] = output[o - distance];
         }
     }
+
+    // ── The tight way: bits ─────────────────────────────────────────────────────────────────────────────
+    // A stream of bytes and, among them, bytes of bits (each read, high bit first, when the last runs out, as
+    // ZX0 does): a block of literals (how many, then them); after literals a bit, 0 a match as far back as the
+    // last (its length) or 1 a new one; after a match a bit, 0 literals or 1 a new one. A new match: its
+    // distance − 1's high bits + 1, its low byte, its length − 1. Numbers ≥ 1 are Elias gamma, interlaced: for
+    // each bit under the top one a 0 and that bit, then a 1. It begins with literals, and the last distance is 1.
+
+    private const int TightWindow = 65536;
+    private const int TightChain = 16;
+    private const int TightLengths = 24;                // a match's lengths tried, besides its longest
+    private const int TightLong = 256;                  // a match this long: the places inside it not searched
+    private const int TightMaxLen = TightMost;
+
+    private static int Gamma(int v) => 2 * (31 - System.Numerics.BitOperations.LeadingZeroCount((uint)v)) + 1;
+
+    private sealed class Bits
+    {
+        public readonly List<byte> Out = [];
+        private int _at = -1, _left;
+        public void Bit(int b)
+        {
+            if (_left == 0) { _at = Out.Count; Out.Add(0); _left = 8; }
+            _left--;
+            if (b != 0) Out[_at] |= (byte)(1 << _left);
+        }
+        public void Gamma(int v)
+        {
+            var top = 31 - System.Numerics.BitOperations.LeadingZeroCount((uint)v);
+            for (var i = top - 1; i >= 0; i--) { Bit(0); Bit((v >> i) & 1); }
+            Bit(1);
+        }
+    }
+
+    /// <summary>Bytes squeezed the tight way (see above), parsed for the fewest bits it can find: slower than
+    /// <see cref="Compress"/>, and smaller.</summary>
+    public static byte[] CompressTight(ReadOnlySpan<byte> data)
+    {
+        var n = data.Length;
+        if (n == 0) return [];
+        const int Inf = int.MaxValue / 2;
+        // Two states at each place: after a match (M) and after literals (L)
+        var costM = new int[n + 1]; var offM = new int[n + 1]; var fromM = new int[n + 1]; var litBefore = new bool[n + 1];
+        var costL = new int[n + 1]; var runL = new int[n + 1];
+        Array.Fill(costM, Inf); Array.Fill(costL, Inf);
+        costM[0] = 0; offM[0] = 1;
+
+        const int Bits3 = 17;
+        var head = new int[1 << Bits3];
+        Array.Fill(head, -1);
+        var prev = new int[n];
+        int Hash(int i, ReadOnlySpan<byte> d) => (int)(((uint)(d[i] | d[i + 1] << 8 | d[i + 2] << 16) * 2654435761u) >> (32 - Bits3));
+
+        void Relax(int at, int cost, int off, int from, bool lit)
+        {
+            if (cost < costM[at]) { costM[at] = cost; offM[at] = off; fromM[at] = from; litBefore[at] = lit; }
+        }
+        int Base(int i) => costM[i] + (i == 0 ? 0 : 1);      // literals after a match: its bit (none at the start)
+
+        int skipTo = 0, skipBase = 0;
+        for (var i = 0; i <= n; i++)
+        {
+            if (i > 0)
+            {
+                // literals ending here: the run before longer by one, or one begun after a match
+                if (costL[i - 1] < Inf)
+                {
+                    var s = runL[i - 1];
+                    costL[i] = Base(s) + Gamma(i - s) + 8 * (i - s);
+                    runL[i] = s;
+                }
+                if (costM[i - 1] < Inf && Base(i - 1) + 1 + 8 < costL[i])
+                {
+                    costL[i] = Base(i - 1) + 1 + 8;
+                    runL[i] = i - 1;
+                }
+            }
+            if (i == n) break;
+            var here = Math.Min(costL[i], costM[i]);
+            if (i < skipTo && here + 16 >= skipBase)
+            {
+                if (i + 3 <= n) { var hs = Hash(i, data); prev[i] = head[hs]; head[hs] = i; }
+                continue;
+            }
+            var longest = 0;
+            var fromLit = costL[i] < Inf && i > 0;
+            var fromMatch = costM[i] < Inf && i > 0;
+            var lastOff = fromLit ? offM[runL[i]] : 0;
+            // as far back as the last, after literals
+            if (fromLit && lastOff <= i)
+            {
+                var len = 0;
+                while (i + len < n && len < TightMaxLen && data[i + len] == data[i + len - lastOff]) len++;
+                longest = Math.Max(longest, len);
+                for (var l = 1; l <= len; l = l < TightLengths || l == len ? l + 1 : len)
+                    Relax(i + l, costL[i] + 1 + Gamma(l), lastOff, i, true);
+            }
+            // new distances
+            if (i + 3 <= n)
+            {
+                var h = Hash(i, data);
+                if (fromLit || fromMatch)
+                {
+                    var (bc, bl) = fromLit && (!fromMatch || costL[i] <= costM[i]) ? (costL[i], true) : (costM[i], false);
+                    var tries = TightChain;
+                    for (var c = head[h]; c >= 0 && i - c <= TightWindow && tries-- > 0; c = prev[c])
+                    {
+                        var len = 0;
+                        while (i + len < n && len < TightMaxLen && data[c + len] == data[i + len]) len++;
+                        if (len < 2) continue;
+                        longest = Math.Max(longest, len);
+                        var d = i - c;
+                        var dc = bc + 1 + Gamma(((d - 1) >> 8) + 1) + 8;
+                        for (var l = 2; l <= len; l = l < TightLengths || l == len ? l + 1 : len)
+                            Relax(i + l, dc + Gamma(l - 1), d, i, bl);
+                    }
+                }
+                prev[i] = head[h];
+                head[h] = i;
+            }
+            if (longest >= TightLong && i + longest - 1 > skipTo) (skipTo, skipBase) = (i + longest - 1, here);
+        }
+
+        // The way back: blocks from the end to the start
+        var blocks = new List<(bool Lit, int From, int To, int Off, bool Rep)>();
+        var at = n;
+        var inLit = costL[n] <= costM[n];
+        while (at > 0)
+        {
+            if (inLit)
+            {
+                var s = runL[at];
+                blocks.Add((true, s, at, 0, false));
+                at = s;
+                inLit = false;
+            }
+            else
+            {
+                var f = fromM[at];
+                var lit = litBefore[at];
+                var rep = lit && offM[runL[f]] == offM[at];
+                blocks.Add((false, f, at, offM[at], rep));
+                at = f;
+                inLit = lit;
+            }
+        }
+        blocks.Reverse();
+
+        var bits = new Bits();
+        var o = bits.Out;
+        var last = 1;
+        for (var b = 0; b < blocks.Count; b++)
+        {
+            var (isLit, from, to, off, isRep) = blocks[b];
+            var after = b == 0 ? (bool?)null : blocks[b - 1].Lit;
+            if (isLit)
+            {
+                if (after is not null) bits.Bit(0);
+                bits.Gamma(to - from);
+                for (var k = from; k < to; k++) o.Add(data[k]);
+            }
+            else if (after == true && off == last)
+            {
+                bits.Bit(0);
+                bits.Gamma(to - from);
+            }
+            else
+            {
+                bits.Bit(1);
+                bits.Gamma(((off - 1) >> 8) + 1);
+                o.Add((byte)(off - 1));
+                bits.Gamma(to - from - 1);
+                last = off;
+            }
+            if (!isLit) last = off;
+        }
+        return [.. o];
+    }
+
+    /// <summary>What <see cref="CompressTight"/> squeezed, unpacked as the 68k unpacker does it.</summary>
+    public static byte[] DecompressTight(ReadOnlySpan<byte> packed, int length)
+    {
+        var output = new byte[length];
+        if (length == 0) return output;
+        int at = 0, o = 0, bitsByte = 0, left = 0, last = 1;
+        int Bit(ReadOnlySpan<byte> p)
+        {
+            if (left == 0) { bitsByte = p[at++]; left = 8; }
+            left--;
+            return (bitsByte >> left) & 1;
+        }
+        int Gamma(ReadOnlySpan<byte> p)
+        {
+            var v = 1;
+            while (Bit(p) == 0) v = v << 1 | Bit(p);
+            return v;
+        }
+        void Copy(int len) { for (var k = 0; k < len; k++, o++) output[o] = output[o - last]; }
+        void New(ReadOnlySpan<byte> p)
+        {
+            var hi = Gamma(p) - 1;
+            last = (hi << 8 | p[at++]) + 1;
+            Copy(Gamma(p) + 1);
+        }
+        while (true)
+        {
+            var count = Gamma(packed);
+            packed.Slice(at, count).CopyTo(output.AsSpan(o));
+            at += count; o += count;
+            if (o >= length) return output;
+            if (Bit(packed) == 0) Copy(Gamma(packed));
+            else New(packed);
+            while (true)
+            {
+                if (o >= length) return output;
+                if (Bit(packed) == 0) break;
+                New(packed);
+            }
+        }
+    }
 }
+
+/// <summary>How <see cref="ProgramPacker.Pack"/> squeezes: Best both ways (the smaller kept), Fast the bytes' way only, Tight the bits'.</summary>
+public enum PackMode { Best, Fast, Tight }

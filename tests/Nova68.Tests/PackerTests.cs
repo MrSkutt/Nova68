@@ -29,7 +29,12 @@ public class PackerTests
         {
             var packed = ProgramPacker.Compress(data);
             Assert.Equal(data, ProgramPacker.Decompress(packed, data.Length));
+            var tight = ProgramPacker.CompressTight(data);
+            Assert.Equal(data, ProgramPacker.DecompressTight(tight, data.Length));
+            if (data.Length > 1000) Assert.True(tight.Length <= packed.Length * 101 / 100 + 8, $"{tight.Length} against {packed.Length}");
         }
+        Assert.True(ProgramPacker.CompressTight(new byte[100000]).Length < 16);
+        Assert.True(ProgramPacker.CompressTight(program).Length < ProgramPacker.Compress(program).Length * 9 / 10);
         Assert.True(ProgramPacker.Compress(new byte[100000]).Length < 500);
         Assert.True(ProgramPacker.Compress(text).Length < text.Length / 20);
         Assert.True(ProgramPacker.Compress(noise).Length < noise.Length * 101 / 100);
@@ -42,8 +47,17 @@ public class PackerTests
     [InlineData("asm/littlehours/littlehours.n68")]
     public void A_packed_program_unpacks_itself_and_starts_as_it_would_have(string name)
     {
+        foreach (var mode in new[] { PackMode.Fast, PackMode.Tight })
+            Unpacks(name, mode);
+    }
+
+    private static void Unpacks(string name, PackMode mode)
+    {
         var program = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", name));
-        var packed = ProgramPacker.Pack(program);
+        var packed = ProgramPacker.Pack(program, mode);
+        if (program.Length <= ProgramPacker.TightMost)
+            Assert.Equal(Math.Min(packed.Length, ProgramPacker.Pack(program, mode == PackMode.Fast ? PackMode.Tight : PackMode.Fast).Length),
+                ProgramPacker.Pack(program).Length);                  // (Best: the smaller of them)
         Assert.True(packed.Length < program.Length * 9 / 10, $"{packed.Length} of {program.Length}");
         Assert.True(ProgramPacker.IsPacked(packed));
         Assert.False(ProgramPacker.IsPacked(program));

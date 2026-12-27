@@ -75,6 +75,7 @@
 
 - `dotnet run tools/pack.cs program.n68` packs a program, as Atomik and Pack-Ice did: a 68k unpacker of some 240 bytes in front of it squeezed, which unpacks it where it was loaded and starts it as the ROM would have. Neon Drive goes from 343 KB to 33 KB, Grand Slide from 4.9 MB to 0.95 MB.
 - In the editor *Build → Pack the Program*; in NovaOS *Pack* in a program's menu at the pointer (HOST_PACK).
+- A tighter way, of bits, in the manner of ZX0 (Elias gamma codes, the last distance again nearly free, the fewest bits sought): Neon Drive 23.7 KB, Dark Corners 34 KB against 39 KB. Both ways are tried and the smaller kept; `--fast` and `--tight` choose.
 
 ### The link cable
 
