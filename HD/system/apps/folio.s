@@ -1538,7 +1538,7 @@ th_frame:
         bhs.s   .long
         move.l  d4,d6                           ; D6 how many
 .long:  moveq   #0,d0
-.dot:   movem.l d1-d4,-(sp)
+.dot:   movem.l d0-d4,-(sp)                     ; (D0 goes to the ROM call)
         move.l  d3,d5                           ; across: k × w / n
         mulu.w  d0,d5
         divu.w  d6,d5
@@ -1557,7 +1557,7 @@ th_frame:
         moveq   #1,d4
         moveq   #C_TEXT,d5
         rom     ROM_GFXFILL
-        movem.l (sp)+,d1-d4
+        movem.l (sp)+,d0-d4
         addq.l  #1,d0
         cmp.l   d6,d0
         bls.s   .dot

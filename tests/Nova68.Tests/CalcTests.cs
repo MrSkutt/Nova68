@@ -479,4 +479,38 @@ public class CalcTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void The_cells_chosen_are_charted_as_bars_or_lines_their_names_over_them_and_at_their_left()
+    {
+        const int KeyG = 0x0A, KeyL = 0x0F, Esc = 0x29;
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            uint Px(int x, int y) => s.M.Screen[y * s.M.Video.ScreenWidth + x] & 0xFFFFFF;
+            s.Row("", "Rain", "Sun");
+            s.Row("Jan", "48", "1.5");
+            s.Row("Feb", "35", "3");
+            s.Row("Mar", "30", "4.5");
+            s.Row("Apr", "28", "6");
+            s.Row("May", "-5", "8");
+            for (var i = 0; i < 6; i++) s.Key(Up);
+            for (var i = 0; i < 5; i++) s.Key(Down, Shift);                 // A1:C6
+            for (var i = 0; i < 2; i++) s.Key(Right, Shift);
+            s.Key(KeyG, Cmd); s.Frames(30);
+            var rain = Px(122, 141);                                         // its key: Rain's colour
+            Assert.NotEqual(0xFFFFFFu, rain);
+            Assert.NotEqual(rain, Px(215, 141));                             // Sun's another
+            Assert.Equal(rain, Px(193, 190));                                // Jan's bar, as high as 48
+            Assert.Equal(rain, Px(193, 168));
+            Assert.Equal(rain, Px(537, 220));                                // May's under 0
+            s.Key(KeyL); s.Frames(30);                                       // as lines: no bar there
+            Assert.NotEqual(rain, Px(193, 190));
+            Assert.Equal(rain, Px(212, 166));                                // the point at Jan
+            s.Key(Esc); s.Frames(20);
+            Assert.NotEqual(rain, Px(212, 166));                             // closed
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

@@ -307,7 +307,8 @@ public class FolioTests
         File.WriteAllBytes(Path.Combine(dir, "three.folio"), Make(3, [],
             new Frame(1, 0, 0, 0, 150, 150, 1800, 1000, 11, Story, [], Page: 0),
             new Frame(2, 0, 0, 0, 150, 1500, 900, 900, 12, "", Cvg(200, 100, (0, 0, 16384, 16384, 100, Square)), Page: 1),
-            new Frame(1, 0, 0, 0, 1050, 150, 900, 2600, 11, Story, [], Page: 2)));
+            new Frame(1, 0, 0, 0, 1050, 150, 900, 2600, 11, Story, [], Page: 2),
+            new Frame(4, 0, 0, 0, 150, 2700, 1800, 120, 0, "", [], Page: 1)));   // (a line: its dots)
         try
         {
             using var s = new Session(dir);

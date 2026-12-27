@@ -165,6 +165,15 @@ M_BOLD          equ     21
 M_INK           equ     22
 M_GROUND        equ     23
 M_FREEZE        equ     24
+M_CHART         equ     25
+CH_W            equ     600                     ; the chart's sheet
+CH_H            equ     400
+CH_SER          equ     6                       ; its columns of numbers, at most
+CH_CAT          equ     40                      ; its rows, at most
+CH_LX           equ     70                      ; its plot: from the sheet's left, top, right, bottom
+CH_TY           equ     62
+CH_RX           equ     24
+CH_BY           equ     76
 KEY_K           equ     $0E
 KEY_1           equ     $1E
 S_OPEN          equ     1                       ; what the file sheet is for
@@ -661,7 +670,10 @@ draw:   move.w  d1,win_w
         bsr     draw_grid
         bsr     draw_bar
         bsr     draw_status
-        tst.w   asking
+        tst.w   charting
+        beq.s   .ask
+        bsr     draw_chart
+.ask:   tst.w   asking
         beq.s   .done
         bsr     draw_ask
 .done:  moveq   #0,d0
@@ -1368,6 +1380,8 @@ ask_button:
 
 press:  tst.w   asking
         bne     ask_press
+        tst.w   charting
+        bne     chart_press
         move.l  d1,d5                           ; the point
         move.l  d2,d6
         move.l  d3,d7                           ; the keys held
@@ -1622,6 +1636,8 @@ ask_answer:
 ; ── Keys ─────────────────────────────────────────────────────────────────────
 
 key:    clr.w   dragging
+        tst.w   charting
+        bne     chart_key
         tst.w   asking
         beq.s   .keys
         cmp.w   #KEY_RETURN,d2                  ; Return saves, Esc cancels
@@ -1910,6 +1926,8 @@ cmd_key:
         beq     fill_right
         cmp.w   #KEY_T,d2
         beq     auto_sum
+        cmp.w   #KEY_G,d2                       ; Cmd+G: the cells chosen as a chart
+        beq     open_chart
         cmp.w   #KEY_RBRACKET,d2
         beq     wider
         cmp.w   #KEY_LBRACKET,d2
@@ -1968,6 +1986,8 @@ menu_chosen:
         beq     do_ink
         cmp.w   #M_GROUND,d1
         beq     do_ground
+        cmp.w   #M_CHART,d1
+        beq     open_chart
         cmp.w   #M_FREEZE,d1
         beq     do_freeze
         bra     none
@@ -3279,6 +3299,633 @@ text_cmp:
         bne.s   .f
         move.b  #$F2,d0
 .f:     rts
+
+; ── A chart ─────────────────────────────────────────────────────────────────
+; The cells chosen as bars or lines, on a sheet over them: each column of numbers a series (its name
+; the text over it, if there is one), each row a place along (its name the text at its left)
+
+open_chart:
+        bsr     commit_editing
+        bsr     sel_rect
+        bsr     is_range
+        beq     .none
+        clr.w   ch_names                        ; names over them: the top right cell a text
+        move.w  sc1,d0
+        move.w  sr0,d1
+        bsr     cell_at
+        bsr     ch_is_text
+        bne.s   .nonames
+        move.w  #1,ch_names
+.nonames:
+        clr.w   ch_labs                         ; names at their left: the bottom left cell a text
+        move.w  sc0,d0
+        move.w  sr1,d1
+        bsr     cell_at
+        bsr     ch_is_text
+        bne.s   .nolabs
+        move.w  #1,ch_labs
+.nolabs:
+        move.w  sc0,d0
+        add.w   ch_labs,d0
+        move.w  d0,ch_c0
+        move.w  sr0,d1
+        add.w   ch_names,d1
+        move.w  d1,ch_r0
+        move.w  sc1,d2                          ; how many series, how many along
+        sub.w   d0,d2
+        addq.w  #1,d2
+        ble.s   .none
+        cmp.w   #CH_SER,d2
+        bls.s   .ser
+        moveq   #CH_SER,d2
+.ser:   move.w  d2,ch_nser
+        move.w  sr1,d2
+        sub.w   d1,d2
+        addq.w  #1,d2
+        ble.s   .none
+        cmp.w   #CH_CAT,d2
+        bls.s   .cat
+        moveq   #CH_CAT,d2
+.cat:   move.w  d2,ch_ncat
+        move.w  #1,charting
+        bra     redraw_only
+.none:  move.l  #txt_nochart,msg
+        bra     beep_none
+
+; Z set if cell A2 is a text (typed, or a formula's)
+ch_is_text:
+        cmp.b   #K_TEXT,CE_KIND(a2)
+        beq.s   .done
+        cmp.b   #K_FORMULA,CE_KIND(a2)
+        bne.s   .done
+        tst.b   CE_ERR(a2)
+        bne.s   .done
+        cmp.b   #1,CE_ISTEXT(a2)
+.done:  rts
+
+; Series D0, place D1 → FP0 its number (0 if it is none)
+ch_value:
+        movem.l d0-d1/a2,-(sp)
+        add.w   ch_c0,d0
+        add.w   ch_r0,d1
+        bsr     cell_at
+        fmove.l #0,fp0
+        cmp.b   #K_NUMBER,CE_KIND(a2)
+        beq.s   .num
+        cmp.b   #K_FORMULA,CE_KIND(a2)
+        bne.s   .done
+        tst.b   CE_ERR(a2)
+        bne.s   .done
+        tst.b   CE_ISTEXT(a2)
+        bne.s   .done
+.num:   fmove.d CE_VALUE(a2),fp0
+.done:  movem.l (sp)+,d0-d1/a2
+        rts
+
+; Cell A2's text, or its number as one, → A0 (ch_lab, 0-ended, 24 bytes at most)
+ch_label:
+        movem.l d0-d1/a1,-(sp)
+        lea     ch_lab,a1
+        cmp.b   #K_TEXT,CE_KIND(a2)
+        bne.s   .formula
+        lea     CE_TEXT(a2),a0
+        moveq   #23,d1
+.copy:  move.b  (a0)+,(a1)+
+        dbeq    d1,.copy
+        clr.b   (a1)
+        bra.s   .done
+.formula:
+        cmp.b   #K_FORMULA,CE_KIND(a2)
+        bne.s   .number
+        tst.b   CE_ISTEXT(a2)
+        beq.s   .number
+        move.l  CE_VALUE(a2),a0
+        move.w  CE_VALUE+4(a2),d1
+        cmp.w   #24,d1
+        bls.s   .most
+        moveq   #24,d1
+.most:     bsr     copy_n
+        bra.s   .done
+.number:
+        clr.b   (a1)
+        cmp.b   #K_EMPTY,CE_KIND(a2)
+        beq.s   .done
+        fmove.d CE_VALUE(a2),fp0
+        moveq   #10,d0
+        bsr     fmt_num
+        lea     ch_lab,a1
+.cn:    move.b  (a0)+,(a1)+
+        bne.s   .cn
+.done:  lea     ch_lab,a0
+        movem.l (sp)+,d0-d1/a1
+        rts
+
+; Its sheet → D1, D2 its top left (ch_bx, ch_by too), D3, D4 its size
+chart_box:
+        move.l  #CH_W,d3
+        moveq   #0,d0
+        move.w  win_w,d0
+        sub.l   #16,d0
+        cmp.l   d0,d3
+        bls.s   .wide
+        move.l  d0,d3
+.wide:     move.l  #CH_H,d4
+        moveq   #0,d0
+        move.w  win_h,d0
+        sub.l   #16,d0
+        cmp.l   d0,d4
+        bls.s   .high
+        move.l  d0,d4
+.high:     moveq   #0,d1
+        move.w  win_w,d1
+        sub.l   d3,d1
+        asr.l   #1,d1
+        moveq   #0,d2
+        move.w  win_h,d2
+        sub.l   d4,d2
+        asr.l   #1,d2
+        move.w  d1,ch_bx
+        move.w  d2,ch_by
+        move.w  d3,ch_bw
+        move.w  d4,ch_bh
+        rts
+
+; Its radio D7 (0 Bars, 1 Lines) → D1, D2, A0
+ch_radio:
+        moveq   #0,d1
+        move.w  ch_bx,d1
+        add.w   ch_bw,d1
+        sub.w   #170,d1
+        move.w  d7,d0
+        mulu.w  #80,d0
+        add.w   d0,d1
+        moveq   #0,d2
+        move.w  ch_by,d2
+        add.w   #12,d2
+        lea     txt_bars,a0
+        tst.w   d7
+        beq.s   .done
+        lea     txt_lines,a0
+.done:  rts
+
+; Its Close button → D1–D4
+ch_button:
+        moveq   #0,d1
+        move.w  ch_bx,d1
+        add.w   ch_bw,d1
+        sub.w   #BTN_W+16,d1
+        moveq   #0,d2
+        move.w  ch_by,d2
+        add.w   ch_bh,d2
+        sub.w   #BTN_H+12,d2
+        moveq   #BTN_W,d3
+        moveq   #BTN_H,d4
+        rts
+
+; Its plot → D1, D2 its top left, D3, D4 its size (each 16 at least)
+ch_plot:
+        moveq   #0,d1
+        move.w  ch_bx,d1
+        add.w   #CH_LX,d1
+        moveq   #0,d2
+        move.w  ch_by,d2
+        add.w   #CH_TY,d2
+        moveq   #0,d3
+        move.w  ch_bw,d3
+        sub.w   #CH_LX+CH_RX,d3
+        cmp.w   #16,d3
+        bge.s   .wide
+        moveq   #16,d3
+.wide:     moveq   #0,d4
+        move.w  ch_bh,d4
+        sub.w   #CH_TY+CH_BY,d4
+        cmp.w   #16,d4
+        bge.s   .high
+        moveq   #16,d4
+.high:     rts
+
+; FP0, a number → D0 its place down the plot (D2 its top, D4 its height)
+ch_y:   fmove.x fp1,-(sp)
+        fsub.d  ch_lo,fp0
+        fmove.l d4,fp1
+        fmul.x  fp1,fp0
+        fmove.d ch_hi,fp1
+        fsub.d  ch_lo,fp1
+        fdiv.x  fp1,fp0
+        fmove.l fp0,d0
+        neg.l   d0
+        add.l   d4,d0
+        add.l   d2,d0
+        fmove.x (sp)+,fp1
+        rts
+
+draw_chart:
+        movem.l d0-d7/a0-a2,-(sp)
+        bsr     chart_box
+        moveq   #C_WHITE,d5
+        rom     ROM_GFXFILL
+        moveq   #C_BORDER,d5
+        rom     ROM_GFXFRAME
+        add.w   #16,d1                          ; its title
+        add.w   #14,d2
+        lea     txt_chart,a0
+        moveq   #C_TEXT,d3
+        moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+        moveq   #0,d7                           ; Bars, Lines
+.radio: bsr     ch_radio
+        moveq   #0,d5
+        cmp.w   ch_kind,d7
+        bne.s   .rad
+        moveq   #1,d5
+.rad:     rom     ROM_GUIRADIO
+        addq.w  #1,d7
+        cmp.w   #2,d7
+        blo.s   .radio
+        bsr     ch_button
+        lea     txt_close,a0
+        moveq   #1,d5
+        rom     ROM_GUIBUTTON
+        moveq   #0,d7                           ; its series: a square in its colour, its name
+.legend:
+        moveq   #0,d1
+        move.w  ch_bx,d1
+        add.w   #16,d1
+        move.w  d7,d0
+        mulu.w  #96,d0
+        add.l   d0,d1
+        moveq   #0,d2
+        move.w  ch_by,d2
+        add.w   #36,d2
+        moveq   #10,d3
+        moveq   #10,d4
+        lea     ch_cols,a0
+        moveq   #0,d5
+        move.b  (a0,d7.w),d5
+        rom     ROM_GFXFILL
+        movem.l d1-d2,-(sp)
+        tst.w   ch_names
+        beq.s   .unnamed
+        move.w  ch_c0,d0
+        add.w   d7,d0
+        move.w  ch_r0,d1
+        subq.w  #1,d1
+        bsr     cell_at
+        bsr     ch_label
+        bra.s   .named
+.unnamed:
+        lea     txt_series,a0
+        lea     ch_lab,a1
+        bsr     copy
+        moveq   #0,d0
+        move.w  d7,d0
+        addq.l  #1,d0
+        bsr     number
+        clr.b   (a1)
+        lea     ch_lab,a0
+.named: movem.l (sp)+,d1-d2
+        add.w   #14,d1
+        subq.w  #1,d2
+        moveq   #C_TEXT,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        addq.w  #1,d7
+        cmp.w   ch_nser,d7
+        blo     .legend
+        fmove.l #0,fp2                          ; the lowest and highest (0 among them)
+        fmove.l #0,fp3
+        moveq   #0,d6
+.ms:    moveq   #0,d7
+.mc:    move.w  d6,d0
+        move.w  d7,d1
+        bsr     ch_value
+        fcmp.x  fp2,fp0
+        fbge    .notlow
+        fmove.x fp0,fp2
+.notlow:
+        fcmp.x  fp3,fp0
+        fble    .nothigh
+        fmove.x fp0,fp3
+.nothigh:
+        addq.w  #1,d7
+        cmp.w   ch_ncat,d7
+        blo.s   .mc
+        addq.w  #1,d6
+        cmp.w   ch_nser,d6
+        blo.s   .ms
+        fcmp.x  fp2,fp3
+        fbgt    .span
+        fmove.x fp2,fp3
+        fadd.l  #1,fp3
+.span:  fmove.x fp3,fp4                         ; a step: 1, 2 or 5 × 10^n, 4 to 10 of them
+        fsub.x  fp2,fp4                         ; FP4 the span
+        fmove.l #1,fp5                          ; FP5 the step
+.up:    fmove.x fp4,fp0
+        fdiv.x  fp5,fp0
+        fcmp.l  #10,fp0
+        fble    .down
+        fmul.l  #10,fp5
+        bra.s   .up
+.down:  fmove.x fp4,fp0
+        fdiv.x  fp5,fp0
+        fcmp.l  #1,fp0
+        fbge    .fine
+        fdiv.l  #10,fp5
+        bra.s   .down
+.fine:  fcmp.l  #2,fp0
+        fbgt    .two
+        fdiv.l  #5,fp5
+        bra.s   .stepped
+.two:   fcmp.l  #5,fp0
+        fbgt    .stepped
+        fdiv.l  #2,fp5
+.stepped:
+        fmove.d fp5,ch_step
+        fmove.x fp2,fp0                         ; the lowest and highest at whole steps
+        fdiv.x  fp5,fp0
+        fintrz.x fp0,fp1                        ; (down)
+        fcmp.x  fp1,fp0
+        fbge    .lo
+        fsub.l  #1,fp1
+.lo:    fmul.x  fp5,fp1
+        fmove.d fp1,ch_lo
+        fmove.x fp3,fp0
+        fdiv.x  fp5,fp0
+        fintrz.x fp0,fp1                        ; (up)
+        fcmp.x  fp1,fp0
+        fble    .hi
+        fadd.l  #1,fp1
+.hi:    fmul.x  fp5,fp1
+        fmove.d fp1,ch_hi
+        bsr     ch_plot                         ; the lines across, each with its number
+        fmove.d ch_lo,fp0
+.grid:  fmove.x fp0,-(sp)                       ; (sp+4) the number
+        bsr     ch_plot
+        bsr     ch_y                            ; → D0
+        move.l  d0,-(sp)                        ; (sp) its place down
+        move.l  d0,d2
+        moveq   #1,d4
+        moveq   #C_SEPARATOR,d5
+        fmove.x 4(sp),fp0
+        ftst.x  fp0
+        fbne    .gl
+        moveq   #C_TEXTDIM,d5
+.gl:    rom     ROM_GFXFILL
+        fmove.x 4(sp),fp0
+        moveq   #9,d0
+        bsr     fmt_num                         ; → A0
+        move.l  a0,-(sp)
+        moveq   #0,d1
+        rom     ROM_GFXTEXTW
+        bsr     ch_plot
+        sub.l   d0,d1
+        subq.l  #6,d1
+        move.l  4(sp),d2                        ; (its middle on the line)
+        subq.l  #6,d2
+        move.l  (sp)+,a0
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        addq.l  #4,sp
+        fmove.x (sp)+,fp0
+        fadd.d  ch_step,fp0
+        fmove.d ch_step,fp1                     ; (no further than the highest, a little over)
+        fdiv.l  #2,fp1
+        fadd.d  ch_hi,fp1
+        fcmp.x  fp1,fp0
+        fblt    .grid
+        bsr     ch_plot                         ; its left edge
+        moveq   #1,d3
+        moveq   #C_TEXTDIM,d5
+        rom     ROM_GFXFILL
+        moveq   #0,d6                           ; the places along: their names under them
+        bsr     ch_plot
+        move.l  d3,d0
+        divu.w  ch_ncat,d0
+        and.l   #$FFFF,d0
+        bne.s   .gw
+        moveq   #1,d0
+.gw:    move.w  d0,ch_gw                        ; (one's width)
+.names: tst.w   ch_labs
+        beq     .bars
+        move.w  ch_c0,d0
+        subq.w  #1,d0
+        move.w  ch_r0,d1
+        add.w   d6,d1
+        bsr     cell_at
+        bsr     ch_label
+        moveq   #0,d1
+        rom     ROM_GFXTEXTW
+        cmp.w   ch_gw,d0                        ; (only if it fits)
+        bhs.s   .nextname
+        move.l  d0,d5
+        bsr     ch_plot
+        move.w  d6,d0
+        mulu.w  ch_gw,d0
+        add.l   d0,d1
+        moveq   #0,d0
+        move.w  ch_gw,d0
+        sub.l   d5,d0
+        asr.l   #1,d0
+        add.l   d0,d1
+        add.l   d4,d2
+        addq.l  #6,d2
+        lea     ch_lab,a0
+        moveq   #C_TEXT,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+.nextname:
+        addq.w  #1,d6
+        cmp.w   ch_ncat,d6
+        blo     .names
+.bars:  tst.w   ch_kind
+        bne     .lines
+        moveq   #0,d6                           ; each series' bars, side by side in each place
+.bs:    moveq   #0,d7
+.bc:    move.w  d6,d0
+        move.w  d7,d1
+        bsr     ch_value
+        bsr     ch_plot
+        bsr     ch_y
+        move.l  d0,a1                           ; A1 its top (or bottom)
+        fmove.l #0,fp0
+        bsr     ch_plot
+        bsr     ch_y
+        move.l  d0,a0                           ; A0 where 0 is
+        moveq   #0,d0                           ; its width: four fifths of the place, shared
+        move.w  ch_gw,d0
+        mulu.w  #4,d0
+        divu.w  #5,d0
+        and.l   #$FFFF,d0
+        divu.w  ch_nser,d0
+        and.l   #$FFFF,d0
+        bne.s   .bw
+        moveq   #1,d0
+.bw:    move.l  d0,a2                           ; A2 its width
+        bsr     ch_plot                         ; across: the place, a tenth in, the series' share
+        move.w  d7,d0
+        mulu.w  ch_gw,d0
+        add.l   d0,d1
+        moveq   #0,d0
+        move.w  ch_gw,d0
+        divu.w  #10,d0
+        and.l   #$FFFF,d0
+        add.l   d0,d1
+        move.l  a2,d0
+        mulu.w  d6,d0
+        add.l   d0,d1
+        move.l  a2,d3
+        move.l  a0,d0
+        cmp.l   a1,d0
+        bgt.s   .above
+        move.l  d0,d2                           ; below 0: from 0 down
+        move.l  a1,d4
+        sub.l   d0,d4
+        bra.s   .tall
+.above: move.l  a1,d2                           ; above: from its top to 0
+        move.l  d0,d4
+        sub.l   a1,d4
+.tall:  tst.l   d4
+        bne.s   .bh
+        moveq   #1,d4
+.bh:    lea     ch_cols,a0
+        moveq   #0,d5
+        move.b  (a0,d6.w),d5
+        rom     ROM_GFXFILL
+        addq.w  #1,d7
+        cmp.w   ch_ncat,d7
+        blo     .bc
+        addq.w  #1,d6
+        cmp.w   ch_nser,d6
+        blo     .bs
+        bra     .done
+.lines: moveq   #0,d6                           ; each series a line through its places' middles
+.ls:    moveq   #0,d7
+.lc:    move.w  d6,d0
+        move.w  d7,d1
+        bsr     ch_value
+        bsr     ch_plot
+        bsr     ch_y
+        move.l  d0,d2
+        move.w  d7,d0
+        mulu.w  ch_gw,d0
+        add.l   d0,d1
+        moveq   #0,d0
+        move.w  ch_gw,d0
+        lsr.l   #1,d0
+        add.l   d0,d1                           ; D1, D2 the point
+        lea     ch_cols,a0
+        moveq   #0,d5
+        move.b  (a0,d6.w),d5
+        tst.w   d7
+        beq.s   .first
+        move.l  ch_px,d3
+        move.l  ch_py,d4
+        bsr     ch_line
+.first: move.l  d1,ch_px
+        move.l  d2,ch_py
+        subq.l  #2,d1                           ; a dot on it
+        subq.l  #2,d2
+        moveq   #5,d3
+        moveq   #5,d4
+        rom     ROM_GFXFILL
+        addq.w  #1,d7
+        cmp.w   ch_ncat,d7
+        blo.s   .lc
+        addq.w  #1,d6
+        cmp.w   ch_nser,d6
+        blo.s   .ls
+.done:  movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; A line two pixels wide from D1, D2 to D3, D4 in colour D5
+ch_line:
+        movem.l d0-d7,-(sp)
+        move.l  d1,d6
+        move.l  d2,d7
+        sub.l   d1,d3                           ; D3, D4 how far
+        sub.l   d2,d4
+        move.l  d3,d0                           ; D0 its steps: the longer way
+        bpl.s   .ax
+        neg.l   d0
+.ax:    move.l  d4,d1
+        bpl.s   .ay
+        neg.l   d1
+.ay:    cmp.l   d1,d0
+        bhs.s   .most
+        move.l  d1,d0
+.most:     tst.l   d0
+        bne.s   .some
+        moveq   #1,d0
+.some:  move.w  d0,ch_n
+        moveq   #0,d0
+.step:  move.l  d3,d1                           ; at step k: from + how far × k / steps
+        muls.w  d0,d1
+        divs.w  ch_n,d1
+        ext.l   d1
+        add.l   d6,d1
+        move.l  d4,d2
+        muls.w  d0,d2
+        divs.w  ch_n,d2
+        ext.l   d2
+        add.l   d7,d2
+        movem.l d0/d3-d4,-(sp)                  ; (D0 goes to the ROM call)
+        moveq   #2,d3
+        moveq   #2,d4
+        rom     ROM_GFXFILL
+        movem.l (sp)+,d0/d3-d4
+        addq.w  #1,d0
+        cmp.w   ch_n,d0
+        bls.s   .step
+        movem.l (sp)+,d0-d7
+        rts
+
+; A press on its sheet: Bars, Lines, Close
+chart_press:
+        move.l  d1,d5
+        move.l  d2,d6
+        moveq   #0,d7
+.radio: bsr     ch_radio
+        moveq   #60,d3
+        moveq   #16,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .nr
+        move.w  d7,ch_kind
+        bra     redraw_only
+.nr:    addq.w  #1,d7
+        cmp.w   #2,d7
+        blo.s   .radio
+        bsr     ch_button
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne.s   chart_close
+        bra     none
+
+; A key: Esc or Return closes it, B bars, L lines
+chart_key:
+        cmp.w   #KEY_ESC,d2
+        beq.s   chart_close
+        cmp.w   #KEY_RETURN,d2
+        beq.s   chart_close
+        move.l  d1,d0                           ; (a letter typed: as small)
+        or.b    #$20,d0
+        cmp.b   #'b',d0
+        beq.s   .bars
+        cmp.b   #'l',d0
+        beq.s   .lines
+        cmp.w   #$05,d2                         ; B
+        bne.s   .lkey
+.bars:  clr.w   ch_kind
+        bra     redraw_only
+.lkey:  cmp.w   #$0F,d2                         ; L
+        bne     none
+.lines:
+        move.w  #1,ch_kind
+        bra     redraw_only
+chart_close:
+        clr.w   charting
+        bra     redraw_only
 
 ; ── The cells ────────────────────────────────────────────────────────────────
 
@@ -6954,6 +7601,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_ground
         dc.w    M_FREEZE
         dc.l    txt_m_freeze
+        dc.w    M_CHART
+        dc.l    txt_m_chart
         dc.w    0
         dc.l    0
         dc.w    M_WIDER
@@ -6989,6 +7638,10 @@ popup:  dc.w    M_CUT
         dc.l    txt_m_inscols
         dc.w    M_DELCOLS
         dc.l    txt_m_delcols
+        dc.w    0
+        dc.l    0
+        dc.w    M_CHART
+        dc.l    txt_m_chart
         dc.w    -1
 
 err_texts:
@@ -7020,6 +7673,15 @@ txt_frozen:     dc.b    "The rows above stay at the top",0
 txt_unfrozen:   dc.b    "No rows stay at the top",0
 txt_bold:       dc.b    "Bold",0
 txt_notbold:    dc.b    "Not bold",0
+ch_cols:        dc.b    76+(3*5)+4,76+(4*30),76+(1*30)+(4*5)+1,76+(5*30)+(3*5),76+(3*30)+5+4,76+(3*5)+2
+txt_m_chart:    dc.b    "Chart",9,"Cmd+G",0
+txt_chart:      dc.b    "Chart",0
+txt_bars:       dc.b    "Bars",0
+txt_lines:      dc.b    "Lines",0
+txt_close:      dc.b    "Close",0
+txt_series:     dc.b    "Series ",0
+txt_nochart:    dc.b    "Choose the cells to chart: a column of numbers or more, their names at the left and on top",0
+        even
 ink_cols:       dc.b    C_BLACK,76+(4*30),76+(5*30)+(3*5),76+(3*5)+1,76+(2*5)+3,76+(3*30)+5+3,76+(2*30)+(2*5)+2
 ground_cols:    dc.b    0,254,224,220,249,219,248
 txt_i0:         dc.b    "Text colour: black",0
@@ -7167,6 +7829,27 @@ spool:      ds.b    SPOOL_MAX
 editing:    ds.w    1
 modified:   ds.w    1
 asking:     ds.w    1
+charting:   ds.w    1                           ; the chart's sheet open
+ch_kind:    ds.w    1                           ; 0 bars, 1 lines
+ch_names:   ds.w    1                           ; 1: the series' names over them
+ch_labs:    ds.w    1                           ; 1: the places' names at their left
+ch_c0:      ds.w    1                           ; the first series' column, the first place's row
+ch_r0:      ds.w    1
+ch_nser:    ds.w    1
+ch_ncat:    ds.w    1
+ch_bx:      ds.w    1                           ; its sheet
+ch_by:      ds.w    1
+ch_bw:      ds.w    1
+ch_bh:      ds.w    1
+ch_gw:      ds.w    1                           ; a place's width
+ch_n:       ds.w    1                           ; a line's steps
+        even
+ch_px:      ds.l    1                           ; a line's last point
+ch_py:      ds.l    1
+ch_lo:      ds.l    2                           ; its numbers: the lowest, highest, a step (doubles)
+ch_hi:      ds.l    2
+ch_step:    ds.l    2
+ch_lab:     ds.b    32
 closing:    ds.w    1
 dragging:   ds.w    1                           ; 1 cells, 2 the thumb, 3 a column's width
 grab:       ds.w    1
