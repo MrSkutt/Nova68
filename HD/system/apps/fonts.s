@@ -14,6 +14,12 @@
 ; In memory the font is as its file, but two bytes a row whatever its width (so a letter may grow
 ; past 8); saved, one a row when they all fit.
 ;
+; A Calamus font of the Atari ST's (a .cfn: its letters are outlines) is opened too: the host makes
+; it a bitmap font so many rows high (HOST_FONTREAD: 16 at first), a new one without a file, for
+; its letters to be mended by hand and saved as an .n68f. Calamus Font Taller and Shorter in the
+; menu (Cmd+Up, Cmd+Down) make it again from the .cfn a row higher or lower, 6 to 32; a letter
+; wider than a font's 16 pixels is narrowed to them, and the status line says how many were.
+;
 ; Build:  rmac -p -m68040 -i../../../sdk -o fonts.app fonts.s
 
         include "nova68.i"
@@ -47,6 +53,11 @@ M_OPEN          equ     3
 M_SAVE          equ     4
 M_SAVEAS        equ     5
 M_NARROW        equ     6                       ; … to M_NARROW+6: the buttons' (as B_… below)
+M_TALLER        equ     13                      ; a Calamus font made again a row taller …
+M_SHORTER       equ     14                      ; … or shorter
+CFN_ROWS        equ     16                      ; a Calamus font's rows at first, and the fewest and most
+CFN_MIN         equ     6
+CFN_MAX         equ     32
 B_NARROW        equ     0                       ; the buttons
 B_WIDE          equ     1
 B_CLEAR         equ     2
@@ -123,6 +134,7 @@ open:   move.l  d1,d7
         clr.w   drawing
         clr.w   has_clip
         clr.w   after_save
+        move.w  #CFN_ROWS,cfn_rows
         moveq   #0,d0
         bsr     new_font
         tst.l   d7
@@ -197,6 +209,7 @@ new_font:
         bsr     raw_font
         bsr     fresh
 .made:  clr.b   font_path
+        clr.b   cfn_path
         clr.w   modified
         move.l  #txt_new_prop,msg
         tst.l   (sp)
@@ -208,8 +221,12 @@ new_font:
 ; The font A0 (a path from the drive's top) opened → Z set if it was
 open_font:
         movem.l a0-a1,-(sp)
+        clr.w   was_cfn
         bsr     read_font
         bne.s   .no
+        tst.w   was_cfn                         ; made of a Calamus font: a new one without a file, the
+        bne.s   .calamus                        ;   .cfn kept to make it again
+        clr.b   cfn_path
         movem.l (sp),a0-a1
         lea     font_path,a1
         bsr     copy
@@ -218,11 +235,50 @@ open_font:
         movem.l (sp)+,a0-a1
         cmp.w   d0,d0                           ; (Z set)
         rts
+.calamus:
+        clr.b   font_path
+        clr.w   modified
+        bsr     say_calamus
+        movem.l (sp)+,a0-a1
+        cmp.w   d0,d0                           ; (Z set)
+        rts
 .no:    movem.l (sp)+,a0-a1
         rts
 
+; The status line says what the Calamus font became: "TIME__50.CFN, 16 rows (Cmd+Up taller,
+; Cmd+Down shorter): 3 letters narrowed to 16 pixels"
+say_calamus:
+        movem.l d0/a0-a1,-(sp)
+        lea     cfn_path,a0
+        bsr     last_part
+        lea     cfn_msg,a1
+        bsr     append
+        lea     txt_cfn_comma,a0
+        bsr     append
+        moveq   #0,d0
+        move.w  cfn_rows,d0
+        bsr     put_num
+        lea     txt_cfn_keys,a0
+        bsr     append
+        moveq   #0,d0
+        move.w  cfn_narrow,d0
+        beq.s   .said
+        lea     txt_cfn_colon,a0
+        bsr     append
+        bsr     put_num
+        lea     txt_cfn_narrow,a0
+        cmp.w   #1,d0
+        bne.s   .many
+        lea     txt_cfn_narrow1,a0
+.many:  bsr     append
+.said:  clr.b   (a1)
+        move.l  #cfn_msg,msg
+        movem.l (sp)+,d0/a0-a1
+        rts
+
 ; The file A0 read into the font: an .n68f, or 2048 bytes of 8 × 8 (an Atari ST's, a PC's), made
-; two bytes a row → Z set if it was (else msg says why, and the font as it was)
+; two bytes a row, or a Calamus font, made an .n68f of cfn_rows rows by the host (was_cfn set, its
+; path kept) → Z set if it was (else msg says why, and the font as it was)
 read_font:
         movem.l d0-d6/a0-a2,-(sp)
         move.l  fbuf,a1
@@ -232,7 +288,32 @@ read_font:
         tst.l   d0
         ble     .no
         move.l  fbuf,a0
-        cmp.l   #2048,d0                        ; 8 × 8 without a header
+        cmp.l   #'CALA',(a0)                    ; a Calamus font ("CALAMUSCFN"): its outlines filled by
+        bne.s   .own                            ;   the host (HOST_FONTREAD)
+        cmp.l   #'MUSC',4(a0)
+        bne.s   .own
+        move.l  28(sp),a0                       ; (its path, as it was given)
+        lea     cfn_path,a1
+        cmp.l   a0,a1
+        beq.s   .kept
+        bsr     copy
+.kept:  move.l  #cfn_path,HOST+HOST_ARG0
+        move.l  fbuf,HOST+HOST_ARG1
+        move.l  #FONT_MAX,HOST+HOST_ARG2
+        moveq   #0,d0
+        move.w  cfn_rows,d0
+        move.l  d0,HOST+HOST_ARG3
+        move.l  #HOST_FONTREAD,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi     .nocfn
+        move.l  d0,d1                           ; (above its length: the letters narrowed)
+        swap    d1
+        move.w  d1,cfn_narrow
+        and.l   #$FFFF,d0
+        move.w  #1,was_cfn
+        move.l  fbuf,a0
+        bra.s   .n68f
+.own:   cmp.l   #2048,d0                        ; 8 × 8 without a header
         bne.s   .n68f
         cmp.l   #'N68F',(a0)
         bne     .raw
@@ -295,6 +376,7 @@ read_font:
         movem.l (sp)+,d0-d6/a0-a2
         cmp.w   d0,d0                           ; (Z set)
         rts
+.nocfn: clr.b   cfn_path
 .no:    bsr     beep
         movem.l (sp)+,d0-d6/a0-a2
         moveq   #1,d0                           ; (Z clear)
@@ -1207,6 +1289,12 @@ key:    clr.l   msg
         cmp.b   #'v',d0
         bne     none
 .cmdkey:
+        moveq   #M_TALLER,d1                    ; Cmd+Up, Cmd+Down: a Calamus font taller, shorter
+        cmp.w   #KEY_UP,d2
+        beq     menu_chosen
+        moveq   #M_SHORTER,d1
+        cmp.w   #KEY_DOWN,d2
+        beq     menu_chosen
         moveq   #B_UNDO,d0
         cmp.w   #KEY_Z,d2
         beq.s   .btn
@@ -1250,6 +1338,12 @@ wheel:  move.w  grid_top,d0
 
 menu_chosen:
         clr.l   msg
+        moveq   #1,d2                           ; a Calamus font made again, a row taller or shorter
+        cmp.w   #M_TALLER,d1
+        beq.s   .again
+        moveq   #-1,d2
+        cmp.w   #M_SHORTER,d1
+        beq.s   .again
         cmp.w   #M_NARROW,d1                    ; the buttons'
         blo.s   .file
         move.w  d1,d0
@@ -1263,12 +1357,34 @@ menu_chosen:
         cmp.w   #M_NEWPROP,d1
         beq.s   .new
         cmp.w   #M_OPEN,d1
-        beq.s   .open
+        beq     .open
         cmp.w   #M_SAVE,d1
         beq     .save
         cmp.w   #M_SAVEAS,d1
         beq     .saveas
         bra     none
+.again: tst.b   cfn_path
+        bne.s   .has
+        move.l  #txt_nocfn,msg                  ; (none open)
+        bsr     beep
+        bra     redraw
+.has:   add.w   cfn_rows,d2
+        cmp.w   #CFN_MIN,d2
+        blt.s   .asitis
+        cmp.w   #CFN_MAX,d2
+        bgt.s   .asitis
+        move.w  d2,-(sp)
+        bsr     changes_thrown                  ; (letters mended by hand are made anew: asked)
+        move.w  (sp)+,d2
+        tst.l   d0
+        beq     redraw
+        move.w  d2,cfn_rows
+        lea     cfn_path,a0
+        bsr     open_font
+        bra     redraw
+.asitis:
+        bsr     say_calamus                     ; (as tall, or as short, as it gets)
+        bra     redraw
 .new:   move.w  d1,-(sp)
         bsr     changes_thrown
         move.w  (sp)+,d1
@@ -1289,7 +1405,7 @@ menu_chosen:
         tst.b   (a0)
         bne.s   .from
         sub.l   a0,a0
-.from:  lea     font_exts_dot,a1
+.from:  lea     open_exts_dot,a1
         lea     txt_t_open,a2
         bsr     fs_start
         bra     redraw
@@ -1485,6 +1601,12 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_saveas
         dc.w    0
         dc.l    0
+        dc.w    M_TALLER
+        dc.l    txt_m_taller
+        dc.w    M_SHORTER
+        dc.l    txt_m_shorter
+        dc.w    0
+        dc.l    0
         dc.w    M_NARROW+B_NARROW
         dc.l    txt_b_narrow
         dc.w    M_NARROW+B_WIDE
@@ -1504,8 +1626,9 @@ menu:   dc.l    txt_menu
 button_names:
         dc.l    txt_b_narrow,txt_b_wide,txt_b_clear,txt_b_invert,txt_b_copy,txt_b_paste,txt_b_undo
 
-font_exts:      dc.b    "n68f",0,0
-font_exts_dot:  dc.b    ".n68f",0,0
+font_exts:      dc.b    "n68f",0,"cfn",0,0
+font_exts_dot:  dc.b    ".n68f",0,0             ; (saved as)
+open_exts_dot:  dc.b    ".n68f",0,".cfn",0,0    ; (opened: a Calamus font too)
 txt_title:      dc.b    "Fonts",0
 txt_menu:       dc.b    "Fonts",0
 txt_m_new8:     dc.b    "New 8 × 8",0
@@ -1513,6 +1636,8 @@ txt_m_newprop:  dc.b    "New Proportional",0
 txt_m_open:     dc.b    "Open",9,"Cmd+O",0
 txt_m_save:     dc.b    "Save",9,"Cmd+S",0
 txt_m_saveas:   dc.b    "Save As",9,"Shift+Cmd+S",0
+txt_m_taller:   dc.b    "Calamus Font Taller",9,"Cmd+Up",0
+txt_m_shorter:  dc.b    "Calamus Font Shorter",9,"Cmd+Down",0
 txt_m_clear:    dc.b    "Clear the Letter",9,"Delete",0
 txt_m_copy:     dc.b    "Copy the Letter",9,"Cmd+C",0
 txt_m_paste:    dc.b    "Paste the Letter",9,"Cmd+V",0
@@ -1531,7 +1656,13 @@ txt_tmpl_8x8:   dc.b    "/system/fonts/console.n68f",0
 txt_tmpl_prop:  dc.b    "/system/fonts/novaos.n68f",0
 txt_new_8x8:    dc.b    "A new font of 8 × 8, the ROM's to start from",0
 txt_new_prop:   dc.b    "A new proportional font, NovaOS's to start from: draw the letters it lacks (striped)",0
-txt_notfont:    dc.b    "Not a font (an .n68f, or 8 × 8 of 2048 bytes)",0
+txt_notfont:    dc.b    "Not a font (an .n68f, 8 × 8 of 2048 bytes, or a Calamus .cfn)",0
+txt_nocfn:      dc.b    "Open a Calamus font (a .cfn) first: it is made again, a row taller or shorter",0
+txt_cfn_comma:  dc.b    ", ",0
+txt_cfn_keys:   dc.b    " rows (Cmd+Up taller, Cmd+Down shorter)",0
+txt_cfn_colon:  dc.b    ": ",0
+txt_cfn_narrow: dc.b    " letters narrowed to 16 pixels",0
+txt_cfn_narrow1: dc.b   " letter narrowed to 16 pixels",0
 txt_saved:      dc.b    "Saved: Basic draws with it after FONT LOAD 1, ",34,"name.n68f",34," : FONT 1",0
 txt_notsaved:   dc.b    "Not saved: the drive would not take it",0
 txt_savefirst:  dc.b    "Save the font first, or throw its changes away (New)",0
@@ -1570,6 +1701,11 @@ clip_rows:      ds.w    32
 ubase:          ds.w    1                       ; the oldest step kept …
 ucount:         ds.w    1                       ; … and the steps to undo
 uchosen:        ds.w    UNDO_N                  ; (each step's letter chosen)
+cfn_rows:       ds.w    1                       ; a Calamus font: the rows it is made with …
+cfn_narrow:     ds.w    1                       ; … how many letters were narrowed to 16 pixels …
+was_cfn:        ds.w    1                       ; … and whether the font just read was one
+cfn_path:       ds.b    PATH                    ; the Calamus font it was made of, "" none
+cfn_msg:        ds.b    PATH+128                ; (what the status line says of it)
 font_path:      ds.b    PATH                    ; its file, "" none yet
 glyph_buf:      ds.b    4
 line_buf:       ds.b    256

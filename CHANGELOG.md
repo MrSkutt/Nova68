@@ -97,6 +97,12 @@
 
 - NovaOS's Apps menu has an *Office* group (`APPK_OFFICE`, after Games) with Write, Calc, Cards and Folio, which were under Tools.
 
+### Calamus fonts in Fonts
+
+- Fonts opens a Calamus font of the Atari ST's (a `.cfn`: its letters are outlines of lines and Bézier curves) as a bitmap font, 16 rows high at first; *Calamus Font Taller* and *Shorter* (Cmd+Up, Cmd+Down) make it again a row higher or lower, 6 to 32. Mended by hand and saved, it is an `.n68f` as any other, for Basic's `FONT LOAD` and the ROM.
+- The letters stand on one row and the small and the capital letters' tops are each a row's edge; a stroke thinner than a pixel and an ä's dots are never lost; a letter wider than a font's 16 pixels is narrowed to them, and the status line says how many were.
+- `HOST_FONTREAD` (62) gives a program the same: a `.cfn` in, an `.n68f` of the rows asked for out (`ERR_NOT_FONT` if it is none).
+
 ### Curves, tables made by eye
 
 - **Curves** (*Apps → Development → Curves*) makes tables of numbers for a program: a sine, a triangle, a saw or a square of 16 to 4096 entries, so many waves across them, so high, round 0 or from 0 up, begun anywhere in the wave; bytes, words or longs.

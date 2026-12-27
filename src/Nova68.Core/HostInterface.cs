@@ -69,6 +69,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnScroll = 42;  // Arg0 = how far the paper is pulled back (1/72 inch, from the view's own), Arg1 = width << 16 | height, Arg2 = the moment (ms) → as far as it went
     public const uint CmdPicRead = 43;    // Arg0 = a picture of the Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF), Arg1 = a buffer, Arg2 = its size, Arg3 = 1: an .n68i of its own palette if it has one → it as a PNG (or that .n68i; as much as fits), its whole length
     public const uint CmdDocRead = 61;    // Arg0 = a Calamus document (.cdk), Arg1 = a buffer, Arg2 = its size → it as a .folio (CalamusDocument; as much as fits), its whole length
+    public const uint CmdFontRead = 62;   // Arg0 = a Calamus font (.cfn), Arg1 = a buffer, Arg2 = its size, Arg3 = its letters' rows (6 to 32; 0: 16) → it as an .n68f (CalamusFont; as much as fits), its length, + how many letters were narrowed to 16 pixels << 16
     public const uint CmdMapRead = 48;    // Arg0 = a map (.amosmap), Arg1 = a buffer, Arg2 = its size → its image (MapImage), its length
     public const uint CmdAppReload = 50;  // Arg0 = a buffer, Arg1 = its size → 0, or an app to open again (AppToReload): its path's length
     public const uint CmdMapWrite = 49;   // Arg0 = a path (.amosmap), Arg1 = an image → 0: saved (the file's other fields kept)
@@ -112,6 +113,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const int ErrNotArchive = -23; // ARCLIST, ARCEXTRACT: not an archive that can be read
     public const int ErrNotPicture = -25; // PICREAD: not one of the old computers' pictures (or damaged)
     public const int ErrNotDocument = -26; // DOCREAD: not a Calamus document (or damaged)
+    public const int ErrNotFont = -27;     // FONTREAD: not a Calamus font (or damaged)
     public const int ErrDamaged = -24;    // ARCEXTRACT: the archive is damaged, or packed in a way that cannot be read    // SONG: not a song that can be read (as the ROM's ERR_NOT_SONG)
 
     public const int MaxFiles = 16;
@@ -968,6 +970,31 @@ public sealed class HostInterface : IDevice, IDisposable
         return folio.Length;
     }
 
+    // A Calamus font (CalamusFont) as an .n68f of so many rows into the buffer: as much as fits; its length, and
+    // above it how many of its letters were wider than a bitmap font's 16 pixels and were narrowed to them
+    private int FontRead(uint pathAddress, uint buffer, uint size, uint rows)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (!System.IO.File.Exists(full)) return ErrNotFound;
+        byte[] font;
+        int narrowed;
+        try
+        {
+            var file = System.IO.File.ReadAllBytes(full);
+            if (!CalamusFont.IsCfn(file)) return ErrNotFont;
+            (var made, _, narrowed) = CalamusFont.ToBitmap(file, rows == 0 ? 16 : (int)Math.Min(rows, 255));
+            font = made.Write();
+        }
+        catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException or ArgumentException) { return ErrNotFont; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
+        Array.Copy(font, 0, _ram, buffer, Math.Min(font.Length, (int)size));
+        Wrote(buffer, Math.Min(font.Length, (int)size));
+        return narrowed << 16 | font.Length;
+    }
+
     // The image at an address: its length, as its header says (0: not one, or not all in RAM)
     private int TrackLength(uint address)
     {
@@ -1278,6 +1305,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdTrackRead => TrackRead(_arg0, _arg1, _arg2),
                 CmdPicRead => PicRead(_arg0, _arg1, _arg2, _arg3),
                 CmdDocRead => DocRead(_arg0, _arg1, _arg2),
+                CmdFontRead => FontRead(_arg0, _arg1, _arg2, _arg3),
                 CmdNetState => NetState(_arg0),
                 CmdNetSize => NetSize(_arg0, _arg1, _arg2),
                 CmdTrackWrite => TrackWrite(_arg0, _arg1),
@@ -1316,6 +1344,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdArcList or CmdArcExtract => ErrDamaged,
                 CmdPicRead => ErrNotPicture,
                 CmdDocRead => ErrNotDocument,
+                CmdFontRead => ErrNotFont,
                 _ => ErrIo,
             };
         }

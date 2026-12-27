@@ -540,6 +540,11 @@ HOST_DOCREAD    equ     61              ; ARG0 = a Calamus document of the Atari
                                         ;   ARG2 = its size → it as a .folio (as much as fits), its whole
                                         ;   length: its pages, frames, texts, lines, rectangles and vector
                                         ;   pictures; ERR_NOT_DOCUMENT if it is none.
+HOST_FONTREAD   equ     62              ; ARG0 = a Calamus font of the Atari ST's (.cfn: outlines), ARG1 = a
+                                        ;   buffer, ARG2 = its size, ARG3 = its letters' rows (6 to 32; 0: 16)
+                                        ;   → it as an .n68f (as much as fits): its length, and << 16 how many
+                                        ;   letters were wider than 16 pixels and were narrowed to them;
+                                        ;   ERR_NOT_FONT if it is none. The letters it has of Latin-1's, 32 on
 HOST_PACK       equ     60              ; ARG0 = a program on the drive (.n68) → it packed beside it as
                                         ;   name-packed.n68 (an unpacker in front of it squeezed): its size;
                                         ;   0 if it would not get smaller (nothing written), or an error
@@ -607,3 +612,4 @@ ERR_NOT_ARCHIVE equ     -23             ; HOST_ARCLIST, ARCEXTRACT: not an archi
 ERR_DAMAGED     equ     -24             ; HOST_ARCEXTRACT: damaged, or packed in a way that cannot be read
 ERR_NOT_PICTURE equ     -25             ; HOST_PICREAD: not one of the old computers' pictures
 ERR_NOT_DOCUMENT equ    -26             ; HOST_DOCREAD: not a Calamus document
+ERR_NOT_FONT    equ     -27             ; HOST_FONTREAD: not a Calamus font

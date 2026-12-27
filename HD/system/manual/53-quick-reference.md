@@ -420,6 +420,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_ALIGNASM` | `57` | ARG0 = assembler (UTF-8), ARG1 = its length, ARG2 = a buffer, ARG3 = |
 | `HOST_TRACKMAKE` | `58` | ARG0 = an image (TRK_SIZE of room), ARG1 = a 303's line or a drum |
 | `HOST_DOCREAD` | `61` | ARG0 = a Calamus document of the Atari ST's (.cdk), ARG1 = a buffer, |
+| `HOST_FONTREAD` | `62` | ARG0 = a Calamus font of the Atari ST's (.cfn: outlines), ARG1 = a |
 | `HOST_PACK` | `60` | ARG0 = a program on the drive (.n68) → it packed beside it as |
 | `HOST_SAY` | `59` | ARG0 = a speech block (SPK_SIZE), ARG1 = a buffer, ARG2 = its size → |
 | `SPK_TEXT` | `0` | L  the words (UTF-8) |
@@ -467,6 +468,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ERR_DAMAGED` | `-24` | HOST_ARCEXTRACT: damaged, or packed in a way that cannot be read |
 | `ERR_NOT_PICTURE` | `-25` | HOST_PICREAD: not one of the old computers' pictures |
 | `ERR_NOT_DOCUMENT` | `-26` | HOST_DOCREAD: not a Calamus document |
+| `ERR_NOT_FONT` | `-27` | HOST_FONTREAD: not a Calamus font |
 
 ## The system ROM and the SDK
 
