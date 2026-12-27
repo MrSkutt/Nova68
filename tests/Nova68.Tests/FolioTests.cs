@@ -620,6 +620,25 @@ public class FolioTests
     }
 
     [Fact]
+    public void Text_flows_round_a_pictures_own_shape_not_its_frame()
+    {
+        var dir = Drive();
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "shape.folio"), Make(1, [],     // a square picture, ink in its right half only
+                new Frame(1, 0, 0, 0, 150, 200, 1800, 1800, 11, string.Concat(Enumerable.Repeat(Story, 14)), []),
+                new Frame(2, 0, 0, 0, 1000, 400, 800, 800, 12, "", Cvg(100, 100, (8192, 0, 8192, 16384, 30, Square)), Wrap: 1)));
+            var (l, t) = At(1030, 440); var (r, b) = At(1370, 1160);      // the frame's left half: no ink of its own
+            var (l2, _) = At(1430, 0); var (r2, _) = At(1770, 0);         // its right half: the picture's ink
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("shape"); s.Key(Return); s.Frames(150);
+            Assert.InRange(Ink(s, l, t, r, b), 800, 60000);              // the text in beside the shape (round the frame: none there)
+            if (Environment.GetEnvironmentVariable("NOVA_SHOT") is { } shot) File.WriteAllBytes(shot, s.M.Screen.SelectMany(p => new[] { (byte)(p >> 16), (byte)(p >> 8), (byte)p }).ToArray());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_click_shorter_than_a_frame_is_not_lost()
     {
         var dir = Drive();

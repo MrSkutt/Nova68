@@ -263,6 +263,7 @@ M_SYMBOL        equ     16
 M_WRAP          equ     17
 M_PAGEROMAN     equ     18
 WRAP_GAP        equ     20                      ; text flowing around a frame: this far from it (tenths of a mm)
+SH_N            equ     64                      ; a picture's shape for text flowing round it: so many rows, so many across
 WRAP_MIN        equ     100                     ; and a row no narrower (else the next row)
 S_OPEN          equ     1                       ; what the file sheet is for
 S_SAVE          equ     2
@@ -2664,7 +2665,14 @@ row_span:
         swap    d0
         cmp.l   d0,d2
         bge     .next
-        moveq   #0,d0                           ; its left and right
+        cmp.b   #K_PICTURE,FR_KIND(a2)          ; a picture: round its own shape
+        bne.s   .box
+        tst.l   FR_PLEN(a2)
+        beq.s   .box
+        bsr     shape_span
+        bmi     .next
+        bra.s   .lr
+.box:   moveq   #0,d0                           ; its left and right
         move.w  FR_X(a2),d0
         sub.l   #WRAP_GAP,d0
         swap    d0
@@ -2673,7 +2681,7 @@ row_span:
         add.w   FR_W(a2),d1
         add.l   #WRAP_GAP,d1
         swap    d1
-        cmp.l   d1,d4
+.lr:    cmp.l   d1,d4
         bge.s   .next
         cmp.l   d0,d5
         ble.s   .next
@@ -2699,6 +2707,177 @@ row_span:
 
 ; Laid out again at the next layout
 dirty:  clr.w   lay_ok
+        movem.l d0/a0,-(sp)                     ; (the pictures' shapes found again)
+        lea     shape_ok,a0
+        moveq   #(MAX_FRAMES/4)-1,d0
+.sh:    clr.l   (a0)+
+        dbf     d0,.sh
+        movem.l (sp)+,d0/a0
+        rts
+
+; Picture frame A2 (number D7) in the way of the row from D2 to D3 (16.16, on the page)? → D0, D1 the
+; left and right of what of its shape is there, WRAP_GAP round it (16.16); N set if none of it is
+shape_span:
+        movem.l d2-d7/a0-a1,-(sp)
+        bsr     shape_of                        ; → A1 its rows' left and right (SH_N each)
+        move.l  d7,d0
+        bsr     pic_of
+        moveq   #0,d6
+        move.w  18(a0),d6                       ; its own width and height
+        beq     .none
+        moveq   #0,d7
+        move.w  20(a0),d7
+        beq     .none
+        moveq   #0,d4                           ; D4, D5 its size drawn in the frame, as draw_picture
+        move.w  FR_W(a2),d4
+        beq     .none
+        moveq   #0,d5
+        move.w  FR_H(a2),d5
+        beq     .none
+        move.l  d4,d0
+        mulu.l  d7,d0
+        divu.l  d6,d0                           ; as wide as the frame …
+        cmp.l   d5,d0
+        bls.s   .wide
+        move.l  d5,d4                           ; … or as high
+        mulu.l  d6,d4
+        divu.l  d7,d4
+        bra.s   .sized
+.wide:  move.l  d0,d5
+.sized: tst.l   d4
+        beq     .none
+        tst.l   d5
+        beq     .none
+        moveq   #0,d6                           ; D6, D7 its top left
+        move.w  FR_W(a2),d6
+        sub.l   d4,d6
+        asr.l   #1,d6
+        moveq   #0,d0
+        move.w  FR_X(a2),d0
+        add.l   d0,d6
+        moveq   #0,d7
+        move.w  FR_H(a2),d7
+        sub.l   d5,d7
+        asr.l   #1,d7
+        moveq   #0,d0
+        move.w  FR_Y(a2),d0
+        add.l   d0,d7
+        swap    d2                              ; the row, WRAP_GAP more each way: its rows of the shape
+        ext.l   d2
+        sub.l   #WRAP_GAP,d2
+        add.l   #$FFFF,d3
+        swap    d3
+        ext.l   d3
+        add.l   #WRAP_GAP,d3
+        sub.l   d7,d2                           ; (from its top)
+        sub.l   d7,d3
+        bmi     .none
+        cmp.l   d5,d2
+        bge     .none
+        muls.l  #SH_N,d2
+        divs.l  d5,d2
+        bpl.s   .r0
+        moveq   #0,d2
+.r0:    muls.l  #SH_N,d3
+        divs.l  d5,d3
+        cmp.l   #SH_N-1,d3
+        ble.s   .r1
+        moveq   #SH_N-1,d3
+.r1:    moveq   #-1,d0                          ; D0 the leftmost, D1 the rightmost
+        move.l  #SH_N,d0
+        moveq   #-1,d1
+.row:   cmp.l   d3,d2
+        bgt.s   .rows
+        moveq   #0,d7
+        move.b  (a1,d2.l*2),d7
+        cmp.b   #$FF,d7
+        beq.s   .rnext                          ; (an empty row)
+        cmp.l   d0,d7
+        bhs.s   .lok
+        move.l  d7,d0
+.lok:   moveq   #0,d7
+        move.b  1(a1,d2.l*2),d7
+        cmp.l   d1,d7
+        ble.s   .rnext
+        move.l  d7,d1
+.rnext: addq.l  #1,d2
+        bra.s   .row
+.rows:  tst.l   d1
+        bmi.s   .none
+        mulu.l  d4,d0                           ; its left and right on the page
+        divu.l  #SH_N,d0
+        add.l   d6,d0
+        sub.l   #WRAP_GAP,d0
+        addq.l  #1,d1
+        mulu.l  d4,d1
+        divu.l  #SH_N,d1
+        add.l   d6,d1
+        add.l   #WRAP_GAP,d1
+        swap    d0
+        clr.w   d0
+        swap    d1
+        clr.w   d1
+        movem.l (sp)+,d2-d7/a0-a1
+        tst.l   d1                              ; (N clear)
+        rts
+.none:  movem.l (sp)+,d2-d7/a0-a1
+        moveq   #-1,d0                          ; (N set)
+        rts
+
+; Picture frame A2's (number D7) shape: its picture drawn SH_N × SH_N, each row's leftmost and rightmost
+; pixel with ink (255, 0: none) → A1, found once after each change
+shape_of:
+        movem.l d0-d4/a0/a2,-(sp)
+        move.l  d7,d0
+        mulu.w  #SH_N*2,d0
+        lea     shapes,a1
+        add.l   d0,a1
+        lea     shape_ok,a0
+        tst.b   (a0,d7.l)
+        bne     .done
+        st      (a0,d7.l)
+        move.l  a1,-(sp)
+        lea     shape_bm,a0                     ; drawn, every grey as ink
+        move.l  a0,pic_bm
+        move.w  #SH_N,pic_dw
+        move.w  #SH_N,pic_dh
+        move.w  #(SH_N*SH_N/4)-1,d0
+.clr:   clr.l   (a0)+
+        dbf     d0,.clr
+        lea     pic_ramp,a0
+        moveq   #16,d0
+.ramp:  move.b  #1,(a0)+
+        dbf     d0,.ramp
+        move.l  d7,d0
+        bsr     pic_of
+        move.l  FR_PLEN(a2),d0
+        bsr     render_cvg
+        move.l  (sp)+,a1
+        lea     shape_bm,a0
+        move.l  a1,a2
+        moveq   #SH_N-1,d4                      ; each row: its first and last with ink
+.row:   moveq   #-1,d1
+        moveq   #-1,d2
+        moveq   #0,d0
+.col:   tst.b   (a0,d0.w)
+        beq.s   .ncol
+        tst.l   d1
+        bpl.s   .last
+        move.l  d0,d1
+.last:  move.l  d0,d2
+.ncol:  addq.w  #1,d0
+        cmp.w   #SH_N,d0
+        blo.s   .col
+        tst.l   d1
+        bpl.s   .ink
+        move.b  #$FF,(a2)+
+        clr.b   (a2)+
+        bra.s   .nrow
+.ink:   move.b  d1,(a2)+
+        move.b  d2,(a2)+
+.nrow:  lea     SH_N(a0),a0
+        dbf     d4,.row
+.done:  movem.l (sp)+,d0-d4/a0/a2
         rts
 
 ; A line of the text A4 (D6 bytes) from its byte D5, D7 wide (tenths of a mm, 16.16), into A1 → D5
@@ -9352,6 +9531,9 @@ guides:     ds.w    MAX_GUIDES                  ; each its place (tenths of a mm
 part:       ds.b    MAX_FRAMES
 inv:        ds.b    256
 pic_ramp:   ds.b    18
+shape_ok:   ds.b    MAX_FRAMES                  ; each picture frame's shape found
+shapes:     ds.b    MAX_FRAMES*SH_N*2           ; … its rows' leftmost and rightmost with ink
+shape_bm:   ds.b    SH_N*SH_N                   ; (drawn here to find it)
 rowink:     ds.b    LZ_H
         even
 xmap:       ds.w    PR_COLS
