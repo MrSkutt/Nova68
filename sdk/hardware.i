@@ -491,7 +491,8 @@ HOST_PRNSCROLL  equ     42              ; ARG0 = how far the paper watched is pu
                                         ;   (ms) → as far as it went (kept within the paper)
 HOST_PICREAD    equ     43              ; ARG0 = a picture of the Atari ST's or the Amiga's (DEGAS .pi1–.pi3,
                                         ;   .pc1–.pc3, NEOchrome .neo, Spectrum 512 .spu .spc, IFF .iff
-                                        ;   .ilbm .lbm), ARG1 = a buffer, ARG2 = its size → it as a PNG (as
+                                        ;   .ilbm .lbm; a Calamus .cvg drawn 256 on its longer side, see-
+                                        ;   through round it), ARG1 = a buffer, ARG2 = its size → it as a PNG (as
                                         ;   much as fits), its whole length; ERR_NOT_PICTURE if it is none.
                                         ;   ARG3 = 1: an .n68i of its own palette (and a CRNG block of
                                         ;   its colour cycling) if it has one, else the PNG

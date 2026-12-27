@@ -2412,6 +2412,39 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void Paint_opens_a_symbol_of_Calamus_as_a_picture()
+    {
+        var heart = File.ReadAllBytes(Path.Combine(Root(), "HD", "system", "symbols", "Shapes", "heart.cvg"));
+        var dir = DriveWith("heart.cvg", heart);
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "paint.app"), Path.Combine(dir, "system", "apps", "paint.app"));
+        try
+        {
+            using var m = Boot(dir, "system/apps/paint.app");
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(6);
+            }
+            const int Cmd = 0xE3, Return = 0x28, O = 0x12;
+            int Dark() => m.Screen.Count(p => ((p >> 16 & 255) + (p >> 8 & 255) + (p & 255)) < 120);
+            var before = Dark();
+            Keys(Cmd, O);
+            m.Input.Text("heart"); Frames(12);
+            Keys(Return); Frames(30);
+            var after = Dark();
+            Assert.True(after > before + 5000, $"{before} dark pixels before, {after} after");   // the heart, 256 across, black
+            var corner = m.Screen[96 * m.Video.ScreenWidth + 253];
+            Assert.True(((corner >> 16 & 255) + (corner >> 8 & 255) + (corner & 255)) > 300, "see-through round it");
+            if (Environment.GetEnvironmentVariable("NOVA_SHOT") is { } shot)
+                File.WriteAllBytes(shot, Png(m.Screen.Select(p => p | 0xFF000000).ToArray(), m.Video.ScreenWidth, m.Video.ScreenHeight));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Paint_is_byte_for_byte_the_app_rmac_builds()
     {
         var options = new AssemblerOptions();

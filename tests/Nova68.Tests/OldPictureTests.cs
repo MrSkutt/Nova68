@@ -232,4 +232,18 @@ public class OldPictureTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void A_symbol_of_Calamus_is_read_as_a_picture_256_on_its_longer_side_see_through_round_it()
+    {
+        var root = AppContext.BaseDirectory;
+        while (!Directory.Exists(Path.Combine(root, "HD", "system", "symbols"))) root = Path.GetDirectoryName(root)!;
+        var file = Path.Combine(root, "HD", "system", "symbols", "Shapes", "heart.cvg");
+        Assert.True(OldPictures.Known(file));
+        var p = OldPictures.Read(File.ReadAllBytes(file), file);
+        Assert.Equal(OldPictures.CvgSide, Math.Max(p.Width, p.Height));
+        Assert.Equal(0u, p.Pixels[0] >> 24);                                       // its corner see-through
+        Assert.Equal(0xFFu, p.Pixels[p.Height / 2 * p.Width + p.Width / 2] >> 24);  // its middle drawn
+        Assert.NotEmpty(OldPictures.Png(p));
+    }
 }

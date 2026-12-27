@@ -6242,7 +6242,7 @@ txt_t_saveas:   dc.b    "Save the Picture As",0
 txt_t_export:   dc.b    "Export as PNG",0
 kinds_pic:      dc.b    ".n68i",0,".png",0,0
 kinds_open:     dc.b    ".n68i",0,".png",0,".pi1",0,".pi2",0,".pi3",0,".pc1",0,".pc2",0,".pc3",0
-                dc.b    ".neo",0,".spu",0,".spc",0,".iff",0,".ilbm",0,".lbm",0,0
+                dc.b    ".neo",0,".spu",0,".spc",0,".iff",0,".ilbm",0,".lbm",0,".cvg",0,0
 kinds_png:      dc.b    ".png",0,0
 txt_newname:    dc.b    "/untitled",0
 txt_dotn68i:    dc.b    ".n68i",0

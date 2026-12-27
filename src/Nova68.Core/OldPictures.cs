@@ -30,7 +30,10 @@ public sealed record CycleRange(int Low, int High, int Rate, bool Active, bool R
 public static class OldPictures
 {
     private static readonly string[] Extensions =
-        [".pi1", ".pi2", ".pi3", ".pc1", ".pc2", ".pc3", ".neo", ".spu", ".spc", ".iff", ".ilbm", ".lbm"];
+        [".pi1", ".pi2", ".pi3", ".pc1", ".pc2", ".pc3", ".neo", ".spu", ".spc", ".iff", ".ilbm", ".lbm", ".cvg"];
+
+    /// <summary>A Calamus vector picture (a symbol) is drawn this many pixels on its longer side.</summary>
+    public const int CvgSide = 256;
 
     /// <summary>Whether a file of this name is one of the pictures read here.</summary>
     public static bool Known(string name) => Extensions.Contains(Path.GetExtension(name).ToLowerInvariant());
@@ -41,6 +44,7 @@ public static class OldPictures
     {
         var ext = Path.GetExtension(name).ToLowerInvariant();
         if (b.Length >= 12 && Ascii(b, 0, 4) == "FORM") return Iff(b);
+        if (CvgFile.IsCvg(b)) return Cvg(b);
         return ext switch
         {
             ".pi1" or ".pi2" or ".pi3" or ".pc1" or ".pc2" or ".pc3" => Degas(b),
@@ -49,6 +53,15 @@ public static class OldPictures
             ".spc" => Spc(b),
             _ => throw new InvalidDataException("not a picture this reads"),
         };
+    }
+
+    // A Calamus vector picture, drawn CvgSide pixels on its longer side (see-through where it is not)
+    private static OldPicture Cvg(byte[] b)
+    {
+        var (w, h) = CvgFile.Size(b);
+        if (w <= 0 || h <= 0) throw new InvalidDataException("a Calamus picture of no size");
+        var (dw, dh) = w >= h ? (CvgSide, Math.Max(1, CvgSide * h / w)) : (Math.Max(1, CvgSide * w / h), CvgSide);
+        return new OldPicture(dw, dh, CvgFile.Render(b, dw, dh), "Calamus vector picture");
     }
 
     /// <summary>
@@ -100,7 +113,9 @@ public static class OldPictures
     /// <summary>The picture as a PNG (8-bit RGB, unfiltered).</summary>
     public static byte[] Png(OldPicture p)
     {
-        var raw = new byte[p.Height * (1 + p.Width * 3)];
+        var alpha = p.Kind == "Calamus vector picture";             // (see-through round it; the old computers' are whole)
+        var bytes = alpha ? 4 : 3;
+        var raw = new byte[p.Height * (1 + p.Width * bytes)];
         var at = 0;
         for (var y = 0; y < p.Height; y++)
         {
@@ -111,6 +126,7 @@ public static class OldPictures
                 raw[at++] = (byte)(c >> 16);
                 raw[at++] = (byte)(c >> 8);
                 raw[at++] = (byte)c;
+                if (alpha) raw[at++] = (byte)(c >> 24);
             }
         }
         using var packed = new MemoryStream();
@@ -121,7 +137,7 @@ public static class OldPictures
         Be32(header, 0, (uint)p.Width);
         Be32(header, 4, (uint)p.Height);
         header[8] = 8;
-        header[9] = 2;
+        header[9] = (byte)(alpha ? 6 : 2);
         Chunk(o, "IHDR", header);
         Chunk(o, "IDAT", packed.ToArray());
         Chunk(o, "IEND", []);
