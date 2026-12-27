@@ -1333,6 +1333,8 @@ app_rpress:
         tst.w   ctx_app
         beq.s   .done
         move.w  d6,ctx_held
+        move.w  mouse_x,ctx_px
+        move.w  mouse_y,ctx_py
 .done:  movem.l (sp)+,d0-d3
         rts
 

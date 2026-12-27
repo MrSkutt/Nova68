@@ -244,7 +244,12 @@ do_action:
         bne.s   .notmk
         bsr     new_folder
         bra     .done
-.notmk: cmp.w   #ACT_FIND,d2                    ; Find, in the folder chosen or in this one
+.notmk: cmp.w   #ACT_NEWFILE,d2
+        bne.s   .notmkfile
+        bsr     new_file
+        bra     .done
+.notmkfile:
+        cmp.w   #ACT_FIND,d2                    ; Find, in the folder chosen or in this one
         bne.s   .notfind
         bsr     find_in
         bra     .done

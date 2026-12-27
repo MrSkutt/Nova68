@@ -105,6 +105,8 @@ mouse_y:    ds.w    1
 buttons:    ds.w    1
 rbutton:    ds.w    1                           ; the right button, as it was
 ctx_held:   ds.w    1                           ; a menu at the pointer opened by a button held: 2 the right, 1 Ctrl+click
+ctx_px:     ds.w    1                           ; … and where the pointer was as it went down (let go
+ctx_py:     ds.w    1                           ;   there, the menu stays: no item is chosen)
 ctx_items:  ds.l    1                           ; its items
 reload_path: ds.b   PATH_MAX                    ; an app the host asks to open again (HOST_APPRELOAD) …
 reload_place: ds.w  1                           ; … its window's place to keep …

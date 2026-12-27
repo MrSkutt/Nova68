@@ -20,7 +20,8 @@
 ; desktop's colour (0) and the shadows' (1) are set on every line by the line list, a
 ; gradient that costs nothing. The pointer is a sprite.
 ;
-; Files: File has New Folder, Rename (or F2, or a slow second click on a chosen name), Duplicate
+; Files: New has Folder and File (an empty file, its name and extension typed: file_ops.s); File has
+; Rename (or F2, or a slow second click on a chosen name), Duplicate
 ; and Move to Trash. An icon dragged to another folder is copied there (with Cmd/Ctrl held: moved),
 ; and dragged to the Trash, moved there. The Trash is the hidden folder .trash at the drive's top,
 ; emptied for good by Empty Trash in the NovaOS menu, after asking.
@@ -256,7 +257,7 @@ ACT_NEWASMAPP   equ     20                      ; … or in assembler
 ACT_NEWBASGAME  equ     21                      ; a new game, a folder of its own: in Basic …
 ACT_NEWASMGAME  equ     22                      ; … or in assembler
 ACT_PACK        equ     23                      ; a program packed beside it (HOST_PACK)
-                                                ; (23–24: the Source menu's, now the editor's)
+ACT_NEWFILE     equ     24                      ; a new, empty file in the folder in front, its name to be typed
 ACT_UNDO        equ     25                      ; the Edit menu's
 ACT_REDO        equ     26
 ACT_CUT         equ     27

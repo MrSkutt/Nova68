@@ -59,6 +59,8 @@ items_file:
 items_new:                                      ; New: in the folder in front
         dc.w    ACT_NEWFOLDER
         dc.l    txt_n_folder
+        dc.w    ACT_NEWFILE                     ; (a file of any name and kind)
+        dc.l    txt_n_file
         dc.w    0
         dc.l    0
         dc.w    ACT_NEWBAS
@@ -244,20 +246,10 @@ ctx_plain:
 ctx_space:                                      ; a folder, where there is no icon
         dc.w    ACT_NEWFOLDER
         dc.l    txt_i_newfolder
-        dc.w    ACT_NEWBAS
-        dc.l    txt_i_newbas
-        dc.w    ACT_NEWASM
-        dc.l    txt_i_newasm
-        dc.w    ACT_NEWBASAPP
-        dc.l    txt_i_newbasapp
-        dc.w    ACT_NEWASMAPP
-        dc.l    txt_i_newasmapp
-        dc.w    ACT_NEWFORM
-        dc.l    txt_i_newform
-        dc.w    ACT_NEWBASGAME
-        dc.l    txt_i_newbasgame
-        dc.w    ACT_NEWASMGAME
-        dc.l    txt_i_newasmgame
+        dc.w    ACT_NEWFILE
+        dc.l    txt_i_newfile
+        dc.w    MENU_SUB                        ; (what New makes from a template: a menu beside this
+        dc.l    ctx_templates                   ;   one, which so has room on the smallest screen)
         dc.w    0
         dc.l    0
         dc.w    ACT_ICONS
@@ -284,6 +276,27 @@ ctx_space:                                      ; a folder, where there is no ic
         dc.l    0
         dc.w    ACT_PASTE
         dc.l    txt_i_paste
+        dc.w    -1
+ctx_templates:                                  ; the folder's New from Template: New's, after Folder and File
+        dc.l    txt_i_template
+        dc.w    ACT_NEWBAS
+        dc.l    txt_n_bas
+        dc.w    ACT_NEWASM
+        dc.l    txt_n_asm
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_NEWBASAPP
+        dc.l    txt_n_basapp
+        dc.w    ACT_NEWASMAPP
+        dc.l    txt_n_asmapp
+        dc.w    ACT_NEWFORM
+        dc.l    txt_n_form
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_NEWBASGAME
+        dc.l    txt_n_basgame
+        dc.w    ACT_NEWASMGAME
+        dc.l    txt_n_asmgame
         dc.w    -1
 ctx_window:                                     ; a window's title bar, and the other windows
         dc.w    ACT_CLOSE
@@ -404,6 +417,7 @@ txt_m_view:     dc.b    "View",0
 txt_m_apps:     dc.b    "Apps",0
 txt_m_new:      dc.b    "New",0
 txt_n_folder:   dc.b    "Folder",9,"Shift+Cmd+N",0
+txt_n_file:     dc.b    "File",0
 txt_n_bas:      dc.b    "Basic Program",0
 txt_n_asm:      dc.b    "Assembler Source",0
 txt_n_form:     dc.b    "Form",0
@@ -434,20 +448,12 @@ txt_i_cut:      dc.b    "Cut",9,"Cmd+X",0
 txt_i_copy:     dc.b    "Copy",9,"Cmd+C",0
 txt_i_paste:    dc.b    "Paste",9,"Cmd+V",0
 txt_i_selall:   dc.b    "Select All",9,"Cmd+A",0
-txt_i_newbas:   dc.b    "New Basic Program",0
-txt_i_newasm:   dc.b    "New Assembler Source",0
-txt_i_newform:  dc.b    "New Form",0
-txt_i_newbasapp:
-                dc.b    "New Basic App",0
-txt_i_newasmapp:
-                dc.b    "New Assembler App",0
-txt_i_newbasgame:
-                dc.b    "New Basic Game",0
-txt_i_newasmgame:
-                dc.b    "New Assembler Game",0
+txt_i_newfile:  dc.b    "New File",0
+txt_i_template: dc.b    "New from Template",0
 txt_untitled_file:
                 dc.b    "untitled",0
 ext_dotbas:     dc.b    ".bas",0
+ext_dottxt:     dc.b    ".txt",0
 ext_dots:       dc.b    ".s",0
 ext_dotform:    dc.b    ".form",0
 ext_dotn68:     dc.b    ".n68",0

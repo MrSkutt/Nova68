@@ -471,6 +471,8 @@ enabled:
 .notfwd:
         cmp.w   #ACT_NEWFOLDER,d5               ; a folder in front
         beq.s   .folder
+        cmp.w   #ACT_NEWFILE,d5
+        beq.s   .folder
         cmp.w   #ACT_ICONS,d5
         beq.s   .folder
         cmp.w   #ACT_LISTV,d5

@@ -383,6 +383,55 @@ new_folder:
 .done:  movem.l (sp)+,d0-d3/a0-a1
         rts
 
+; A new, empty file in window A3's ("untitled.txt", "untitled 2.txt" …), chosen, its name to be typed:
+; any name, with any extension
+new_file:
+        movem.l d0-d3/d7/a0-a1,-(sp)
+        moveq   #0,d7                           ; the try
+.try:   lea     op_name,a1
+        lea     txt_untitled_file,a0
+        bsr     copy_str
+        tst.w   d7
+        beq.s   .ext
+        move.b  #' ',(a1)+
+        moveq   #0,d0
+        move.w  d7,d0
+        addq.w  #1,d0
+        bsr     put_number
+.ext:   lea     ext_dottxt,a0
+        bsr     copy_str
+        lea     dst_buf,a1                      ; its path: the folder, then the name
+        bsr     win_dir
+        lea     op_name,a0
+        bsr     copy_str
+        lea     dst_buf,a0                      ; a file of that name: the next
+        moveq   #MODE_READ,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .free
+        move.l  d0,d1
+        rom     ROM_CLOSE
+        bra.s   .next
+.free:  lea     dst_buf,a0                      ; made (a folder of that name, and it is not: the next)
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bpl.s   .made
+.next:  addq.w  #1,d7
+        cmp.w   #100,d7
+        blo     .try
+        bsr     beep                            ; (the drive takes none)
+        bra.s   .done
+.made:  move.l  d0,d1
+        rom     ROM_CLOSE
+        bsr     reload_folders
+        moveq   #0,d3
+        bsr     select_made
+        move.w  W_SEL(a3),d0
+        bsr     start_edit
+.done:  movem.l (sp)+,d0-d3/d7/a0-a1
+        rts
+
 ; Window A3's chosen entry copied beside it ("… copy"), and the copy chosen
 duplicate:
         movem.l d0-d3/a0-a1,-(sp)

@@ -500,7 +500,7 @@ public class NovaOSTests
             Assert.Equal("", Saved());
             // New → Basic Program: untitled.bas, from its template (one that runs), beside the text in front
             m.Input.MouseMove(138, 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2);
-            m.Input.MouseMove(160, 18 + 3 + 17 + 7 + 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
+            m.Input.MouseMove(160, 18 + 3 + 17 * 2 + 7 + 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);   // (under Folder, File and a line)
             Assert.Equal(File.ReadAllText(Path.Combine(Root(), "HD", "system", "templates", "Basic Program.bas")), File.ReadAllText(Path.Combine(dir, "untitled.bas")));
         }
         finally { Directory.Delete(dir, true); }
@@ -2822,6 +2822,107 @@ public class NovaOSTests
             Assert.All(dots, d => Assert.True(d.X > 560 && d.Y > 295, $"{d}"));   // the terminal's corner, not the drive's
             m.Input.Text("ls\n"); for (var i = 0; i < 30; i++) m.RunFrame();        // (drawn again as it asked: still there)
             Assert.Equal(dots, Dots());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // The front window: where it is, how large, and whether it is as large as the screen (W_ZOOMED)
+    private static (int X, int Y, int W, int H, int Zoomed) FrontWindow(Machine m)
+    {
+        var sym = NovaSymbols.Value;
+        uint At(string name) => 0x100000 + (uint)sym[name];
+        var front = m.Bus.Read8(At("zorder") + m.Bus.Read16(At("zcount")) - 1u);
+        var w = At("wins") + front * (uint)sym["W_SIZE"];
+        int Field(string f) => (short)m.Bus.Read16(w + (uint)sym[f]);
+        return (Field("W_X"), Field("W_Y"), Field("W_W"), Field("W_H"), Field("W_ZOOMED"));
+    }
+
+    // The green button of a window that can be sized makes it as large as the screen under the menu bar, and
+    // as it was again: an app's as a folder's. (An app's was drawn, and did nothing: a press on it was taken
+    // for one on the title.) The window of an app that keeps its size has none, and a press there does nothing.
+    [Fact]
+    public void The_green_button_makes_an_apps_window_that_can_be_sized_as_large_as_the_screen_and_back()
+    {
+        var dir = DriveWith("x.txt", "x"u8.ToArray());
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "terminal.app"), Path.Combine(dir, "system", "apps", "terminal.app"));
+        try
+        {
+            const int ZoomX = 45 + 6, TitleY = 11, MenuH = 19;
+            void Click(Machine m, int x, int y)
+            {
+                m.Input.MouseMove(x, y); for (var i = 0; i < 40; i++) m.RunFrame();    // (not a double-click's second)
+                m.Input.MouseButton(0, true); m.RunFrame(); m.RunFrame();
+                m.Input.MouseButton(0, false); for (var i = 0; i < 20; i++) m.RunFrame();
+            }
+            using (var m = Boot(dir, "system/apps/terminal.app", frames: 120))
+            {
+                var was = FrontWindow(m);
+                Assert.Equal(0, was.Zoomed);
+                Assert.True(was.W < m.Video.ScreenWidth && was.X > 0);
+                Click(m, was.X + ZoomX, was.Y + TitleY);
+                var large = FrontWindow(m);
+                Assert.Equal((0, MenuH, m.Video.ScreenWidth, 1), (large.X, large.Y, large.W, large.Zoomed));
+                Assert.True(large.H > was.H && large.Y + large.H <= m.Video.ScreenHeight);
+                m.Input.Text("ls\n"); for (var i = 0; i < 30; i++) m.RunFrame();        // (the app goes on in it)
+                Assert.Equal(large, FrontWindow(m));
+                Click(m, ZoomX, MenuH + TitleY);                    // again: as it was
+                Assert.Equal(was, FrontWindow(m));
+            }
+            using (var m = Boot(dir, "system/apps/player.app", frames: 120))   // an app that keeps its size
+            {
+                var was = FrontWindow(m);
+                Click(m, was.X + ZoomX, was.Y + TitleY);
+                Assert.Equal(was, FrontWindow(m));
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // New → File: an empty file in the folder in front, "untitled.txt" (the next name where that is taken),
+    // chosen with its name to be typed over, extension and all; the folder's own menu has it too, and has
+    // room on the smallest screen
+    [Fact]
+    public void New_File_makes_an_empty_file_in_the_folder_in_front_and_its_name_and_kind_are_typed()
+    {
+        var dir = DriveWith("untitled.txt", "old"u8.ToArray());
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y, int button = 0)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(button, true); Frames(2);
+                m.Input.MouseButton(button, false); Frames(20);
+            }
+            void Return() { m.Input.KeyDown(0x28); Frames(2); m.Input.KeyUp(0x28); Frames(20); }
+            string[] Files() => [.. Directory.GetFiles(dir).Select(f => Path.GetFileName(f)!).Order()];
+
+            Click(138, 8);                                      // New, and File: its second item, under Folder
+            Click(160, 18 + 3 + 17 + 8);
+            Assert.Equal(["untitled 2.txt", "untitled.txt"], Files());
+            Assert.Equal(0, new FileInfo(Path.Combine(dir, "untitled 2.txt")).Length);
+            m.Input.Text("notes.md"); Frames(10);               // its name is chosen: typed over, and its kind with it
+            Return();
+            Assert.Equal(["notes.md", "untitled.txt"], Files());
+            Assert.Equal("old", File.ReadAllText(Path.Combine(dir, "untitled.txt")));
+
+            Click(250, 200, button: 1);                         // the folder's own menu, where it has no icon (too
+            Click(250 + 30, 19 + 3 + 17 + 8);                   // long to go under or over the pointer on this
+                                                                // screen: from the menu bar down): New File, under New Folder
+            Assert.Equal(["notes.md", "untitled 2.txt", "untitled.txt"], Files());
+            m.Input.KeyDown(0x29); Frames(2); m.Input.KeyUp(0x29); Frames(20);     // Esc: the name it has is kept
+            Assert.Equal(["notes.md", "untitled 2.txt", "untitled.txt"], Files());
+
+            // That menu has room on the smallest screen: what New makes from a template is in a menu beside
+            // it, New from Template, its third item (with them all in it, its last items were under the screen)
+            var sym = NovaSymbols.Value;
+            int Word(string name) => (short)m.Bus.Read16(0x100000 + (uint)sym[name]);
+            Click(250, 200, button: 1);
+            Assert.True(Word("menu_top") + Word("menu_mh") <= m.Video.ScreenHeight, $"{Word("menu_top")} + {Word("menu_mh")}");
+            m.Input.MouseMove(250 + 30, 19 + 3 + 17 * 2 + 8); Frames(10);
+            Click(Word("sub_left") + 30, Word("sub_top") + 3 + 8);  // its first: Basic Program
+            Assert.True(File.Exists(Path.Combine(dir, "untitled.bas")));
         }
         finally { Directory.Delete(dir, true); }
     }

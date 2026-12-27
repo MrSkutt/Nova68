@@ -287,10 +287,14 @@ on_min: cmp.w   #KIND_ABOUT,W_KIND(a3)
 
 ; → D0 = 1 if the pointer is on window A3's zoom button, else 0
 on_zoom:
-        cmp.w   #KIND_ABOUT,W_KIND(a3)
+        cmp.w   #KIND_ABOUT,W_KIND(a3)          ; (the windows that have one: as it is drawn, windows.s)
         beq.s   .no
-        cmp.w   #KIND_APP,W_KIND(a3)
+        cmp.w   #KIND_ALERT,W_KIND(a3)
         beq.s   .no
+        cmp.w   #KIND_PANEL,W_KIND(a3)
+        beq.s   .no
+        bsr     fixed_app                       ; (an app's that keeps its size has none; one that is
+        beq.s   .no                             ;   sized has)
         move.w  mouse_x,d0
         sub.w   W_X(a3),d0
         sub.w   #ZOOM_X-2,d0
@@ -1107,6 +1111,8 @@ context_press:
         lea     ctx_drive,a1
 .show:  move.l  a1,ctx_items
         move.w  d6,ctx_held
+        move.w  mouse_x,ctx_px                  ; (where its button went down)
+        move.w  mouse_y,ctx_py
         move.w  mouse_x,ctx_at_x                ; at the pointer, as narrow as it may be
         move.w  mouse_y,ctx_at_y
         clr.w   ctx_flip
@@ -1122,7 +1128,19 @@ context_release:
         clr.w   ctx_held
         tst.w   menu_open
         bmi.s   .done
-        move.w  mouse_x,d0
+        move.w  mouse_x,d0                      ; let go where it went down (a click, not a drag to an
+        sub.w   ctx_px,d0                       ;   item): the menu stays, though with no room under or
+        bpl.s   .dx                             ;   over the pointer it has opened on top of it, and
+        neg.w   d0                              ;   one of its items is there
+.dx:    cmp.w   #3,d0
+        bhs.s   .moved
+        move.w  mouse_y,d0
+        sub.w   ctx_py,d0
+        bpl.s   .dy
+        neg.w   d0
+.dy:    cmp.w   #3,d0
+        blo.s   .done
+.moved: move.w  mouse_x,d0
         move.w  mouse_y,d1
         bsr     in_sub                          ; (in its submenu: that one's item)
         bne.s   .main

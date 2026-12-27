@@ -178,6 +178,10 @@
 
 ### And else
 
+- NovaOS: *New → File* makes an empty file in the folder in front, `untitled.txt`, with its whole name ready to be typed over: a file of any name and any extension (also in the menu of a folder's empty part).
+- NovaOS: the green button makes an app's window that can be sized as large as the screen, and back (Write, Calc, the Terminal, the editor and the others: the button was drawn, and a press on it did nothing; only folders' worked).
+- NovaOS: the menu of a folder's empty part has room on the smallest screen (640 × 360: its last items, Find in Folder and Paste, were under the screen's edge): what New makes from a template is in a menu beside it, *New from Template*, after New Folder and New File.
+- NovaOS: a menu opened with the right button stays open when the button is let go where it went down, also where the menu had no room under or over the pointer and opened on top of it (the item that came under the pointer was chosen at once: on a small screen, a right click in a folder changed its view).
 - NovaOS: an app's window that can be sized has its corner to size it by again (Write, Calc, the Terminal and the others had none since the system began to draw with the ROM's calls: only folders' windows showed theirs).
 - Write shows what is typed again: its page stayed blank, the text only in the file saved.
 - NovaOS: a menu's corners are rounded on its frame, not inside it, and an app's window has its whole name in its title ("About NovaOS" was cut short for arrows only a folder's window has).

@@ -585,7 +585,7 @@ render_window:
 .notalert:
         cmp.w   #KIND_PANEL,W_KIND(a3)
         bne.s   .notpanel
-        bsr     render_panel
+        jsr     render_panel                    ; (far: panel.s)
         bra     .done
 .notpanel:
         cmp.w   #KIND_ABOUT,W_KIND(a3)

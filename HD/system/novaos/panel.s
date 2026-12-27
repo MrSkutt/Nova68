@@ -606,7 +606,7 @@ render_panel:
         add.w   #C_SWATCH0,d4
         jsr     fill_rect
         moveq   #C_WHITE,d4
-        bsr     round_corners_c
+        jsr     round_corners_c                 ; (far: windows.s)
         addq.w  #1,d7
         cmp.w   #8,d7
         blo.s   .swatch
@@ -1041,6 +1041,8 @@ open_dropdown:
         move.w  #22,ctx_flip
         move.w  #STEP_W,ctx_minw
         move.w  #1,ctx_held                     ; (the button down: let go on a choice)
+        move.w  mouse_x,ctx_px
+        move.w  mouse_y,ctx_py
         moveq   #MENUS,d0
         jsr     open_menu
         movem.l (sp)+,d0/d5-d6/a0-a1
