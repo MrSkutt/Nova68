@@ -69,6 +69,12 @@ public class FolioTests
         public void Frames(int n) { for (var i = 0; i < n; i++) M.RunFrame(); }
         // (presses 40 frames apart: two nearer are a double-click)
         public void Click(int x, int y) { M.Input.MouseMove(x, y); Frames(40); M.Input.MouseButton(0, true); Frames(2); M.Input.MouseButton(0, false); Frames(10); }
+        public void DoubleClick(int x, int y)
+        {
+            M.Input.MouseMove(x, y); Frames(40);
+            for (var i = 0; i < 2; i++) { M.Input.MouseButton(0, true); Frames(2); M.Input.MouseButton(0, false); Frames(4); }
+            Frames(10);
+        }
         public void Drag(int x0, int y0, int x1, int y1)
         {
             M.Input.MouseMove(x0, y0); Frames(40); M.Input.MouseButton(0, true); Frames(2);
@@ -90,17 +96,27 @@ public class FolioTests
         public void Dispose() => M.Dispose();
     }
 
+    /// <summary>Styles: a digit for each byte of its text, if any of its letters has a style of its own (1 turns the
+    /// frame's bold, 2 its italic, 3 both).</summary>
     private sealed record Frame(int Kind, int Font, int Bold, int Align, int X, int Y, int W, int H, int Pt, string Text, byte[] Picture,
-        int Page = 0, int Next = 0, int Cols = 1, int Wrap = 0, int Italic = 0);
+        int Page = 0, int Next = 0, int Cols = 1, int Wrap = 0, int Italic = 0, string Styles = "");
 
-    private sealed record Doc(int Pages, int[] Guides, List<Frame> Frames);
+    private sealed record Doc(int Pages, int[] Guides, List<Frame> Frames, List<Pixels> Pixels);
+
+    /// <summary>A picture of pixels kept after a page's frames: its number (what a frame's picture names), its size, its
+    /// bytes (NovaOS's colours, 0 see-through).</summary>
+    private sealed record Pixels(int Id, int W, int H, byte[] Bytes)
+    {
+        public byte At(int x, int y) => Bytes[y * W + x];
+    }
 
     private static int Be16(byte[] b, int o) => (b[o] << 8) | b[o + 1];
 
     private static List<Frame> Page(string path) => Read(path).Frames;
 
     /// <summary>A .folio read: "FOLIO1", its version (2), its frames, pages and guides, the guides, then its frames each
-    /// with its text and picture (padded even).</summary>
+    /// with its text, its letters' styles if it has them (a byte for each of its text's) and its picture (each padded
+    /// even).</summary>
     private static Doc Read(string path)
     {
         var b = File.ReadAllBytes(path);
@@ -115,12 +131,30 @@ public class FolioTests
             var len = Be16(b, r + 14);
             var plen = (b[r + 16] << 24) | (b[r + 17] << 16) | (b[r + 18] << 8) | b[r + 19];
             var text = Encoding.UTF8.GetString(b, o, len); o += len + (len & 1);
+            var styles = "";
+            if (b[r + 30] == 1) { styles = string.Concat(b[o..(o + len)].Select(v => (char)('0' + v))); o += len + (len & 1); }
+            else Assert.Equal(0, b[r + 30]);
             var pic = b[o..(o + plen)]; o += plen + (plen & 1);
             frames.Add(new Frame(b[r], b[r + 1], b[r + 2], b[r + 3], Be16(b, r + 4), Be16(b, r + 6), Be16(b, r + 8), Be16(b, r + 10), Be16(b, r + 12), text, pic,
-                b[r + 21], b[r + 22], b[r + 23], b[r + 28], b[r + 29]));
+                b[r + 21], b[r + 22], b[r + 23], b[r + 28], b[r + 29], styles));
+        }
+        var pixels = new List<Pixels>();
+        if (o < b.Length)                                               // its pictures of pixels: "RAST", how many, then each
+        {
+            Assert.Equal("RAST", Encoding.ASCII.GetString(b, o, 4));
+            var n = Be16(b, o + 4);
+            o += 8;
+            for (var i = 0; i < n; i++)
+            {
+                int w = Be16(b, o + 2), h = Be16(b, o + 4), len = (b[o + 8] << 24) | (b[o + 9] << 16) | (b[o + 10] << 8) | b[o + 11];
+                Assert.Equal(0, Be16(b, o + 6));                        // (its bytes as they are)
+                Assert.Equal(w * h, len);
+                pixels.Add(new Pixels(Be16(b, o), w, h, b[(o + 12)..(o + 12 + len)]));
+                o += 12 + len;
+            }
         }
         Assert.Equal(b.Length, o);
-        return new Doc(Be16(b, 10), guides, frames);
+        return new Doc(Be16(b, 10), guides, frames, pixels);
     }
 
     /// <summary>A .folio made: its pages, guides and frames (version 2).</summary>
@@ -136,8 +170,9 @@ public class FolioTests
             b.AddRange([(byte)f.Kind, (byte)f.Font, (byte)f.Bold, (byte)f.Align]);
             Word(f.X); Word(f.Y); Word(f.W); Word(f.H); Word(f.Pt); Word(text.Length);
             Word(f.Picture.Length >> 16); Word(f.Picture.Length & 0xFFFF);
-            b.AddRange([0, (byte)f.Page, (byte)f.Next, (byte)f.Cols, 0, 0, 0, 0, (byte)f.Wrap, (byte)f.Italic, 0, 0]);
+            b.AddRange([0, (byte)f.Page, (byte)f.Next, (byte)f.Cols, 0, 0, 0, 0, (byte)f.Wrap, (byte)f.Italic, (byte)(f.Styles == "" ? 0 : 1), 0]);
             b.AddRange(text); if ((text.Length & 1) != 0) b.Add(0);
+            if (f.Styles != "") { b.AddRange(f.Styles.Select(c => (byte)(c - '0'))); if ((text.Length & 1) != 0) b.Add(0); }
             b.AddRange(f.Picture); if ((f.Picture.Length & 1) != 0) b.Add(0);
         }
         return [.. b];
@@ -273,17 +308,26 @@ public class FolioTests
     }
 
     [Fact]
-    public void A_Write_documents_text_is_placed_without_its_styles()
+    public void A_Write_documents_text_is_placed_its_bold_and_italic_with_it()
     {
         var dir = Drive();
-        // an .n68w: N68W, version 1, width 65, the text's length, the text, a style byte for each of its bytes
+        // an .n68w: N68W, version 1, width 65, the text's length, the text, a style byte for each of its bytes (1 bold,
+        // 2 italic, 4 underlined; a paragraph's end its place in bits 4–5), then its page
         var text = "Dear June,\nthe radio works.\n"u8.ToArray();
+        //          0123456789 0123456789012345 6
+        var styles = new byte[text.Length];
+        for (var i = 5; i < 9; i++) styles[i] = 1;                      // June: bold
+        for (var i = 15; i < 20; i++) styles[i] = 2;                    // radio: italic
+        for (var i = 21; i < 26; i++) styles[i] = 4 | 3;                // works: underlined (not read), bold and italic
+        styles[10] = 0x10; styles[27] = 0x20;                           // (in the middle, at the right: the frame's own here)
         var n68w = new List<byte>("N68W"u8.ToArray()) { 0, 1, 0, 65 };
         n68w.AddRange(BitConverter.GetBytes(text.Length).Reverse());
         n68w.AddRange(text);
-        n68w.AddRange(Enumerable.Repeat((byte)1, text.Length));
+        n68w.AddRange(styles);
         n68w.AddRange("PAGE"u8.ToArray()); n68w.AddRange([2, 0, 0]);
         File.WriteAllBytes(Path.Combine(dir, "letter.n68w"), [.. n68w]);
+        // and one cut short, without its styles: plain
+        File.WriteAllBytes(Path.Combine(dir, "short.n68w"), [.. n68w.Take(12 + text.Length)]);
         try
         {
             using (var s = new Session(dir))
@@ -292,10 +336,109 @@ public class FolioTests
                 s.Click(nx, ny);
                 s.Place(MenuPlaceText, "letter.n68w");
                 s.SaveAs("w");
+                s.Place(MenuPlaceText, "short.n68w");                   // (in the frame chosen: in place of its text)
+                s.SaveAs("plain");
             }
-            var frames = Page(Path.Combine(dir, "w.folio"));
-            Assert.Single(frames);
-            Assert.Equal("Dear June,\nthe radio works.\n", frames[0].Text);
+            var f = Assert.Single(Page(Path.Combine(dir, "w.folio")));
+            Assert.Equal("Dear June,\nthe radio works.\n", f.Text);
+            Assert.Equal("00000" + "1111" + "0" + "0" + "0000" + "22222" + "0" + "33333" + "00", f.Styles);
+            Assert.Equal((0, 0), (f.Bold, f.Italic));
+            var plain = Assert.Single(Page(Path.Combine(dir, "plain.folio")));
+            Assert.Equal(("Dear June,\nthe radio works.\n", ""), (plain.Text, plain.Styles));
+            using (var s = new Session(dir))                            // opened again and saved: the same
+            {
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type("w.folio"); s.Key(Return); s.Frames(40);
+                s.SaveAs("again");
+            }
+            Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "w.folio")), File.ReadAllBytes(Path.Combine(dir, "again.folio")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private sealed class Computer : IClipboard
+    {
+        public string? Text;
+        public string? GetText() => Text;
+        public void SetText(string text) => Text = text;
+    }
+
+    [Fact]
+    public void Letters_are_chosen_with_Shift_a_drag_or_a_double_click_made_bold_or_italic_typed_over_copied_and_saved()
+    {
+        const int Left = 0x50, Home = 0x4A, End = 0x4D, KeyA = 0x04, KeyB = 0x05, KeyI = 0x0C, KeyX = 0x1B;
+        var dir = Drive();
+        try
+        {
+            var computer = new Computer();
+            using (var s = new Session(dir))
+            {
+                s.M.Host.HostClipboard = computer;
+                int Chosen(int x0, int y0, int x1, int y1)              // (pixels of the ground letters chosen are on)
+                {
+                    var n = 0;
+                    for (var y = y0; y < y1; y++) for (var x = x0; x < x1; x++) if (s.Pixel(x, y) == 0x99CCFF) n++;
+                    return n;
+                }
+                uint[] Seen(int x0, int y0, int x1, int y1)
+                {
+                    var seen = new List<uint>();
+                    for (var y = y0; y < y1; y++) for (var x = x0; x < x1; x++) seen.Add(s.Pixel(x, y));
+                    return [.. seen];
+                }
+                s.Click(SizeField, BarY); s.Type("24"); s.Key(Return);  // (new frames' letters: 24 points)
+                s.Click(ToolText, BarY);
+                var (x0, y0) = At(200, 200); var (x1, y1) = At(1900, 900);
+                s.Drag(x0, y0, x1, y1);
+                s.Type("one two three");
+                for (var i = 0; i < 6; i++) s.Key(Left);                // after "two"; with Shift back over it
+                Assert.Equal(0, Chosen(x0, y0, x1, y1));
+                for (var i = 0; i < 3; i++) s.Key(Left, Shift);
+                s.Frames(10);
+                var two = Chosen(x0, y0, x1, y1);
+                Assert.InRange(two, 120, 6000);
+                var before = Seen(x0, y0, x1, y1);
+                s.Key(KeyB, Cmd); s.Frames(10);                         // bold: drawn so, and still chosen
+                Assert.NotEqual(before, Seen(x0, y0, x1, y1));
+                Assert.InRange(Chosen(x0, y0, x1, y1), 120, 6000);
+                s.Key(Right); s.Frames(6);                              // Right: none chosen, the cursor after them
+                Assert.Equal(0, Chosen(x0, y0, x1, y1));
+                s.Type("s");                                            // typed after a bold letter: bold
+                s.Key(End);
+                s.Key(KeyI, Cmd); s.Type("!");                          // Italic chosen for what is typed next
+                s.Key(KeyA, Cmd); s.Frames(6);                          // all of it chosen and copied
+                Assert.True(Chosen(x0, y0, x1, y1) > two * 2);
+                s.Key(KeyC, Cmd); s.Frames(6);
+                Assert.Equal("one twos three!", computer.Text);
+                s.Key(Home);
+                for (var i = 0; i < 4; i++) s.Key(Right, Shift);        // "one " chosen: typed over (at the text's
+                s.Type("A ");                                           // start: as its first letter is, bold)
+                s.SaveAs("typed");
+                for (var i = 0; i < 2; i++) s.Key(Right, Shift);        // "tw" cut
+                s.Key(KeyX, Cmd); s.Frames(6);
+                Assert.Equal("tw", computer.Text);
+                s.SaveAs("cut");
+            }
+            var f = Assert.Single(Page(Path.Combine(dir, "typed.folio")));
+            Assert.Equal(("A twos three!", "1111110000002", 0, 0), (f.Text, f.Styles, f.Bold, f.Italic));
+            f = Assert.Single(Page(Path.Combine(dir, "cut.folio")));
+            Assert.Equal(("A os three!", "11110000002"), (f.Text, f.Styles));
+
+            using (var s = new Session(dir))                            // by the mouse: a word by a double-click, a line by a drag
+            {
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type("cut.folio"); s.Key(Return); s.Frames(40);
+                var (x0, y0) = At(200, 200);
+                s.DoubleClick(x0 + 45, y0 + 12);                        // into it …
+                s.DoubleClick(x0 + 45, y0 + 12);                        // … and the word there chosen: "three!"
+                s.Key(KeyB, Cmd);                                       // bold
+                s.SaveAs("word");
+                s.Drag(x0 + 2, y0 + 12, x0 + 560, y0 + 14);             // the line from end to end
+                s.Key(KeyI, Cmd);                                       // italic, all of it as its first letter was not
+                s.SaveAs("mouse");
+            }
+            f = Assert.Single(Page(Path.Combine(dir, "word.folio")));
+            Assert.Equal(("A os three!", "11110111113"), (f.Text, f.Styles));
+            f = Assert.Single(Page(Path.Combine(dir, "mouse.folio")));
+            Assert.Equal(("A os three!", "33332333333"), (f.Text, f.Styles));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -416,6 +559,44 @@ public class FolioTests
             Assert.Equal(255, doc.Frames[2].Page);
             Assert.Equal("Page \u0001 \u0002", doc.Frames[2].Text);
             Assert.Equal("", doc.Frames[1].Text);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Letters_styles_go_with_their_text_as_frames_are_linked_unlinked_and_copied()
+    {
+        const int MenuUnlink = 178;
+        var dir = Drive();
+        // two text frames, the first with room for one line, each with letters of a style of their own
+        File.WriteAllBytes(Path.Combine(dir, "two.folio"), Make(1, [],
+            new Frame(1, 0, 0, 0, 200, 200, 800, 60, 12, "ab", [], Styles: "10"),
+            new Frame(1, 0, 0, 0, 200, 600, 800, 400, 12, "cd", [], Styles: "03")));
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type("two"); s.Key(Return); s.Frames(60);
+                var (ax, ay) = At(200, 200); var (bx, by) = At(200, 600);
+                s.Click(ax + 30, ay + 5);                               // the first chosen, its text on in the second:
+                s.Menu(MenuLink); s.Click(bx + 30, by + 30); s.Frames(30);   // the second's after it, a paragraph on
+                s.SaveAs("linked");
+                s.Click(ax + 30, ay + 5);
+                s.Menu(MenuUnlink); s.Frames(30);                       // what was in the second stays there
+                s.SaveAs("unlinked");
+                s.Click(bx + 30, by + 30);                              // the second copied and pasted
+                s.Key(KeyC, Cmd); s.Key(KeyV, Cmd); s.Frames(20);
+                s.SaveAs("copied");
+            }
+            var linked = Page(Path.Combine(dir, "linked.folio"));
+            Assert.Equal(("ab\ncd", "10003", 2), (linked[0].Text, linked[0].Styles, linked[0].Next));
+            Assert.Equal(("", ""), (linked[1].Text, linked[1].Styles));
+            var unlinked = Page(Path.Combine(dir, "unlinked.folio"));
+            Assert.Equal(("ab\n", "100", 0), (unlinked[0].Text, unlinked[0].Styles, unlinked[0].Next));
+            Assert.Equal(("cd", "03"), (unlinked[1].Text, unlinked[1].Styles));
+            var copied = Page(Path.Combine(dir, "copied.folio"));
+            Assert.Equal(3, copied.Count);
+            Assert.Equal(("cd", "03", 250, 650), (copied[2].Text, copied[2].Styles, copied[2].X, copied[2].Y));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -696,5 +877,238 @@ public class FolioTests
         var italic = Lean(1);
         Assert.InRange(upright.Top - upright.Bottom, -1.0, 1.0);
         Assert.True(italic.Top - italic.Bottom > 2, $"{italic.Top} over {italic.Bottom}");
+    }
+
+    /// <summary>A PNG of 8 bits a channel with alpha, from its pixels ($AARRGGBB), a row after the other.</summary>
+    private static byte[] Png(int w, int h, Func<int, int, uint> pixel)
+    {
+        var raw = new MemoryStream();
+        for (var y = 0; y < h; y++)
+        {
+            raw.WriteByte(0);
+            for (var x = 0; x < w; x++) { var c = pixel(x, y); raw.Write([(byte)(c >> 16), (byte)(c >> 8), (byte)c, (byte)(c >> 24)]); }
+        }
+        var packed = new MemoryStream();
+        using (var z = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionLevel.Optimal, true)) z.Write(raw.ToArray());
+        var png = new MemoryStream();
+        png.Write([0x89, (byte)'P', (byte)'N', (byte)'G', 13, 10, 26, 10]);
+        static byte[] Be32(uint v) => [(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v];
+        void Chunk(string type, byte[] data)
+        {
+            var body = Encoding.ASCII.GetBytes(type).Concat(data).ToArray();
+            var crc = 0xFFFF_FFFFu;
+            foreach (var b in body)
+            {
+                crc ^= b;
+                for (var k = 0; k < 8; k++) crc = (crc & 1) != 0 ? 0xEDB8_8320 ^ (crc >> 1) : crc >> 1;
+            }
+            png.Write(Be32((uint)data.Length)); png.Write(body); png.Write(Be32(~crc));
+        }
+        Chunk("IHDR", [.. Be32((uint)w), .. Be32((uint)h), 8, 6, 0, 0, 0]);
+        Chunk("IDAT", packed.ToArray());
+        Chunk("IEND", []);
+        return png.ToArray();
+    }
+
+    /// <summary>An .n68i of a byte a pixel: its own colours ($AARRGGBB) from `first` on, then its pixels.</summary>
+    private static byte[] N68i(int w, int h, int first, uint[] colours, Func<int, int, int> pixel)
+    {
+        var b = new List<byte>("N68I"u8.ToArray());
+        void Word(int v) { b.Add((byte)(v >> 8)); b.Add((byte)v); }
+        void Long(uint v) { Word((int)(v >> 16)); Word((int)(v & 0xFFFF)); }
+        Word(1); Word(1); Word(w); Word(h); Word(1); Word(0); Word(first); Word(colours.Length);
+        Long((uint)(32 + 4 * colours.Length)); Long((uint)(w * h)); Long((uint)(w * h));
+        foreach (var c in colours) Long(c);
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++) b.Add((byte)pixel(x, y));
+        return [.. b];
+    }
+
+    [Fact]
+    public void A_PNG_and_an_n68i_are_placed_as_pixels_undone_copied_saved_with_the_page_and_opened_again()
+    {
+        var dir = Drive();
+        // 96 × 48: black and red above, blue below, its top left corner see-through
+        File.WriteAllBytes(Path.Combine(dir, "flag.png"), Png(96, 48, (x, y) =>
+            x < 16 && y < 16 ? 0x00FFFFFFu : y >= 24 ? 0xFF0000FFu : x < 48 ? 0xFF000000u : 0xFFFF0000u));
+        // 32 × 32 in two colours of its own (1 red, 2 black), its top left corner see-through
+        File.WriteAllBytes(Path.Combine(dir, "tile.n68i"), N68i(32, 32, 1, [0xFFFF0000, 0xFF000000], (x, y) =>
+            x < 8 && y < 8 ? 0 : x < 16 ? 1 : 2));
+        // (a pixel of the flag in its frame at 20, 20 mm, as large as it is at 96 pixels an inch: on the screen)
+        static (int X, int Y) Flag(int px, int py, int at = 200) => At(at + (int)((px + 0.5) * 254 / 96), at + (int)((py + 0.5) * 254 / 96));
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                s.Place(MenuPlacePicture, "flag.png");                 // a new picture frame, as large as the picture
+                s.Frames(60);
+                var (kx, ky) = Flag(32, 12); var (rx, ry) = Flag(72, 12); var (ux, uy) = Flag(48, 36); var (cx, cy) = Flag(6, 6);
+                Assert.Equal(0x000000u, s.Pixel(kx, ky));
+                Assert.Equal(0xFF0000u, s.Pixel(rx, ry));
+                Assert.Equal(0x0000FFu, s.Pixel(ux, uy));
+                Assert.Equal(0xFFFFFFu, s.Pixel(cx, cy));              // (see-through: the page)
+                var (nx, ny) = At(1250, 2752);
+                s.Click(nx, ny);                                        // nothing chosen: the next in a frame of its own
+                s.Place(MenuPlacePicture, "tile.n68i");
+                s.Frames(60);
+                var (tx, ty) = At(222, 254);                            // (its pixel 8, 20: red)
+                Assert.Equal(0xFF0000u, s.Pixel(tx, ty));
+                s.Key(KeyZ, Cmd); s.Frames(120);                        // gone: the flag's black there again
+                Assert.Equal(0x000000u, s.Pixel(tx, ty));
+                s.Key(KeyZ, Shift, Cmd); s.Frames(120);                 // and back, its pixels still there
+                Assert.Equal(0xFF0000u, s.Pixel(tx, ty));
+                var (fx, fy) = Flag(40, 4);
+                s.Click(fx, fy); s.Key(KeyC, Cmd); s.Key(KeyV, Cmd);   // the flag copied, pasted 5 mm on: the same pixels
+                s.Frames(60);
+                var (px, py) = Flag(72, 12, 250);
+                Assert.Equal(0xFF0000u, s.Pixel(px, py));              // (its red over the first one)
+                s.SaveAs("pix");
+            }
+            var doc = Read(Path.Combine(dir, "pix.folio"));
+            Assert.Equal(3, doc.Frames.Count);
+            var flag = doc.Frames[0]; var tile = doc.Frames[1]; var copy = doc.Frames[2];
+            Assert.Equal((2, 200, 200, 254, 127), (flag.Kind, flag.X, flag.Y, flag.W, flag.H));
+            Assert.Equal((2, 200, 200, 84, 84), (tile.Kind, tile.X, tile.Y, tile.W, tile.H));
+            Assert.Equal((2, 250, 250, 254, 127), (copy.Kind, copy.X, copy.Y, copy.W, copy.H));
+            foreach (var f in doc.Frames)                               // each frame's picture: which pixels, their size
+            {
+                Assert.Equal(24, f.Picture.Length);
+                Assert.Equal("PIXS", Encoding.ASCII.GetString(f.Picture, 0, 4));
+            }
+            Assert.Equal(flag.Picture, copy.Picture);                   // (the copy shows the same ones)
+            Assert.Equal((96, 48), (Be16(flag.Picture, 18), Be16(flag.Picture, 20)));
+            Assert.Equal((32, 32), (Be16(tile.Picture, 18), Be16(tile.Picture, 20)));
+            Assert.Equal(2, doc.Pixels.Count);                          // each picture's pixels once
+            var flagPx = doc.Pixels.Single(p => p.Id == Be16(flag.Picture, 4));
+            var tilePx = doc.Pixels.Single(p => p.Id == Be16(tile.Picture, 4));
+            Assert.Equal((96, 48), (flagPx.W, flagPx.H));
+            Assert.Equal((76, 226, 80, 0), (flagPx.At(32, 12), flagPx.At(72, 12), flagPx.At(48, 36), flagPx.At(6, 6)));   // NovaOS's own black, red, blue
+            Assert.Equal((32, 32), (tilePx.W, tilePx.H));
+            Assert.Equal((226, 76, 0), (tilePx.At(8, 20), tilePx.At(24, 4), tilePx.At(3, 3)));
+            using (var s = new Session(dir))
+            {
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type("pix"); s.Key(Return); s.Frames(150);   // opened in its window
+                var (kx, ky) = Flag(32, 12); var (tx, ty) = At(222, 254); var (px, py) = Flag(72, 12, 250);
+                Assert.Equal(0x000000u, s.Pixel(kx, ky));
+                Assert.Equal(0xFF0000u, s.Pixel(tx, ty));
+                Assert.Equal(0xFF0000u, s.Pixel(px, py));
+                s.SaveAs("again");                                      // and saved the same
+                s.Key(KeyP, Cmd);                                       // printed: its colours as how dark they are
+                var outs = Path.Combine(dir, "Printouts");
+                for (var i = 0; i < 400 && !(Directory.Exists(outs) && Directory.EnumerateFiles(outs, "*.prn").Any()); i++) s.Frames(10);
+                var prn = File.ReadAllBytes(Assert.Single(Directory.GetFiles(outs, "again*.prn")));
+                var struck = 0;                                         // (the pins struck, in its bands of graphics)
+                for (var i = 0; i < prn.Length;)
+                    if (prn[i] == 27 && prn[i + 1] == '*')
+                    {
+                        var n = prn[i + 3] | (prn[i + 4] << 8);
+                        for (var k = 0; k < n; k++) struck += System.Numerics.BitOperations.PopCount(prn[i + 5 + k]);
+                        i += 5 + n;
+                    }
+                    else if (prn[i] == 27 && prn[i + 1] == 'J') i += 3;
+                    else if (prn[i] == 27 && prn[i + 1] == '@') i += 2;
+                    else i++;
+                Assert.InRange(struck, 5000, 400000);
+            }
+            Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "pix.folio")).Length, File.ReadAllBytes(Path.Combine(dir, "again.folio")).Length);
+            var again = Read(Path.Combine(dir, "again.folio"));
+            Assert.Equal(2, again.Pixels.Count);
+            Assert.Equal(flagPx.Bytes, again.Pixels.Single(p => p.Id == Be16(again.Frames[0].Picture, 4)).Bytes);
+            Assert.Equal(tilePx.Bytes, again.Pixels.Single(p => p.Id == Be16(again.Frames[1].Picture, 4)).Bytes);
+            Assert.Equal(again.Frames[0].Picture, again.Frames[2].Picture);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_scraps_picture_is_pasted_in_a_new_frame_until_a_frame_is_copied_here()
+    {
+        var dir = Drive();
+        var scrap = Path.Combine(dir, "system", "scrap.n68i");
+        // (as Calc copies a chart: NovaOS's colours, none of its own; black on a see-through ground)
+        File.WriteAllBytes(scrap, N68i(96, 96, 0, [], (x, y) => x >= 24 && x < 72 && y >= 24 && y < 72 ? 76 : 0));
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                s.Key(KeyV, Cmd); s.Frames(60);                         // pasted: a picture frame as large as it is
+                var (mx, my) = At(200 + 127, 200 + 127); var (ex, ey) = At(200 + 20, 200 + 20);
+                Assert.Equal(0x000000u, s.Pixel(mx, my));
+                Assert.Equal(0xFFFFFFu, s.Pixel(ex, ey));
+                s.Key(KeyC, Cmd); s.Frames(20);                         // the frame copied here: it is what Paste gives now
+                Assert.Empty(File.ReadAllBytes(scrap));
+                s.Key(KeyV, Cmd); s.Frames(60);
+                s.SaveAs("pasted");
+            }
+            var doc = Read(Path.Combine(dir, "pasted.folio"));
+            Assert.Equal(2, doc.Frames.Count);
+            Assert.Equal((2, 200, 200, 254, 254), (doc.Frames[0].Kind, doc.Frames[0].X, doc.Frames[0].Y, doc.Frames[0].W, doc.Frames[0].H));
+            Assert.Equal((2, 250, 250, 254, 254), (doc.Frames[1].Kind, doc.Frames[1].X, doc.Frames[1].Y, doc.Frames[1].W, doc.Frames[1].H));
+            var px = Assert.Single(doc.Pixels);                         // (both show the same pixels)
+            Assert.Equal((76, 0), (px.At(48, 48), px.At(4, 4)));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void An_Atari_ST_picture_is_placed_by_way_of_the_host_as_pixels()
+    {
+        var dir = Drive();
+        var pi1 = new byte[34 + 32000];                                 // DEGAS, low resolution: 320 × 200, all its first colour, red
+        pi1[2] = 0x07;
+        File.WriteAllBytes(Path.Combine(dir, "red.pi1"), pi1);
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                s.Place(MenuPlacePicture, "red.pi1");
+                s.Frames(120);
+                var (mx, my) = At(200 + 400, 200 + 260);
+                var c = s.Pixel(mx, my);
+                Assert.True((c >> 16) > 200 && ((c >> 8) & 255) < 60 && (c & 255) < 60, $"{c:X6}");
+                s.SaveAs("st");
+            }
+            var doc = Read(Path.Combine(dir, "st.folio"));
+            var f = Assert.Single(doc.Frames);
+            Assert.Equal((2, 200, 200, 846, 529), (f.Kind, f.X, f.Y, f.W, f.H));       // 320 × 200 at 96 pixels an inch
+            var px = Assert.Single(doc.Pixels);
+            Assert.Equal((320, 200), (px.W, px.H));
+            Assert.All(px.Bytes, b => Assert.Equal(px.Bytes[0], b));
+            Assert.NotEqual(0, px.Bytes[0]);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_text_frames_size_is_chosen_from_the_list_under_its_field_typed_in_its_place_and_stepped()
+    {
+        var dir = Drive();
+        const int Up = 0x52, ListX = 437, Row12 = 171, Row24 = 227;        // (the list's rows: 14 apart, from 108 in the window)
+        try
+        {
+            using var s = new Session(dir);
+            var (x0, y0) = At(160, 170); var (x1, y1) = At(1500, 700);
+            s.Click(ToolText, BarY);
+            s.Drag(x0, y0, x1, y1);
+            s.Type("Sizes");
+            s.Key(Esc);
+            int Pt(string name) { s.SaveAs(name); return Assert.Single(Page(Path.Combine(dir, name + ".folio"))).Pt; }
+            s.Click(SizeField, BarY); s.Frames(10);                     // the field pressed: the sizes under it, 12 marked
+            Assert.Equal(0x3478F6u, s.Pixel(ListX + 25, Row12));
+            Assert.Equal(0xFFFFFFu, s.Pixel(ListX + 25, Row24));
+            s.Click(ListX, Row24); s.Frames(20);                        // one chosen
+            Assert.Equal(24, Pt("chosen"));
+            s.Click(SizeField, BarY); s.Type("36"); s.Key(Return);      // typed: in place of what was there
+            Assert.Equal(36, Pt("typed"));
+            s.Click(SizeField, BarY); s.Key(Up); s.Key(Up); s.Key(Esc); // Up: a point larger at once
+            Assert.Equal(38, Pt("stepped"));
+            s.Click(SizeField, BarY); s.Type("9"); s.Key(Esc);          // Esc: as it was
+            Assert.Equal(38, Pt("left"));
+            s.Click(SizeField, BarY); s.Frames(10);                     // pressed elsewhere: the list away, nothing changed
+            var (ex, ey) = At(1800, 2600);
+            s.Click(ex, ey); s.Frames(10);
+            Assert.NotEqual(0x3478F6u, s.Pixel(ListX + 25, Row12));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 }

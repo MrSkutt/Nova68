@@ -3505,11 +3505,73 @@ ch_pbutton:
         sub.w   #BTN_W+8,d1
         rts
 
+; Its Copy button, left of Print → D1–D4
+ch_cbutton:
+        bsr     ch_pbutton
+        sub.w   #BTN_W+8,d1
+        rts
+
 ; The chart printed (its Print, or Cmd+P): drawn on a canvas of its own as large as the paper has
 ; room for, then struck a dot a pixel (ESC * 5: 72 an inch, as the pins are apart), its colours as
 ; greys of their darkness, a band of 8 rows at a time
 print_chart:
         movem.l d1-d7/a0-a4,-(sp)
+        bsr     chart_canvas
+        bra     chart_struck
+
+; The chart copied (its Copy, or Cmd+C): drawn as it is printed, then written as the picture on the
+; scrap (/system/scrap.n68i, a byte a pixel in NovaOS's colours) for Folio to paste: its ground
+; see-through, the look's colours as ones that stay whatever the look (its texts black and grey)
+copy_chart:
+        movem.l d1-d7/a0-a4,-(sp)
+        bsr     chart_canvas
+        lea     pcbuf,a0
+        move.l  #PC_W*PC_H,d1
+.px:    moveq   #0,d0
+        move.b  (a0),d0
+        cmp.w   #40,d0
+        bhs.s   .next
+        moveq   #0,d2                           ; its ground: see-through
+        cmp.w   #C_WHITE,d0
+        bls.s   .put
+        moveq   #C_BLACK,d2
+        cmp.w   #C_TEXT,d0
+        beq.s   .put
+        move.w  #148,d2                         ; (the cube's 2, 2, 2: grey)
+        cmp.w   #C_TEXTDIM,d0
+        beq.s   .put
+        moveq   #C_SILVER,d2
+.put:   move.b  d2,(a0)
+.next:  addq.l  #1,a0
+        subq.l  #1,d1
+        bne.s   .px
+        lea     txt_scrap,a0
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .fail
+        move.l  d0,d3
+        move.l  d3,d1
+        lea     scrap_head,a0
+        moveq   #32,d2
+        rom     ROM_WRITE
+        lea     pcbuf,a0
+        move.l  #PC_W*PC_H,d2
+        rom     ROM_WRITE
+        move.l  d0,d4
+        rom     ROM_CLOSE
+        cmp.l   #PC_W*PC_H,d4
+        bne.s   .fail
+        move.l  #txt_chcopied,msg
+        movem.l (sp)+,d1-d7/a0-a4
+        bra     chart_close
+.fail:  move.l  #txt_chnotcopied,msg
+        movem.l (sp)+,d1-d7/a0-a4
+        bra     beep_none
+
+; The chart drawn on a canvas of its own (pcbuf, PC_W × PC_H), as it is printed: no frame, no buttons
+chart_canvas:
+        movem.l d0-d4/a0,-(sp)
         moveq   #0,d1                           ; the canvas as it is, for after
         rom     ROM_GFXCANVASGET
         move.l  d0,pc_keep
@@ -3545,6 +3607,11 @@ print_chart:
         move.l  pc_keep+8,d3
         move.l  pc_keep+12,d4
         rom     ROM_GFXCLIP
+        movem.l (sp)+,d0-d4/a0
+        rts
+
+; (print_chart goes on: the canvas struck)
+chart_struck:
         lea     VID+VID_PALETTE,a0              ; each colour's darkness, 0–64
         lea     pc_dark,a1
         move.w  #255,d7
@@ -3703,6 +3770,10 @@ draw_chart:
         rom     ROM_GUIBUTTON
         bsr     ch_pbutton
         lea     txt_print,a0
+        moveq   #0,d5
+        rom     ROM_GUIBUTTON
+        bsr     ch_cbutton
+        lea     txt_chcopy,a0
         moveq   #0,d5
         rom     ROM_GUIBUTTON
 .kinds: cmp.w   #2,ch_kind                      ; a pie: of its first series
@@ -4297,19 +4368,25 @@ chart_press:
         bsr     ch_button
         rom     ROM_GUIHIT
         tst.l   d0
-        bne.s   chart_close
+        bne     chart_close
         bsr     ch_pbutton
         rom     ROM_GUIHIT
         tst.l   d0
         bne     print_chart
+        bsr     ch_cbutton
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne     copy_chart
         bra     none
 
-; A key: Esc or Return closes it, B bars, L lines, P a pie, Cmd+P prints it
+; A key: Esc or Return closes it, B bars, L lines, P a pie, Cmd+P prints it, Cmd+C copies it
 chart_key:
         btst    #3,d3
         beq.s   .plain
         cmp.w   #$13,d2                         ; Cmd+P
         beq     print_chart
+        cmp.w   #$06,d2                         ; Cmd+C
+        beq     copy_chart
         bra     none
 .plain: cmp.w   #KEY_ESC,d2
         beq.s   chart_close
@@ -8088,6 +8165,15 @@ txt_notbold:    dc.b    "Not bold",0
 ch_cols:        dc.b    76+(3*5)+4,76+(4*30),76+(1*30)+(4*5)+1,76+(5*30)+(3*5),76+(3*30)+5+4,76+(3*5)+2
 txt_m_chart:    dc.b    "Chart",9,"Cmd+G",0
 txt_chart:      dc.b    "Chart",0
+txt_chcopy:     dc.b    "Copy",0
+txt_chcopied:   dc.b    "The chart is copied: Paste puts it on a page in Folio.",0
+txt_chnotcopied:
+                dc.b    "The chart could not be copied.",0
+txt_scrap:      dc.b    "/system/scrap.n68i",0
+        even
+scrap_head:     dc.l    "N68I"                  ; the scrap's picture: a byte a pixel, NovaOS's colours
+                dc.w    1,IMGF_INDEXED,PC_W,PC_H,1,0,0,0
+                dc.l    32,PC_W*PC_H,PC_W*PC_H
 txt_bars:       dc.b    "Bars",0
 txt_lines:      dc.b    "Lines",0
 txt_pie:        dc.b    "Pie",0

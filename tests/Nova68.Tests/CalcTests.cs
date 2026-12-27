@@ -518,6 +518,41 @@ public class CalcTests
     }
 
     [Fact]
+    public void The_chart_is_copied_as_the_scraps_picture_its_ground_see_through_for_Folio_to_paste()
+    {
+        const int KeyG = 0x0A, KeyC = 0x06;
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            uint Px(int x, int y) => s.M.Screen[y * s.M.Video.ScreenWidth + x] & 0xFFFFFF;
+            s.Row("", "Rain", "Sun");
+            s.Row("Jan", "48", "1.5");
+            s.Row("Feb", "35", "3");
+            s.Row("Mar", "30", "4.5");
+            for (var i = 0; i < 4; i++) s.Key(Up);
+            for (var i = 0; i < 3; i++) s.Key(Down, Shift);                 // A1:C4
+            for (var i = 0; i < 2; i++) s.Key(Right, Shift);
+            s.Key(KeyG, Cmd); s.Frames(30);
+            var rain = Px(122, 141);
+            s.Key(KeyC, Cmd); s.Frames(60);                                 // copied: the sheet closes
+            Assert.NotEqual(rain, Px(122, 141));
+            var b = File.ReadAllBytes(Path.Combine(dir, "system", "scrap.n68i"));
+            Assert.Equal("N68I", System.Text.Encoding.ASCII.GetString(b, 0, 4));
+            int Word(int o) => (b[o] << 8) | b[o + 1];
+            Assert.Equal((1, 1, 540, 360, 1, 0), (Word(4), Word(6), Word(8), Word(10), Word(12), Word(18)));   // a byte a pixel, NovaOS's colours
+            Assert.Equal(32 + 540 * 360, b.Length);
+            var px = b[32..];
+            Assert.Equal(0, px[0]);                                         // its ground see-through
+            Assert.DoesNotContain(px, c => c is > 0 and < 40);              // none of the look's colours left
+            Assert.InRange(px.Count(c => c == 76), 200, 20000);             // its texts and lines black
+            Assert.InRange(px.Count(c => c == 76 + 3 * 5 + 4), 2000, 60000);   // Rain's bars in their colour
+            Assert.InRange(px.Count(c => c == 0), 100000, 190000);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void The_chart_is_printed_dot_for_dot_its_colours_as_greys()
     {
         const int KeyG = 0x0A, KeyP = 0x13;
