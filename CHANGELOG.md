@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.16.0 (preview)
+
+An office, three printers, and a song seen as a studio shows it. NovaOS has an office of its own: Write, a word processor; Calc, a spreadsheet with a chart; Cards, a card file that prints lists, labels and letters; Base, a database asked as in SQL; Show, slides; and Folio, page layout as on the Atari ST, which opens a Calamus document whole and sets text in its fonts. Print asks first, in a sheet of NovaOS's, and prints on nine pins, on twenty-four or on a laser printer. The tracker shows a song as clips on lanes, with a piano roll and the curves of what the effects set, and starts without the editor. Basic speaks (`SAY`) and reads Aseprite's pictures, Tiled's maps and Calamus' vector pictures. And a packer, a link cable between two machines, input recordings, a program on a web page of its own, a raster in the profiler, a frozen floor in Wick and a radio in Dark Corners.
 
 ### The tracker: an arrangement and a piano roll
 
