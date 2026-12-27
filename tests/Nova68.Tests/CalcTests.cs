@@ -465,4 +465,18 @@ public class CalcTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void TEXT_shows_a_number_as_its_format_says_halves_rounded_up()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Row("1234.567", "=TEXT(A1;\"0.00\")", "=TEXT(A1;\"# ##0\")", "=TEXT(0.125;\"0.0 %\")", "=\"Sum: \"&TEXT(-A1*1000;\"#,##0.0\")", "=TEXT(2.5;\"0\")");
+            s.SaveAs("tf.csv");
+            Assert.Equal("1234.567,1234.57,1 235,12.5 %,Sum: -1 234 567.0,3\n", File.ReadAllText(Path.Combine(dir, "tf.csv")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

@@ -4226,6 +4226,82 @@ fn_find:
 .value: moveq   #E_VALUE,d0
         bra     set_err
 
+; TEXT(number, format): the number as a text, as the format says: its 0s or #s after a point its
+; decimals, a comma or a space before it three digits apart, a % ×100 with %; "0.00", "# ##0", "0 %"
+fn_textf:
+        bsr     cond
+        bsr     num_only
+        tst.w   perr
+        bne     .done
+        fmove.x fp0,-(sp)
+        bsr     arg_sep
+        bne     .pop
+        bsr     text_arg
+        tst.w   perr
+        bne     .pop
+        bsr     close_bracket
+        tst.w   perr
+        bne     .pop
+        move.l  vptr,a0
+        move.w  vlen,d1
+        moveq   #0,d2                           ; D2 its decimals
+        moveq   #0,d3                           ; D3 three apart
+        moveq   #0,d4                           ; D4 ×100
+        moveq   #0,d5                           ; D5 past the point
+        bra.s   .fn
+.each:  move.b  (a0)+,d0
+        cmp.b   #'.',d0
+        bne.s   .digit
+        moveq   #1,d5
+        bra.s   .fn
+.digit: cmp.b   #'0',d0
+        beq.s   .dec
+        cmp.b   #'#',d0
+        bne.s   .apart
+.dec:   tst.w   d5
+        beq.s   .fn
+        addq.w  #1,d2
+        bra.s   .fn
+.apart: cmp.b   #',',d0
+        beq.s   .three
+        cmp.b   #' ',d0
+        bne.s   .per
+.three: tst.w   d5
+        bne.s   .fn
+        moveq   #1,d3
+        bra.s   .fn
+.per:   cmp.b   #'%',d0
+        bne.s   .fn
+        moveq   #1,d4
+.fn:    dbf     d1,.each
+        cmp.w   #9,d2
+        bls.s   .made
+        moveq   #9,d2
+.made:  lea     fmt_mine,a0                     ; (A2 is the cell's)
+        move.b  d2,(a0)+
+        move.b  d3,(a0)+
+        move.b  d4,(a0)+
+        clr.b   (a0)
+        fmove.x (sp)+,fp0
+        moveq   #7,d1
+        moveq   #40,d0
+        bsr     fmt_fixed                       ; → A0, D0
+        move.l  spool_at,a1
+        cmp.l   #spool+SPOOL_MAX-44,a1
+        bhs.s   .full
+        move.l  a1,vptr
+        move.w  d0,vlen
+        bra.s   .cn
+.copy:  move.b  (a0)+,(a1)+
+.cn:    dbf     d0,.copy
+        move.l  a1,spool_at
+        move.w  #1,vtext
+.done:  rts
+.full:  moveq   #E_VALUE,d0
+        bra     set_err
+.pop:   add.l   #12,sp
+        rts
+
 ; VALUE(text): the number it is (spaces round it; a comma for the point, as in Sweden, too)
 fn_value:
         bsr     text_arg
@@ -4729,7 +4805,9 @@ function:
         beq     fn_trim
         subq.w  #1,d0
         beq     fn_find
-        bra     fn_value
+        subq.w  #1,d0
+        beq     fn_value
+        bra     fn_textf
 .other: tst.b   -1(a1)                          ; the next name
         beq.s   .next
 .skip:  tst.b   (a1)+
@@ -5544,7 +5622,10 @@ fmt_fixed:
         subq.l  #1,d0
         bne.s   .sc
 .scaled:
-        fint.x  fp1,fp1
+        fmove.l #1,fp0                          ; (a half up, as people round: 2.5 is 3)
+        fdiv.l  #2,fp0
+        fadd.x  fp0,fp1
+        fintrz.x fp1,fp1
         fmove.l #1000000000,fp0                 ; (10^15 and more: General)
         fmul.l  #1000000,fp0
         fcmp.x  fp0,fp1
@@ -6973,6 +7054,8 @@ fmt_table:      dc.b    0,0,0,0                 ; each: decimals, thousands apar
                 dc.b    2,1,0,0
                 dc.b    1,0,1,0
                 dc.b    2,1,0,1
+                dc.b    0,0,0,0                 ; (6: a date, not from here)
+fmt_mine:       dc.b    0,0,0,0                 ; 7: TEXT's, as its format says
         even
 txt_m_delcols:  dc.b    "Delete Columns",0
 txt_notempty:   dc.b    "The last rows or columns are not empty",0
@@ -7024,7 +7107,7 @@ fnames:         dc.b    "SUM",0,"AVERAGE",0,"AVG",0,"MIN",0,"MAX",0,"COUNT",0
                 dc.b    "IF",0,"ABS",0,"INT",0,"ROUND",0,"SQRT",0
                 dc.b    "MOD",0,"PI",0,"RAND",0,"RANDBETWEEN",0,"TODAY",0,"DATE",0,"YEAR",0,"MONTH",0
                 dc.b    "DAY",0,"WEEKDAY",0,"ROUNDUP",0,"ROUNDDOWN",0
-                dc.b    "LEN",0,"LEFT",0,"RIGHT",0,"MID",0,"UPPER",0,"LOWER",0,"TRIM",0,"FIND",0,"VALUE",0,0
+                dc.b    "LEN",0,"LEFT",0,"RIGHT",0,"MID",0,"UPPER",0,"LOWER",0,"TRIM",0,"FIND",0,"VALUE",0,"TEXT",0,0
         even
 prn_reset:      dc.b    27,"@",0
 prn_crlf:       dc.b    13,10,0
