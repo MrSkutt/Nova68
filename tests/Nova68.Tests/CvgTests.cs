@@ -7,6 +7,7 @@ namespace Nova68.Tests;
 
 /// <summary>Calamus vector pictures (.cvg, Nova 68's symbols) drawn by the host: as Basic's IMAGE LOAD and SPRITE LOAD read
 /// them, at the size the program gives, a path from the drive's top.</summary>
+[Collection(nameof(CpuCollection))]
 public class CvgTests
 {
     private static string Root()
@@ -100,7 +101,7 @@ public class CvgTests
             m.Host.Mount(dir);
             m.Host.BootPath = "games/test.n68";
             m.Reset();
-            for (var i = 0; i < 20; i++) m.RunFrame();
+            for (var i = 0; i < 60; i++) m.RunFrame();
             Assert.Equal("40 20 64 32", TextScreen.Read(m)[0].TrimEnd());   // (none given: 64 across, as high as its shape)
         }
         finally { Directory.Delete(dir, true); }
