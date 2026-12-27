@@ -59,11 +59,11 @@
 07.00 hill sleep : sleeps through the whole day, with his hat over his face.
 14.30 hill in : has breakfast. The others call it afternoon.
 15.10 square stands : looks at the sky. It's beginning to look like work again.
-16.30 upper strolls : goes from lamp to lamp.
+16.30 upper strolls lantern : goes from lamp to lamp.
 17.40 square strolls : counts them. Thirteen, and a pumpkin.
 18.30 hill in : eats soup. It's orange.
-22.00 square strolls : says good night to the windows as they go out.
-23.10 east strolls : goes his round. All is well.
+22.00 square strolls lantern : says good night to the windows as they go out.
+23.10 east strolls lantern : goes his round. All is well.
 
 [girl]
 name = Tilda, who is seven and three quarters
@@ -131,7 +131,7 @@ is = is out with the farmer. Or the other way round.
 11.40 square stands : is thinking of the summer. She has it in jars at home.
 12.10 hill in : makes soup of mushrooms. She knows which.
 14.40 hill in : listens to the watchman's breakfast.
-16.10 gate strolls : has a lantern with her for somebody.
+16.10 gate strolls lantern : has a lantern with her for somebody.
 16.50 hill in : has finished the long thing. It's a scarf, for the church tower. It looked cold.
 19.00 hill in : is asked about something very small. She nods, and moves her queen.
 21.30 hill sleep : sleeps lightly. She'd hear a leaf.
@@ -162,7 +162,7 @@ is = is out with the farmer. Or the other way round.
 17.30 station in : writes it down. Three minutes late: leaves on the line.
 19.40 upper strolls : is off duty. One can tell by the cap: it's a little aslant.
 20.20 station in : has glued a hundred leaves to the model railway's trees. And then taken them off again.
-21.42 platform stands : waits for the last one.
+21.42 platform stands lantern : waits for the last one.
 22.00 station in : puts out the signal, and says good night to it.
 22.50 station sleep : sleeps with his cap on the bedpost.
 

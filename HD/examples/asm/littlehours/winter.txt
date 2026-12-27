@@ -59,10 +59,10 @@
 14.30 hill in : has breakfast. The others call it afternoon.
 15.10 square stands : looks at the sky, and then at the lamps.
 15.40 upper strolls : goes from lamp to lamp.
-16.40 square strolls : counts them. Thirteen, and all of them lit.
+16.40 square strolls lantern : counts them. Thirteen, and all of them lit.
 17.30 hill in : eats soup, and tells Hedda what he saw. A fox, mostly.
-22.00 square strolls : says good night to the windows as they go out.
-23.10 east strolls : goes his round. All is well.
+22.00 square strolls lantern : says good night to the windows as they go out.
+23.10 east strolls lantern : goes his round. All is well.
 
 [girl]
 00.00 cottage sleep : sleeps. She is a dragon just now.
@@ -129,7 +129,7 @@ is = is out with the farmer. Or the other way round.
 11.40 square stands : sits down for a moment in her thoughts.
 12.00 hill in : makes soup for anybody who might come.
 14.40 hill in : listens to the watchman's breakfast.
-16.10 gate strolls : has a candle with her for somebody.
+16.10 gate strolls lantern : has a lantern with her for somebody.
 16.50 hill in : is knitting something long.
 19.00 hill in : lets the clockmaker win again.
 21.30 hill sleep : sleeps lightly. She'd hear a snowflake.
@@ -160,7 +160,7 @@ is = is out with the farmer. Or the other way round.
 17.30 station in : writes it down. Two minutes late, but it was snowing.
 19.40 upper strolls : is off duty. One can tell by the cap: it's a little aslant.
 20.20 station in : has a model railway in the waiting room.
-21.42 platform stands : waits for the last one.
+21.42 platform stands lantern : waits for the last one.
 22.00 station in : puts out the signal, and says good night to it.
 22.50 station sleep : sleeps with his cap on the bedpost.
 
@@ -281,7 +281,7 @@ is = is out with the farmer. Or the other way round.
 11.40 square stands : sits down for a moment in her thoughts.
 12.00 hill in : makes soup for anybody who might come.
 14.40 hill in : listens to the watchman's breakfast.
-16.10 gate strolls : has a candle with her for somebody.
+16.10 gate strolls lantern : has a lantern with her for somebody.
 16.50 hill in : is knitting something long.
 19.00 hill in : lets the clockmaker win again.
 21.30 hill sleep : sleeps lightly. She'd hear a snowflake.
