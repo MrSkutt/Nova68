@@ -217,7 +217,7 @@ The ROM plays songs from the tracker in AMOS Like Basic, converted to `.n68s` (s
 - **While the song plays** the player uses the timer, vector $74 and level 5 in IRQ_ENABLE. The program must not change them meanwhile.
 - **Where it starts:** at the position and row the song's header says ($2C and $2E, 0 and 0 in a song as it is converted); NovaOS's tracker plays from its cursor so, the whole song in memory. The song is read as it plays, so a pattern's cells changed in memory are heard the next time the player reaches them.
 
-**Effects.** All the tracker's effects work:
+**Effects.** All the tracker's effects work; what each does is under [The effects](11-getting-started.md#the-effects):
 - **ProTracker:** 0–F, E0–EE.
 - **The tracker's own:** G, H, I, J, K, L, P, R, T, V and W.
 - **Also:** the volume column, wave tables, point envelopes for volume and pan, fade-out, and LFOs and echo in time with the song.

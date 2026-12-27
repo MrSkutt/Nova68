@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### The manual: the tracker's effects
+
+- [The effects](docs/manual/11-getting-started.md#the-effects) says what every effect of the tracker does, each with its parameter: the pitch (`0xy`, `1xx`, `2xx`, `3xx`, `4xy`, `Jxy`, `E1y`–`E5y`), the volume (`Cxx`, `Axy`, `5xy`, `6xy`, `7xy`, `Txy`, `Vxx`, `Wxy`, `Xxx`), the sound (`Gxx`, `Hxx`, `Ixx`, `8xx`, `Pxy`, `9xx`, `Lxx`, `E0y`), the notes (`Kxx`, `ECy`, `EDy`, `E9y`, `Rxy`, `Zxx`) and the song (`Fxx`, `Bxx`, `Dxx`, `E6y`, `EEy`, `Sxx`), as the ROM's player plays them. The manual named them and said they all worked, and nothing more.
+- [The pattern and the buttons round it](docs/manual/11-getting-started.md#the-pattern-and-the-buttons-round-it): a cell's four columns and how each is typed, Speed and Tempo (a row is Speed ticks, Tempo · 0.4 ticks a second), Octave, Step, Channels and Rows, the order list's INS, DEL, PAT −, PAT + and CLONE PATTERN, a channel's own pattern, muting, Follow, PANIC and SIMPLIFY.
+
 ### Folio: a line along an arc
 
 - **A text frame's line lies along an arc:** *Text → Along an Arch* (over the top of a circle) and *Along a Bowl* (under one), each letter standing on the arc where its middle is, on the screen and printed. The arc is as wide as the frame and rises as far as it is high: a low frame gives a shallow arc, a square one the whole circle. *Left*, *Centre* and *Right* place the line along it and *Justify* spreads its letters along all of it; a frame turned turns its arc too. It is typed in as any other frame, and the arc is kept in the `.folio` (a byte of the frame's record that was not used: version 4 still).

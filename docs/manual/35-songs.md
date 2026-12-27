@@ -46,7 +46,7 @@ A pattern starts with its number of rows (W, 1–256). Then come the rows, and e
 | 0 | Note: 0 = none, $FF = release the note, otherwise a MIDI number (C-4 = 60) |
 | 1 | Instrument: 0 = none, otherwise 1–255 |
 | 2 | Volume: $FF = none, otherwise 0–64 |
-| 3 | Effect: the character (`'0'`–`'9'`, `'A'`–`'Z'`), 0 = none. `S` is a marker for the program, not heard (ROM 0.18: MusicSync in [The system ROM](34-rom.md)). `X` accents the row's note, `Z` holds it and slides into the next (ROM 0.19, below) |
+| 3 | Effect: the character (`'0'`–`'9'`, `'A'`–`'Z'`), 0 = none; what each does is under [The effects](11-getting-started.md#the-effects). `S` is a marker for the program, not heard (ROM 0.18: MusicSync in [The system ROM](34-rom.md)). `X` accents the row's note, `Z` holds it and slides into the next (ROM 0.19, below) |
 | 4 | The effect's parameter |
 | 5 | Effect 2: the character, 0 = none. Played at its row (the cutoff, a volume, a jump …), after the first; what an effect does on the row's other ticks (a vibrato, a slide) only the first effect does |
 | 6 | Effect 2's parameter |
