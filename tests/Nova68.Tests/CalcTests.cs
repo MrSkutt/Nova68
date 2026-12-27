@@ -516,4 +516,47 @@ public class CalcTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void The_chart_is_printed_dot_for_dot_its_colours_as_greys()
+    {
+        const int KeyG = 0x0A, KeyP = 0x13;
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Row("", "Rain", "Sun");
+            s.Row("Jan", "48", "1.5");
+            s.Row("Feb", "35", "3");
+            s.Row("Mar", "30", "4.5");
+            for (var i = 0; i < 4; i++) s.Key(Up);
+            for (var i = 0; i < 3; i++) s.Key(Down, Shift);                 // A1:C4
+            for (var i = 0; i < 2; i++) s.Key(Right, Shift);
+            s.Key(KeyG, Cmd); s.Frames(30);
+            s.Key(KeyP, Cmd);
+            var outs = Path.Combine(dir, "Printouts");
+            for (var i = 0; i < 200 && !(Directory.Exists(outs) && Directory.EnumerateFiles(outs, "*.prn").Any()); i++) s.Frames(10);
+            var prn = File.ReadAllBytes(Assert.Single(Directory.GetFiles(outs, "*.prn")));
+            int bands = 0, dots = 0, dark = 0;
+            for (var i = 0; i + 4 < prn.Length; i++)
+                if (prn[i] == 27 && prn[i + 1] == '*')
+                {
+                    Assert.Equal(5, prn[i + 2]);                                // 72 an inch, as the pins are apart
+                    var n = prn[i + 3] | (prn[i + 4] << 8);
+                    Assert.Equal(18 + 540, n);                                  // its margin, then 7.5 inches
+                    for (var c = 0; c < n; c++)
+                    {
+                        var b = prn[i + 5 + c];
+                        dots += System.Numerics.BitOperations.PopCount(b);
+                        if (b == 0xFF) dark++;
+                    }
+                    bands++; i += 4 + n;
+                }
+            Assert.Equal(45, bands);                                            // 360 rows, 8 a band
+            Assert.InRange(dots, 3000, 60000);                                  // the bars as greys, the letters
+            Assert.True(dark > 20, $"{dark} columns all dark");                // (the black frame and lines)
+            Assert.EndsWith("\f", System.Text.Encoding.ASCII.GetString(prn));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

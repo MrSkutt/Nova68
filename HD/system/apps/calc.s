@@ -174,6 +174,9 @@ CH_LX           equ     70                      ; its plot: from the sheet's lef
 CH_TY           equ     62
 CH_RX           equ     24
 CH_BY           equ     76
+PC_W            equ     540                     ; the chart printed: 7.5 × 5 inches at 72 dots an inch
+PC_H            equ     360
+PC_LEFT         equ     18                      ; (in the middle of the 8 inches)
 KEY_K           equ     $0E
 KEY_1           equ     $1E
 S_OPEN          equ     1                       ; what the file sheet is for
@@ -3422,7 +3425,18 @@ ch_label:
 
 ; Its sheet → D1, D2 its top left (ch_bx, ch_by too), D3, D4 its size
 chart_box:
-        move.l  #CH_W,d3
+        tst.w   ch_print                        ; (being printed: all the canvas)
+        beq.s   .shown
+        moveq   #0,d1
+        moveq   #0,d2
+        move.l  #PC_W,d3
+        move.l  #PC_H,d4
+        move.w  d1,ch_bx
+        move.w  d2,ch_by
+        move.w  d3,ch_bw
+        move.w  d4,ch_bh
+        rts
+.shown: move.l  #CH_W,d3
         moveq   #0,d0
         move.w  win_w,d0
         sub.l   #16,d0
@@ -3485,6 +3499,139 @@ ch_button:
         moveq   #BTN_H,d4
         rts
 
+; Its Print button, left of Close → D1–D4
+ch_pbutton:
+        bsr     ch_button
+        sub.w   #BTN_W+8,d1
+        rts
+
+; The chart printed (its Print, or Cmd+P): drawn on a canvas of its own as large as the paper has
+; room for, then struck a dot a pixel (ESC * 5: 72 an inch, as the pins are apart), its colours as
+; greys of their darkness, a band of 8 rows at a time
+print_chart:
+        movem.l d1-d7/a0-a4,-(sp)
+        moveq   #0,d1                           ; the canvas as it is, for after
+        rom     ROM_GFXCANVASGET
+        move.l  d0,pc_keep
+        moveq   #1,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,pc_keep+4
+        moveq   #2,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,pc_keep+8
+        moveq   #3,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,pc_keep+12
+        lea     pcbuf,a0
+        move.l  #PC_W,d1
+        move.l  #PC_W,d2
+        move.l  #PC_H,d3
+        rom     ROM_GFXCANVAS
+        moveq   #0,d1
+        moveq   #0,d2
+        move.l  #PC_W,d3
+        move.l  #PC_H,d4
+        rom     ROM_GFXCLIP
+        move.w  #1,ch_print
+        bsr     draw_chart
+        clr.w   ch_print
+        move.l  pc_keep,a0
+        move.l  pc_keep+4,d1
+        move.l  pc_keep+8,d2
+        move.l  pc_keep+12,d3
+        rom     ROM_GFXCANVAS
+        moveq   #0,d1
+        moveq   #0,d2
+        move.l  pc_keep+8,d3
+        move.l  pc_keep+12,d4
+        rom     ROM_GFXCLIP
+        lea     VID+VID_PALETTE,a0              ; each colour's darkness, 0–64
+        lea     pc_dark,a1
+        move.w  #255,d7
+.pal:   move.l  (a0)+,d0
+        moveq   #0,d1                           ; its brightness: (2R + 5G + B) / 8
+        move.b  d0,d1
+        lsr.l   #8,d0
+        moveq   #0,d2
+        move.b  d0,d2
+        mulu.w  #5,d2
+        add.l   d2,d1
+        lsr.l   #8,d0
+        and.l   #$FF,d0
+        add.l   d0,d0
+        add.l   d0,d1
+        lsr.l   #3,d1                           ; 0–255
+        neg.l   d1
+        add.l   #255,d1
+        lsr.l   #2,d1                           ; dark 0–63
+        cmp.l   #4,d1
+        bhs.s   .pk
+        moveq   #0,d1                           ; (the near white: none)
+.pk:    move.b  d1,(a1)+
+        dbf     d7,.pal
+        lea     prn_reset,a0
+        bsr     prn_str
+        moveq   #0,d7                           ; D7 the band's first row
+.band:  lea     prn_buf,a2
+        move.b  #27,(a2)+                       ; ESC * 5, its count, the margin
+        move.b  #'*',(a2)+
+        move.b  #5,(a2)+
+        move.b  #(PC_LEFT+PC_W)&255,(a2)+
+        move.b  #(PC_LEFT+PC_W)>>8,(a2)+
+        moveq   #PC_LEFT-1,d0
+.mar:   clr.b   (a2)+
+        dbf     d0,.mar
+        moveq   #0,d6                           ; D6 the column
+.col:   moveq   #0,d5                           ; its pins
+        moveq   #0,d4                           ; D4 the pin (0 the top: bit 7)
+.pin:   move.l  d7,d0
+        add.l   d4,d0
+        cmp.l   #PC_H,d0
+        bhs.s   .pdone
+        move.l  d0,d1
+        mulu.l  #PC_W,d1
+        lea     pcbuf,a0
+        add.l   d1,a0
+        moveq   #0,d1
+        move.b  (a0,d6.l),d1
+        lea     pc_dark,a0
+        move.b  (a0,d1.w),d1                    ; its darkness, against the 8 × 8's
+        and.w   #7,d0
+        lsl.w   #3,d0
+        move.l  d6,d2
+        and.w   #7,d2
+        add.w   d2,d0
+        lea     bayer8,a0
+        cmp.b   (a0,d0.w),d1
+        bls.s   .nodot
+        moveq   #7,d2
+        sub.w   d4,d2
+        bset    d2,d5
+.nodot: addq.w  #1,d4
+        cmp.w   #8,d4
+        blo.s   .pin
+.pdone: move.b  d5,(a2)+
+        addq.l  #1,d6
+        cmp.l   #PC_W,d6
+        blo.s   .col
+        move.b  #13,(a2)+                       ; back, and on 8 pins' worth: ESC J 24
+        move.b  #27,(a2)+
+        move.b  #'J',(a2)+
+        move.b  #24,(a2)+
+        lea     prn_buf,a0
+        move.l  a2,d0
+        sub.l   a0,d0
+        move.l  a0,HOST+HOST_ARG0
+        move.l  d0,HOST+HOST_ARG1
+        move.l  #HOST_PRNWRITE,HOST+HOST_CMD
+        addq.l  #8,d7
+        cmp.l   #PC_H,d7
+        blo     .band
+        lea     prn_ff,a0
+        bsr     prn_str
+        movem.l (sp)+,d1-d7/a0-a4
+        bra     print_end
+
 ; Its plot → D1, D2 its top left, D3, D4 its size (each 16 at least)
 ch_plot:
         moveq   #0,d1
@@ -3527,14 +3674,19 @@ draw_chart:
         bsr     chart_box
         moveq   #C_WHITE,d5
         rom     ROM_GFXFILL
+        tst.w   ch_print                        ; (on paper: no frame round it)
+        bne.s   .framed
         moveq   #C_BORDER,d5
         rom     ROM_GFXFRAME
+.framed:
         add.w   #16,d1                          ; its title
         add.w   #14,d2
         lea     txt_chart,a0
         moveq   #C_TEXT,d3
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
+        tst.w   ch_print                        ; (on paper: no radios, no buttons)
+        bne.s   .kinds
         moveq   #0,d7                           ; Bars, Lines
 .radio: bsr     ch_radio
         moveq   #0,d5
@@ -3549,7 +3701,11 @@ draw_chart:
         lea     txt_close,a0
         moveq   #1,d5
         rom     ROM_GUIBUTTON
-        cmp.w   #2,ch_kind                      ; a pie: of its first series
+        bsr     ch_pbutton
+        lea     txt_print,a0
+        moveq   #0,d5
+        rom     ROM_GUIBUTTON
+.kinds: cmp.w   #2,ch_kind                      ; a pie: of its first series
         bne.s   .series
         bsr     ch_pie
         bra     .done
@@ -4142,11 +4298,20 @@ chart_press:
         rom     ROM_GUIHIT
         tst.l   d0
         bne.s   chart_close
+        bsr     ch_pbutton
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne     print_chart
         bra     none
 
-; A key: Esc or Return closes it, B bars, L lines
+; A key: Esc or Return closes it, B bars, L lines, P a pie, Cmd+P prints it
 chart_key:
-        cmp.w   #KEY_ESC,d2
+        btst    #3,d3
+        beq.s   .plain
+        cmp.w   #$13,d2                         ; Cmd+P
+        beq     print_chart
+        bra     none
+.plain: cmp.w   #KEY_ESC,d2
         beq.s   chart_close
         cmp.w   #KEY_RETURN,d2
         beq.s   chart_close
@@ -7614,6 +7779,7 @@ print_doc:
         bsr     prn_str
         cmp.l   d7,d5
         bls     .page
+print_end:
         lea     keep,a0                         ; printed under its name
         move.l  a0,a2
 .last:  tst.b   (a0)
@@ -7926,6 +8092,7 @@ txt_bars:       dc.b    "Bars",0
 txt_lines:      dc.b    "Lines",0
 txt_pie:        dc.b    "Pie",0
 txt_close:      dc.b    "Close",0
+txt_print:      dc.b    "Print",0
 txt_series:     dc.b    "Series ",0
 txt_nochart:    dc.b    "Choose the cells to chart: a column of numbers or more, their names at the left and on top",0
         even
@@ -8019,6 +8186,9 @@ fnames:         dc.b    "SUM",0,"AVERAGE",0,"AVG",0,"MIN",0,"MAX",0,"COUNT",0
                 dc.b    "LEN",0,"LEFT",0,"RIGHT",0,"MID",0,"UPPER",0,"LOWER",0,"TRIM",0,"FIND",0,"VALUE",0,"TEXT",0,0
         even
 prn_reset:      dc.b    27,"@",0
+prn_ff:         dc.b    12,0
+bayer8:         dc.b    0,32,8,40,2,34,10,42,48,16,56,24,50,18,58,26,12,44,4,36,14,46,6,38,60,28,52,20,62,30,54,22
+                dc.b    3,35,11,43,1,33,9,41,51,19,59,27,49,17,57,25,15,47,7,39,13,45,5,37,63,31,55,23,61,29,53,21
 prn_crlf:       dc.b    13,10,0
 exts:           dc.b    "n68c",0,0
 save_kinds:     dc.b    ".n68c",0,".csv",0,0
@@ -8030,6 +8200,10 @@ icon_pic:       incbin  "calc_icon.bin"
 
 keep:       ds.b    APP_KEEPSIZE                ; what NovaOS keeps: its file's path first
 prn_path:   ds.b    264                         ; a printout's path
+ch_print:   ds.w    1                           ; the chart being drawn for the paper
+pc_keep:    ds.l    4                           ; the canvas before it
+pc_dark:    ds.b    256                         ; each colour's darkness, 0–63
+pcbuf:      ds.b    PC_W*PC_H                   ; the chart drawn for the paper
 cells:      ds.l    1                           ; the cells (in room) …
 fbuf:       ds.l    1                           ; … a file, as it is read or written …
 clip:       ds.l    1                           ; … what is copied or pasted …
