@@ -11,7 +11,8 @@
 ; again to be sure). Cmd+Z undoes a change, Shift+Cmd+Z redoes it (typing on in one field is one step).
 ;
 ; Cmd+S saves, Shift+Cmd+S saves as, Cmd+O opens: a file of cards is a CSV, its first line the fields'
-; names (a .cards, or any .csv: its first 8 columns). Cmd+P prints the cards found as a list, the
+; names (a .cards, or any .csv: its first 8 columns), or a table of a database (a .base, as Base
+; keeps: the table Cards or its first, the database's other tables kept as they are). Cmd+P prints the cards found as a list, the
 ; menu's Print Labels as labels three across. Unsaved changes are asked about when the window
 ; closes, and saved when NovaOS makes way for a program (a file without a name in a new one at the
 ; drive's top, untitled.cards …).
@@ -111,7 +112,7 @@ S_LETTER        equ     3
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    (MAX_CARDS*CARD)+FILE_MAX+UNDO_MAX      ; memory after its BSS
+        dc.l    (MAX_CARDS*CARD)+FILE_MAX+UNDO_MAX+DB_MEMORY    ; memory after its BSS
         dc.l    exts                            ; the files it opens
         dc.l    icon_pic                        ; its icon
         dc.l    menu                            ; its menu
@@ -158,6 +159,8 @@ open:   move.l  d1,d7
         move.l  a0,fbuf
         add.l   #FILE_MAX,a0
         move.l  a0,ubuf
+        add.l   #UNDO_MAX,a0                    ; (and a database, for a .base: db.s)
+        bsr     db_init
         move.w  #W,win_w
         move.w  #H,win_h
         bsr     geom
@@ -2144,6 +2147,11 @@ is_cards:
 
 ; The file keep names read: a CSV, its first line the fields' names → Z set if it was
 load_doc:
+        move.l  a0,-(sp)
+        lea     keep,a0
+        bsr     is_base
+        move.l  (sp)+,a0
+        beq     load_base
         movem.l d1-d7/a0-a4,-(sp)
         lea     keep,a0
         move.l  fbuf,a1
@@ -2413,6 +2421,11 @@ csv_field:
 
 ; The cards saved as the file keep names → Z set if they were
 save_doc:
+        move.l  a0,-(sp)
+        lea     keep,a0
+        bsr     is_base
+        move.l  (sp)+,a0
+        beq     save_base
         movem.l d1-d3/a0-a1,-(sp)
         bsr     make_csv
         lea     keep,a0
@@ -3181,7 +3194,234 @@ beep:   movem.l d0/a0,-(sp)
         movem.l (sp)+,d0/a0
         rts
 
+; ── A table of a database (a .base, see system/db.s) ──────────────────────
+
+; Whether the path A0 ends with .base → Z set if it does
+is_base:
+        movem.l d0/a0-a1,-(sp)
+        move.l  a0,a1
+.end:   tst.b   (a1)+
+        bne.s   .end
+        subq.l  #1,a1
+        move.l  a1,d0
+        sub.l   a0,d0
+        cmp.l   #5,d0
+        blo.s   .no
+        lea     -5(a1),a0
+        lea     txt_dotbase,a1
+.cmp:   move.b  (a0)+,d0
+        beq.s   .yes
+        bsr     lower
+        cmp.b   (a1)+,d0
+        beq.s   .cmp
+.no:    moveq   #1,d0
+        bra.s   .done
+.yes:   tst.b   (a1)
+        bne.s   .no
+        moveq   #0,d0
+.done:  movem.l (sp)+,d0/a0-a1
+        rts
+
+; The database keep names read: its table Cards (or its first) the cards, its first 8 fields theirs
+; → Z set if it was
+load_base:
+        movem.l d1-d7/a0-a4,-(sp)
+        lea     keep,a0
+        bsr     db_load
+        bne     .fail
+        tst.w   db_nt
+        beq     .fail
+        lea     txt_cardstable,a0
+        bsr     db_find
+        tst.l   d0
+        bpl.s   .have
+        moveq   #0,d0
+.have:  move.l  d0,d7
+        bsr     db_table
+        move.l  a0,a4
+        tst.w   DT_NF(a4)
+        beq     .fail
+        bsr     empty
+        move.l  a4,a0                           ; (the table they are saved in again)
+        lea     base_table,a1
+        moveq   #DB_NAME,d0
+        bsr     copy_n
+        moveq   #0,d6
+        move.w  DT_NF(a4),d6
+        cmp.w   #NF,d6
+        bls.s   .nf
+        moveq   #NF,d6
+.nf:    move.w  d6,nfields
+        moveq   #0,d5
+.name:  cmp.l   d6,d5
+        bhs.s   .rows
+        move.l  d5,d0
+        mulu    #DF_SIZE,d0
+        lea     DT_FIELDS(a4,d0.l),a0
+        move.l  d5,d0
+        mulu    #NAME_LEN,d0
+        lea     names,a1
+        add.l   d0,a1
+        moveq   #NAME_LEN,d0
+        bsr     copy_n
+        move.l  d5,d0                           ; (its type, for when it is saved)
+        mulu    #DF_SIZE,d0
+        lea     base_types,a1
+        move.w  DT_FIELDS+DF_TYPE(a4,d0.l),(a1,d5.l*2)
+        addq.l  #1,d5
+        bra.s   .name
+.rows:  moveq   #0,d4
+.row:   cmp.w   DT_NR(a4),d4
+        bhs.s   .read
+        cmp.w   #MAX_CARDS,d4
+        bhs.s   .read
+        move.l  d4,d0
+        bsr     card_at
+        move.l  a2,a3
+        move.w  #(CARD/4)-1,d0
+.clear: clr.l   (a3)+
+        dbf     d0,.clear
+        moveq   #0,d5
+.cell:  cmp.l   d6,d5
+        bhs.s   .rnext
+        move.l  d7,d0
+        move.l  d4,d1
+        move.l  d5,d2
+        bsr     db_cell
+        move.l  d5,d0
+        mulu    #FLEN,d0
+        lea     (a2,d0.l),a1
+        moveq   #FLEN,d0
+        bsr     copy_n
+        addq.l  #1,d5
+        bra.s   .cell
+.rnext: addq.l  #1,d4
+        bra.s   .row
+.read:  move.w  d4,ncards
+        clr.w   modified
+        clr.b   search
+        bsr     refind
+        clr.w   cur
+        moveq   #0,d0
+        bra.s   .done
+.fail:  bsr     empty
+        moveq   #1,d0
+.done:  movem.l (sp)+,d1-d7/a0-a4
+        tst.l   d0
+        rts
+
+; The cards saved as a table of the database keep names: the table they were read from (Cards in a
+; new one), its other tables kept as they are, a field's type too → Z set if they were
+save_base:
+        movem.l d1-d7/a0-a4,-(sp)
+        lea     keep,a0
+        bsr     db_load
+        beq.s   .loaded
+        bsr     db_new
+.loaded:
+        lea     base_table,a0
+        tst.b   (a0)
+        bne.s   .named
+        lea     txt_cardstable,a0
+.named: move.l  a0,a3
+        bsr     db_find
+        tst.l   d0
+        bpl.s   .have
+        move.l  a3,a0
+        bsr     db_addtable
+        tst.l   d0
+        bmi     .fail
+.have:  move.l  d0,d7
+        bsr     db_table
+        move.l  a0,a4
+        cmp.w   #NF,DT_NF(a4)                   ; (more fields than the cards have: they would be lost)
+        bhi     .more
+        moveq   #0,d5
+.type:  cmp.w   nfields,d5
+        bhs.s   .typed
+        move.l  d5,d0
+        mulu    #NAME_LEN,d0
+        lea     names,a0
+        add.l   d0,a0
+        bsr     dq_findfield
+        tst.l   d0
+        bmi.s   .asread
+        mulu    #DF_SIZE,d0
+        move.w  DT_FIELDS+DF_TYPE(a4,d0.l),d1
+        bra.s   .t
+.asread:
+        moveq   #DBT_TEXT,d1                    ; a new table: as it was read, if it was
+        tst.b   base_table
+        beq.s   .t
+        lea     base_types,a0
+        move.w  (a0,d5.l*2),d1
+.t:     lea     base_types,a0
+        move.w  d1,(a0,d5.l*2)
+        addq.l  #1,d5
+        bra.s   .type
+.typed: clr.w   DT_NF(a4)
+        clr.w   DT_NR(a4)
+        moveq   #0,d5
+.field: cmp.w   nfields,d5
+        bhs.s   .rows
+        move.l  d5,d0
+        mulu    #NAME_LEN,d0
+        lea     names,a0
+        add.l   d0,a0
+        lea     base_types,a1
+        moveq   #0,d1
+        move.w  (a1,d5.l*2),d1
+        move.l  d7,d0
+        bsr     db_addfield
+        addq.l  #1,d5
+        bra.s   .field
+.rows:  moveq   #0,d4
+.row:   cmp.w   ncards,d4
+        bhs.s   .write
+        move.l  d7,d0
+        bsr     db_addrow
+        tst.l   d0
+        bmi.s   .write
+        move.l  d4,d0
+        bsr     card_at
+        moveq   #0,d5
+.cell:  cmp.w   nfields,d5
+        bhs.s   .rnext
+        move.l  d7,d0
+        move.l  d4,d1
+        move.l  d5,d2
+        bsr     db_cell
+        move.l  a0,a1
+        move.l  d5,d0
+        mulu    #FLEN,d0
+        lea     (a2,d0.l),a0
+        moveq   #DB_CELL,d0
+        bsr     db_put
+        addq.l  #1,d5
+        bra.s   .cell
+.rnext: addq.l  #1,d4
+        bra.s   .row
+.write: lea     keep,a0
+        bsr     db_save
+        bne.s   .fail
+        clr.w   modified
+        move.l  #txt_saved,msg
+        bsr     make_title
+        moveq   #0,d0
+        bra.s   .done
+.more:  bsr     beep
+        move.l  #txt_morefields,msg
+        moveq   #-1,d0
+        bra.s   .done
+.fail:  bsr     beep
+        move.l  #txt_notsaved,msg
+        moveq   #-1,d0
+.done:  movem.l (sp)+,d1-d7/a0-a4
+        tst.l   d0
+        rts
+
 ; Open and Save As: the file sheet
+        include "../db.s"
         include "../files.s"
 
         data
@@ -3262,6 +3502,9 @@ txt_untitled_path:
                 dc.b    "/untitled.cards",0
 txt_newname:    dc.b    "/untitled",0
 txt_dotcards:   dc.b    ".cards",0
+txt_dotbase:    dc.b    ".base",0
+txt_cardstable: dc.b    "Cards",0
+txt_morefields: dc.b    "That table has more fields than the cards: save as another file",0
 txt_t_open:     dc.b    "Open Cards",0
 txt_t_saveas:   dc.b    "Save the Cards As",0
 txt_saved:      dc.b    "Saved",0
@@ -3279,7 +3522,7 @@ prn_crlf:       dc.b    13,10,0
 prn_bold:       dc.b    27,"E",0
 prn_plain:      dc.b    27,"F",0
 exts:           dc.b    "cards",0,0
-save_kinds:     dc.b    ".cards",0,".csv",0,0
+save_kinds:     dc.b    ".cards",0,".csv",0,".base",0,0
 postcode_names: dc.b    "postcode",0,"postnummer",0,"zip",0,"zip code",0,0
 letter_kinds:   dc.b    ".n68w",0,".txt",0,0
 txt_m_letters:  dc.b    "Print Letters...",0
@@ -3321,6 +3564,8 @@ widths:     ds.w    NF
 found:      ds.w    MAX_CARDS                   ; the cards found: their places in the order
 order:      ds.w    MAX_CARDS                   ; (sorting)
 names:      ds.b    NF*NAME_LEN
+base_table: ds.b    DB_NAME                     ; a .base: the table the cards are
+base_types: ds.w    NF
 ubuf:       ds.l    1                           ; the steps undone (from the bottom) and to redo (from the top)
 u_top:      ds.l    1
 r_bot:      ds.l    1

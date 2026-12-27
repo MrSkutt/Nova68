@@ -275,4 +275,29 @@ public class CardsTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void A_table_of_a_database_is_opened_and_saved_with_its_other_tables_kept()
+    {
+        var dir = Drive();
+        try
+        {
+            const string other = "table Stock\nfield text Thing\nfield number Price\nrow\tbolt\t9\n";
+            File.WriteAllText(Path.Combine(dir, "club.base"),
+                "NovaOS Base 1\n" + other + "table Cards\nfield text Name\nfield number Born\nfield yes Member\nrow\tAnna\t1970\t1\nrow\tBjörn\t1958\t\n");
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(12);
+            s.Type("club.base"); s.Key(Return); s.Frames(60);
+            s.Card("Cecilia", "2001", "1");                     // a card more: a row more of its table
+            s.Key(KeyS, Cmd); s.Frames(30);
+            Assert.Equal(
+                "NovaOS Base 1\n" + other + "table Cards\nfield text Name\nfield number Born\nfield yes Member\n" +
+                "row\tAnna\t1970\t1\nrow\tBjörn\t1958\t\nrow\tCecilia\t2001\t1\n",
+                File.ReadAllText(Path.Combine(dir, "club.base")));
+            s.SaveAs("new.base");                               // a new database: the table alone
+            Assert.StartsWith("NovaOS Base 1\ntable Cards\nfield text Name\nfield number Born\nfield yes Member\nrow\tAnna\t1970\t1\n",
+                File.ReadAllText(Path.Combine(dir, "new.base")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
