@@ -481,7 +481,7 @@ public class CalcTests
     }
 
     [Fact]
-    public void The_cells_chosen_are_charted_as_bars_or_lines_their_names_over_them_and_at_their_left()
+    public void The_cells_chosen_are_charted_as_bars_lines_or_a_pie_their_names_over_them_and_at_their_left()
     {
         const int KeyG = 0x0A, KeyL = 0x0F, Esc = 0x29;
         var dir = Drive();
@@ -508,8 +508,11 @@ public class CalcTests
             s.Key(KeyL); s.Frames(30);                                       // as lines: no bar there
             Assert.NotEqual(rain, Px(193, 190));
             Assert.Equal(rain, Px(212, 166));                                // the point at Jan
+            s.M.Input.Text("p"); s.Frames(60);                              // as a pie: Jan first, a third of it
+            Assert.Equal(rain, Px(221, 179));                                // (from the top, as the clock goes)
+            Assert.NotEqual(rain, Px(191, 179));
             s.Key(Esc); s.Frames(20);
-            Assert.NotEqual(rain, Px(212, 166));                             // closed
+            Assert.NotEqual(rain, Px(221, 179));                             // closed
         }
         finally { Directory.Delete(dir, true); }
     }

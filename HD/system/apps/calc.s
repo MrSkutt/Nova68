@@ -3450,12 +3450,12 @@ chart_box:
         move.w  d4,ch_bh
         rts
 
-; Its radio D7 (0 Bars, 1 Lines) → D1, D2, A0
+; Its radio D7 (0 Bars, 1 Lines, 2 Pie) → D1, D2, A0
 ch_radio:
         moveq   #0,d1
         move.w  ch_bx,d1
         add.w   ch_bw,d1
-        sub.w   #170,d1
+        sub.w   #250,d1
         move.w  d7,d0
         mulu.w  #80,d0
         add.w   d0,d1
@@ -3466,6 +3466,9 @@ ch_radio:
         tst.w   d7
         beq.s   .done
         lea     txt_lines,a0
+        cmp.w   #1,d7
+        beq.s   .done
+        lea     txt_pie,a0
 .done:  rts
 
 ; Its Close button → D1–D4
@@ -3538,14 +3541,19 @@ draw_chart:
         cmp.w   ch_kind,d7
         bne.s   .rad
         moveq   #1,d5
-.rad:     rom     ROM_GUIRADIO
+.rad:   rom     ROM_GUIRADIO
         addq.w  #1,d7
-        cmp.w   #2,d7
+        cmp.w   #3,d7
         blo.s   .radio
         bsr     ch_button
         lea     txt_close,a0
         moveq   #1,d5
         rom     ROM_GUIBUTTON
+        cmp.w   #2,ch_kind                      ; a pie: of its first series
+        bne.s   .series
+        bsr     ch_pie
+        bra     .done
+.series:
         moveq   #0,d7                           ; its series: a square in its colour, its name
 .legend:
         moveq   #0,d1
@@ -3838,6 +3846,240 @@ draw_chart:
 .done:  movem.l (sp)+,d0-d7/a0-a2
         rts
 
+; The first series as a pie: each place a slice as large as its share (those under 0 none), from the
+; top round as the clock goes, its name and its share in % at the right
+ch_pie:
+        movem.l d0-d7/a0-a2,-(sp)
+        fmove.l #0,fp2                          ; FP2 their sum
+        moveq   #0,d7
+.sum:   moveq   #0,d0
+        move.w  d7,d1
+        bsr     ch_value
+        ftst.x  fp0
+        fble    .ns
+        fadd.x  fp0,fp2
+.ns:    addq.w  #1,d7
+        cmp.w   ch_ncat,d7
+        blo.s   .sum
+        ftst.x  fp2
+        fble    .done
+        fmove.d fp2,ch_sum
+        fmove.l #1,fp3                          ; FP3 a whole turn: 8 × atan(1)
+        fatan.x fp3,fp3
+        fmul.l  #8,fp3
+        fmove.d fp3,ch_turn
+        fmove.l #0,fp4                          ; where each slice ends
+        lea     ch_ends,a0
+        moveq   #0,d7
+.cum:   moveq   #0,d0
+        move.w  d7,d1
+        bsr     ch_value
+        ftst.x  fp0
+        fbgt    .pos
+        fmove.l #0,fp0
+.pos:   fadd.x  fp0,fp4
+        fmove.x fp4,fp0
+        fdiv.x  fp2,fp0
+        fmul.x  fp3,fp0
+        fmove.d fp0,(a0)+
+        addq.w  #1,d7
+        cmp.w   ch_ncat,d7
+        blo.s   .cum
+        bsr     ch_plot                         ; its middle and radius: at the plot's left
+        move.l  d3,d0
+        cmp.l   d4,d0
+        bls.s   .small
+        move.l  d4,d0
+.small: lsr.l   #1,d0
+        subq.l  #4,d0
+        cmp.l   #8,d0
+        bge.s   .big
+        moveq   #8,d0
+.big:   move.w  d0,ch_r
+        add.l   d0,d1
+        addq.l  #8,d1
+        move.w  d1,ch_cx
+        lsr.l   #1,d4
+        add.l   d4,d2
+        move.w  d2,ch_cy
+        moveq   #0,d6                           ; D6 down from the middle
+        move.w  ch_r,d6
+        neg.l   d6
+.row:   moveq   #0,d0                           ; D7 half its width there
+        move.w  ch_r,d0
+        muls.w  d0,d0
+        move.l  d6,d1
+        muls.w  d1,d1
+        sub.l   d1,d0
+        fmove.l d0,fp0
+        fsqrt.x fp0,fp0
+        fmove.l fp0,d7
+        move.l  d7,d5                           ; D5 across, from its left
+        neg.l   d5
+        move.l  d5,d4                           ; D4 the span's start
+        moveq   #-1,d3                          ; D3 its slice (none yet)
+.px:    bsr     ch_slice                        ; → D0
+        cmp.l   d3,d0
+        beq.s   .same
+        tst.l   d3
+        bmi.s   .first
+        bsr     ch_span
+.first: move.l  d0,d3
+        move.l  d5,d4
+.same:  addq.l  #1,d5
+        cmp.l   d7,d5
+        ble.s   .px
+        tst.l   d3
+        bmi.s   .nrow
+        bsr     ch_span
+.nrow:  addq.l  #1,d6
+        cmp.w   ch_r,d6
+        ble.s   .row
+        moveq   #0,d7                           ; its places: a square, the name, the share
+.key:   moveq   #0,d1
+        move.w  ch_cx,d1
+        add.w   ch_r,d1
+        add.l   #24,d1
+        moveq   #0,d2
+        move.w  ch_cy,d2
+        sub.w   ch_r,d2
+        move.w  d7,d0
+        mulu.w  #16,d0
+        add.l   d0,d2
+        moveq   #0,d0
+        move.w  ch_cy,d0
+        add.w   ch_r,d0
+        cmp.l   d0,d2                           ; (as many as fit beside it)
+        bgt     .done
+        movem.l d1-d2,-(sp)
+        moveq   #10,d3
+        moveq   #10,d4
+        move.l  d7,d0
+        bsr     ch_colour
+        rom     ROM_GFXFILL
+        tst.w   ch_labs
+        beq.s   .nolab
+        move.w  ch_c0,d0
+        subq.w  #1,d0
+        move.w  ch_r0,d1
+        add.w   d7,d1
+        bsr     cell_at
+        bsr     ch_label
+        lea     ch_line_buf,a1
+        bsr     append
+        bra.s   .share
+.nolab: lea     ch_line_buf,a1
+        moveq   #0,d0
+        move.w  d7,d0
+        addq.l  #1,d0
+        bsr     number
+.share: move.b  #' ',(a1)+
+        moveq   #0,d0
+        move.w  d7,d1
+        bsr     ch_value
+        ftst.x  fp0
+        fbge    .pc
+        fmove.l #0,fp0
+.pc:    fmul.l  #100,fp0
+        fdiv.d  ch_sum,fp0
+        fmove.l #1,fp1
+        fdiv.l  #2,fp1
+        fadd.x  fp1,fp0
+        fintrz.x fp0,fp0
+        fmove.l fp0,d0
+        bsr     number
+        move.b  #' ',(a1)+
+        move.b  #'%',(a1)+
+        clr.b   (a1)
+        movem.l (sp)+,d1-d2
+        add.l   #14,d1
+        subq.l  #1,d2
+        lea     ch_line_buf,a0
+        moveq   #C_TEXT,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        addq.w  #1,d7
+        cmp.w   ch_ncat,d7
+        blo     .key
+.done:  movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; Place D0's colour → D5 (the six again and again)
+ch_colour:
+        move.l  d0,-(sp)
+        and.l   #$FFFF,d0
+        divu.w  #6,d0
+        swap    d0
+        lea     ch_cols,a0
+        moveq   #0,d5
+        move.b  (a0,d0.w),d5
+        move.l  (sp)+,d0
+        rts
+
+; The slice the point D5 across, D6 down from the middle is in → D0 (D3 the last one's, tried first)
+ch_slice:
+        fmove.l d5,fp0                          ; its angle from the top, as the clock goes: atan2(x, -y)
+        fmove.l d6,fp1
+        fneg.x  fp1,fp1
+        ftst.x  fp1
+        fbne    .den
+        fmove.d ch_turn,fp0                     ; (straight across: a quarter, or three)
+        fdiv.l  #4,fp0
+        tst.l   d5
+        bpl.s   .angle
+        fmul.l  #3,fp0
+        bra.s   .angle
+.den:   fmove.x fp1,fp2
+        fdiv.x  fp2,fp0
+        fatan.x fp0,fp0
+        ftst.x  fp2
+        fbgt    .right
+        fmove.d ch_turn,fp1                     ; (below the middle: half a turn on)
+        fdiv.l  #2,fp1
+        fadd.x  fp1,fp0
+        bra.s   .angle
+.right: ftst.x  fp0
+        fbge    .angle
+        fadd.d  ch_turn,fp0
+.angle: lea     ch_ends,a0
+        tst.l   d3                              ; the last one's?
+        bmi.s   .search
+        move.l  d3,d0
+        fcmp.d  (a0,d0.l*8),fp0
+        fbge    .search
+        tst.l   d0
+        beq.s   .found
+        fcmp.d  -8(a0,d0.l*8),fp0
+        fbge    .found
+.search:
+        moveq   #0,d0
+.try:   fcmp.d  (a0,d0.l*8),fp0
+        fblt    .found
+        addq.l  #1,d0
+        cmp.w   ch_ncat,d0
+        blo.s   .try
+        subq.l  #1,d0
+.found: rts
+
+; A span of slice D3, from D4 to D5 (not it) across, at D6 down from the middle
+ch_span:
+        movem.l d0-d5/a0,-(sp)
+        moveq   #0,d1
+        move.w  ch_cx,d1
+        add.l   d4,d1
+        moveq   #0,d2
+        move.w  ch_cy,d2
+        add.l   d6,d2
+        move.l  d5,d3
+        sub.l   d4,d3
+        ble.s   .none
+        moveq   #1,d4
+        move.l  4*3(sp),d0                      ; (D3 as it was: the slice)
+        bsr     ch_colour
+        rom     ROM_GFXFILL
+.none:  movem.l (sp)+,d0-d5/a0
+        rts
+
 ; A line two pixels wide from D1, D2 to D3, D4 in colour D5
 ch_line:
         movem.l d0-d7,-(sp)
@@ -3894,7 +4136,7 @@ chart_press:
         move.w  d7,ch_kind
         bra     redraw_only
 .nr:    addq.w  #1,d7
-        cmp.w   #2,d7
+        cmp.w   #3,d7
         blo.s   .radio
         bsr     ch_button
         rom     ROM_GUIHIT
@@ -3914,6 +4156,8 @@ chart_key:
         beq.s   .bars
         cmp.b   #'l',d0
         beq.s   .lines
+        cmp.b   #'p',d0
+        beq.s   .pie
         cmp.w   #$05,d2                         ; B
         bne.s   .lkey
 .bars:  clr.w   ch_kind
@@ -3922,6 +4166,8 @@ chart_key:
         bne     none
 .lines:
         move.w  #1,ch_kind
+        bra     redraw_only
+.pie:   move.w  #2,ch_kind
         bra     redraw_only
 chart_close:
         clr.w   charting
@@ -7678,6 +7924,7 @@ txt_m_chart:    dc.b    "Chart",9,"Cmd+G",0
 txt_chart:      dc.b    "Chart",0
 txt_bars:       dc.b    "Bars",0
 txt_lines:      dc.b    "Lines",0
+txt_pie:        dc.b    "Pie",0
 txt_close:      dc.b    "Close",0
 txt_series:     dc.b    "Series ",0
 txt_nochart:    dc.b    "Choose the cells to chart: a column of numbers or more, their names at the left and on top",0
@@ -7843,6 +8090,9 @@ ch_bw:      ds.w    1
 ch_bh:      ds.w    1
 ch_gw:      ds.w    1                           ; a place's width
 ch_n:       ds.w    1                           ; a line's steps
+ch_cx:      ds.w    1                           ; a pie's middle and radius
+ch_cy:      ds.w    1
+ch_r:       ds.w    1
         even
 ch_px:      ds.l    1                           ; a line's last point
 ch_py:      ds.l    1
@@ -7850,6 +8100,11 @@ ch_lo:      ds.l    2                           ; its numbers: the lowest, highe
 ch_hi:      ds.l    2
 ch_step:    ds.l    2
 ch_lab:     ds.b    32
+ch_line_buf: ds.b   48
+        even
+ch_sum:     ds.l    2                           ; a pie's: its sum, a whole turn, where each slice ends
+ch_turn:    ds.l    2
+ch_ends:    ds.l    2*CH_CAT
 closing:    ds.w    1
 dragging:   ds.w    1                           ; 1 cells, 2 the thumb, 3 a column's width
 grab:       ds.w    1
