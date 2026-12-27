@@ -29,7 +29,8 @@ public class FolioTests
     private static readonly (int X, int Y) MenuOpen = (BarFolio, 28), MenuPrint = (BarFolio, 79), MenuPlaceText = (BarFolio, 103), MenuPlacePicture = (BarFolio, 120),
         MenuPlaceSymbol = (BarFolio, 137), MenuBold = (BarText, 28), MenuItalic = (BarText, 45), MenuLink = (BarText, 69), MenuUnlink = (BarText, 86),
         MenuPageNumber = (BarText, 110), MenuPageRoman = (BarText, 127), MenuNewPage = (BarPage, 28), MenuWrap = (BarFrame, 69),
-        MenuEvery = (BarFrame, 86);
+        MenuEvery = (BarFrame, 86), MenuTurnLeft = (BarFrame, 110), MenuTurnRight = (BarFrame, 127), MenuTurnQuarter = (BarFrame, 144),
+        MenuUpright = (BarFrame, 161);
 
     /// <summary>A place on the page (tenths of a mm) on the screen, the page seen whole in the window at 1280 × 720:
     /// its left 421, top 66 in the window (its content at 65, 71), 11077 pixels a tenth of a mm (16.16).</summary>
@@ -103,7 +104,7 @@ public class FolioTests
     /// <summary>Styles: a digit for each byte of its text, if any of its letters has a style of its own (1 turns the
     /// frame's bold, 2 its italic, 3 both).</summary>
     private sealed record Frame(int Kind, int Font, int Bold, int Align, int X, int Y, int W, int H, int Pt, string Text, byte[] Picture,
-        int Page = 0, int Next = 0, int Cols = 1, int Wrap = 0, int Italic = 0, string Styles = "");
+        int Page = 0, int Next = 0, int Cols = 1, int Wrap = 0, int Italic = 0, string Styles = "", int[]? Tabs = null, int Angle = 0);
 
     private sealed record Doc(int Pages, int[] Guides, List<Frame> Frames, List<Pixels> Pixels);
 
@@ -118,20 +119,21 @@ public class FolioTests
 
     private static List<Frame> Page(string path) => Read(path).Frames;
 
-    /// <summary>A .folio read: "FOLIO1", its version (2), its frames, pages and guides, the guides, then its frames each
+    /// <summary>A .folio read: "FOLIO1", its version (3), its frames, pages and guides, the guides, then its frames each
+    /// (a record of 64 bytes: after the first 32, a word kept for an angle, its tab stops: how many, and twelve words)
     /// with its text, its letters' styles if it has them (a byte for each of its text's) and its picture (each padded
     /// even).</summary>
     private static Doc Read(string path)
     {
         var b = File.ReadAllBytes(path);
         Assert.Equal("FOLIO1", Encoding.ASCII.GetString(b, 0, 6));
-        Assert.Equal(2, Be16(b, 6));
+        Assert.Equal(3, Be16(b, 6));
         var frames = new List<Frame>();
         var guides = Enumerable.Range(0, Be16(b, 12)).Select(i => Be16(b, 14 + 2 * i)).ToArray();
         var o = 14 + 2 * guides.Length;
         for (var i = 0; i < Be16(b, 8); i++)
         {
-            var r = o; o += 32;
+            var r = o; o += 64;
             var len = Be16(b, r + 14);
             var plen = (b[r + 16] << 24) | (b[r + 17] << 16) | (b[r + 18] << 8) | b[r + 19];
             var text = Encoding.UTF8.GetString(b, o, len); o += len + (len & 1);
@@ -140,7 +142,8 @@ public class FolioTests
             else Assert.Equal(0, b[r + 30]);
             var pic = b[o..(o + plen)]; o += plen + (plen & 1);
             frames.Add(new Frame(b[r], b[r + 1], b[r + 2], b[r + 3], Be16(b, r + 4), Be16(b, r + 6), Be16(b, r + 8), Be16(b, r + 10), Be16(b, r + 12), text, pic,
-                b[r + 21], b[r + 22], b[r + 23], b[r + 28], b[r + 29], styles));
+                b[r + 21], b[r + 22], b[r + 23], b[r + 28], b[r + 29], styles,
+                b[r + 34] == 0 ? null : [.. Enumerable.Range(0, b[r + 34]).Select(t => Be16(b, r + 36 + 2 * t))], Be16(b, r + 32)));
         }
         var pixels = new List<Pixels>();
         if (o < b.Length)                                               // its pictures of pixels: "RAST", how many, then each
@@ -161,7 +164,7 @@ public class FolioTests
         return new Doc(Be16(b, 10), guides, frames, pixels);
     }
 
-    /// <summary>A .folio made: its pages, guides and frames (version 2).</summary>
+    /// <summary>A .folio made: its pages, guides and frames, as version 2 wrote one (a frame's record 32 bytes).</summary>
     private static byte[] Make(int pages, int[] guides, params Frame[] frames)
     {
         var b = new List<byte>("FOLIO1"u8.ToArray());
@@ -264,6 +267,12 @@ public class FolioTests
         File.WriteAllBytes(Path.Combine(dir, "paper.cdk"), cdk);
         // a square's line alone (a ring), and a square whose points lie before its box: the picture's top left quarter
         File.WriteAllBytes(Path.Combine(dir, "ring.cvg"), Cdk.Cvg(1000, (2048, 2048, 12288, 12288), 0x0100, (0, 0), (16384, 0), (16384, 16384), (0, 16384)));
+        File.WriteAllBytes(Path.Combine(dir, "shapes.cvg"), Cdk.CvgOf(1000,
+            Cdk.Group((8192, 0, 8192, 8192), Cdk.Record(0x8005, (0, 0, 16384, 16384), 100, 0, Cdk.Circle)),
+            Cdk.Record(1, (0, 0, 16384, 16384), 0, 100, 0, 0, 12288, 1, 16384, 12288, 5),
+            Cdk.Record(5, (10240, 2048, 4096, 4096), 0, -1, Cdk.Circle),            // (within the black circle)
+            Cdk.Record(5, (1024, 9216, 2048, 2048), 100, 100, Cdk.Circle),          // a bubble, small: 7.5 mm across
+            Cdk.Record(5, (1152, 9344, 1792, 1792), -1, -1, Cdk.Circle)));
         File.WriteAllBytes(Path.Combine(dir, "quarter.cvg"), Cdk.Cvg(1000, (8192, 8192, 8192, 8192), 0x0200, (-16384, -16384), (0, -16384), (0, 0), (-16384, 0)));
         try
         {
@@ -283,8 +292,9 @@ public class FolioTests
             Assert.Equal([(4, 255), (1, 0), (3, 0), (2, 1), (4, 1)], f.Select(x => (x.Kind, x.Page)));
             Assert.Equal((254, 2552, 1524, 0), (f[0].X, f[0].Y, f[0].W, f[0].H));       // the master page's line, on every page
             Assert.Equal((254, 508, 1270, 254, 24, 1, 0, 0), (f[1].X, f[1].Y, f[1].W, f[1].H, f[1].Pt, f[1].Align, f[1].Font, f[1].Bold));
-            Assert.Equal("Gr\u00FCn and bold\nend", f[1].Text);
-            Assert.Equal("0000000000" + "1111" + "0000", f[1].Styles);
+            Assert.Equal("Gr\u00FCn and bold\n\tend", f[1].Text);               // (its tab kept, and its tab stops)
+            Assert.Equal("0000000000" + "1111" + "00000", f[1].Styles);
+            Assert.Equal([254, 508], f[1].Tabs);
             Assert.True(Nova68.Core.CvgFile.IsCvg(f[3].Picture));
             Assert.Equal((1018, 254, 0, 508), (f[4].X, f[4].Y, f[4].W, f[4].H));        // the group's line, upright
 
@@ -301,13 +311,178 @@ public class FolioTests
                 var (qx, qy) = At(900, 750); var (wx, wy) = At(1200, 1050);
                 Assert.Equal(0x000000u, s.Pixel(qx, qy));               // the quarter: black
                 Assert.Equal(0xFFFFFFu, s.Pixel(wx, wy));               // the rest: the page
+                s.Place(MenuPlacePicture, "shapes.cvg");                // a circle in a group (the top right quarter) and
+                s.Frames(20);                                           // a line across, three quarters down
+                var (cx, cy) = At(1200, 750); var (ex, ey) = At(1062, 612); var (ox, oy) = At(900, 750);
+                Assert.Equal(0x000000u, s.Pixel(cx, cy));               // the circle,
+                Assert.Equal(0xFFFFFFu, s.Pixel(ex, ey));               // its quarter's corner: outside it,
+                Assert.Equal(0xFFFFFFu, s.Pixel(ox, oy));               // the quarter beside it: the page
+                var (hx0, hy0) = At(900, 1035); var (hx1, hy1) = At(1200, 1065);
+                Assert.True(Ink(s, hx0, hy0, hx1, hy1) > 20);           // the line
+                var (rx0, ry0) = At(785, 935); var (rx1, ry1) = At(865, 1015);
+                Assert.True(Ink(s, rx0, ry0, rx1, ry1) > 8);            // a bubble's ring: a white circle on a black one
+                var (bx, by) = At(825, 975);
+                Assert.Equal(0xFFFFFFu, s.Pixel(bx, by));               // (white within)
+                var (nx, ny) = At(1275, 750);                           // a circle of no ground and a line of no colour, on
+                for (var dy = -2; dy <= 2; dy++)                        // the black one: nothing of it is seen
+                    for (var dx = -2; dx <= 2; dx++) Assert.Equal(0x000000u, s.Pixel(nx + dx, ny + dy));
                 s.Menu(MenuOpen); s.Type("paper.cdk"); s.Key(Return);   // this page is not empty: NovaOS gives the
                 s.Frames(120);                                          // document to a window of its own, opened whole
                 s.SaveAs("again");                                      // there too
             }
             var again = Read(Path.Combine(dir, "again.folio"));
             Assert.Equal((2, 5), (again.Pages, again.Frames.Count));
-            Assert.Equal("Gr\u00FCn and bold\nend", again.Frames[1].Text);
+            Assert.Equal("Gr\u00FCn and bold\n\tend", again.Frames[1].Text);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_text_frame_is_turned_about_its_middle_its_letters_with_it_chosen_where_it_is_seen_and_typed_in_upright()
+    {
+        var dir = Drive();
+        try
+        {
+            // a frame 80 mm wide, 20 high, its middle at 100, 100 mm: a line of letters along its top
+            var (x0, y0) = At(600, 900); var (x1, y1) = At(1400, 1100);
+            // where that line is: upright (left of the middle), and after a quarter turn to the left (below it, upwards)
+            var (ul, ut) = At(610, 905); var (ur, ub) = At(930, 990);
+            var (tl, tt) = At(900, 1090); var (tr, tb) = At(990, 1390);
+            using (var s = new Session(dir))
+            {
+                s.Click(SizeField, BarY); s.Type("24"); s.Key(Return);
+                s.Click(ToolText, BarY);
+                s.Drag(x0, y0, x1, y1);
+                s.Type("HHHHHHHH"); s.Key(Esc); s.Frames(10);
+                Assert.InRange(Ink(s, ul, ut, ur, ub), 150, 20000);
+                Assert.Equal(0, Ink(s, tl, tt, tr, tb));
+                s.Menu(MenuTurnQuarter); s.Frames(20);                  // a quarter turn to the left: up its side
+                Assert.Equal(0, Ink(s, ul, ut, x0 + (x1 - x0) / 3, ub));
+                Assert.InRange(Ink(s, tl, tt, tr, tb), 150, 20000);
+                s.SaveAs("turned");
+                s.Click(At(300, 300).X, At(300, 300).Y); s.Frames(10);  // (none chosen)
+                s.Click((tl + tr) / 2, tb - 20); s.Frames(10);          // chosen where it is seen …
+                s.Key(Return); s.Frames(20);                            // … and typed in: upright meanwhile
+                Assert.InRange(Ink(s, ul, ut, ur, ub), 150, 20000);
+                s.Type("H"); s.Key(Esc); s.Frames(20);                  // left: turned again
+                Assert.Equal(0, Ink(s, ul, ut, x0 + (x1 - x0) / 3, ub));
+                s.Menu(MenuTurnRight); s.Frames(10);                    // 15 degrees back to the right: 75
+                s.SaveAs("tilted");
+                s.Menu(MenuUpright); s.Frames(20);
+                Assert.InRange(Ink(s, ul, ut, ur, ub), 150, 20000);
+                Assert.Equal(0, Ink(s, tl, tt + 40, tr, tb));
+                s.Key(KeyZ, Cmd); s.Frames(20);                         // undone: turned
+                Assert.Equal(0, Ink(s, ul, ut, x0 + (x1 - x0) / 3, ub));
+                s.Click(At(300, 300).X, At(300, 300).Y); s.Frames(10);
+                s.Click((ul + ur) / 2, (ut + ub) / 2);                  // where it was before it was turned: nothing there
+                s.Key(Backspace); s.Frames(10);
+                s.SaveAs("still");
+                s.Click((tl + tr) / 2, tb - 60); s.Frames(10);          // where it is seen (75 degrees: near enough): taken away
+                s.Key(Backspace); s.Frames(10);
+                s.SaveAs("gone");
+            }
+            Assert.Equal(900, Assert.Single(Page(Path.Combine(dir, "turned.folio"))).Angle);
+            var tilted = Assert.Single(Page(Path.Combine(dir, "tilted.folio")));
+            Assert.Equal((750, "HHHHHHHHH"), (tilted.Angle, tilted.Text));
+            Assert.Single(Page(Path.Combine(dir, "still.folio")));
+            Assert.Empty(Page(Path.Combine(dir, "gone.folio")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_text_frame_turned_is_printed_turned()
+    {
+        var dir = Drive();
+        File.WriteAllText(Path.Combine(dir, "system", "printer.cfg"), "66");    // laser sheets, a laser printer
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                var (x0, y0) = At(600, 900); var (x1, y1) = At(1400, 1100);
+                s.Click(SizeField, BarY); s.Type("24"); s.Key(Return);
+                s.Click(ToolText, BarY);
+                s.Drag(x0, y0, x1, y1);
+                s.Type("HHHHHHHH"); s.Key(Esc); s.Frames(10);
+                s.SaveAs("level");
+                s.Menu(MenuTurnQuarter); s.Frames(20);
+                s.SaveAs("upward");
+            }
+            (int Bands, int Dots) Printed(string name)
+            {
+                using var s = new Session(dir);
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type(name); s.Key(Return); s.Frames(150);
+                s.Key(KeyP, Cmd);
+                var outs = Path.Combine(dir, "Printouts");
+                for (var i = 0; i < 400 && !(Directory.Exists(outs) && Directory.EnumerateFiles(outs, name + "*.prn").Any()); i++) s.Frames(10);
+                var prn = File.ReadAllBytes(Assert.Single(Directory.GetFiles(outs, name + "*.prn")));
+                int bands = 0, dots = 0;
+                for (var i = 0; i < prn.Length;)
+                    if (prn[i] == 27 && prn[i + 1] == '*')
+                    {
+                        var n = prn[i + 3] | (prn[i + 4] << 8);
+                        for (var c = 0; c < n; c++) dots += System.Numerics.BitOperations.PopCount(prn[i + 5 + c]);
+                        bands++; i += 5 + n;
+                    }
+                    else if (prn[i] == 27 && prn[i + 1] == '+') i += 3;
+                    else if (prn[i] == 27 && prn[i + 1] == '@') i += 2;
+                    else i++;
+                return (bands, dots);
+            }
+            var level = Printed("level"); var upward = Printed("upward");
+            Assert.InRange(level.Bands, 5, 16);                         // a line of letters: 8 rows a band, some 6 mm of them
+            Assert.InRange(upward.Bands, 50, 110);                      // up the page: as many bands as it was wide
+            Assert.InRange(upward.Dots, level.Dots * 3 / 4, level.Dots * 4 / 3);    // the same letters, as black
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_tab_goes_on_to_the_next_tab_stop_set_on_the_ruler_while_typing_dragged_along_it_and_taken_away()
+    {
+        const int Tab = 0x2B, RulerY = 71 + 34 + 8;                     // (the top ruler: under the bar, 16 pixels high)
+        var dir = Drive();
+        try
+        {
+            var (x0, y0) = At(200, 200); var (x1, y1) = At(1900, 900);
+            // where the first letter at or after a place across begins, in the frame's first line
+            static int Begins(Session s, int from)
+            {
+                var (_, top) = At(0, 205); var (_, bottom) = At(0, 300);
+                for (var x = from; x < from + 400; x++)
+                    if (Ink(s, x, top, x + 1, bottom) > 0) return x;
+                return -1;
+            }
+            using (var s = new Session(dir))
+            {
+                s.Click(SizeField, BarY); s.Type("24"); s.Key(Return);
+                s.Click(ToolText, BarY);
+                s.Drag(x0, y0, x1, y1);                                 // a text frame, its left 20 mm in: typed in at once
+                s.Type("I"); s.Key(Tab); s.Type("I"); s.Frames(10);
+                // no tab stops of its own: on to the next whole centimetre from its left, 30 mm
+                Assert.InRange(Begins(s, x0 + 8), At(300, 0).X - 1, At(300, 0).X + 2);
+                s.Click(At(700, 0).X, RulerY); s.Frames(20);            // a press on the ruler: a stop there, 50 mm from its left
+                Assert.InRange(Begins(s, x0 + 8), At(700, 0).X - 1, At(700, 0).X + 2);
+                s.Type("."); s.Frames(10);                              // (still typed in)
+                s.Drag(At(700, 0).X, RulerY, At(900, 0).X, RulerY); s.Frames(20);   // dragged along it: 70 mm
+                Assert.InRange(Begins(s, x0 + 8), At(900, 0).X - 1, At(900, 0).X + 2);
+                s.Key(Tab); s.Type("I"); s.Frames(10);                  // past its last stop: the next whole centimetre, 80 mm
+                Assert.InRange(Begins(s, At(900, 0).X + 12), At(1000, 0).X - 1, At(1000, 0).X + 2);
+                s.SaveAs("tabs");
+                s.Drag(At(900, 0).X, RulerY, At(900, 0).X, RulerY + 60); s.Frames(20);   // pulled down off the ruler: gone
+                Assert.InRange(Begins(s, x0 + 8), At(300, 0).X - 1, At(300, 0).X + 2);
+                s.Key(KeyZ, Cmd); s.Frames(20);                         // undone: there again
+                Assert.InRange(Begins(s, x0 + 8), At(900, 0).X - 1, At(900, 0).X + 2);
+            }
+            var f = Assert.Single(Page(Path.Combine(dir, "tabs.folio")));
+            Assert.Equal("I\tI.\tI", f.Text);
+            Assert.Equal([700], f.Tabs);
+            using (var s = new Session(dir))                            // opened again: its stop with it
+            {
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type("tabs"); s.Key(Return); s.Frames(80);
+                Assert.InRange(Begins(s, x0 + 8), At(900, 0).X - 1, At(900, 0).X + 2);
+                Assert.InRange(Begins(s, At(900, 0).X + 12), At(1000, 0).X - 1, At(1000, 0).X + 2);
+            }
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -762,7 +937,7 @@ public class FolioTests
             Assert.Equal((4, 1200, 1000, 700, 0), (line.Kind, line.X, line.Y, line.W, line.H));
             Assert.Equal((3, 250, 250, 800, 600), (copy.Kind, copy.X, copy.Y, copy.W, copy.H));
             var b = File.ReadAllBytes(Path.Combine(dir, "shapes.folio"));
-            int Look(int frame, int field) => b[14 + frame * 32 + field];
+            int Look(int frame, int field) => b[14 + frame * 64 + field];
             Assert.Equal((10, 5, 8), (Look(0, 24), Look(0, 25), Look(0, 26)));   // blue + 1, red, 2 points in quarters
             Assert.Equal((0, 5, 8), (Look(1, 24), Look(1, 25), Look(1, 26)));
             Assert.Equal((10, 5, 8), (Look(2, 24), Look(2, 25), Look(2, 26)));
@@ -854,7 +1029,7 @@ public class FolioTests
             s.Menu(MenuWrap); s.Frames(60);
             Assert.InRange(Ink(s, l, t, r, b), 500, 60000);              // the text over it again
             s.SaveAs("around2");
-            Assert.Equal(0, File.ReadAllBytes(Path.Combine(dir, "around2.folio"))[14 + 32 + 28 + ((Story.Length * 14) + 1 & ~1)]);
+            Assert.Equal(0, File.ReadAllBytes(Path.Combine(dir, "around2.folio"))[14 + 64 + 28 + ((Story.Length * 14) + 1 & ~1)]);
         }
         finally { Directory.Delete(dir, true); }
     }

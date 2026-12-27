@@ -29,13 +29,18 @@ internal sealed class Cdk
     public int Frame(int x, int y, int w, int h, int what) => Node(1, Place(x, y, w, h), what);
 
     /// <summary>A text frame's block and its text: the stream as it is given (rulers, styles and letters).</summary>
-    public int Text(params byte[][] stream)
+    public int Text(params byte[][] stream) => Turned(0, stream);
+
+    /// <summary>… turned by so many tenths of a degree, anticlockwise.</summary>
+    public int Turned(int angle, params byte[][] stream)
     {
         var text = Add([20, 0, 0, 0], L(0), L(0x80000000), L(1), stream.SelectMany(p => p).ToArray());
-        return Add([11, 1, 0, 0], L(0), Ref(0), new byte[22], Ref(text), Ref(0), new byte[34]);
+        return Add([11, 1, 0, 0], L(0), Ref(0), W(angle), new byte[20], Ref(text), Ref(0), new byte[34]);
     }
 
-    public static byte[] Ruler(int set) => [12, 0, 21, (byte)set, 0, 0, 0x14, .. new byte[14]];
+    /// <summary>A ruler: how its lines are set (0 to the left, 1 centred), its tab stops in the order they were made.</summary>
+    public static byte[] Ruler(int set, params int[] stops) =>
+        [12, .. W(21 + 2 * stops.Length), (byte)set, 0, 0, 0x14, .. new byte[12], .. W(stops.Length), .. stops.SelectMany(W)];
     public static byte[] Style(int tenths, int font) => [8, 1, .. W(tenths), 0, (byte)font];
 
     public int Box(int width, int line, int fill) =>
@@ -66,6 +71,34 @@ internal sealed class Cdk
         return [.. "CALAMUSCVG"u8, .. W(1000), .. W(3), .. L(path.Length + 4), .. W(size), .. W(size), .. path, .. W(0x30)];
     }
 
+    /// <summary>A picture's record: its kind (4 a path, 1 a line, 5 a circle, 7 an arc; in a group with its top
+    /// bit set), its box, how dark its ground and its line (0: none), its commands' words.</summary>
+    public static byte[] Record(int kind, (int X, int Y, int W, int H) box, int fill, int line, params int[] words)
+    {
+        var rec = new List<byte>();
+        // (fill −1: a white ground; line −1: a line set, of no colour, as Calamus writes a circle's that has none)
+        foreach (var v in new[] { box.X, box.Y, box.W, box.H, fill != 0 ? 1 : 0, 0x1000 | Math.Max(fill, 0), line != 0 ? 1 : 0, line > 0 ? 0x1000 | line : 0, 0x0080, 0 }) rec.AddRange(W(v));
+        foreach (var w in words) rec.AddRange(W(w));
+        return [.. W(kind), .. L(6 + rec.Count), .. rec];
+    }
+
+    /// <summary>A group: its box, and the records it holds (their boxes within it).</summary>
+    public static byte[] Group((int X, int Y, int W, int H) box, params byte[][] records)
+    {
+        var held = records.SelectMany(r => r).ToArray();
+        return [.. W(32), .. L(14 + held.Length), .. W(box.X), .. W(box.Y), .. W(box.W), .. W(box.H), .. held];
+    }
+
+    /// <summary>A picture (a .cvg) of those records, square.</summary>
+    public static byte[] CvgOf(int size, params byte[][] records)
+    {
+        var all = records.SelectMany(r => r).ToArray();
+        return [.. "CALAMUSCVG"u8, .. W(1000), .. W(3), .. L(all.Length + 4), .. W(size), .. W(size), .. all, .. W(0x30)];
+    }
+
+    /// <summary>A circle's commands: from its right, a whole turn round its box's middle.</summary>
+    public static readonly int[] Circle = [0, 0x4000, 0x2000, 3, 0x2000, 0x2000, 0x2000, 0x2000, 0, 360, 15];
+
     /// <summary>The document: its pages, its fonts' files.</summary>
     public byte[] File(int[] pages, params string[] fonts)
     {
@@ -83,14 +116,14 @@ internal sealed class Cdk
         return [.. b];
     }
 
-    /// <summary>Two pages: on the first a text (centred; "Grün and bold" and "end", 24 points, "bold" in the bold
-    /// sans) and a rectangle, on the second a picture (a ring: a square's line alone) and, in a group, an upright
+    /// <summary>Two pages: on the first a text (centred; "Grün and bold" and, after a tab, "end", 24 points, "bold"
+    /// in the bold sans; tab stops at two inches and one, and one that is none) and a rectangle, on the second a picture (a ring: a square's line alone) and, in a group, an upright
     /// line; on both, from a master page, a line across; and a frame of a kind that is not read.</summary>
     public static byte[] Sample()
     {
         var c = new Cdk();
         var master = c.Node(4, c.Place(0, 0, 5953, 8419), c.Frame(720, 7200, 4320, 72, c.Line(5)));
-        var text = c.Text(Ruler(1), Style(240, 0), "Gr"u8.ToArray(), [0x81], "n"u8.ToArray(), [13], "and "u8.ToArray(), Style(240, 1), "bold"u8.ToArray(),
+        var text = c.Text(Ruler(1, 1440, 720, 0x8600), Style(240, 0), "Gr"u8.ToArray(), [0x81], "n"u8.ToArray(), [13], "and "u8.ToArray(), Style(240, 1), "bold"u8.ToArray(),
             [10], Style(240, 0), [9], "end"u8.ToArray(), [7, 0, 0x28, 0xFF, 0xE2], [10, 11]);
         var first = c.Node(2, c.Place(0, 0, 1, 0),
             c.Frame(720, 1440, 3600, 720, text),
@@ -110,16 +143,16 @@ public class CalamusDocumentTests
 {
     private static int Be16(byte[] b, int o) => (b[o] << 8) | b[o + 1];
 
-    /// <summary>A .folio's frames: each its record of 32 bytes, its text, its letters' styles and its picture.</summary>
+    /// <summary>A .folio's frames (version 3): each its record of 64 bytes, its text, its letters' styles and its picture.</summary>
     private static List<(byte[] Rec, string Text, byte[] Styles, byte[] Picture)> Frames(byte[] b)
     {
         Assert.Equal("FOLIO1", Encoding.ASCII.GetString(b, 0, 6));
-        Assert.Equal((2, 0), (Be16(b, 6), Be16(b, 12)));
+        Assert.Equal((3, 0), (Be16(b, 6), Be16(b, 12)));
         var frames = new List<(byte[], string, byte[], byte[])>();
         var o = 14;
         for (var i = 0; i < Be16(b, 8); i++)
         {
-            var rec = b[o..(o + 32)]; o += 32;
+            var rec = b[o..(o + 64)]; o += 64;
             int len = Be16(rec, 14), plen = (Be16(rec, 16) << 16) | Be16(rec, 18);
             var text = Encoding.UTF8.GetString(b, o, len); o += len + (len & 1);
             byte[] styles = [];
@@ -146,12 +179,15 @@ public class CalamusDocumentTests
         Assert.Equal((4, 254, 2540 + 12, 1524, 0, 255), Where(0));
         Assert.Equal((0, 2), (f[0].Rec[25], f[0].Rec[26]));
 
-        // the text: 1/720 inch as tenths of a millimetre; centred, serif, 24 points; a wrapped line's end and a tab
-        // spaces, a paragraph's end a new line, the Atari's ü; "bold" bold (the bold sans), letter by letter
+        // the text: 1/720 inch as tenths of a millimetre; centred, serif, 24 points; a wrapped line's end a space,
+        // a paragraph's end a new line, a tab kept, the Atari's ü; "bold" bold (the bold sans), letter by letter;
+        // its tab stops the lowest first (an inch, two), the one beyond the frame left
         Assert.Equal((1, 254, 508, 1270, 254, 0), Where(1));
-        Assert.Equal("Grün and bold\nend", f[1].Text);
+        Assert.Equal("Grün and bold\n\tend", f[1].Text);
         Assert.Equal((0, 0, 1, 24, 0), (f[1].Rec[1], f[1].Rec[2], f[1].Rec[3], Be16(f[1].Rec, 12), f[1].Rec[29]));
-        Assert.Equal("0000000000" + "1111" + "0000", string.Concat(f[1].Styles.Select(s => (char)('0' + s))));
+        Assert.Equal("0000000000" + "1111" + "00000", string.Concat(f[1].Styles.Select(s => (char)('0' + s))));
+        Assert.Equal((0, 2, 254, 508, 0), (Be16(f[1].Rec, 32), f[1].Rec[34], Be16(f[1].Rec, 36), Be16(f[1].Rec, 38), Be16(f[1].Rec, 40)));
+        Assert.Equal(0, f[0].Rec[34]);
 
         // the rectangle: a black line two points wide, its ground the light grey (25 %)
         Assert.Equal((3, 0, 0, 508, 254, 0), Where(2));
@@ -164,6 +200,23 @@ public class CalamusDocumentTests
         Assert.Equal(f[3].Picture.Length - 20, (Be16(f[3].Picture, 14) << 16) | Be16(f[3].Picture, 16));
         Assert.Equal((4, 1016 + 2, 254, 0, 508, 1), Where(4));
         Assert.Equal(4, f[4].Rec[26]);
+    }
+
+    [Fact]
+    public void A_text_frame_keeps_its_angle_and_where_its_place_lay_off_the_page_its_middle_is_moved_back_when_it_is_turned()
+    {
+        var c = new Cdk();
+        // a quarter turn; its place (the frame before it is turned) an inch off the page's left: its middle 1.5 inches in
+        var side = c.Turned(900, Cdk.Ruler(1), Cdk.Style(90, 0), "up the side"u8.ToArray(), [11]);
+        var tilt = c.Turned(-333, Cdk.Ruler(0), Cdk.Style(240, 0), "tilted"u8.ToArray(), [11]);
+        var page = c.Node(2, c.Place(0, 0, 1, 0), c.Frame(-720, 1440, 3600, 720, side), c.Frame(1440, 3600, 2160, 720, tilt));
+        var f = Frames(CalamusDocument.Read(c.File([page], "TIME__50.CFN")).Folio);
+        Assert.Equal(2, f.Count);
+        (int X, int Y, int W, int H, int Angle, int MoveX, int MoveY) Where(int i) =>
+            (Be16(f[i].Rec, 4), Be16(f[i].Rec, 6), Be16(f[i].Rec, 8), Be16(f[i].Rec, 10), Be16(f[i].Rec, 32), (short)Be16(f[i].Rec, 60), (short)Be16(f[i].Rec, 62));
+        Assert.Equal((0, 508, 1270, 254, 900, -254, 0), Where(0));             // (put on the page: an inch to the right)
+        Assert.Equal((508, 1270, 762, 254, 3600 - 333, 0, 0), Where(1));       // (clockwise: as an angle anticlockwise)
+        Assert.Equal("up the side", f[0].Text);
     }
 
     [Fact]
@@ -200,5 +253,41 @@ public class CalamusDocumentTests
         px = CvgFile.Render(Picture(0x0100, (0, 0, 8192, 8192), (0, 0), (16384, 0), (16384, 16384), (0, 16384)), 40, 40);
         Assert.Equal(0u, px[10 * 40 + 10] >> 24);
         Assert.Equal(0xFF000000u, px[10 * 40 + 0]);
+    }
+
+    [Fact]
+    public void A_pictures_circles_arcs_and_lines_are_drawn_and_what_a_group_holds_within_its_box()
+    {
+        var whole = (0, 0, 16384, 16384);
+        bool Drawn(uint[] px, int x, int y) => Enumerable.Range(-1, 3).Any(dy => Enumerable.Range(-1, 3).Any(dx => px[(y + dy) * 40 + x + dx] >> 24 != 0));
+
+        var px = CvgFile.Render(Cdk.CvgOf(1000, Cdk.Record(5, whole, 100, 0, Cdk.Circle)), 40, 40);                   // a circle, black
+        Assert.Equal(0xFF000000u, px[20 * 40 + 20]);
+        Assert.Equal(0xFF000000u, px[3 * 40 + 20]);
+        Assert.Equal(0u, px[3 * 40 + 3] >> 24);                                                                         // (its box's corner: outside it)
+
+        // an arc: a quarter turn from the right up to the top (anticlockwise), its line alone
+        px = CvgFile.Render(Cdk.CvgOf(1000, Cdk.Record(7, whole, 0, 100, 0, 0x4000, 0x2000, 3, 0x2000, 0x2000, 0x2000, 0x2000, 0, 90, 5)), 40, 40);
+        Assert.True(Drawn(px, 34, 6));
+        Assert.False(Drawn(px, 6, 34));
+        Assert.False(Drawn(px, 20, 20));
+
+        // a bubble, as Calamus draws one: a black circle and on it a white one a little smaller, its line of no colour
+        px = CvgFile.Render(Cdk.CvgOf(1000, Cdk.Record(5, whole, 100, 100, Cdk.Circle), Cdk.Record(5, (2048, 2048, 12288, 12288), -1, -1, Cdk.Circle)), 40, 40);
+        Assert.Equal(0xFFFFFFFFu, px[20 * 40 + 20]);
+        Assert.Equal(0xFF000000u, px[20 * 40 + 2]);                                                                     // (its ring)
+        Assert.Equal(0xFF000000u, px[2 * 40 + 20]);
+        Assert.All(CvgFile.Render(Cdk.CvgOf(1000, Cdk.Record(5, whole, 0, -1, Cdk.Circle)), 40, 40), p => Assert.Equal(0u, p >> 24));  // (no ground, no colour: nothing)
+
+        px = CvgFile.Render(Cdk.CvgOf(1000, Cdk.Record(1, whole, 0, 100, 0, 0, 0, 1, 0x4000, 0x4000, 5)), 40, 40);     // a line, corner to corner
+        Assert.True(Drawn(px, 10, 10));
+        Assert.False(Drawn(px, 30, 10));
+
+        // a group in the picture's bottom right quarter, in it a group in its own left half, in that a circle
+        px = CvgFile.Render(Cdk.CvgOf(1000, Cdk.Group((8192, 8192, 8192, 8192), Cdk.Group((0, 0, 8192, 16384), Cdk.Record(0x8005, whole, 100, 0, Cdk.Circle)))), 40, 40);
+        Assert.Equal(0xFF000000u, px[30 * 40 + 25]);                                                                    // (an oval: 10 wide, 20 high)
+        Assert.Equal(0u, px[30 * 40 + 35] >> 24);
+        Assert.Equal(0u, px[10 * 40 + 10] >> 24);
+        Assert.Equal(0u, px[21 * 40 + 21] >> 24);
     }
 }

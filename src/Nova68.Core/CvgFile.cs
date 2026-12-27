@@ -5,9 +5,10 @@ namespace Nova68.Core;
 /// <summary>
 /// A Calamus vector picture (.cvg), as Folio reads it and as Nova 68's symbols (system/symbols) are written: "CALAMUSCVG",
 /// the words 1000 and 3, a long (the bytes after the head of 22), the picture's width and height (only their ratio
-/// counts); then records, of which a path (kind 4) is drawn: its box in the picture (0–16384), whether it is filled
+/// counts); then records, of which a path (kind 4), a line (1), a circle (5) and an arc (7) are drawn, and those in a
+/// group (kind 32: its box, then records of its own, their boxes within it). A path: its box in the picture (0–16384), whether it is filled
 /// and how dark (%), whether its line is drawn and how dark, then its commands (0 a move, 1 a line, 2 a curve of three
-/// points, 15 its end; points 0–16384 in the box, signed: letters set round a circle have points before their box's
+/// points, 3 an arc: its middle, its radii and two angles in degrees, 15 or 5 its end; points 0–16384 in the box, signed: letters set round a circle have points before their box's
 /// corner). Paths are filled non-zero, so a hole is a contour wound the other way.
 /// </summary>
 public static class CvgFile
@@ -31,15 +32,7 @@ public static class CvgFile
         if (!IsCvg(file)) throw new InvalidDataException("not a Calamus picture (.cvg)");
         var grey = new float[width * height];           // how dark, over what is under it
         var alpha = new float[width * height];
-        var at = Head;
-        while (at + 6 <= file.Length)
-        {
-            var kind = BinaryPrimitives.ReadUInt16BigEndian(file.AsSpan(at));
-            var len = (int)BinaryPrimitives.ReadUInt32BigEndian(file.AsSpan(at + 2));
-            if (len < 6 || at + len > file.Length) break;
-            if (kind == 4 && len >= 26) Path(file[at..(at + len)], width, height, grey, alpha);
-            at += len;
-        }
+        Records(file, Head, file.Length, (0, 0, 16384, 16384), 0, width, height, grey, alpha);
         var px = new uint[width * height];
         for (var i = 0; i < px.Length; i++)
         {
@@ -51,12 +44,35 @@ public static class CvgFile
         return px;
     }
 
-    private static void Path(byte[] rec, int width, int height, float[] grey, float[] alpha)
+    /// <summary>The records from <paramref name="at"/> to <paramref name="end"/>, their boxes within <paramref name="frame"/>
+    /// (the picture's, or a group's: kind 32, which holds more records, their kinds with the top bit set).</summary>
+    private static void Records(byte[] file, int at, int end, (double X, double Y, double W, double H) frame, int depth,
+        int width, int height, float[] grey, float[] alpha)
+    {
+        while (at + 6 <= end)
+        {
+            var kind = BinaryPrimitives.ReadUInt16BigEndian(file.AsSpan(at)) & 0x7FFF;
+            var len = (int)BinaryPrimitives.ReadUInt32BigEndian(file.AsSpan(at + 2));
+            if (len < 6 || at + len > end) break;
+            if (kind == 32 && len >= 14 && depth < 6)
+            {
+                double S(int o) => BinaryPrimitives.ReadInt16BigEndian(file.AsSpan(at + o));
+                Records(file, at + 14, at + len, (frame.X + S(6) * frame.W / 16384, frame.Y + S(8) * frame.H / 16384, S(10) * frame.W / 16384, S(12) * frame.H / 16384),
+                    depth + 1, width, height, grey, alpha);
+            }
+            else if (kind is 4 or 1 or 5 or 7 && len >= 26) Path(file[at..(at + len)], frame, width, height, grey, alpha);
+            at += len;
+        }
+    }
+
+    private static void Path(byte[] rec, (double X, double Y, double W, double H) frame, int width, int height, float[] grey, float[] alpha)
     {
         int U(int o) => BinaryPrimitives.ReadUInt16BigEndian(rec.AsSpan(o));
         int S(int o) => BinaryPrimitives.ReadInt16BigEndian(rec.AsSpan(o));     // (a box may begin, and a point lie, before 0)
-        int bx = S(6), by = S(8), bw = S(10), bh = S(12), filled = U(14), fillDark = U(16) & 0xFF, lined = U(18), lineDark = U(20) & 0xFF;
-        (double X, double Y) P(int o) => ((bx + S(o) * (double)bw / 16384) / 16384 * width, (by + S(o + 2) * (double)bh / 16384) / 16384 * height);
+        double bx = frame.X + S(6) * frame.W / 16384, by = frame.Y + S(8) * frame.H / 16384, bw = S(10) * frame.W / 16384, bh = S(12) * frame.H / 16384;
+        int filled = U(14), fillDark = U(16) & 0xFF, lined = U(20) == 0 ? 0 : U(18), lineDark = U(20) & 0xFF;      // (a line of no colour is no line)
+        (double X, double Y) B(double x, double y) => ((bx + x * bw / 16384) / 16384 * width, (by + y * bh / 16384) / 16384 * height);
+        (double X, double Y) P(int o) => B(S(o), S(o + 2));
 
         var contours = new List<List<(double X, double Y)>>();
         List<(double X, double Y)>? c = null;
@@ -78,6 +94,19 @@ public static class CvgFile
                            u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3));
                 }
                 o += 12;
+            }
+            else if (cmd == 3 && o + 12 <= rec.Length)          // an arc: its middle, its radii, from an angle to an angle
+            {                                                   // (degrees, anticlockwise from the right; 0 to 360 a circle)
+                int cx = S(o), cy = S(o + 2), rx = S(o + 4), ry = S(o + 6), from = U(o + 8), to = U(o + 10);
+                o += 12;
+                if (from > 720 || to > 720) continue;
+                if (to < from) to += 360;
+                for (var a = from; ; a = Math.Min(a + 5, to))
+                {
+                    var p = B(cx + rx * Math.Cos(a * Math.PI / 180), cy - ry * Math.Sin(a * Math.PI / 180));
+                    if (c is null) c = NewAt(contours, p); else c.Add(p);
+                    if (a >= to) break;
+                }
             }
             else break;
         }

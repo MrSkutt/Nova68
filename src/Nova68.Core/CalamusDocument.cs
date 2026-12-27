@@ -16,17 +16,21 @@ namespace Nova68.Core;
 ///   9   a node of the tree: its second byte 2 a page, 1 a frame, 3 a group of frames, 4 a master page (a node
 ///       shared by the pages it is on); at 16 its place (a block of kind 10), at 20 how many it holds, from 24 those
 ///   10  a place: at 8 x, y, width and height, in 1/720 inch from the page's top left
-///   11  a text frame's: at 12 its angle (not kept), at 34 its text (kind 20)
+///   11  a text frame's: at 12 its angle (tenths of a degree, anticlockwise, about its place's middle; the place
+///       itself is the frame before it is turned, and may lie off the page), at 34 its text (kind 20)
 ///   15  a line's and 16 a rectangle's: at 12 the line's width (1/720 inch), at 16 whether a line is drawn and at 18
 ///       how dark (its low byte, a percentage of black), at 20 and 22 the same for its ground
 ///   17  a vector picture: from 20 the records of a .cvg (CvgFile), its size at 12 and 16
 ///   19  the fonts: at 8 how many, then a long and a word for each, then their files' names
 ///   20  a text: from 16 its letters in the Atari ST's set, with 13 where a line was wrapped, 10 a paragraph's end,
 ///       9 a tab, and among them 12 a ruler (a word: its bytes from the 12 on; the byte after, how it is set: 0 to
-///       the left, 1 centred), 8 a style (1, a word: the size in tenths of a point, a byte, the font's number
+///       the left, 1 centred; 19 bytes in, a word: its tab stops, then each, from the column's left, in the order
+///       they were made), 8 a style (1, a word: the size in tenths of a point, a byte, the font's number
 ///       in the list), 7 with four bytes, and 11 at its end
 ///
-/// What Folio does not have is left: a frame's angle, a text's tabs (spaces), sizes and families that change within
+/// A text's tabs are kept, with its first ruler's stops (all as stops text begins at: what else a stop may be in
+/// Calamus is not read). A text frame's angle is kept; where its place lay off the page it is put on it, and its
+/// middle moved back when it is turned (FR_TX, FR_TY). What Folio does not have is left: sizes and families that change within
 /// a text (the frame takes those most of its letters have; bold and italic are kept letter by letter, from the
 /// fonts' names), pictures of pixels and whatever other kinds a frame may hold. Pages are A4, as Folio's are.
 /// </summary>
@@ -36,6 +40,7 @@ public static class CalamusDocument
     private const int PageW = 2100, PageH = 2970;                                       // A4, in tenths of a millimetre
     private const int Every = 255, EveryLeft = 254, EveryRight = 253;                   // (FR_PAGE) on every page, the even, the odd
     private const int KText = 1, KPicture = 2, KBox = 3, KLine = 4;
+    private const int MaxTabs = 12;                                                     // (FR_TABS)
 
     public static bool IsCdk(ReadOnlySpan<byte> file) => file.Length >= 36 && file[..12].SequenceEqual("DMC CALAMUS "u8);
 
@@ -109,7 +114,7 @@ public static class CalamusDocument
         var o = new List<byte>("FOLIO1"u8.ToArray());
         void Word(int v) { o.Add((byte)(v >> 8)); o.Add((byte)v); }
         void Even() { if ((o.Count & 1) != 0) o.Add(0); }
-        Word(2); Word(all.Count); Word(pages.Count); Word(0);
+        Word(3); Word(all.Count); Word(pages.Count); Word(0);           // (version 3: a frame's record is 64 bytes)
         foreach (var (page, f) in all)
         {
             o.AddRange([(byte)f.Kind, (byte)f.Font, (byte)(f.Bold ? 1 : 0), (byte)f.Align]);
@@ -117,6 +122,9 @@ public static class CalamusDocument
             Word(f.Picture.Length >> 16); Word(f.Picture.Length & 0xFFFF);
             var styled = f.Styles.Any(s => s != 0);
             o.AddRange([0, (byte)page, 0, 1, (byte)f.Fill, (byte)f.Ink, (byte)f.LineWidth, 0, 0, (byte)(f.Italic ? 1 : 0), (byte)(styled ? 1 : 0), 0]);
+            Word(f.Angle); o.Add((byte)f.Tabs.Length); o.Add(0);        // its angle, its tab stops, the lowest first
+            for (var i = 0; i < MaxTabs; i++) Word(i < f.Tabs.Length ? f.Tabs[i] : 0);
+            Word(f.MoveX & 0xFFFF); Word(f.MoveY & 0xFFFF);             // turned, its middle is moved so
             o.AddRange(f.Text); Even();
             if (styled) { o.AddRange(f.Styles); Even(); }
             o.AddRange(f.Picture); Even();
@@ -129,6 +137,8 @@ public static class CalamusDocument
         public int Font, Align, Pt = 12, Fill, Ink, LineWidth;
         public bool Bold, Italic;
         public byte[] Text = [], Styles = [], Picture = [];
+        public int[] Tabs = [];
+        public int Angle, MoveX, MoveY;                         // tenths of a degree anticlockwise; turned, its middle moved so
     }
 
     private static uint U32(byte[] b, int at) => at + 4 <= b.Length ? BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(at)) : 0;
@@ -195,6 +205,12 @@ public static class CalamusDocument
                 if (!blocks.TryGetValue(Ref(what, 34), out var text) || text.Length < 16 || text[0] != 20) text = null;
                 var f = new Frame(KText, fx, fy, Math.Max(fw, 20), Math.Max(fh, 20));
                 if (text != null) Text(text, fonts, f);
+                f.Angle = ((BinaryPrimitives.ReadInt16BigEndian(what.AsSpan(12)) % 3600) + 3600) % 3600;
+                if (f.Angle != 0)                               // turned about its place's middle: where that was
+                {
+                    f.MoveX = Math.Clamp(Tenths(2 * x + w) / 2 - (f.X + f.W / 2), -PageH, PageH);
+                    f.MoveY = Math.Clamp(Tenths(2 * y + h) / 2 - (f.Y + f.H / 2), -PageH, PageH);
+                }
                 return f;
             }
             case 15:                                            // a line: across its frame's middle, the longer way
@@ -254,8 +270,9 @@ public static class CalamusDocument
         0, 0xB1, 0, 0, 0, 0, 0xF7, 0, 0xB0, 0, 0xB7, 0, 0, 0xB2, 0xB3, 0xAF,
     ];
 
-    /// <summary>A text's letters as UTF-8, a wrapped line's end a space, a paragraph's a new line; the frame's size,
-    /// family, weight and slant those most letters have, and a letter's own bold and italic where it differs.</summary>
+    /// <summary>A text's letters as UTF-8, a wrapped line's end a space, a paragraph's a new line, its tabs kept
+    /// with its first ruler's stops; the frame's size, family, weight and slant those most letters have, and a
+    /// letter's own bold and italic where it differs.</summary>
     private static void Text(byte[] t, List<(bool Sans, bool Bold, bool Italic)> fonts, Frame f)
     {
         var letters = new List<(char C, int Size, bool Sans, bool Bold, bool Italic)>();
@@ -268,7 +285,13 @@ public static class CalamusDocument
             {
                 var n = U16(t, at + 1);
                 if (n < 4 || at + n > t.Length) break;
-                if (align < 0) align = t[at + 3] <= 3 ? t[at + 3] : 0;
+                if (align < 0)
+                {
+                    align = t[at + 3] <= 3 ? t[at + 3] : 0;
+                    if (n >= 21)                                // its tab stops: within the frame, the lowest first
+                        f.Tabs = [.. Enumerable.Range(0, Math.Min(U16(t, at + 19), (n - 21) / 2)).Select(i => Tenths(U16(t, at + 21 + 2 * i)))
+                            .Where(s => s > 0 && s < f.W).Distinct().Order().Take(MaxTabs)];
+                }
                 at += n;
             }
             else if (c == 8)                                    // a style
@@ -285,7 +308,8 @@ public static class CalamusDocument
                 var last = letters.Count > 0 ? letters[^1].C : '\n';
                 char ch;
                 if (c == 10) ch = '\n';
-                else if (c == 13 || c == 9) { if (last is ' ' or '\n') continue; ch = ' '; }
+                else if (c == 9) ch = '\t';
+                else if (c == 13) { if (last is ' ' or '\n' or '\t') continue; ch = ' '; }
                 else if (c < 32) continue;
                 else if (c < 128) ch = (char)c;
                 else if (Atari[c - 128] is var u && u != 0) ch = (char)u;
@@ -293,11 +317,11 @@ public static class CalamusDocument
                 letters.Add((ch, size, sans, bold, italic));
             }
         }
-        while (letters.Count > 0 && letters[^1].C is '\n' or ' ') letters.RemoveAt(letters.Count - 1);
+        while (letters.Count > 0 && letters[^1].C is '\n' or ' ' or '\t') letters.RemoveAt(letters.Count - 1);
         if (align >= 0) f.Align = align;
         if (letters.Count == 0) return;
 
-        var seen = letters.Where(l => l.C is not ('\n' or ' ')).DefaultIfEmpty(letters[0]).ToList();
+        var seen = letters.Where(l => l.C is not ('\n' or ' ' or '\t')).DefaultIfEmpty(letters[0]).ToList();
         f.Pt = Math.Clamp((seen.GroupBy(l => l.Size).OrderByDescending(g => g.Count()).First().Key + 5) / 10, 4, 200);
         f.Font = seen.Count(l => l.Sans) * 2 > seen.Count ? 1 : 0;
         f.Bold = seen.Count(l => l.Bold) * 2 > seen.Count;
@@ -310,7 +334,7 @@ public static class CalamusDocument
             var n = new Rune(l.C).EncodeToUtf8(utf);
             if (text.Count + n >= TextMax) break;
             var style = (byte)((l.Bold != f.Bold ? 1 : 0) | (l.Italic != f.Italic ? 2 : 0));
-            for (var i = 0; i < n; i++) { text.Add(utf[i]); styles.Add(l.C is '\n' ? (byte)0 : style); }
+            for (var i = 0; i < n; i++) { text.Add(utf[i]); styles.Add(l.C is '\n' or '\t' ? (byte)0 : style); }
         }
         f.Text = [.. text];
         f.Styles = [.. styles];
