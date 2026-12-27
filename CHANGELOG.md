@@ -79,6 +79,12 @@
 
 - NovaOS's Apps menu has an *Office* group (`APPK_OFFICE`, after Games) with Write, Calc, Cards and Folio, which were under Tools.
 
+### The Calculator, for who writes programs
+
+- The Calculator's menu has **Programmer** (Cmd+2) beside **Basic** (Cmd+1): whole numbers of 8, 16 or 32 bits, read in hex, decimal and binary at once (decimal with its sign too, when the top bit is set), and typed in the one of the three lines that is pressed. AND, OR, XOR, NOT, shifts (x << y, x >> y), ROL and ROR a bit at a time in the size chosen, MOD, +/− and + − × ÷ on whole numbers; the keys of digits the base has not are dim. Typed: the digits (a–f in hex) and `+ - * / % & | ^ ~ < > =`.
+- Cmd+C copies the number as an assembler reads it (`$DEAD`, `%1010`, `255`), and Cmd+V takes one with `$`, `0x` or `%` before it, or in the base chosen. The number goes with it from one side to the other.
+- It is no higher than the basic one, so it fits the smallest screen, and opens again as it was left: which side, the base and the size (`/system/calculator.cfg`).
+
 ### Write, a word processor
 
 - **Write** (*Apps → Office → Write*) is the first of NovaOS's office: a page 65 letters wide as on 1st Word, paragraphs at the left, in the middle or at the right, letters bold, italic or underlined, a page's end dashed. It saves an `.n68w` (or plain text), opens both, and prints on the dot matrix printer as the screen shows the page, a number under each.
