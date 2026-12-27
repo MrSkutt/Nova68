@@ -132,13 +132,19 @@ public class RewindTests
     private sealed class SlowNet : INetPages
     {
         public TaskCompletionSource<NetPage> Page = new();
+        public int Begun;                                               // how many fetches have begun
 
         public Task<NetPage> FetchAsync(string url, string? query, CancellationToken cancel)
         {
             var page = Page;
             cancel.Register(() => page.TrySetCanceled());
+            Interlocked.Increment(ref Begun);
             return page.Task;
         }
+
+        /// <summary>Waits until that many fetches have begun: the host begins one on a thread of its own, which on a
+        /// busy computer may not have come to it yet (and one cancelled before it began is never asked for).</summary>
+        public bool HasBegun(int fetches) => SpinWait.SpinUntil(() => Volatile.Read(ref Begun) >= fetches, 10_000);
 
         public Task<NetPage> PutAsync(string folder, string name, byte[] bytes, CancellationToken cancel) => FetchAsync(folder, null, cancel);
     }
@@ -173,6 +179,7 @@ public class RewindTests
             "gemini://a.b/\0"u8.CopyTo(m.Bus.Ram.AsSpan(0x200000));
             m.Bus.Written.Touch(0x200000, 16);
             Assert.Equal(1, Host(m, HostInterface.CmdNetGet, 0x200000, 0x210000, 0x1000));
+            Assert.True(net.HasBegun(1));
             Frames(8);                                                  // points while it is fetched
             Assert.NotEmpty(m.SaveState());
             Assert.Equal(1, Host(m, HostInterface.CmdNetDone));
@@ -188,6 +195,7 @@ public class RewindTests
             Frames(4);                                                  // a point with none fetched
             net.Page = new TaskCompletionSource<NetPage>();             // one fetched since: let go
             Assert.Equal(1, Host(m, HostInterface.CmdNetGet, 0x200000, 0x210000, 0x1000));
+            Assert.True(net.HasBegun(2));
             Frames(1);
             Assert.True(rewind.Back());
             Assert.True(net.Page.Task.IsCanceled);

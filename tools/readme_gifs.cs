@@ -1,7 +1,7 @@
 #:project ../src/Nova68.Host/Nova68.Host.csproj
 // Records the README's GIFs, as Cmd+G in the machine's window would, and its picture of NovaOS:
 //   dotnet run tools/readme_gifs.cs            all of them
-//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, echovalley, silverbox, acidbox, neondrive, grandslide, updraft, wick, novaos)
+//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, echovalley, silverbox, acidbox, neondrive, grandslide, updraft, wick, novaos, folio)
 //
 //   docs/images/greenwood.gif   Greenwood's first level, played by a bot: right held, and the jumps
 //                               that bring Pip through unhurt (found by trying, since the machine
@@ -24,6 +24,9 @@
 //   docs/images/novaos.png      NovaOS at 640 × 360, its pixels doubled: the editor, the terminal and
 //                               the calculator, opened and laid out with the mouse and the keys, the
 //                               drive's window and the music player (playing) put away in the Dock
+//   docs/images/folio.png       Folio at 1280 × 720, a page laid out with the mouse and the keys: a headline, a line,
+//                               a text in two columns with a large first letter, a picture, a line of text along
+//                               an arch and a frame turned, seen at 100 %
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Nova68.Core;
@@ -45,6 +48,7 @@ if (Wanted("grandslide")) GrandSlide(Path.Combine(root, "HD", "examples", "asm",
 if (Wanted("updraft")) Updraft(root, Path.Combine(root, "HD", "examples", "asm", "updraft", "updraft.n68"), Path.Combine(images, "updraft.gif"));
 if (Wanted("wick")) Wick(root, Path.Combine(root, "HD", "examples", "asm", "wick", "wick.n68"), Path.Combine(images, "wick.gif"));
 if (Wanted("novaos")) NovaOS(root, Path.Combine(images, "novaos.png"));
+if (Wanted("folio")) Folio(root, Path.Combine(images, "folio.png"));
 
 static Machine Start(string program)
 {
@@ -389,9 +393,9 @@ static void Wick(string root, string program, string gifPath)
 
 // ── NovaOS ───────────────────────────────────────────────────────────
 
-static void NovaOS(string root, string pngPath)
+// A drive of HD's own files, as git has them: no one's desktop or settings
+static string CleanDrive(string root)
 {
-    // A drive of HD's own files, as git has them: no one's desktop or settings
     var drive = Path.Combine(Path.GetTempPath(), $"nova68-novaos-{Guid.NewGuid():N}");
     var git = Process.Start(new ProcessStartInfo("git", "ls-files -z HD") { WorkingDirectory = root, RedirectStandardOutput = true })!;
     foreach (var f in git.StandardOutput.ReadToEnd().Split('\0', StringSplitOptions.RemoveEmptyEntries))
@@ -401,6 +405,12 @@ static void NovaOS(string root, string pngPath)
         File.Copy(Path.Combine(root, f), to);
     }
     git.WaitForExit();
+    return drive;
+}
+
+static void NovaOS(string root, string pngPath)
+{
+    var drive = CleanDrive(root);
     try
     {
         using var m = new Machine();
@@ -459,6 +469,110 @@ static void NovaOS(string root, string pngPath)
         var (sw, sh) = PictureComposer.SizeFor(w, h, false, 720);
         File.WriteAllBytes(pngPath, PictureComposer.Png(composer.Compose(pixels, w, h, null, null, sw, sh)));
         Console.WriteLine($"{Path.GetFileName(pngPath)}: {sw} × {sh}, {new FileInfo(pngPath).Length / 1e3:0} kB");
+    }
+    finally { Directory.Delete(drive, true); }
+}
+
+// ── Folio ────────────────────────────────────────────────────────────
+
+static void Folio(string root, string pngPath)
+{
+    var drive = CleanDrive(root);
+    try
+    {
+        var cfg = new List<byte>("NOS5"u8.ToArray());       // NovaOS at 1280 × 720: Folio is made for it
+        void Word(int v) { cfg.Add((byte)(v >> 8)); cfg.Add((byte)v); }
+        for (var i = 0; i < 6; i++) Word(0);
+        Word(1);
+        cfg.AddRange(new byte[128]);
+        Word(0);
+        File.WriteAllBytes(Path.Combine(drive, "system", "novaos.cfg"), [.. cfg]);
+        File.Copy(Path.Combine(root, "docs", "images", "greenwood.png"), Path.Combine(drive, "greenwood.png"));   // a picture to place
+
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(drive);
+        m.Host.BootPath = "system/apps/folio.app";
+        m.Reset();
+        void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+        void Key(int code, int with = 0)
+        {
+            if (with != 0) { m.Input.KeyDown(with); Frames(1); }
+            m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(2);
+            if (with != 0) { m.Input.KeyUp(with); Frames(1); }
+            Frames(6);
+        }
+        void Type(string text)                              // (as a fast hand types: a long text is laid out again at each letter)
+        {
+            for (var i = 0; i < text.Length; i += 3) { m.Input.Text(text.Substring(i, Math.Min(3, text.Length - i))); Frames(12); }
+            Frames(30);
+        }
+        void Mouse(int x, int y, bool? down = null) { m.Input.MouseMove(x, y); if (down is { } d) m.Input.MouseButton(0, d); Frames(3); }
+        void Click(int x, int y) { Mouse(x, y); Frames(20); Mouse(x, y, true); Mouse(x, y, false); Frames(18); }
+        void Drag(int x0, int y0, int x1, int y1)
+        {
+            Mouse(x0, y0); Frames(20);
+            Mouse(x0, y0, true); Mouse((x0 + x1) / 2, (y0 + y1) / 2); Mouse(x1, y1); Mouse(x1, y1, false);
+            Frames(18);
+        }
+        // The bar (y 87): the tools, the size, the alignments, the columns, the zoom; the menus at 309 (Folio),
+        // 350 (Text) and 436 (Frame). The page seen whole: a millimetre 1.66 pixels, its corner at 487, 138.
+        const int Return = 0x28, Esc = 0x29, Cmd = 0xE3, BarY = 87, Text = 147, Picture = 198, Line = 298, Size = 443, Centre = 586, Justify = 683;
+        void Points(int n) { Click(Size, BarY); Type($"{n}"); Key(Return); }
+        void Away() { Key(Esc); Frames(10); Click(900, 600); }   // typing ended, nothing chosen
+        void Menu(int x, int y) { Click(x, 8); Click(x + 21, y); Frames(20); }
+
+        Frames(150);
+        Points(40); Click(Centre, BarY);                    // the headline
+        Click(Text, BarY); Drag(511, 161, 816, 207);
+        Type("The Nova Gazette");
+        Away();
+        Points(12);                                         // under it, in italics
+        Click(Text, BarY); Drag(511, 209, 816, 221);
+        Key(0x0C, Cmd);
+        Type("Laid out in Folio, on a 68040 that never was");
+        Away();
+        Click(Line, BarY); Drag(511, 225, 816, 225);        // a line across
+        Click(900, 600);
+        Points(11); Click(Justify, BarY);                   // the text: justified, its first letter large
+        Click(Text, BarY); Drag(511, 234, 697, 345);
+        Points(30); Type("N"); Points(11);
+        Type("ova 68 is a computer that never was: a 68040 with a sound chip of thirty-two voices, sprites, tiles and a line list, and a desktop of its own. Its office writes, counts, files and lays out pages, and prints them on its own printers.");
+        Key(Return);
+        Type("Frames of text and of pictures are put where they are wanted. A letter has a size and a font of its own, a frame is turned, and a line of text follows an arc. A page made in Calamus on an Atari ST opens here as it was.");
+        Key(Return);
+        Type("Write keeps the words, Calc the sums, Cards the addresses, Base the tables and Show the slides. Folio puts them on a page.");
+        Key(Esc); Frames(10);
+        Click(777, BarY);                                   // in two columns
+        Click(900, 600);
+        Click(Picture, BarY); Drag(711, 234, 816, 293);     // a picture frame, and Place Picture
+        Menu(309, 137);
+        Type("greenwood.png"); Key(Return);
+        Frames(400);                                        // (the host reads the PNG, Folio takes its colours)
+        Click(900, 600);
+        Click(756, BarY);                                   // one column again for what is drawn next
+        Points(18); Click(Centre, BarY);
+        Click(Text, BarY); Drag(711, 300, 816, 350);
+        Type("made on a 68040");
+        Key(Esc); Frames(10);
+        Menu(350, 202);                                     // Text: Along an Arch
+        Click(900, 600);
+        Points(20);
+        Click(Text, BarY); Drag(711, 372, 816, 400);
+        Type("New: Folio");
+        Key(Esc); Frames(10);
+        Menu(436, 110);                                     // Frame: Turn Left
+        Click(900, 600);
+        Click(1163, BarY);                                  // at 100 %
+        Frames(200);
+        Mouse(1200, 500);
+        Frames(30);
+
+        int w = m.Video.ScreenWidth, h = m.Video.ScreenHeight;
+        var pixels = m.Screen.ToArray().Select(p => 0xFF00_0000 | (p & 0xFF_FFFF)).ToArray();
+        using var composer = new PictureComposer();
+        File.WriteAllBytes(pngPath, PictureComposer.Png(composer.Compose(pixels, w, h, null, null, w, h)));
+        Console.WriteLine($"{Path.GetFileName(pngPath)}: {w} × {h}, {new FileInfo(pngPath).Length / 1e3:0} kB");
     }
     finally { Directory.Delete(drive, true); }
 }

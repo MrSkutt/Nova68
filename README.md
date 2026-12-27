@@ -14,11 +14,11 @@ No toolchain to put together, no emulator to set up, no converters between them:
 
 - **Write** in 68k assembler, compatible with rmac, vasm and Devpac (the built-in assembler gives rmac's bytes), or in **Nova 68 Basic**, the language of AMOS Like Basic compiled to 68k code, with assembler inside it. The editor checks the code as you type, completes the instructions, registers, ROM calls and your own labels, shows an outline, goes to a definition and lines the columns up. *File → New Basic Game* or *New Assembler Game* makes a whole game that runs as it is, to make your own of.
 - **Draw** sprites, bobs and tiles in the sprite editor, with Deluxe Paint's tools (polygons, curves, brushes, spray, text, mirroring, a grid, a spare page), frames and animation, a palette of the picture's own and colour cycling; it opens the Atari ST's and the Amiga's pictures (DEGAS, NEOchrome, Spectrum 512, IFF). Levels in the map editor, bitmap fonts in the font editor, and apps' windows in the form designer.
-- **Compose** in the tracker from AMOS Like Basic: up to 32 channels, a synth's front panel for each instrument, a library of 72 sounds, a TB-303 with slides and accents that makes up its own lines, thirty drum patterns ready for the 808 and the 909, ProTracker and FastTracker 2 modules opened, and a MIDI keyboard to play it with, chords and all, its knobs linked to the synth's. Make a game's sounds in the sound effect workshop: a press makes a coin, a laser, an explosion or a jump, and Mutate changes it until it is right. What you hear is what the program plays, because the tools play it with the ROM's own player.
+- **Compose** in the tracker from AMOS Like Basic: up to 32 channels, a synth's front panel for each instrument, a library of 72 sounds, a TB-303 with slides and accents that makes up its own lines, thirty drum patterns ready for the 808 and the 909, the song as clips with a piano roll and the curves of its filter and volume under them, ProTracker and FastTracker 2 modules opened, and a MIDI keyboard to play it with, chords and all, its knobs linked to the synth's. Make a game's sounds in the sound effect workshop: a press makes a coin, a laser, an explosion or a jump, and Mutate changes it until it is right. What you hear is what the program plays, because the tools play it with the ROM's own player.
 - **Debug** with a debugger that steps through assembler and Basic lines, and back: *Step Back* undoes the last instruction, and holding F8 rewinds the whole machine. Breakpoints can stop only when a condition holds, and *Stop When* stops the moment a register or a place in memory changes, tested in the CPU core at full speed. Memory can be followed as pointers, and the sprites and the palette are shown live. A profiler shows where the frame goes, line by line. Tests written beside the routines run each time you save, and the lines no test reached are faded.
 - **Share** a program as a link that builds and runs it in the browser (*File → Share as a Link*), export it as an app of its own for someone without Nova 68, or record it as an animated GIF or a video with one key.
 
-And the machine has its own desktop, **NovaOS**, in 68040 assembler. Its editor, Paint, tracker, sound effects, fonts and map editor are apps on it, so a game can be written, drawn, scored and run without leaving the 68040.
+And the machine has its own desktop, **NovaOS**, in 68040 assembler. Its editor, Paint, tracker, sound effects, fonts and map editor are apps on it, so a game can be written, drawn, scored and run without leaving the 68040; and it has an office of its own, from a word processor to page layout, that prints on the machine's three printers.
 
 ![Overdrive, a demo in five parts: 4096 stars in 3D, a plasma under all 256 sprites, a rotozoomer, a shaded icosahedron with a sine scroller, and a scroller rolled round a tube of rasters](docs/images/overdrive.gif)
 
@@ -93,21 +93,31 @@ Its apps, each in windows of its own beside the others ([HD/system/apps](HD/syst
 | Editor | Texts, sources and Basic programs, a window for each, with Devpac's keys: Alt+A assembles, Alt+X runs, Alt+S saves, Alt+F finds as you type, Alt+L lines the columns up; choosing, cut, copy, paste and undo |
 | Paint | Pictures and sprites: the tools of Deluxe Paint (polygons, curves, text, mirroring, a grid, brushes), zoom, frames and animation, a palette of the picture's own and colour cycling; `.n68i`, PNG and sprite sheets, and the Atari ST's and the Amiga's pictures |
 | Map Editor | Levels drawn with a tileset's tiles: lines, boxes and fills of tiles, undo; the `.amosmap` that Basic's `MAP LOAD` reads |
-| Fonts | A program's own bitmap font, a letter at a time: 8 × 8 for the console, or proportional, up to 16 × 32; the `.n68f` that Basic's `FONT LOAD` and the ROM draw with |
+| Fonts | A program's own bitmap font, a letter at a time: 8 × 8 for the console, or proportional, up to 16 × 32; the `.n68f` that Basic's `FONT LOAD` and the ROM draw with. A Calamus font of the Atari ST's (`.cfn`) opens as one, at the height wanted |
 | Tracker | Music in the tracker's songs (`.amostrk`, the editor's and AMOS Like Basic's), MOD and XM too: notes from the letters as a piano, heard as they are typed, effects, blocks, transposing, undo; played from the song, the pattern or the cursor |
 | Sound Effects | A game's sounds made with a press on their kind (coin, laser, explosion, jump …), mutated, shaped with sliders and their curve drawn; banks a Basic program plays with `TRACK SFX`, and instruments for the tracker |
 | Curves | Tables of numbers for a program, made by eye: two curves, X and Y (sine, triangle, saw, square), drawn in one diagram, a ball that moves as they take it, and Copy as `dc.w` lines or `DATA` |
 | Form designer | Lays out an app's window as a form (labels, buttons, boxes to tick, segments, sliders, fields, steppers and frames), saved as a `.form` with its controls' ids for assembler |
+| Write | A word processor: a page as 1st Word had it, letters bold, italic and underlined, a header and a footer, find and replace, undo; printed as the screen shows the page |
+| Calc | A spreadsheet: numbers, texts and formulas (`SUM`, `IF`, `ROUND` …) worked out at each change, number formats, colours, sorting, rows frozen, a chart of the cells chosen; CSV in and out |
+| Cards | A card file: cards with up to 8 fields, found as you type and sorted as Swedish sorts; printed as a list, as labels, or as a letter to each card |
+| Base | A database: tables with fields and rows typed in a grid, and questions asked as in SQL (`select Name from People where Born > 1960 order by Name`); `db.s` is the database itself, for any app to include |
+| Show | Slides: a title and points on each, five themes, in outline fonts at any size; F5 shows them as large as the screen |
+| Folio | Page layout as on the Atari ST: frames of text and pictures on a page, outline fonts from 4 to 200 points, a size and a font for each letter, columns, text flowing from frame to frame and round pictures, frames turned, a line along an arc; a Calamus document (`.cdk`) opens whole, and its fonts (`.cfn`) are used |
 | Terminal | A shell as on Linux: `ls`, `cd`, `cp`, `mv`, `rm`, `grep`, `cat` and more, `*` and `?`, `>` into a file, Tab to complete and a history; a program's name runs it |
 | Music player | A list of songs (MOD, XM, YM, SID, SNDH, MP3, the tracker's and `.n68s`), what each file says about itself, a scope and a spectrum |
 | Mixer | The sound chip's mixer as a mixing desk: faders, mute and solo, and meters |
 | Controllers | Tries your game controllers: the buttons light up on a picture of one as they are held, the sticks and triggers move, and what works is ticked off |
-| Printer | A printout watched and heard as the machine's dot matrix printer prints it, line by line, kept as a PDF |
+| Printer | A printout watched and heard as it is printed, line by line, kept as a PDF: on the Nova DMP-68 (9 pins), the LQ-68 (24 pins, letter quality) or the SLP-68 (a laser printer, sheet on sheet in its tray). Print in an app asks first: the printer, the pages, the copies |
 | Archives | What is in an archive (zip, lha, lzx, 7z, rar, tar …, and the Amiga's and the Atari ST's disks), unpacked, and files packed into a zip |
 | Browser, Term, IRC | Gemini and Gopher pages, FTP and SFTP folders; a VT100 and ANSI terminal over telnet, TLS or SSH, for BBSes; chat on IRC |
 | Find, Help | Files found by their names or by the words in them; the manual, read in NovaOS |
-| To Do, Calendar, Calculator, Activity monitor | A task list kept as Markdown; a month in weeks with its events; decimal numbers on the FPU; the CPU's share and each app's memory |
+| To Do, Calendar, Calculator, Activity monitor | A task list kept as Markdown; a month in weeks with its events; decimal numbers on the FPU, and for who writes programs hex, decimal and binary at once with AND, OR and shifts; the CPU's share and each app's memory |
 | Games | Deep Field, Stardust, Pulsar, Comet Trail and Constellations, each an app in assembler with its source beside it |
+
+![Folio in NovaOS: a page with a headline, a text in two columns whose first letter is large, a picture of Greenwood, a line of text along an arch and a frame turned](docs/images/folio.png)
+
+*Folio, the office's page layout, at 1280 × 720: `dotnet run tools/readme_gifs.cs folio` lays the page out again, with the mouse and the keys.*
 
 An app is a program like any other, in assembler or in Basic (`APP "x.form"`): NovaOS calls it with what happens to its window, and the ROM draws its form and says what was pressed. The manual's [Apps](docs/manual/36-apps.md) chapter tells how, and [HD/examples/apps](HD/examples/apps) has eight to start from.
 
@@ -118,7 +128,7 @@ Ready-built packages for macOS (Apple Silicon), Windows and Linux are on the [re
 - **macOS:** `Nova68.app`, the editor, which also runs the machine. The examples are under File → Open Example. The command-line tools are inside it: `Nova68.app/Contents/MacOS/nova68-asm` and `nova68-convert`.
 - **Windows and Linux:** `app/Nova68` (`app\Nova68.exe`), the editor, and beside it `nova68-asm` and `nova68-convert`, the assembler and the song converter for the command line.
 
-The packages are not signed. On macOS, remove the quarantine once after unpacking, giving the unpacked folder: `xattr -dr com.apple.quarantine ~/Downloads/Nova68-0.15.0-osx-arm64` (or type the command and drag the folder into the Terminal); keep the `HD` folder (the machine's drive, with NovaOS and the examples) beside the app. On Windows, choose *More info → Run anyway* the first time. On Linux the editor needs the usual desktop libraries (X11 or Wayland, fontconfig).
+The packages are not signed. On macOS, remove the quarantine once after unpacking, giving the unpacked folder: `xattr -dr com.apple.quarantine ~/Downloads/Nova68-0.16.0-osx-arm64` (or type the command and drag the folder into the Terminal); keep the `HD` folder (the machine's drive, with NovaOS and the examples) beside the app. On Windows, choose *More info → Run anyway* the first time. On Linux the editor needs the usual desktop libraries (X11 or Wayland, fontconfig).
 
 The web version is in the releases too, `Nova68-<version>-web.zip`: a folder to put on any web server, with nothing to run there. Sound needs HTTPS (or localhost); `SERVING.txt` in it shows how, with Caddy or nginx. Or run it in Docker on a server of your own: `docker compose up -d` with this repository's `compose.yaml` (the image `ghcr.io/mrskutt/nova68`), then `http://<the server>:8068`. Each visitor's drive is kept in their own browser. A folder of the server's own mounted at `/drive` (a line in `compose.yaml`) is NovaOS's **Server** folder for everyone: your music, programs, a whole HVSC, fetched as they are used. Read only, unless `NOVA68_DRIVE_WRITE` lets the page write there too (anyone, or those who give its password): files saved, folders made, moved and deleted on the server itself.
 
@@ -251,6 +261,12 @@ The editor writes both assembler and Basic (File → New Basic Program, and the 
 
 ![The editor](docs/images/editor.png)
 
+The tracker is a window of the editor's (Music → Tracker…), or starts alone: `dotnet run --project src/Nova68.Editor -- --tracker song.amostrk`. Its ARRANGE page (F8) shows the song as a studio program does: a lane for each channel with the song's patterns as clips, the clip chosen as a piano roll where notes are put, moved and made longer with the mouse, and under it the curves of what the clip sets of the volume, the filter, the pulse's width and the pan, as the player plays them.
+
+![The tracker's ARRANGE page with Silver Box: the song as clips on nine lanes with the curves of their filters, and the 303's line as a piano roll over the curves of its cut-off and resonance](docs/images/arrange.png)
+
+*`dotnet run tools/tracker_shot.cs` makes it again, without a screen.*
+
 The assembler also works on its own, with the same flags as rmac, and gives the same bytes as rmac:
 
 ```sh
@@ -292,7 +308,7 @@ The manual describes everything: the editor and its tools, NovaOS and its apps, 
 
 ## Status
 
-Done: the CPU, the system ROM with program loading, files, drawing, fonts and forms, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip with reverb, delay and streaming, the timer, songs of every kind, keyboard, mouse and game controller input, the assembler, the editor with its debugger, profiler and tests, the sprite, map and font editors, the tracker and the sound effect workshop, Nova 68 Basic, NovaOS with its apps, and the machine in the browser.
+Done: the CPU, the system ROM with program loading, files, drawing, fonts and forms, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip with reverb, delay and streaming, the timer, songs of every kind, keyboard, mouse and game controller input, the assembler, the editor with its debugger, profiler and tests, the sprite, map and font editors, the tracker and the sound effect workshop, Nova 68 Basic, NovaOS with its apps and its office, the machine's three printers, and the machine in the browser.
 
 Still to come in Basic: sprite effects (SPRITE EFFECT).
 
