@@ -257,6 +257,16 @@ public sealed class ImageSet
                 pic = new Picture(pw, ase.Height, all);
                 if (w <= 0) (w, h, count) = (ase.Width, ase.Height, ase.Frames.Count);
             }
+            else if (Nova68.Core.CvgFile.IsCvg(bytes))
+            {
+                // A Calamus picture (Nova 68's symbols): drawn now at the size the program gives (64 across if it gives
+                // none, as high as its shape), one frame
+                var (cw, ch) = Nova68.Core.CvgFile.Size(bytes);
+                var rw = w > 0 ? w : 64;
+                var rh = h > 0 ? h : Math.Max(1, (int)Math.Round(rw * (double)ch / cw));
+                pic = new Picture(rw, rh, Nova68.Core.CvgFile.Render(bytes, rw, rh));
+                (w, h, count) = (rw, rh, 1);
+            }
             else pic = Png.Decode(bytes);
             if (cut is not null)
             {

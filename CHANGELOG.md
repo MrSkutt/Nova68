@@ -13,6 +13,11 @@
 - It prints text both ways, as such a printer did: each line from the end of it the head is nearer, so the head goes on from where the line before left it and a page takes a good deal less time. Graphics (and pages printed sideways) are still printed left to right, the carriage brought back for each line, so that their columns stand in line.
 - The paper is fed as slowly as such a printer fed it (2.5 inches a second), and a cloth ribbon's dots are not all as dark.
 
+### Symbols in Basic
+
+- `SPRITE LOAD` and `IMAGE LOAD` read a Calamus vector picture (`.cvg`), as NovaOS's 66 symbols are: drawn when the program is compiled, at the size it gives, smooth at any size.
+- A picture's name that begins with `/` is from the drive's top: `"/system/symbols/Weather/sun.cvg"`.
+
 ### Speech
 
 - `SAY "Hello"` in Basic speaks English, as the speech programs of the 1980s did: the letter-to-sound rules of 1976, a formant synthesizer, numbers and years read as words, phonemes in brackets (`SAY "[HH EH L OW]"`) for the words it reads wrong. Any string, made as the program runs: `SAY "Score " + STR$(S)`.

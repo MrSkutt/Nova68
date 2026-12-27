@@ -2807,12 +2807,24 @@ public sealed class CodeGen
             throw new BasicError(c.Line, $"{c.Name} needs the file name in quotation marks (the picture is read when the program is compiled)");
         int Number(int i) => c.Args.Count > i ? c.Args[i] is NumExpr { IsInt: true } n ? (int)n.Value
             : throw new BasicError(c.Line, $"{c.Name}: width, height and count must be plain numbers") : 0;
-        var path = Path.GetFullPath(Path.Combine(_dir, file.Value));
+        var path = OnDrive(file.Value);
         var index = _images.Add(path, Number(2), Number(3), Number(4), c.Line);
         var e = _images.Entries[index];
         if (c.Name == "SPRITE LOAD" && (e.W > 64 || e.H > 64))
             throw new BasicError(c.Line, $"Nova 68's sprites are at most 64 × 64 pixels, and {Path.GetFileName(path)} is {e.W} × {e.H}: cut it into a sheet, or zoom a smaller one with SPRITE ZOOM");
         return index;
+    }
+
+    /// <summary>A file's path: beside the program, or from the drive's top if it begins with / (the drive: the folder
+    /// above the program's that holds system/novaos.n68), as "/system/symbols/Shapes/heart.cvg".</summary>
+    private string OnDrive(string file)
+    {
+        if (file.StartsWith('/'))
+            for (var d = new DirectoryInfo(_dir); d is not null; d = d.Parent)
+                if (File.Exists(Path.Combine(d.FullName, "system", "novaos.n68"))
+                    && Path.GetFullPath(Path.Combine(d.FullName, file.TrimStart('/'))) is var onDrive && File.Exists(onDrive))
+                    return onDrive;
+        return Path.GetFullPath(Path.Combine(_dir, file));          // (beside the program, or a whole path on the host)
     }
 
     /// <summary>FONT LOAD no, "name.n68f": the font is read now, by the compiler (an .n68f, or 2048 bytes of 8 × 8).</summary>
