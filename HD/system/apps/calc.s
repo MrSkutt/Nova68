@@ -6420,11 +6420,26 @@ print_doc:
         lea     prn_reset,a0
         bsr     prn_str
         moveq   #0,d5                           ; the row
-.page:  moveq   #PRN_TOP-1,d1
+        clr.w   prn_page
+.page:  addq.w  #1,prn_page
+        moveq   #PRN_TOP-1,d1
 .over:  lea     prn_crlf,a0
         bsr     prn_str
         dbf     d1,.over
         moveq   #0,d4                           ; its rows
+        cmp.w   #1,prn_page                     ; after the first page: the rows frozen at the top first
+        beq.s   .line
+        move.w  frz,d0
+        cmp.w   #PAGE_LINES/2,d0                ; (not if they would be most of it)
+        bhs.s   .line
+        moveq   #0,d0
+.frozen:
+        cmp.w   frz,d0
+        bhs.s   .line
+        bsr     prn_row
+        addq.w  #1,d4
+        addq.l  #1,d0
+        bra.s   .frozen
 .line:  cmp.l   d7,d5
         bhi.s   .foot
         cmp.w   #PAGE_LINES,d4
@@ -6443,11 +6458,8 @@ print_doc:
         dbf     d0,.pad
         move.b  #'-',(a1)+
         move.b  #' ',(a1)+
-        move.l  d5,d0
-        subq.l  #1,d0
-        divu.w  #PAGE_LINES,d0
-        and.l   #$FFFF,d0
-        addq.l  #1,d0
+        moveq   #0,d0
+        move.w  prn_page,d0
         bsr     number
         move.b  #' ',(a1)+
         move.b  #'-',(a1)+
@@ -6867,6 +6879,8 @@ fcur:       ds.l    1                           ; the field's cursor (letters; â
 cs_colour:  ds.l    1
 cs_style:   ds.l    1                           ; (its letters' look)
 prn_bold:   ds.b    1
+            even
+prn_page:   ds.w    1                           ; the page being printed (1 the first)
         even
 print_cols: ds.l    1
 cur_c:      ds.w    1                           ; the cursor's cell
