@@ -8,6 +8,8 @@
 - **The piano roll:** a click puts a note of the instrument chosen, a note is dragged by its body to another row and pitch and by its end to another length, the right button takes it away; a drum kit's sounds are hits with their names. Whether a press moves a note or lengthens it is seen before it is made (the pointer, an outline, the ruler's *drag: move* or *drag: length*); Shift is always the length, Cmd and the wheel make the rows wider.
 - **The values' curves:** under the notes, what the clip sets of the volume, the cut-off, the resonance, the pulse's width and the pan, drawn as the player plays them (a slope where it glides from row to row, a step where a value lasts); a click on a name shows one alone. The wave in the arrangement's corner shows every clip's curves instead of its notes: a filter opened through a whole song as one line.
 - The kit page's text boxes no longer count showing a sound's name as a change to the song, and a sample changed on the disk is read anew (one read last is kept while it is used).
+- **The tracker alone:** `--tracker` starts the tracker without the editor (`dotnet run --project src/Nova68.Editor -- --tracker`, `Nova68 --tracker song.amostrk`), a song or a module after it opened in it.
+- Cards and Base are built by rmac again: local labels of the database's and of Base's that rmac took for size suffixes (`.b`, `.w`, `.i`, `.q`, `.x`) have other names. The apps are byte for byte what they were.
 
 ### Folio: sizes and fonts of letters' own
 

@@ -418,11 +418,11 @@ db_cmp: movem.l d1-d3/a0-a1,-(sp)
 .a:     moveq   #0,d3
         move.b  (a1)+,d3
         cmp.b   #'a',d3
-        blo.s   .b
+        blo.s   .both
         cmp.b   #'z',d3
-        bhi.s   .b
+        bhi.s   .both
         sub.b   #32,d3
-.b:     cmp.b   d3,d2
+.both:  cmp.b   d3,d2
         blo.s   .less
         bhi.s   .more
         tst.b   d2
@@ -456,7 +456,7 @@ db_sort:
 .gap:   tst.l   d4
         beq     .done
         move.l  d4,d3
-.i:     cmp.l   d5,d3
+.outer: cmp.l   d5,d3
         bhs.s   .nearer
         move.l  d3,d2
 .j:     cmp.l   d4,d2
@@ -489,7 +489,7 @@ db_sort:
         sub.l   d4,d2
         bra.s   .j
 .next:  addq.l  #1,d3
-        bra.s   .i
+        bra.s   .outer
 .nearer:
         lsr.l   #1,d4
         bra.s   .gap
@@ -1342,16 +1342,16 @@ dq_token:
         moveq   #']',d1
 .quote: move.w  #2,dq_kind
         addq.l  #1,a0
-.q:     move.b  (a0),d0
+.qchar: move.b  (a0),d0
         beq     .done
         addq.l  #1,a0
         cmp.b   d1,d0
         beq     .done
         tst.l   d2
-        beq.s   .q
+        beq.s   .qchar
         move.b  d0,(a1)+
         subq.l  #1,d2
-        bra.s   .q
+        bra.s   .qchar
 .sign:  move.w  #3,dq_kind
         cmp.b   #',',d0
         beq.s   .one
@@ -1369,7 +1369,7 @@ dq_token:
 .word:  cmp.l   #dq_tok,a1
         bne.s   .done                           ; (signs read)
         move.w  #1,dq_kind
-.w:     move.b  (a0),d0
+.wchar: move.b  (a0),d0
         beq.s   .done
         cmp.b   #' ',d0
         beq.s   .done
@@ -1379,10 +1379,10 @@ dq_token:
         beq.s   .done
         addq.l  #1,a0
         tst.l   d2
-        beq.s   .w
+        beq.s   .wchar
         move.b  d0,(a1)+
         subq.l  #1,d2
-        bra.s   .w
+        bra.s   .wchar
 .done:  clr.b   (a1)
         move.l  a0,dq_p
         movem.l (sp)+,d0-d2/a0-a1

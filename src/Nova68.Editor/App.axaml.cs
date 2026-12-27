@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -24,7 +26,34 @@ public partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new MainWindow(desktop.Args ?? []);
+        {
+            var args = desktop.Args ?? [];
+            if (args.Length > 0 && args[0] == "--tracker") desktop.MainWindow = TrackerAlone(args[1..]);
+            else desktop.MainWindow = new MainWindow(args);
+        }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>The tracker without the editor (<c>--tracker</c>, and a song or a module to open): its window is the
+    /// app's, in the editor's theme and with its project folder as the place songs are looked for; closing it ends the
+    /// app. The message, and no window, if the sound cannot be started.</summary>
+    private static Window? TrackerAlone(string[] args)
+    {
+        var settings = Settings.Load();
+        Palette.Apply(Themes.ByName(settings.Theme));
+        Music.Workspace.ProjectFolder = settings.ProjectFolder;
+        try
+        {
+            var tracker = new Music.TrackerWindow();
+            if (args.FirstOrDefault(System.IO.File.Exists) is { } song)
+                tracker.Opened += (_, _) => _ = tracker.LoadFile(System.IO.Path.GetFullPath(song));
+            return tracker;
+        }
+        catch (Exception e) when (e is InvalidOperationException or DllNotFoundException or System.IO.IOException)
+        {
+            Console.Error.WriteLine($"Cannot start the tracker: {e.Message}");
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => (Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown(1));
+            return null;
+        }
     }
 }

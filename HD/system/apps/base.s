@@ -377,10 +377,10 @@ draw:   move.w  d1,win_w
 
 ; Drawn within D1, D2 to D3, D4 (not included), and no further than the window
 clip:   cmp.w   win_w,d3
-        ble.s   .x
+        ble.s   .clip
         moveq   #0,d3
         move.w  win_w,d3
-.x:     rom     ROM_GFXCLIP
+.clip:  rom     ROM_GFXCLIP
         rts
 unclip: movem.l d1-d4,-(sp)
         moveq   #0,d1
@@ -1213,9 +1213,9 @@ press:  clr.w   closing
         blt.s   .above
         moveq   #-1,d7                          ; the question: typed in where it is pressed
         cmp.w   #F_QUERY,focus
-        bne.s   .q
+        bne.s   .quit
         move.l  cur,d7
-.q:     bsr     leave
+.quit:  bsr     leave
         move.w  #F_QUERY,focus
         lea     query,a0
         moveq   #QUERY_X,d1
