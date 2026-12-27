@@ -73,6 +73,8 @@ NCOLOURS        equ     11
 LW_MAX          equ     16                      ; lines 4 points wide at most
 UNDO_MAX        equ     6291456                 ; the page as it was, kept to go back to
 EVERY           equ     255                     ; (FR_PAGE) a frame on every page
+EVERY_L         equ     254                     ; … on the left-hand pages (2, 4, 6 …)
+EVERY_R         equ     253                     ; … on the right-hand pages (1, 3, 5 …): the lowest of them
 
 MAX_FRAMES      equ     96
 TEXT_MAX        equ     16000                   ; a text's bytes, at most (frames linked share one)
@@ -1434,11 +1436,12 @@ draw_strip:
 .frame: bsr     frame_at
         move.b  FR_KIND(a2),d5
         beq     .fnext
-        moveq   #0,d4
-        move.b  FR_PAGE(a2),d4
-        cmp.w   #EVERY,d4
-        beq.s   .ours
-        cmp.w   d7,d4
+        movem.l d0-d1,-(sp)
+        moveq   #0,d0
+        move.b  FR_PAGE(a2),d0
+        move.l  d7,d1
+        bsr     page_has
+        movem.l (sp)+,d0-d1                     ; (the flags kept)
         bne     .fnext
 .ours:  movem.l d0/d6-d7,-(sp)
         move.l  4*3(sp),d6                      ; (its top left)
@@ -1607,13 +1610,36 @@ strip_press:
 
 ; Z set if frame A2 is on the page shown (show_page), or on every page
 on_page:
-        move.l  d0,-(sp)
+        movem.l d0-d1,-(sp)
         moveq   #0,d0
         move.b  FR_PAGE(a2),d0
-        cmp.w   #EVERY,d0
+        moveq   #0,d1
+        move.w  show_page,d1
+        bsr     page_has
+        movem.l (sp)+,d0-d1                     ; (the flags as they were)
+        rts
+
+; Z set if a frame of page D0 (FR_PAGE: a page, EVERY, EVERY_L or EVERY_R) is on page D1 (0 the first)
+page_has:
+        cmp.b   d1,d0
         beq.s   .yes
-        cmp.w   show_page,d0
-.yes:   movem.l (sp)+,d0                        ; (the flags as they were)
+        cmp.b   #EVERY,d0
+        beq.s   .yes
+        cmp.b   #EVERY_R,d0
+        beq.s   .right
+        cmp.b   #EVERY_L,d0
+        bne.s   .no
+        btst    #0,d1                           ; left: the 2nd, 4th … (1, 3 … from 0)
+        beq.s   .no
+.yes:   move.l  d2,-(sp)
+        moveq   #0,d2
+        movem.l (sp)+,d2                        ; (Z set)
+        rts
+.right: btst    #0,d1
+        beq.s   .yes
+.no:    move.l  d2,-(sp)
+        moveq   #1,d2
+        movem.l (sp)+,d2                        ; (Z clear)
         rts
 
 ; The guides: lines across the view, and down it
@@ -2616,14 +2642,14 @@ row_span:
         bsr     frame_at
         tst.b   FR_WRAP(a2)
         beq     .next
-        move.b  FR_PAGE(a2),d0                  ; on its page (or every page)
-        cmp.b   d6,d0
-        beq.s   .page
-        cmp.b   #EVERY,d0
-        beq.s   .page
-        cmp.b   #EVERY,d6
-        bne     .next
-        cmp.b   show_page+1,d0
+        moveq   #0,d0                           ; on its page (a master's: on the page shown)
+        move.b  FR_PAGE(a2),d0
+        moveq   #0,d1
+        move.b  d6,d1
+        cmp.b   #EVERY_R,d1
+        blo.s   .tp
+        move.w  show_page,d1
+.tp:    bsr     page_has
         bne     .next
 .page:  moveq   #0,d0                           ; its top and bottom, the gap round it
         move.w  FR_Y(a2),d0
@@ -6786,11 +6812,24 @@ every_page:
         moveq   #0,d0
         move.w  sel,d0
         bsr     frame_at
-        cmp.b   #EVERY,FR_PAGE(a2)
+        move.b  FR_PAGE(a2),d0                  ; this page → every page → the right-hand → the left-hand → this
+        cmp.b   #EVERY,d0
+        beq.s   .right
+        cmp.b   #EVERY_R,d0
+        beq.s   .left
+        cmp.b   #EVERY_L,d0
         beq.s   .one
         move.b  #EVERY,FR_PAGE(a2)
+        move.l  #txt_every,msg
+        bra     changed
+.right: move.b  #EVERY_R,FR_PAGE(a2)
+        move.l  #txt_every_r,msg
+        bra     changed
+.left:  move.b  #EVERY_L,FR_PAGE(a2)
+        move.l  #txt_every_l,msg
         bra     changed
 .one:   move.b  page+1,FR_PAGE(a2)
+        move.l  #txt_every_1,msg
         bra     changed
 
 ; Text Flows Around: the picture or rectangle chosen kept clear of text (again: not)
@@ -6854,8 +6893,8 @@ new_page:
         tst.b   FR_KIND(a2)
         beq.s   .next
         move.b  FR_PAGE(a2),d1
-        cmp.b   #EVERY,d1
-        beq.s   .next
+        cmp.b   #EVERY_R,d1
+        bhs.s   .next
         cmp.b   page+1,d1
         bls.s   .next
         addq.b  #1,FR_PAGE(a2)
@@ -6877,8 +6916,8 @@ del_page:
         tst.b   FR_KIND(a2)
         beq.s   .next
         move.b  FR_PAGE(a2),d1
-        cmp.b   #EVERY,d1
-        beq.s   .next
+        cmp.b   #EVERY_R,d1
+        bhs.s   .next
         cmp.b   page+1,d1
         blo.s   .next
         bne.s   .after
@@ -8064,8 +8103,8 @@ tidy:   movem.l d0-d3/a0/a2-a3,-(sp)
         bsr     frame_at
         move.l  a2,a3                           ; A3 it
         move.b  FR_PAGE(a3),d1
-        cmp.b   #EVERY,d1
-        beq.s   .cols
+        cmp.b   #EVERY_R,d1
+        bhs.s   .cols
         cmp.b   npages+1,d1
         blo.s   .cols
         move.b  npages+1,d1
@@ -8276,8 +8315,8 @@ ticks:  and.w   #$FFFF-MENU_CHECKED,mi_every
         moveq   #0,d0
         move.w  sel,d0
         bsr     frame_at
-        cmp.b   #EVERY,FR_PAGE(a2)
-        bne.s   .no
+        cmp.b   #EVERY_R,FR_PAGE(a2)
+        blo.s   .no
         or.w    #MENU_CHECKED,mi_every
 .no:    tst.b   FR_WRAP(a2)
         beq.s   .nw
@@ -9043,6 +9082,10 @@ txt_toolong:    dc.b    "The two texts together would be too long.",0
 txt_noprinter:  dc.b    "There is no printer.",0
 txt_pt:         dc.b    "pt",0
 txt_b:          dc.b    "B",0
+txt_every:      dc.b    "On every page (choose it again: the right-hand pages only)",0
+txt_every_r:    dc.b    "On the right-hand pages, 1, 3, 5 ... (again: the left-hand)",0
+txt_every_l:    dc.b    "On the left-hand pages, 2, 4, 6 ... (again: this page only)",0
+txt_every_1:    dc.b    "On this page only",0
 txt_i:          dc.b    "I",0
 txt_a4:         dc.b    "A4",0
 txt_comma:      dc.b    ", ",0

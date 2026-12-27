@@ -421,6 +421,31 @@ public class FolioTests
     }
 
     [Fact]
+    public void A_frame_on_the_right_hand_pages_is_on_1_and_3_one_on_the_left_hand_on_2()
+    {
+        var dir = Drive();
+        File.WriteAllBytes(Path.Combine(dir, "book.folio"), Make(3, [],
+            new Frame(1, 0, 1, 0, 1200, 2700, 700, 200, 24, "RIGHT", [], Page: 253),
+            new Frame(1, 0, 1, 0, 150, 2700, 700, 200, 24, "LEFT", [], Page: 254)));
+        var (rx, ry) = At(1200, 2700); var (rx2, ry2) = At(1900, 2900);
+        var (lx, ly) = At(150, 2700); var (lx2, ly2) = At(850, 2900);
+        try
+        {
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("book"); s.Key(Return); s.Frames(120);
+            Assert.True(Ink(s, rx, ry, rx2, ry2) > 20, "page 1: its right-hand foot");
+            Assert.True(Ink(s, lx, ly, lx2, ly2) < 5, "page 1: no left-hand foot");
+            s.Key(PageDown); s.Frames(120);
+            Assert.True(Ink(s, rx, ry, rx2, ry2) < 5, "page 2: no right-hand foot");
+            Assert.True(Ink(s, lx, ly, lx2, ly2) > 20, "page 2: its left-hand foot");
+            s.Key(PageDown); s.Frames(120);
+            Assert.True(Ink(s, rx, ry, rx2, ry2) > 20, "page 3: the right-hand again");
+            Assert.True(Ink(s, lx, ly, lx2, ly2) < 5, "page 3: no left-hand foot");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void On_a_laser_printer_the_page_is_printed_at_300_dots_an_inch_in_its_own_graphics()
     {
         var dir = Drive();

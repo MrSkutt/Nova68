@@ -42,6 +42,7 @@
 - *Place Text* reads Write's `.n68w` too (its text).
 - The pages in small in a strip at the right (the page whole, more than one page): a click goes to one.
 - A `.folio` keeps the pages; the fonts (`system/fonts/*.n68o`) are made from Tinos and Lato.
+- *On Every Page* chosen again: the frame on the right-hand pages only, then the left-hand (a book's heads and feet).
 - Italic (**I** in the bar, Cmd+I): a text frame's letters slanted, on the screen and printed.
 
 ### Cards, a card file
