@@ -20,7 +20,12 @@
 ; drag, a word by a double-click, all with Cmd+A): Bold and Italic then turn those letters' alone, and
 ; with none chosen what is typed next; typing takes their place, Cmd+C and Cmd+X copy and cut them. A
 ; letter's style is a byte beside its text's (STY on: LS_BOLD, LS_ITALIC, each turning the frame's
-; own). Text that does not fit in its frame is marked with a red + at its
+; own, and LS_UNDER, LS_SUPER, LS_SUB). Underline (Cmd+U) draws a line under the letters chosen, or those typed next,
+; or all of the text frame chosen's: the font's own underscore, as many as it takes under each run of
+; letters (see Underlined), so it is turned and lies along an arc as they do, and is printed as they
+; are. Superscript and Subscript (LS_SUPER, LS_SUB, chosen as Underline is) make letters five eighths
+; as large on a baseline of their own, higher or lower (see Raised and lowered); a letter is one or the
+; other. Text that does not fit in its frame is marked with a red + at its
 ; corner. The page is shown whole, or at 100 % (a point a pixel) or 200 %, the wheel scrolling it.
 ;
 ; A text frame is turned about its middle (the Frame menu: Turn Left and Turn Right, 15 degrees each, Quarter Turn
@@ -132,6 +137,11 @@ TEXT_MAX        equ     16000                   ; a text's bytes, at most (frame
 STY             equ     (MAX_FRAMES*TEXT_MAX)   ; from a byte of a text to its style: bit 0 turns its frame's
 LS_BOLD         equ     1                       ; bold (bold in a frame that is not, and not in one
 LS_ITALIC       equ     2                       ; that is), bit 1 its italic
+LS_UNDER        equ     4                       ; bit 2: a line under it (the font's own underscore, drawn along it)
+LS_SUPER        equ     8                       ; bit 3: raised, and smaller (a superscript)
+LS_SUB          equ     16                      ; bit 4: lowered, and smaller (a subscript)
+LIFT_UP         equ     330                     ; a raised letter's baseline: so far up (thousandths of its frame's em)
+LIFT_DOWN       equ     150                     ; … and a lowered one's so far down
 PIC_MAX         equ     32768                   ; a picture's
 PX_MAXW         equ     2048                    ; a picture of pixels (a PNG, an .n68i, the Atari ST's and the
 PX_MAXH         equ     2048                    ; Amiga's): its largest
@@ -310,6 +320,7 @@ KEY_PGUP        equ     $4B
 KEY_PGDN        equ     $4E
 KEY_P           equ     $13
 KEY_I           equ     $0C
+KEY_U           equ     $18
 
 ; the bar at the top
 TOOL_X          equ     8
@@ -368,6 +379,9 @@ M_SETUP         equ     25
 M_ADDFONT       equ     26
 M_ARCH          equ     27
 M_BOWL          equ     28
+M_UNDER         equ     29
+M_SUPER         equ     30
+M_SUB           equ     31
 M_FONT          equ     64                      ; a font of the bar's menu: + its place in it (0 Serif, 1 Sans, those found)
 TURN_STEP       equ     150                     ; Turn Left, Turn Right: 15 degrees
 WRAP_GAP        equ     20                      ; text flowing around a frame: this far from it (tenths of a mm)
@@ -2867,6 +2881,8 @@ frame_font:
         add.w   FN_GAP(a3),d0
         mulu.l  lay_k,d0
         move.l  d0,lay_lh
+        move.l  lay_k,lay_k0                    ; (its letters' own size: a raised or lowered one's is
+        jsr     lift_none                       ; smaller, lift_set)
         movem.l (sp)+,d0-d1/a3
         rts
 
@@ -2920,8 +2936,13 @@ letter_font:
         moveq   #3,d0
         and.b   (a0,d1.l),d0
         cmp.w   lay_cur,d0
-        beq.s   .done
+        beq.s   .lift
         bsr     style_font
+.lift:  moveq   #LS_SUPER+LS_SUB,d0             ; raised or lowered: its size and its baseline
+        and.b   (a0,d1.l),d0
+        cmp.w   lay_lift,d0
+        beq.s   .done
+        jsr     lift_set
 .done:  movem.l (sp)+,d0/a0
         rts
 
@@ -3805,9 +3826,12 @@ draw_text_frame:
         move.w  LN_START(a1),d1
         moveq   #0,d5
         move.w  LN_END(a1),d5
-.char:  cmp.l   d5,d1
+        clr.w   under_on
+.char:  jsr     under_flush                     ; (the line under the letter before, if it is underlined)
+        cmp.l   d5,d1
         bhs     .lined
         bsr     letter_font
+        jsr     under_mark                      ; (underlined: its line from here)
         move.l  #ink_ramp,ramp_at
         cmp.l   sel_lo,d1
         blo.s   .unsel
@@ -3907,9 +3931,13 @@ pen_px: tst.w   arc_on
         jmp     arc_pen
 .flat:  move.l  d3,d0
         tst.w   rot_a
+        bne.s   .turn
+        tst.l   lay_rise
         beq     px_x
-        move.l  d1,-(sp)
+        jmp     rise_px                         ; (a raised or lowered letter: its own baseline)
+.turn:  move.l  d1,-(sp)
         move.l  base_du,d1
+        sub.l   lay_rise,d1
         bsr     turn_du
         move.l  d0,-(sp)
         move.l  d1,d0
@@ -4219,7 +4247,8 @@ em_of:  movem.l d0-d2,-(sp)
         rol.l   #4,d0
         and.l   #15,d0
         or.l    d2,d0
-        move.l  d0,gl_em
+        move.l  d0,gl_em0                       ; (its letters' own: lift_set makes gl_em of it)
+        jsr     lift_none
         move.w  lay_fidx,gl_font
         movem.l (sp)+,d0-d2
         rts
@@ -4293,6 +4322,8 @@ draw_glyph:
         move.l  cv_bpl,a4
         subq.l  #1,d5
         moveq   #0,d0
+        tst.w   under_max
+        bne.s   .over
 .row:   move.l  a0,a3
         move.l  a1,d7
         move.l  d3,d1
@@ -4307,6 +4338,25 @@ draw_glyph:
         dbf     d5,.row
 .done:  movem.l (sp)+,d0-d7/a0-a4
         rts
+.over:  move.l  a4,d2                           ; an underline's piece, laid over the one before it: a pixel
+        lea     under_rev,a4                    ; is drawn only where what is there is less of the ink (under_rev:
+.orow:  move.l  a0,a3                           ; how much of it each colour of its ramp is), so that a piece's
+        move.l  a1,d7                           ; soft edge takes nothing from the line under it
+        move.l  d3,d1
+.ocol:  move.b  (a3)+,d0
+        beq.s   .onone
+        moveq   #0,d6
+        move.b  (a1),d6
+        cmp.b   (a4,d6.w),d0
+        bls.s   .onone
+        move.b  (a2,d0.w),(a1)
+.onone: addq.l  #1,a1
+        dbf     d1,.ocol
+        move.l  d7,a1
+        add.l   d2,a1
+        add.l   d4,a0
+        dbf     d5,.orow
+        bra.s   .done
 
 ; The code point D0 → D0 its letter in lay_font (its ? if it has none), −1 none
 glyph_of:
@@ -7999,7 +8049,7 @@ type_style:
         beq.s   .at
         subq.l  #1,d4
 .at:    move.b  (a0,d4.l),d4
-        and.l   #3,d4
+        and.l   #$1F,d4
 .done:  move.l  (sp)+,a0
         rts
 
@@ -9065,9 +9115,13 @@ cmd_key:
         bsr     remember
         bra     toggle_bold
 .ki:    cmp.w   #KEY_I,d2
-        bne.s   .kp
+        bne.s   .kund
         bsr     remember
         bra     toggle_italic
+.kund:  cmp.w   #KEY_U,d2
+        bne.s   .kp
+        bsr     remember
+        jmp     toggle_under
 .kp:     cmp.w   #KEY_P,d2
         beq     print_open
         tst.w   editing
@@ -9952,6 +10006,18 @@ menu_chosen:
         beq     toggle_bold
         cmp.w   #M_ITALIC,d1
         beq     toggle_italic
+        cmp.w   #M_UNDER,d1
+        bne.s   .nunder
+        jmp     toggle_under
+.nunder:
+        cmp.w   #M_SUPER,d1
+        bne.s   .nsuper
+        jmp     toggle_super
+.nsuper:
+        cmp.w   #M_SUB,d1
+        bne.s   .nsub
+        jmp     toggle_sub
+.nsub:
         cmp.w   #M_TURNL,d1
         beq     turn_left
         cmp.w   #M_TURNR,d1
@@ -10838,7 +10904,7 @@ write_text:
         beq.s   .put
         cmp.b   #32,d0
         blo.s   .byte
-.put:   and.b   #3,d4                           ; (bold and italic: as LS_BOLD, LS_ITALIC)
+.put:   and.b   #7,d4                           ; (bold, italic and underlined: as LS_BOLD, LS_ITALIC, LS_UNDER)
         move.b  d0,(a1)+
         move.b  d4,(a3)+
         addq.l  #1,d3
@@ -11303,7 +11369,7 @@ tidy:   movem.l d0-d3/a0/a2-a3,-(sp)
         moveq   #0,d0
 .each:  cmp.w   nz,d0
         bhs     .rings
-        bsr     frame_at
+        jsr     frame_at                        ; (far)
         move.l  a2,a3                           ; A3 it
         move.b  FR_PAGE(a3),d1
         cmp.b   #EVERY_R,d1
@@ -11555,8 +11621,10 @@ ticks:  and.w   #$FFFF-MENU_CHECKED,mi_every
 .nb:    movem.l (sp)+,d0/a2
 .done:  rts
 
-; The Text menu's ticks: Bold and Italic as the bar shows them
+; The Text menu's ticks: Bold and Italic as the bar shows them, Underline, Superscript and Subscript
+; as the letters are (ls_ticks)
 style_ticks:
+        jsr     ls_ticks
         and.w   #$FFFF-MENU_CHECKED,mi_bold
         and.w   #$FFFF-MENU_CHECKED,mi_italic
         tst.b   at_bold
@@ -13435,7 +13503,10 @@ arc_pen:
         tst.w   arc_sgn
         bpl.s   .out
         fneg.x  fp3,fp3
-.out:   fmul.x  fp3,fp1
+.out:   fmove.l lay_rise,fp4                    ; (a raised letter: so far above the arc, a lowered one below)
+        fdiv.l  #65536,fp4
+        fadd.x  fp4,fp3
+        fmul.x  fp3,fp1
         fmul.x  fp3,fp2
         fneg.x  fp2,fp2
         move.l  d5,d0                           ; its origin: half its width back along its baseline,
@@ -13544,6 +13615,288 @@ curve_set:
         jmp     changed
 .none:  jmp     beep_none
 
+; ── Underlined ───────────────────────────────────────────────────────────────
+
+; A run of letters underlined alike (bold, italic, raised or lowered as each other, chosen or not as
+; each other) has
+; one line: the font's own underscore, drawn under it from where the run starts to where it ends, as
+; many as it takes, each half its width on from the one before and the last ending where the run does.
+; They lie over each other, and a piece is drawn only where there is less of the ink (draw_glyph,
+; under_max), so its soft edge takes nothing from the one under it. It is a letter as any other: turned
+; with a turned frame, each on the arc where an arc has it, in the ink of its letters, printed as
+; letters are. A font with no underscore has no line; a run shorter than one has it in its middle.
+
+; Drawing a text frame, the letter at byte D1 of the text A4 at the pen D3: underlined, and no run
+; open → one from here (under_on, under_x0; under_sty its style, under_sel whether it is chosen)
+under_mark:
+        movem.l d0/a0,-(sp)
+        move.l  a4,a0
+        add.l   #STY,a0
+        moveq   #$1F,d0
+        and.b   (a0,d1.l),d0
+        btst    #2,d0
+        beq.s   .done
+        tst.w   under_on                        ; (its run goes on: under_flush saw to that)
+        bne.s   .done
+        move.w  #1,under_on
+        move.l  d3,under_x0
+        move.b  d0,under_sty
+        bsr.s   under_chosen
+        move.b  d0,under_sel
+.done:  movem.l (sp)+,d0/a0
+        rts
+
+; The letter at byte D1 is among those chosen → D0 (−1, or 0)
+under_chosen:
+        cmp.l   sel_lo,d1
+        blo.s   .not
+        cmp.l   sel_hi,d1
+        bhs.s   .not
+        moveq   #-1,d0
+        rts
+.not:   moveq   #0,d0
+        rts
+
+; … and at the next letter (byte D1 of the text A4, D5 its line's end, the pen D3 there): the run open
+; goes on if that letter is underlined as its letters are; else its line is drawn, up to here, in the
+; font and ink of the letter before. Nothing is changed but under_on
+under_flush:
+        tst.w   under_on
+        beq     .none
+        movem.l d0-d7/a0-a4,-(sp)
+        moveq   #0,d7                           ; D7: the next letter has a line too, of another font
+        cmp.l   d5,d1
+        bhs.s   .ends
+        move.l  a4,a0
+        add.l   #STY,a0
+        moveq   #$1F,d2
+        and.b   (a0,d1.l),d2
+        btst    #2,d2
+        beq.s   .ends
+        bsr.s   under_chosen
+        cmp.b   under_sel,d0
+        bne.s   .ends
+        cmp.b   under_sty,d2
+        beq     .goes
+        moveq   #1,d7
+.ends:  clr.w   under_on
+        move.l  d3,d4                           ; D4 where it ends
+        moveq   #'_',d0
+        jsr     glyph_of
+        move.l  d0,d2                           ; D2 the underscore
+        bmi     .goes
+        jsr     advance
+        move.l  d0,d5                           ; D5 its width
+        ble     .goes
+        tst.b   d7
+        beq.s   .ramp
+        asr.l   #1,d0                           ; (half a piece on under the next run, so that nothing
+        add.l   d0,d4                           ; shows between the two lines)
+.ramp:  move.l  ramp_at,a0                      ; how much of the ink each colour of its ramp is
+        lea     under_rev,a1
+        moveq   #1,d0
+.level: moveq   #0,d1
+        move.b  (a0,d0.w),d1
+        move.b  d0,(a1,d1.w)
+        addq.w  #1,d0
+        cmp.w   #16,d0
+        bls.s   .level
+        move.w  #1,under_max
+        move.l  under_x0,d3
+        move.l  d4,d6
+        sub.l   d5,d6                           ; D6 the last one's place
+        cmp.l   d3,d6
+        bge.s   .each
+        add.l   d3,d6                           ; shorter than one: one, in its middle
+        asr.l   #1,d6
+        bra.s   .last
+.each:  cmp.l   d6,d3
+        bge.s   .last
+        bsr.s   .one
+        move.l  d5,d0
+        asr.l   #1,d0
+        add.l   d0,d3
+        bra.s   .each
+.last:  move.l  d6,d3
+        bsr.s   .one
+        clr.w   under_max
+        move.l  ramp_at,a0                      ; (the colours' levels: none again)
+        lea     under_rev,a1
+        moveq   #16,d0
+.clear: moveq   #0,d1
+        move.b  (a0,d0.w),d1
+        clr.b   (a1,d1.w)
+        subq.w  #1,d0
+        bne.s   .clear
+.goes:  movem.l (sp)+,d0-d7/a0-a4
+.none:  rts
+.one:   jsr     pen_px                          ; (D3 across, D2 the letter → D0, base_px)
+        jmp     draw_glyph
+
+; Underline (Cmd+U), Superscript, Subscript: D5 the style's bit, D6 the bits it takes the place of (its
+; own; a raised letter is not a lowered one too). Typing: the letters chosen, all of them as the first
+; is not, or the ones typed next; else all the letters of the text frame chosen's text
+toggle_under:
+        moveq   #LS_UNDER,d5
+        moveq   #LS_UNDER,d6
+        bra.s   toggle_ls
+toggle_super:
+        moveq   #LS_SUPER,d5
+        bra.s   toggle_lift
+toggle_sub:
+        moveq   #LS_SUB,d5
+toggle_lift:
+        moveq   #LS_SUPER+LS_SUB,d6
+toggle_ls:
+        not.b   d6                              ; D6 the bits kept
+        moveq   #0,d0
+        move.w  editing,d0
+        bmi.s   .frame
+        jsr     frame_at
+        jsr     text_of
+        move.l  a0,a4
+        jsr     sel_range                       ; → D0 the first's byte, D1 the one after the last's
+        beq.s   .next
+        add.l   #STY,a0
+        add.l   d0,a0
+        sub.l   d0,d1                           ; D1 how many
+        bra.s   .turn
+.next:  jsr     type_style                      ; → D4 as the next letter would be typed
+        move.b  d4,d2
+        eor.b   d5,d2
+        and.b   d5,d2
+        and.b   d6,d4
+        or.b    d2,d4
+        move.b  d4,ty_style
+        move.w  cur,ty_at
+        move.w  editing,ty_fr
+        jmp     redraw
+.frame: moveq   #0,d0
+        move.w  sel,d0
+        bmi.s   .none
+        jsr     head_of
+        jsr     frame_at
+        cmp.b   #K_TEXT,FR_KIND(a2)
+        bne.s   .none
+        moveq   #0,d1
+        move.w  FR_LEN(a2),d1
+        beq.s   .none
+        jsr     text_of
+        add.l   #STY,a0
+.turn:  move.b  (a0),d2
+        eor.b   d5,d2
+        and.b   d5,d2                           ; D2 the bit as theirs is to be
+.each:  and.b   d6,(a0)
+        or.b    d2,(a0)+
+        subq.l  #1,d1
+        bne.s   .each
+        clr.w   lay_ok                          ; (a raised letter is narrower: laid out again)
+        jmp     changed
+.none:  jmp     beep_none
+
+; The Text menu's ticks of Underline, Superscript and Subscript. Typing: as the first of the letters
+; chosen is, or as the next typed would be; else as the first letter of the text frame chosen's text
+ls_ticks:
+        movem.l d0-d1/d4/a0/a2/a4,-(sp)
+        and.w   #$FFFF-MENU_CHECKED,mi_under
+        and.w   #$FFFF-MENU_CHECKED,mi_super
+        and.w   #$FFFF-MENU_CHECKED,mi_sub
+        moveq   #0,d0
+        move.w  editing,d0
+        bpl.s   .typing
+        move.w  sel,d0
+        bmi.s   .done
+        jsr     head_of
+        jsr     frame_at
+        cmp.b   #K_TEXT,FR_KIND(a2)
+        bne.s   .done
+        tst.w   FR_LEN(a2)
+        beq.s   .done
+        jsr     text_of
+        add.l   #STY,a0
+        move.b  (a0),d4
+        bra.s   .have
+.typing:
+        jsr     frame_at
+        jsr     text_of
+        move.l  a0,a4
+        jsr     sel_range
+        beq.s   .next
+        add.l   #STY,a0
+        move.b  (a0,d0.l),d4
+        bra.s   .have
+.next:  jsr     type_style                      ; → D4
+.have:  btst    #2,d4
+        beq.s   .level
+        or.w    #MENU_CHECKED,mi_under
+.level: btst    #3,d4
+        beq.s   .low
+        or.w    #MENU_CHECKED,mi_super
+.low:   btst    #4,d4
+        beq.s   .done
+        or.w    #MENU_CHECKED,mi_sub
+.done:  movem.l (sp)+,d0-d1/d4/a0/a2/a4
+        rts
+
+; ── Raised and lowered ───────────────────────────────────────────────────────
+
+; A raised letter (a superscript) and a lowered one (a subscript) are five eighths as large as their
+; frame's letters, on a baseline of their own: LIFT_UP thousandths of the frame's em higher, or
+; LIFT_DOWN lower. letter_font sets it for each letter as it sets its font, so a letter is measured,
+; drawn, turned and laid along an arc as small as it is: lay_k (advance) and gl_em (get_glyph) are the
+; frame's own (lay_k0, gl_em0) or five eighths of them, lay_rise how far up its baseline is (tenths of
+; a mm, 16.16; pen_px, rise_px, arc_pen), lay_lift which of them is set.
+
+; No letter raised or lowered: the frame's own size (frame_font, em_of)
+lift_none:
+        clr.w   lay_lift
+        clr.l   lay_rise
+        move.l  lay_k0,lay_k
+        move.l  gl_em0,gl_em
+        rts
+
+; The letters from here on raised (D0: LS_SUPER), lowered (LS_SUB) or neither (0)
+lift_set:
+        tst.w   d0
+        bne.s   .lift
+        bsr.s   lift_none
+        move.l  d0,-(sp)                        ; (a level frame's letters: on its line's baseline again)
+        move.l  base_du,d0
+        jsr     px_y
+        move.w  d0,base_px
+        move.l  (sp)+,d0
+        rts
+.lift:  move.l  d1,-(sp)
+        move.w  d0,lay_lift
+        move.l  lay_k0,d1
+        btst    #3,d0
+        beq.s   .down
+        mulu.l  #LIFT_UP,d1
+        bra.s   .rise
+.down:  mulu.l  #LIFT_DOWN,d1
+        neg.l   d1
+.rise:  move.l  d1,lay_rise
+        move.l  lay_k0,d1
+        mulu.l  #5,d1
+        lsr.l   #3,d1
+        move.l  d1,lay_k
+        move.l  gl_em0,d1
+        mulu.l  #5,d1
+        lsr.l   #3,d1
+        move.l  d1,gl_em
+        move.l  (sp)+,d1
+        rts
+
+; The pen of a raised or lowered letter in a level frame: D3 across → D0 its pixel across, base_px
+; its own baseline's pixel down (pen_px)
+rise_px:
+        move.l  base_du,d0
+        sub.l   lay_rise,d0
+        jsr     px_y
+        move.w  d0,base_px
+        move.l  d3,d0
+        jmp     px_x
+
         data
 
 menu:   dc.l    txt_menu
@@ -13573,6 +13926,15 @@ mi_bold:                                        ; (ticked as the bar's B and I a
 mi_italic:
         dc.w    M_ITALIC
         dc.l    txt_m_italic
+mi_under:
+        dc.w    M_UNDER
+        dc.l    txt_m_under
+mi_super:
+        dc.w    M_SUPER
+        dc.l    txt_m_super
+mi_sub:
+        dc.w    M_SUB
+        dc.l    txt_m_sub
         dc.w    0
         dc.l    0
         dc.w    M_LINK
@@ -13700,6 +14062,9 @@ txt_mt_page:    dc.b    "Page",0
 txt_mt_frame:   dc.b    "Frame",0
 txt_m_bold:     dc.b    "Bold",9,"Cmd+B",0
 txt_m_italic:   dc.b    "Italic",9,"Cmd+I",0
+txt_m_under:    dc.b    "Underline",9,"Cmd+U",0
+txt_m_super:    dc.b    "Superscript",0
+txt_m_sub:      dc.b    "Subscript",0
 txt_m_open:     dc.b    "Open",9,"Cmd+O",0
 txt_m_save:     dc.b    "Save",9,"Cmd+S",0
 txt_m_saveas:   dc.b    "Save As",9,"Shift+Cmd+S",0
@@ -14073,6 +14438,16 @@ gl_cos:     ds.w    1                           ; its cosine and sine (× 16384)
 gl_sin:     ds.w    1
 rot_a:      ds.w    1                           ; the text frame drawn is turned so (pen_px)
 arc_on:     ds.w    1                           ; the text frame drawn lies along an arc (1 an arch, 2 a bowl; 0: not)
+lay_k0:     ds.l    1                           ; the frame's letters' own lay_k, and gl_em: a raised or lowered
+gl_em0:     ds.l    1                           ; letter's are five eighths of them (lift_set)
+lay_rise:   ds.l    1                           ; … its baseline so far above its line's (tenths of a mm, 16.16)
+lay_lift:   ds.w    1                           ; … which is set: LS_SUPER, LS_SUB, 0 neither
+under_on:   ds.w    1                           ; a run of underlined letters is being drawn, its line still to be
+under_x0:   ds.l    1                           ; … from here across
+under_sty:  ds.b    1                           ; … its letters' style (LS_), and whether they are among those
+under_sel:  ds.b    1                           ; chosen (−1), as its line's ramp is
+under_max:  ds.w    1                           ; a line's pieces are being drawn: only where there is less of the ink
+under_rev:  ds.b    256                         ; … how much of it (1–16) each colour of their ramp is, 0 any other
 arc_sgn:    ds.w    1                           ; the arc made ready (arc_set): 1 an arch, −1 a bowl
 arc_fa:     ds.w    1                           ; its frame's own turn, and that's cosine and sine
 arc_fc:     ds.w    1

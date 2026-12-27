@@ -27,10 +27,11 @@ public class FolioTests
     // Its four menus in the bar (Folio, Text, Page, Frame): each item's menu's name across, and the item down
     private const int BarFolio = 309, BarText = 350, BarPage = 391, BarFrame = 436;
     private static readonly (int X, int Y) MenuOpen = (BarFolio, 28), MenuSetup = (BarFolio, 79), MenuPrint = (BarFolio, 96), MenuPlaceText = (BarFolio, 120),
-        MenuPlacePicture = (BarFolio, 137), MenuPlaceSymbol = (BarFolio, 154), MenuBold = (BarText, 28), MenuItalic = (BarText, 45), MenuLink = (BarText, 69), MenuUnlink = (BarText, 86),
-        MenuPageNumber = (BarText, 110), MenuPageRoman = (BarText, 127), MenuNewPage = (BarPage, 28), MenuWrap = (BarFrame, 69),
+        MenuPlacePicture = (BarFolio, 137), MenuPlaceSymbol = (BarFolio, 154), MenuBold = (BarText, 28), MenuItalic = (BarText, 45), MenuUnderline = (BarText, 62), MenuSuper = (BarText, 79), MenuSub = (BarText, 96),
+        MenuLink = (BarText, 120), MenuUnlink = (BarText, 137),
+        MenuPageNumber = (BarText, 161), MenuPageRoman = (BarText, 178), MenuNewPage = (BarPage, 28), MenuWrap = (BarFrame, 69),
         MenuEvery = (BarFrame, 86), MenuTurnLeft = (BarFrame, 110), MenuTurnRight = (BarFrame, 127), MenuTurnQuarter = (BarFrame, 144),
-        MenuUpright = (BarFrame, 161), MenuArch = (BarText, 151), MenuBowl = (BarText, 168);
+        MenuUpright = (BarFrame, 161), MenuArch = (BarText, 202), MenuBowl = (BarText, 219);
     private const int AlignCentre = 586;
 
     /// <summary>A place on the page (tenths of a mm) on the screen, the page seen whole in the window at 1280 × 720:
@@ -667,7 +668,7 @@ public class FolioTests
     }
 
     [Fact]
-    public void A_Write_documents_text_is_placed_its_bold_and_italic_with_it()
+    public void A_Write_documents_text_is_placed_its_bold_italic_and_underlined_with_it()
     {
         var dir = Drive();
         // an .n68w: N68W, version 1, width 65, the text's length, the text, a style byte for each of its bytes (1 bold,
@@ -677,7 +678,7 @@ public class FolioTests
         var styles = new byte[text.Length];
         for (var i = 5; i < 9; i++) styles[i] = 1;                      // June: bold
         for (var i = 15; i < 20; i++) styles[i] = 2;                    // radio: italic
-        for (var i = 21; i < 26; i++) styles[i] = 4 | 3;                // works: underlined (not read), bold and italic
+        for (var i = 21; i < 26; i++) styles[i] = 4 | 3;                // works: underlined, bold and italic
         styles[10] = 0x10; styles[27] = 0x20;                           // (in the middle, at the right: the frame's own here)
         var n68w = new List<byte>("N68W"u8.ToArray()) { 0, 1, 0, 65 };
         n68w.AddRange(BitConverter.GetBytes(text.Length).Reverse());
@@ -700,7 +701,7 @@ public class FolioTests
             }
             var f = Assert.Single(Page(Path.Combine(dir, "w.folio")));
             Assert.Equal("Dear June,\nthe radio works.\n", f.Text);
-            Assert.Equal("00000" + "1111" + "0" + "0" + "0000" + "22222" + "0" + "33333" + "00", f.Styles);
+            Assert.Equal("00000" + "1111" + "0" + "0" + "0000" + "22222" + "0" + "77777" + "00", f.Styles);
             Assert.Equal((0, 0), (f.Bold, f.Italic));
             var plain = Assert.Single(Page(Path.Combine(dir, "plain.folio")));
             Assert.Equal(("Dear June,\nthe radio works.\n", ""), (plain.Text, plain.Styles));
@@ -798,6 +799,174 @@ public class FolioTests
             Assert.Equal(("A os three!", "11110111113"), (f.Text, f.Styles));
             f = Assert.Single(Page(Path.Combine(dir, "mouse.folio")));
             Assert.Equal(("A os three!", "33332333333"), (f.Text, f.Styles));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Letters_are_underlined_a_line_under_them_from_the_runs_start_to_its_end_turned_and_along_an_arc_kept_and_printed()
+    {
+        const int Left = 0x50, End = 0x4D, KeyU = 0x18;
+        var dir = Drive();
+        File.WriteAllText(Path.Combine(dir, "system", "printer.cfg"), "66");    // laser sheets, a laser printer
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                bool Ink(int x, int y) { var p = s.Pixel(x, y); return ((p >> 16 & 255) + (p >> 8 & 255) + (p & 255)) < 360; }
+                (int Length, int X, int Y) Longest(int x0, int y0, int x1, int y1)     // the longest row of ink there
+                {
+                    var best = (Length: 0, X: 0, Y: 0);
+                    for (var y = y0; y < y1; y++)
+                        for (int x = x0, run = 0; x < x1; x++)
+                        {
+                            run = Ink(x, y) ? run + 1 : 0;
+                            if (run > best.Length) best = (run, x - run + 1, y);
+                        }
+                    return best;
+                }
+                int Inked(int x0, int y0, int x1, int y1)
+                {
+                    var n = 0;
+                    for (var y = y0; y < y1; y++) for (var x = x0; x < x1; x++) if (Ink(x, y)) n++;
+                    return n;
+                }
+                (int From, int To) Chosen(int x0, int y0, int x1, int y1)               // (the ground of the letters chosen: across)
+                {
+                    int from = int.MaxValue, to = 0;
+                    for (var y = y0; y < y1; y++) for (var x = x0; x < x1; x++) if (s.Pixel(x, y) == 0x99CCFF) { from = Math.Min(from, x); to = Math.Max(to, x); }
+                    return (from, to);
+                }
+                s.Click(SizeField, BarY); s.Type("24"); s.Key(Return);  // (new frames' letters: 24 points)
+                s.Click(ToolText, BarY);
+                var (x0, y0) = At(600, 900); var (x1, y1) = At(1500, 1100);
+                s.Drag(x0, y0, x1, y1);
+                s.Type("one two three");
+                s.Frames(10);
+                Assert.InRange(Longest(x0 + 3, y0 + 3, x1 - 3, y1 - 3).Length, 2, 12);  // letters: no long row of ink
+                for (var i = 0; i < 6; i++) s.Key(Left);                // after "two"; with Shift back over it
+                for (var i = 0; i < 3; i++) s.Key(Left, Shift);
+                s.Frames(10);
+                var two = Chosen(x0, y0, x1, y1);
+                Assert.InRange(two.To - two.From, 20, 60);
+                s.Key(KeyU, Cmd); s.Frames(10);                         // underlined: a line under them, and no further
+                s.Key(End); s.Frames(10);
+                var line = Longest(x0 + 3, y0 + 3, x1 - 3, y1 - 3);
+                Assert.InRange(line.Length, (two.To - two.From) * 3 / 4, two.To - two.From + 3);
+                Assert.InRange(line.X, two.From - 2, two.From + 4);
+                s.Key(KeyU, Cmd); s.Type("!");                          // Underline chosen for what is typed next
+                s.SaveAs("typed");
+                s.Key(Esc); s.Frames(10);                               // the frame chosen: all its letters, as its first is not
+                s.Key(KeyU, Cmd); s.Frames(10);
+                s.SaveAs("lined");
+                s.Click(x1 + 60, y1 + 200); s.Frames(10);               // (none chosen: the page as it is printed)
+                var all = Longest(x0 + 3, y0 + 3, x1 - 3, y1 - 3);
+                Assert.InRange(all.Length, (two.To - two.From) * 3, x1 - x0);           // one line, under all of it
+                var (ax0, ay0) = At(300, 500); var (ax1, ay1) = At(1800, 1500);         // turned: the line with its letters
+                var level = Inked(ax0, ay0, ax1, ay1);
+                s.Click(x0 + 20, y0 + 10); s.Frames(10);
+                s.Menu(MenuTurnLeft); s.Frames(20);
+                s.Click(x1 + 60, y1 + 200); s.Frames(10);
+                Assert.InRange(Longest(ax0, ay0, ax1, ay1).Length, 2, all.Length / 3);
+                Assert.InRange(Inked(ax0, ay0, ax1, ay1), level * 3 / 4, level * 4 / 3);
+                s.Click(x0 + 20, y0 + 10); s.Frames(10);                // along an arch: on the arc, under each letter
+                s.Menu(MenuUpright); s.Frames(20);
+                s.Menu(MenuArch); s.Frames(20);
+                s.SaveAs("arched");
+                s.Click(x1 + 60, y1 + 200); s.Frames(10);
+                var arched = Inked(ax0, ay0, ax1, ay1);
+                Assert.InRange(Longest(ax0, ay0, ax1, ay1).Length, 2, all.Length / 2);
+                s.Click((x0 + x1) / 2, y0 + 6); s.Frames(10);
+                s.Menu(MenuUnderline); s.Frames(20);                    // the Text menu's Underline: off again
+                s.SaveAs("plain");
+                s.Click(x1 + 60, y1 + 200); s.Frames(10);
+                Assert.InRange(Inked(ax0, ay0, ax1, ay1), arched / 3, arched * 9 / 10);
+            }
+            var f = Assert.Single(Page(Path.Combine(dir, "typed.folio")));
+            Assert.Equal(("one two three!", "00004440000004"), (f.Text, f.Styles));
+            f = Assert.Single(Page(Path.Combine(dir, "lined.folio")));
+            Assert.Equal(("one two three!", "44444444444444"), (f.Text, f.Styles));
+            f = Assert.Single(Page(Path.Combine(dir, "arched.folio")));
+            Assert.Equal("44444444444444", f.Styles);
+            f = Assert.Single(Page(Path.Combine(dir, "plain.folio")));
+            Assert.Equal(("one two three!", ""), (f.Text, f.Styles));
+            // printed: the line's dots with the letters' (the page saved last is the one in front when Folio starts,
+            // so it is the second of the two printed)
+            var lined = PrintedBands(dir, "arched"); var bare = PrintedBands(dir, "plain");
+            Assert.InRange(lined.Dots, bare.Dots * 11 / 10, bare.Dots * 3);
+            Assert.InRange(lined.Bands, bare.Bands, bare.Bands + 4);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Letters_are_raised_or_lowered_smaller_on_a_baseline_of_their_own_never_both_and_kept_in_the_file()
+    {
+        const int KeyA = 0x04;
+        var dir = Drive();
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                // (a thin stroke is grey: any pixel that is not the paper's white counts)
+                bool Ink(int x, int y) { var p = s.Pixel(x, y); return ((p >> 16 & 255) + (p >> 8 & 255) + (p & 255)) < 600; }
+                // the letters there, from the left: each one's columns of ink, and its first and last row
+                List<(int Left, int Right, int Top, int Bottom)> Letters(int x0, int y0, int x1, int y1)
+                {
+                    var found = new List<(int, int, int, int)>();
+                    int left = -1, top = 0, bottom = 0, blank = 0;
+                    for (var x = x0; x <= x1; x++)
+                    {
+                        int t = int.MaxValue, b = -1;
+                        if (x < x1) for (var y = y0; y < y1; y++) if (Ink(x, y)) { t = Math.Min(t, y); b = y; }
+                        if (b >= 0)
+                        {
+                            if (left < 0) { left = x; top = t; bottom = b; }
+                            top = Math.Min(top, t); bottom = Math.Max(bottom, b); blank = 0;
+                        }
+                        else if (left >= 0 && ++blank >= 3) { found.Add((left, x - blank, top, bottom)); left = -1; }
+                    }
+                    return found;
+                }
+                s.Click(SizeField, BarY); s.Type("48"); s.Key(Return);  // (large letters: a pixel is little of them)
+                s.Click(ToolText, BarY);
+                var (x0, y0) = At(300, 600); var (x1, y1) = At(1900, 1100);
+                s.Drag(x0, y0, x1, y1);
+                s.Type("H H ");
+                s.Menu(MenuSuper); s.Type("H");                         // raised, for what is typed next
+                s.Menu(MenuSuper); s.Type(" ");                         // … and level again
+                s.Menu(MenuSub); s.Type("H");                           // lowered
+                s.SaveAs("lift");
+                s.Key(Esc); s.Frames(10);
+                s.Click(x1 + 60, y1 + 200); s.Frames(10);               // (none chosen: the page as it is printed)
+                var h = Letters(x0 + 3, y0 + 3, x1 - 3, y1 - 3);
+                Assert.Equal(4, h.Count);
+                int Height(int i) => h[i].Bottom - h[i].Top + 1;
+                Assert.InRange(Height(0), 14, 26);
+                Assert.Equal((h[0].Top, h[0].Bottom), (h[1].Top, h[1].Bottom));
+                Assert.InRange(Height(2), Height(0) * 50 / 100, Height(0) * 75 / 100);  // five eighths as large …
+                Assert.InRange(Height(3), Height(0) * 50 / 100, Height(0) * 75 / 100);
+                Assert.InRange(h[2].Right - h[2].Left, (h[0].Right - h[0].Left) * 50 / 100, (h[0].Right - h[0].Left) * 75 / 100);
+                Assert.True(h[2].Top < h[0].Top && h[2].Bottom < h[0].Bottom - 4);      // … raised: above the others' tops
+                Assert.True(h[3].Bottom > h[0].Bottom + 1 && h[3].Top > h[0].Top + 4);  // … lowered: under their feet
+                s.Click(x0 + 20, y0 + 10); s.Frames(10);                // the frame chosen: all its letters, as its first is not
+                s.Menu(MenuSuper); s.Frames(20);
+                s.SaveAs("up");
+                s.Menu(MenuSub); s.Frames(20);                          // lowered: no longer raised
+                s.SaveAs("down");
+                s.Click(x1 + 60, y1 + 200); s.Frames(10);
+                var low = Letters(x0 + 3, y0 + 3, x1 - 3, y1 - 3);
+                Assert.Equal(4, low.Count);                             // all small, and the line as much shorter
+                Assert.InRange(low[3].Right - low[0].Left, (h[3].Right - h[0].Left) * 50 / 100, (h[3].Right - h[0].Left) * 80 / 100);
+                s.Click(x0 + 20, y0 + 10); s.Frames(10);
+                s.Menu(MenuSub); s.Frames(20);                          // … and level again
+                s.SaveAs("level");
+            }
+            var f = Assert.Single(Page(Path.Combine(dir, "lift.folio")));
+            Assert.Equal(("H H H H", "0000" + "8" + "0" + "@"), (f.Text, f.Styles));    // (8 raised, 16 lowered: '0' + 16 is @)
+            Assert.Equal("8888888", Assert.Single(Page(Path.Combine(dir, "up.folio"))).Styles);
+            Assert.Equal("@@@@@@@", Assert.Single(Page(Path.Combine(dir, "down.folio"))).Styles);
+            Assert.Equal("", Assert.Single(Page(Path.Combine(dir, "level.folio"))).Styles);
         }
         finally { Directory.Delete(dir, true); }
     }

@@ -284,7 +284,7 @@ The manual describes everything: the editor and its tools, NovaOS and its apps, 
 | `native` | Musashi and a thin C layer, built with CMake as part of `dotnet build` |
 | `rom` | The system ROM in 68k assembler, and the built `nova68.rom` |
 | `sdk` | Include files for programs |
-| `docs` | The manual: its chapters in `docs/manual`, and the PDF |
+| `docs` | The manual: its chapters in `docs/manual`; the PDF is built from them ([here](https://mrskutt.github.io/Nova68/manual.pdf), and in each release), not kept in the repository |
 | `HD` | The machine's drive: NovaOS and its apps in `HD/system`, the example programs and apps in `HD/examples` (source and built) |
 | `tests` | Unit tests for the CPU, ROM, video, sound, timer, player, converter, assembler, editor and Basic, and NovaOS and its apps, driven with the mouse and the keys |
 | `tools` | `build_manual.py`, which builds the manual (`make_figures.py` and `make_cover.py` its pictures); `help/make_asm_help.py`, the editor's help for the instructions; `form.py`, which shows a form; the icon; `make_app.sh` for the macOS app; `serve_web.sh`, which serves the web version; `readme_gifs.cs`; `pack.cs`, which packs a program (as Atomik and Pack-Ice did); `export_web.cs`, which puts a program on a web page of its own; `record.cs`, which films a program (an input recording too); and `AlbCompare`, which checks the sound against AMOS Like Basic |
