@@ -496,7 +496,8 @@ HOST_PICREAD    equ     43              ; ARG0 = a picture of the Atari ST's or 
                                         ;   much as fits), its whole length; ERR_NOT_PICTURE if it is none.
                                         ;   ARG3 = 1: an .n68i of its own palette (and a CRNG block of
                                         ;   its colour cycling) if it has one, else the PNG
-HOST_MAPREAD    equ     48              ; ARG0 = a map (.amosmap, the map editors' JSON), ARG1 = a buffer, ARG2 =
+HOST_MAPREAD    equ     48              ; ARG0 = a map (.amosmap, the map editors' JSON; a Tiled .tmx or .tmj:
+                                        ;   its first tile layer), ARG1 = a buffer, ARG2 =
                                         ;   its size → its image's length (as much of it as fits): "N68M", width.w,
                                         ;   height.w, the tile size.w (0: it says none), 0.w, the tileset's path
                                         ;   (MAP_TILESET bytes, as the map has it: from its folder; "" none), then

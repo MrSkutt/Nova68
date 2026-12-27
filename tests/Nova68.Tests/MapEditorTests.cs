@@ -251,6 +251,48 @@ public class MapEditorTests
     }
 
     [Fact]
+    public void A_Tiled_map_opens_with_its_tileset_and_is_saved_beside_it_never_over_it()
+    {
+        const string tmx = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <map version="1.10" orientation="orthogonal" width="4" height="2" tilewidth="32" tileheight="32" infinite="0">
+             <tileset firstgid="1" name="ground" tilewidth="32" tileheight="32" tilecount="4" columns="4">
+              <image source="tiles.png" width="128" height="32"/>
+             </tileset>
+             <layer id="1" name="Ground" width="4" height="2">
+              <data encoding="csv">
+            1,2,0,3,
+            4,4,4,4
+            </data>
+             </layer>
+            </map>
+            """;
+        using var e = new Editor(dir =>
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "maps"));
+            File.Copy(Path.Combine(Root(), "HD", "examples", "basic", "pictures", "ground_tiles.png"), Path.Combine(dir, "maps", "tiles.png"));
+            File.WriteAllText(Path.Combine(dir, "maps", "level.tmx"), tmx);
+        });
+        e.Key(KeyO, cmd: true);
+        e.Type("ma");
+        e.Key(KeyReturn);
+        e.Type("le");
+        e.Key(KeyReturn);
+        Assert.Equal("/maps/level.amosmap", e.Text("map_path"));      // (to be saved beside it)
+        Assert.Equal((4, 2), (e.Word("mw"), e.Word("mh")));
+        Assert.Equal(1, e.Word("has_sheet"));
+        Assert.Equal("/maps/tiles.png", e.Text("tileset_abs"));
+        Assert.Equal(32, e.Word("tile_sz"));
+        int[] cells = [0, 1, -1, 2, 3, 3, 3, 3];
+        for (var i = 0; i < cells.Length; i++) Assert.Equal(cells[i], e.Cell(i % 4, i / 4));
+        e.Key(KeyS, cmd: true);
+        Assert.Equal(tmx, File.ReadAllText(Path.Combine(e.Dir, "maps", "level.tmx")));
+        var saved = JsonDocument.Parse(File.ReadAllText(Path.Combine(e.Dir, "maps", "level.amosmap"))).RootElement;
+        Assert.Equal(cells, saved.GetProperty("Data").EnumerateArray().Select(c => c.GetInt32()));
+        Assert.Equal("tiles.png", saved.GetProperty("Tileset").GetString());
+    }
+
+    [Fact]
     public void A_map_opens_with_its_tileset_changes_and_keeps_what_its_file_had()
     {
         var cells = new[] { 0, 1, -1, -1, 2, 3, -1, 0, 0, 1, -1, -1, 3, 3, 3, 3, 3, 3 };

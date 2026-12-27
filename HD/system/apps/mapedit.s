@@ -294,6 +294,7 @@ open_map:
 .size:  move.l  a2,a0
         lea     map_path,a1
         bsr     copy
+        bsr     tiled_beside
         clr.w   scroll_x
         clr.w   scroll_y
         clr.w   undo_n
@@ -328,6 +329,38 @@ open_map:
         bsr     clear_cells
         movem.l (sp)+,d0-d2/a0-a2
         moveq   #1,d0                           ; (Z clear)
+        rts
+
+; A Tiled map's name (map_path ending .tmx or .tmj) made the .amosmap beside it, as it is saved: the
+; Tiled map itself never written over
+tiled_beside:
+        movem.l d0/a0-a1,-(sp)
+        lea     map_path,a0
+.end:   tst.b   (a0)+
+        bne.s   .end
+        subq.l  #5,a0                           ; (A0 at its last four letters, if it has them)
+        cmp.l   #map_path,a0
+        blo.s   .done
+        cmp.b   #'.',(a0)
+        bne.s   .done
+        move.b  1(a0),d0
+        or.b    #$20,d0
+        cmp.b   #'t',d0
+        bne.s   .done
+        move.b  2(a0),d0
+        or.b    #$20,d0
+        cmp.b   #'m',d0
+        bne.s   .done
+        move.b  3(a0),d0
+        or.b    #$20,d0
+        cmp.b   #'x',d0
+        beq.s   .tiled
+        cmp.b   #'j',d0
+        bne.s   .done
+.tiled: lea     txt_dotmap,a1
+.cp:    move.b  (a1)+,(a0)+
+        bne.s   .cp
+.done:  movem.l (sp)+,d0/a0-a1
         rts
 
 ; The map saved as A0 (its size, its tiles' size and its tileset, from its folder if it is in
@@ -2112,9 +2145,10 @@ COLOURS equ     12
 
 tool_labels:    dc.b    "Pencil",0,"Line",0,"Box",0,"Fill",0,"Pick",0,0
 tool_keys:      dc.b    "plbfi",0
-map_types:      dc.b    "amosmap",0,0
-kinds_map:      dc.b    ".amosmap",0,0
+map_types:      dc.b    "amosmap",0,"tmx",0,"tmj",0,0
+kinds_map:      dc.b    ".amosmap",0,".tmx",0,".tmj",0,0
 kinds_png:      dc.b    ".png",0,0
+txt_dotmap:     dc.b    ".amosmap",0
 title:          dc.b    "Map Editor"
                 dcb.b   64-10,0
 txt_title:      dc.b    "Map Editor",0

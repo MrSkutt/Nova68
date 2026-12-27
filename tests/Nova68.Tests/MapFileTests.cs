@@ -71,4 +71,39 @@ public class MapFileTests
         }
         finally { Directory.Delete(drive, true); }
     }
+
+    [Fact]
+    public void A_Tiled_map_is_read_as_its_first_layer_its_tileset_from_its_folder()
+    {
+        var drive = Path.Combine(Path.GetTempPath(), $"nova68-maps-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(drive, "levels", "art"));
+        File.WriteAllText(Path.Combine(drive, "levels", "one.tmx"), """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <map version="1.10" orientation="orthogonal" width="3" height="2" tilewidth="16" tileheight="16" infinite="0">
+             <tileset firstgid="1" name="blocks" tilewidth="16" tileheight="16" tilecount="6" columns="3">
+              <image source="art/blocks.png" width="48" height="32"/>
+             </tileset>
+             <layer id="1" name="Back" width="3" height="2">
+              <data encoding="csv">
+            1,2,3,
+            0,2147483653,6
+            </data>
+             </layer>
+            </map>
+            """);
+        try
+        {
+            using var m = new Machine();
+            m.Host.Mount(drive);
+            const int buffer = 0x300000;
+            Assert.Equal(HostInterface.MapHeader + 12, Command(m, HostInterface.CmdMapRead, "/levels/one.tmx", buffer, 0x10000));
+            Assert.Equal((3, 2, 16), (m.Bus.Read16(buffer + 4), m.Bus.Read16(buffer + 6), m.Bus.Read16(buffer + 8)));
+            Assert.Equal("art/blocks.png\0", Encoding.UTF8.GetString(m.Bus.Ram, buffer + 12, 15));
+            short Cell(int i) => (short)m.Bus.Read16((uint)(buffer + HostInterface.MapHeader + i * 2));
+            Assert.Equal(new short[] { 0, 1, 2, -1, 4, 5 }, Enumerable.Range(0, 6).Select(Cell));   // (the one turned over as it is)
+            File.WriteAllText(Path.Combine(drive, "levels", "bad.tmx"), "<map");
+            Assert.Equal(HostInterface.ErrDamaged, Command(m, HostInterface.CmdMapRead, "/levels/bad.tmx", buffer, 0x10000));
+        }
+        finally { Directory.Delete(drive, true); }
+    }
 }

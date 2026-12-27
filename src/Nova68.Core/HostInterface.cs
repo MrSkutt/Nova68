@@ -619,7 +619,8 @@ public sealed class HostInterface : IDevice, IDisposable
         if (Resolve(path) is not { } full) return ErrAccess;
         if (!System.IO.File.Exists(full)) return ErrNotFound;
         byte[] image;
-        try
+        if (TiledMap.IsTiled(full)) image = TiledImage(full) ?? [];
+        else try
         {
             using var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllBytes(full));
             var root = doc.RootElement;
@@ -644,9 +645,49 @@ public sealed class HostInterface : IDevice, IDisposable
         {
             return ErrDamaged;
         }
+        if (image.Length == 0) return ErrDamaged;
         Array.Copy(image, 0, _ram, buffer, Math.Min(image.Length, (int)size));
         Wrote(buffer, Math.Min(image.Length, (int)size));
         return image.Length;
+    }
+
+    // A Tiled map's first tile layer as HOST_MAPREAD's image (its tiles turned over taken as they are; its
+    // tileset's picture from the map's folder, or from the drive's top), null if it cannot be
+    private byte[]? TiledImage(string full)
+    {
+        TiledMap map;
+        try { map = TiledMap.Read(full); }
+        catch (Exception e) when (e is InvalidDataException or IOException or FormatException or System.Xml.XmlException
+                                     or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException) { return null; }
+        if (map.Find(null) is not { } layer) return null;
+        int w = map.Width, h = map.Height;
+        if (w is < 1 or > MapMaxSide || h is < 1 or > MapMaxSide) return null;
+        TiledMap.LayerCells cells;
+        try { cells = map.Cells(layer); }
+        catch (InvalidDataException) { return null; }
+        var image = new byte[MapHeader + w * h * 2];
+        "N68M"u8.CopyTo(image);
+        BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(4), (ushort)w);
+        BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(6), (ushort)h);
+        if (cells.Tileset is { Image: { } picture } set && set.TileWidth == set.TileHeight && set.TileWidth is > 0 and <= 256)
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(8), (ushort)set.TileWidth);
+            var folder = Path.GetDirectoryName(full)!;
+            var name = Path.GetRelativePath(folder, picture).Replace('\\', '/');
+            if (name.StartsWith("..") && _root is not null)
+            {
+                var top = Path.GetRelativePath(Path.GetFullPath(_root), picture).Replace('\\', '/');
+                name = top.StartsWith("..") ? "" : "/" + top;
+            }
+            var bytes = Encoding.UTF8.GetBytes(name);
+            if (bytes.Length < MapTileset) bytes.CopyTo(image, 12);
+        }
+        for (var i = 0; i < w * h; i++)
+        {
+            var c = cells.Cells[i];
+            BinaryPrimitives.WriteInt16BigEndian(image.AsSpan(MapHeader + i * 2), (short)(c < 0 ? -1 : c & 0xFFF));
+        }
+        return image;
     }
 
     private int MapWrite(uint pathAddress, uint imageAddress)

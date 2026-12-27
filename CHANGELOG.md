@@ -42,6 +42,7 @@
 - *Place Text* reads Write's `.n68w` too (its text).
 - The pages in small in a strip at the right (the page whole, more than one page): a click goes to one.
 - A `.folio` keeps the pages; the fonts (`system/fonts/*.n68o`) are made from Tinos and Lato.
+- NovaOS's Map Editor opens Tiled maps (`.tmx`, `.tmj`): the first tile layer with its tileset, saved as the `.amosmap` beside it, never over it (`HOST_MAPREAD` reads them).
 - Paint opens Calamus vector pictures (`.cvg`), such as Folio's symbols: drawn 256 pixels on their longer side, see-through round them, to cut a brush from.
 - *On Every Page* chosen again: the frame on the right-hand pages only, then the left-hand (a book's heads and feet).
 - Italic (**I** in the bar, Cmd+I): a text frame's letters slanted, on the screen and printed.
