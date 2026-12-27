@@ -31,7 +31,7 @@ BAR_Y           equ     (FIELD_Y+12)            ; the triggers' bars
 BAR_W           equ     12
 BAR_H           equ     60
 FOOT_Y          equ     (FIELD_Y+FIELD_H)
-H               equ     (FOOT_Y+58)
+H               equ     (FOOT_Y+70)             ; (two lines of what to do, in a look's wide letters)
 KEYS_Y          equ     (H-20)                  ; the keyboard's box
 
 LT              equ     15                      ; the triggers' and the sticks' bits, after PAD_BUTTONS'
@@ -852,9 +852,52 @@ draw_words:
         moveq   #C_REDDARK,d3
 .say:   moveq   #PAD,d1
         move.l  #FOOT_Y+20,d2
+        bsr     say_wrapped
+        movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; The text A0 at D1, D2 in colour D3. One too wide for the window (in a look's wide letters) is
+; broken at a space, the rest on a line under it
+say_wrapped:
+        movem.l d0-d7/a0-a3,-(sp)
+        move.l  a0,a2                           ; (the text)
+        lea     wrap,a1                         ; a copy, to cut
+        move.l  a1,a3
+.copy:  move.b  (a0)+,(a1)+
+        bne.s   .copy
+        subq.l  #1,a1                           ; (its end)
+        move.l  d1,d5
+        move.l  d2,d6
+        move.l  d3,d7
+.fit:   move.l  a3,a0
+        moveq   #0,d1
+        rom     ROM_GFXTEXTW
+        cmp.l   #W-(2*PAD),d0
+        ble.s   .draw
+.back:  cmp.l   a3,a1                           ; a word shorter
+        bls.s   .draw
+        cmp.b   #' ',-(a1)
+        bne.s   .back
+        clr.b   (a1)
+        bra.s   .fit
+.draw:  move.l  a3,a0
+        move.l  d5,d1
+        move.l  d6,d2
+        move.l  d7,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
-        movem.l (sp)+,d0-d7/a0-a1
+        move.l  a1,d0                           ; the rest of it, after the space
+        sub.l   a3,d0
+        lea     (a2,d0.l),a0
+        tst.b   (a0)+
+        beq.s   .done
+        move.l  d5,d1
+        move.l  d6,d2
+        add.l   #12,d2
+        move.l  d7,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+.done:  movem.l (sp)+,d0-d7/a0-a3
         rts
 ; Z clear if the one shown is a controller that is there
 is_real:
@@ -930,5 +973,6 @@ keys_were:      ds.w    1                       ; INP_KEYPAD as it was when the 
 seen:           ds.w    (INP_PAD_SIZE*4)/2      ; the four as they were drawn last
 ways_now:       ds.b    2
 line:           ds.b    96
+wrap:           ds.b    128                     ; (say_wrapped's: a text's first line)
 tries:          ds.b    T_SIZE*4                ; (forget clears these two)
 been:           ds.b    PLOT_SIZE*8             ; for each controller, where the left stick and the right have been

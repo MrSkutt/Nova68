@@ -35,14 +35,18 @@ md_init:
         add.l   #HEADS_MAX*HEAD_SIZE,a0
         rts
 
-; The window D1 wide, D2 high: another width laid out again, at the same row
+; The window D1 wide, D2 high: another width laid out again, at the same row; and other letters
+; (the look changed, or it was laid out before NovaOS had the look's font: Phosphor's are wider)
 md_size:
         movem.l d0/a0,-(sp)
         move.w  d1,win_w
         move.w  d2,win_h
+        bsr     md_letters                         ; → D0
+        cmp.w   laid_font,d0
+        bne.s   .again
         cmp.w   laid_w,d1
         beq.s   .laid
-        bsr     top_row                         ; → D0
+.again: bsr     top_row                         ; → D0
         move.l  d0,-(sp)
         bsr     layout
         move.l  (sp)+,d0
@@ -158,6 +162,8 @@ to_heading:
 
 ; fbuf's Markdown made rows, as wide as the window is
 layout: movem.l d0-d7/a0-a6,-(sp)
+        bsr     md_letters
+        move.w  d0,laid_font
         moveq   #0,d0
         move.w  win_w,d0
         move.w  d0,laid_w
@@ -875,6 +881,17 @@ read_word:
 .done:  move.l  a3,wend
         rts
 
+; → D0: how wide the letters are now (a few of them measured): the font's mark, to see it change by
+md_letters:
+        movem.l d1/a0,-(sp)
+        lea     txt_letters,a0
+        moveq   #0,d1
+        rom     ROM_GFXTEXTW
+        movem.l (sp)+,d1/a0
+        rts
+txt_letters:    dc.b    "Mail now 0",0
+        even
+
 ; → D5: the word in wbuf's width, from the style s0
 word_width:
         movem.l d0-d3/a0-a1,-(sp)
@@ -1290,6 +1307,7 @@ pend_space:     ds.w    1
 s0:             ds.w    1                       ; a word's style and link at its start
 l0:             ds.w    1
 laid_w:         ds.w    1
+laid_font:      ds.w    1                       ; (md_letters' when it was laid out)
 win_w:          ds.w    1
 win_h:          ds.w    1
 n_lrects:       ds.w    1

@@ -35,12 +35,12 @@ KEY_HOME        equ     $4A
 KEY_END         equ     $4D
 LINE            equ     12                      ; (1/72 inch: a line of text, the wheel's step)
 PAGE            equ     144                     ; (… and Page Up/Down's, two inches)
-SEG_X           equ     184                     ; the paper: Green bar, White, Sheets
+SEG_X           equ     180                     ; the paper: Green bar, White, Sheets
 SEG_W           equ     62
-HEAD_X          equ     374                     ; the head: 9 pin, 24 pin, Laser
+HEAD_X          equ     370                     ; the head: 9 pin, 24 pin, Laser
 HEAD_W          equ     46
-LAND_X          equ     516                     ; Landscape (a box to tick)
-LAND_W          equ     82
+LAND_X          equ     512                     ; Landscape (a box to tick: in the window in
+LAND_W          equ     86                      ; Phosphor's letters too)
 KNOB_X          equ     VIEW_W-56               ; the knob (pressed there and dragged: the paper turned)
 KNOB_Y          equ     BAR_H+116                ; (Printout.KnobPlace: its top, at this size)
 

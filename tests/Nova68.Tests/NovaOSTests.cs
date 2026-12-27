@@ -1461,11 +1461,11 @@ public class NovaOSTests
             for (var k = 0; k < 2; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2); }
             Frames(20);
             // in its window's contents (wherever NovaOS put it: it is 600 wide): the toolbox's third
-            // (Button, the first of its second row), then the form (at 142, 12 in them) clicked at
+            // (Button, the first of its second row), then the form (at 162, 12 in them) clicked at
             // 170, 20: a button there, as far right as fits (130)
             var (top, left) = FrontOrigin(m);
             Click(left + 8 + 20, top + 8 + 23 + 10);
-            Click(left + 142 + 170, top + 12 + 20);
+            Click(left + 162 + 170, top + 12 + 20);
             m.Input.KeyDown(0xE2); Frames(1); m.Input.KeyDown(0x16); Frames(3);    // Alt+S
             m.Input.KeyUp(0x16); m.Input.KeyUp(0xE2); Frames(4);
             var saved = File.ReadAllBytes(Path.Combine(dir, "calc.form"));

@@ -628,7 +628,13 @@ draw_grid:
 .nofields:
         lea     txt_hint_field,a0
         bra.s   .say
-.hint:  lea     txt_hint_table,a0
+.hint:  lea     txt_hint_table2,a0              ; (two lines: in the window in a look's wide letters)
+        move.l  #LIST_W+16,d1
+        moveq   #BAR_H+HEAD_H+24,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        lea     txt_hint_table,a0
 .say:   move.l  #LIST_W+16,d1
         moveq   #BAR_H+HEAD_H+12,d2
         moveq   #C_TEXTDIM,d3
@@ -1644,7 +1650,8 @@ txt_empty:      dc.b    0
 txt_colon:      dc.b    ": ",0
 txt_rows:       dc.b    " rows",0
 txt_gap:        dc.b    "   -   ",0
-txt_hint_table: dc.b    "New Table starts a database: a table of rows, each with the same fields.",0
+txt_hint_table: dc.b    "New Table starts a database:",0
+txt_hint_table2: dc.b   "a table of rows, each with the same fields.",0
 txt_hint_field: dc.b    "New Field gives the table a field.",0
 txt_menu:       dc.b    "Base",0
 txt_m_open:     dc.b    "Open",9,"Cmd+O",0

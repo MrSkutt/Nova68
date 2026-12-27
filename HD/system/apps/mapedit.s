@@ -1979,7 +1979,7 @@ draw_status:
         moveq   #0,d1
         move.w  win_w,d1
         sub.l   d0,d1
-        subq.l  #8,d1
+        sub.l   #16,d1                          ; (clear of the window's sizing corner)
         moveq   #0,d2
         move.w  win_h,d2
         sub.w   #STATUS_H-3,d2
@@ -2169,7 +2169,7 @@ txt_untitled_name:
                 dc.b    "A new map, not saved yet",0
 txt_hello:      dc.b    "Map > Tileset chooses the tiles: a PNG",0
 txt_tilesof:    dc.b    "Tiles",0
-txt_notiles:    dc.b    "Tiles (no tileset)",0
+txt_notiles:    dc.b    "No tileset",0          ; (in its column's width, in a look's wide letters too)
 txt_w:          dc.b    "W ",0
 txt_h:          dc.b    "H ",0
 txt_tiles:      dc.b    "Tiles ",0

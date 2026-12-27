@@ -164,6 +164,32 @@ public class GuiRomTests
     }
 
     [Fact]
+    public void An_ellipsis_is_three_dots_on_the_line()
+    {
+        using var m = Draw("""
+                    bra.s   .go
+            .dots:  dc.b    "a",$E2,$80,$A6,0
+                    even
+            .go:    lea     .dots(pc),a0
+                    moveq   #10,d1
+                    moveq   #20,d2
+                    moveq   #9,d3
+                    moveq   #0,d4
+                    rom     ROM_GFXTEXT
+                    move.l  d0,$410000
+                    lea     .dots(pc),a0
+                    moveq   #0,d1
+                    rom     ROM_GFXTEXTW
+                    move.l  d0,$410004
+            """);
+        // after the a (5 wide, and a pixel): three dots a pixel apart, where a full stop's is (the row of the
+        // letters' feet), and the pen 6 further on
+        var dots = from y in Enumerable.Range(0, 100) from x in Enumerable.Range(16, 20) where Pixel(m, x, y) == 9 select (x, y);
+        Assert.Equal([(16, 27), (18, 27), (20, 27)], dots.OrderBy(p => p.x));
+        Assert.Equal((22u, 12u), (m.Bus.Read32(0x410000), m.Bus.Read32(0x410004)));
+    }
+
+    [Fact]
     public void Segments_one_chosen_and_list_rows()
     {
         using var m = Draw("""

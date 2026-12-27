@@ -94,7 +94,7 @@ measure_menu:
         jsr     menu_label
         lea     line_buf,a0
         bsr     text_width
-        add.w   #30,d0
+        add.w   #32,d0
         add.w   d3,d0
         cmp.w   #APPS_MENU,menu_open            ; (Apps: an icon before it)
         bne.s   .wider
@@ -223,7 +223,7 @@ render_menu:
 .tick:  bsr     draw_pic
         movem.l (sp)+,d2/a0
 .unchecked:
-        moveq   #14,d4                          ; (its name's x)
+        moveq   #16,d4                          ; (its name's x: clear of a tick before it)
         cmp.w   #APPS_MENU,menu_open            ; Apps: each app's small icon before its name
         bne.s   .noicon
         cmp.w   #ACT_APP0,d5

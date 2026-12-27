@@ -336,8 +336,10 @@ fs_y_of:
         add.w   d0,d2
         rts
 
-; What the app drew beside the sheet and under it, faded (every other pixel the window's colour): it
-; is not to be pressed while the sheet is open, and a strip of a toolbar beside it looked like part of it
+; What the app drew beside the sheet and under it, faded: three pixels of four the window's colour
+; (every other row all of it, the rows between every other pixel). It is not to be pressed while the
+; sheet is open, and a strip of a toolbar beside it looked like part of it; half of them left a
+; light scroll bar a bright chessboard in a dark look
 fs_veil:
         movem.l d0-d7/a0-a2,-(sp)
         moveq   #0,d1
@@ -381,8 +383,15 @@ fs_veil:
         add.l   d1,a0
         subq.w  #1,d4
 .row:   move.l  a0,a1
-        move.w  d1,d0                           ; (a chessboard: the first of a row its place's)
-        add.w   d2,d0
+        btst    #0,d2                           ; an odd row: all of it
+        beq.s   .even
+        move.w  d3,d5
+        subq.w  #1,d5
+.all:   move.b  d6,(a1)+
+        dbf     d5,.all
+        bra.s   .next
+.even:  move.w  d1,d0                           ; an even one: its odd pixels
+        not.w   d0
         and.w   #1,d0
         add.w   d0,a1
         move.w  d3,d5

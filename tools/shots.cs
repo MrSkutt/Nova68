@@ -25,6 +25,9 @@
 //   size                       prints the screen's size
 //   shot name                  name.png of all the screen
 //   shot name x y w h [zoom]   of that part of it, enlarged (twice, if no zoom is given)
+//   keep                       remembers the screen as it is (the desktop, before an app is opened)
+//   shot name changed [zoom]   of the part that is not as the screen kept (an app's window, opened since:
+//                              boot, keep, then boot with the app), enlarged
 //
 //   boot system/apps/write.app
 //   type Hello there
@@ -48,7 +51,7 @@ if (!File.Exists(Path.Combine(baseDrive, "system", "novaos.n68")))
     return 1;
 }
 Directory.CreateDirectory(outDir);
-Machine? m = null; string? drive = null; string? theme = null;
+Machine? m = null; string? drive = null; string? theme = null; uint[]? kept = null;
 void Frames(int n) { for (var i = 0; i < n; i++) m!.RunFrame(); }
 void Mouse(int x, int y, bool? down = null, int button = 0) { m!.Input.MouseMove(x, y); if (down is { } d) m.Input.MouseButton(button, d); Frames(3); }
 void End() { m?.Dispose(); m = null; if (drive != null) Directory.Delete(drive, true); drive = null; }
@@ -116,11 +119,23 @@ foreach (var raw in File.ReadAllLines(args[0]))
             for (var i = 0; i < text.Length; i += 7) { m!.Input.Text(text.Substring(i, Math.Min(7, text.Length - i))); Frames(12); }
             break;
         case "pad": m!.Input.SetPad(N(1), p.Length < 3 || p[2] != "off"); Frames(10); break;
+        case "keep": kept = m!.Screen.ToArray().Select(px => 0xFF00_0000 | (px & 0xFF_FFFF)).ToArray(); break;
         case "size": Console.WriteLine($"{m!.Video.ScreenWidth} x {m.Video.ScreenHeight}"); break;
         case "shot":
             int w = m!.Video.ScreenWidth, h = m.Video.ScreenHeight;
             var pixels = m.Screen.ToArray().Select(px => 0xFF00_0000 | (px & 0xFF_FFFF)).ToArray();
             int zoom = 1;
+            if (p.Length >= 3 && p[2] == "changed")
+            {
+                if (kept == null || kept.Length != pixels.Length) { Console.Error.WriteLine($"{line}: no screen of this size kept"); return 1; }
+                int x0 = w, y0 = h, x1 = -1, y1 = -1;       // (under the menu bar: its clock changes by itself)
+                for (var y = 20; y < h; y++)
+                    for (var x = 0; x < w; x++)
+                        if (pixels[y * w + x] != kept[y * w + x]) { x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); y0 = Math.Min(y0, y); y1 = Math.Max(y1, y); }
+                if (x1 < 0) { Console.Error.WriteLine($"{line}: nothing changed"); break; }
+                x0 = Math.Max(0, x0 - 4); y0 = Math.Max(0, y0 - 4); x1 = Math.Min(w - 1, x1 + 4); y1 = Math.Min(h - 1, y1 + 4);
+                p = [p[0], p[1], $"{x0}", $"{y0}", $"{x1 - x0 + 1}", $"{y1 - y0 + 1}", p.Length > 3 ? p[3] : "2"];
+            }
             if (p.Length >= 6)
             {
                 int cx = N(2), cy = N(3), cw = Math.Min(N(4), w - N(2)), ch = Math.Min(N(5), h - N(3));

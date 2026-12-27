@@ -130,7 +130,9 @@ SYNC_PAD        equ     $100
 ROM_GUIFONT     equ     66              ; A0 = a font (.n68f) at most 10 rows high, or 0: the ROM's. The text of
                                         ;   the controls, GfxText and GfxTextW are its letters from now on (code's,
                                         ;   all 6 wide, still the ROM's), what it lacks as near as it has → D0 = 0,
-                                        ;   −1 if it is no such font. A program started has the ROM's
+                                        ;   −1 if it is no such font. A program started has the ROM's. A button's,
+                                        ;   a stepper's or a segment's label too wide for its place in the font
+                                        ;   is drawn in the ROM's narrower letters
 
 ; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
 FORM_MAGIC      equ     0               ; L  "NFRM"

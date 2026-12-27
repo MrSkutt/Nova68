@@ -216,7 +216,14 @@ faders_sum:
 ; ── Drawn ───────────────────────────────────────────────────────────────────
 
 draw:   movem.l d2-d7/a2-a4,-(sp)
-        moveq   #0,d1                           ; the desk, a light band at the top
+        clr.w   tight                           ; a look's letters too wide for a strip (three digits
+        lea     txt_widest,a0                   ; in its 24 pixels): the strips' names and numbers in
+        moveq   #0,d1                           ; the ROM's, each as wide (STYLE_FIXED)
+        rom     ROM_GFXTEXTW
+        cmp.l   #SW-6,d0
+        ble.s   .loose
+        move.w  #STYLE_FIXED,tight
+.loose: moveq   #0,d1                           ; the desk, a light band at the top
         moveq   #0,d2
         move.l  #W,d3
         move.l  #H,d4
@@ -308,6 +315,7 @@ draw_strip:
         ; its name, in the middle
         bsr     strip_name                      ; → A0
         moveq   #0,d1
+        move.w  tight,d1
         rom     ROM_GFXTEXTW
         move.l  d4,d1
         sub.l   d0,d1
@@ -317,6 +325,7 @@ draw_strip:
         move.l  d3,-(sp)
         move.l  #C_LABEL,d3
         moveq   #0,d4
+        move.w  tight,d4
         rom     ROM_GFXTEXT
         move.l  (sp)+,d3
         ; M and S
@@ -396,6 +405,7 @@ draw_strip:
         bsr     number
         lea     num_buf,a0
         moveq   #0,d1
+        move.w  tight,d1
         rom     ROM_GFXTEXTW
         bsr     slot_place
         move.l  d1,d3
@@ -406,6 +416,7 @@ draw_strip:
         move.l  #VAL_Y,d2
         moveq   #C_TEXTDIM,d3
         moveq   #0,d4
+        move.w  tight,d4
         rom     ROM_GFXTEXT
         movem.l (sp)+,d1-d7/a0-a4
         rts
@@ -714,6 +725,7 @@ fader_pos:
 title:          dc.b    "Mixer",0
 txt_banks:      dc.b    "1-16",0,"17-32",0,0
 txt_reset:      dc.b    "Reset",0
+txt_widest:     dc.b    "100",0
 txt_m:          dc.b    "M",0
 txt_s:          dc.b    "S",0
 names:          dc.b    "A",0,0,0,0,0
@@ -739,4 +751,5 @@ hold_t:         ds.w    40                      ; … for how many frames more
 seen_sum:       ds.l    1
 name_buf:       ds.b    8
 num_buf:        ds.b    8
+tight:          ds.w    1                       ; the strips' texts' style (draw's)
 num_tmp:        ds.b    8

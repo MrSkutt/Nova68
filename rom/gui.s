@@ -187,7 +187,22 @@ f_gui_segments:
         move.w  d5,a4
         tst.w   d5
         beq     .none
-        move.w  d6,d2                           ; all of them: one button
+        move.l  (sv_guifont).w,-(sp)            ; one too wide for its place in the look's font: all
+        beq.s   .fit                            ; of them in the ROM's letters (as g_centre has it,
+        movem.l d0/d3/a0,-(sp)                  ; but not one of them alone)
+        moveq   #0,d3
+.wide:  tst.b   (a0)
+        beq.s   .fits
+        bsr     g_text_width
+        addq.w  #4,d0
+        cmp.w   d6,d0
+        bgt.s   .rom
+.over:  tst.b   (a0)+
+        bne.s   .over
+        bra.s   .wide
+.rom:   clr.l   (sv_guifont).w
+.fits:  movem.l (sp)+,d0/d3/a0
+.fit:   move.w  d6,d2                           ; all of them: one button
         mulu.w  d5,d2
         moveq   #0,d4
         move.b  (sv_theme+TH_BUTTON).w,d4
@@ -229,6 +244,7 @@ f_gui_segments:
         moveq   #0,d4
         move.b  (sv_theme+TH_WINDOW).w,d4
         bsr     g_corners
+        move.l  (sp)+,(sv_guifont).w
 .none:  move.w  a4,d0
         ext.l   d0
         rts
@@ -801,7 +817,11 @@ f_gui_stepper:
         movem.w (sp)+,d0/d2
         moveq   #0,d5
         move.b  (sv_theme+TH_TEXT).w,d5
+        add.w   d3,d0                           ; the text: in the middle of what is between the ends
+        sub.w   d3,d2
+        sub.w   d3,d2
         bsr     g_centre
+        sub.w   d3,d0
         move.w  d3,d2                           ; < and >, each in its end
         lea     txt_lt,a0
         bsr     g_centre
@@ -1756,13 +1776,25 @@ g_box:
         movem.l (sp)+,d0-d4
         rts
 
-; The text A0 in the middle of D0, D1, D2 × D3, in colour D5
+; The text A0 in the middle of D0, D1, D2 × D3, in colour D5. With a look's own font (GuiFont), a
+; text too wide for its place there is drawn in the ROM's letters, which are narrower: a label is
+; not to run into what is beside it (an app laid out for the ROM's letters, in a look with wider)
 g_centre:
         movem.l d0-d5,-(sp)
+        move.l  (sv_guifont).w,-(sp)
         move.w  d0,d4
         move.w  d3,-(sp)
         moveq   #0,d3
         bsr     g_text_width
+        addq.w  #4,d0                           ; (two pixels of air each side)
+        cmp.w   d2,d0
+        ble.s   .fits
+        tst.l   (sv_guifont).w
+        beq.s   .fits
+        clr.l   (sv_guifont).w
+        bsr     g_text_width
+        addq.w  #4,d0
+.fits:  subq.w  #4,d0
         neg.w   d0
         add.w   d2,d0
         asr.w   #1,d0
@@ -1773,6 +1805,7 @@ g_centre:
         add.w   d4,d1
         move.w  d5,d2
         bsr     g_text
+        move.l  (sp)+,(sv_guifont).w
         movem.l (sp)+,d0-d5
         rts
 
@@ -2052,16 +2085,27 @@ g_next_width:
         tst.l   d4
         bmi.s   .end
         move.l  (sv_guifont).w,a2
-        bsr     g_stand_in
-        bsr     fnt_letter
+        bsr     g_ellipsis                      ; … the font lacks: three full stops wide
+        seq     d0
+        ext.w   d0
+        beq.s   .stand
+        moveq   #'.',d4
+        bra.s   .look
+.stand: bsr     g_stand_in
+.look:  bsr     fnt_letter
         moveq   #0,d4
         tst.l   d5
         bpl.s   .has
         moveq   #0,d5                           ; (no such letter, nor ?: nothing, as FontText)
         bra.s   .end
 .has:   move.w  d3,a4
+        move.w  d0,-(sp)
         bsr     fnt_advance
         move.w  d0,d5
+        tst.w   (sp)+
+        beq.s   .end
+        add.w   d0,d5
+        add.w   d0,d5
 .end:   movem.l (sp)+,d0/a1-a2/a4
         rts
 .rom:   bsr     g_next_glyph
@@ -2096,6 +2140,23 @@ f_gui_font:
         rts
 .not:   moveq   #-1,d0
         rts
+
+; A2 = a font, D4 = a code point → Z set if it is an ellipsis the font has no letter for (but a full stop)
+g_ellipsis:
+        cmp.l   #$2026,d4
+        bne.s   .not
+        movem.l d0/d4,-(sp)
+        bsr     fnt_index
+        bpl.s   .has                            ; (its own)
+        moveq   #'.',d4
+        bsr     fnt_index
+        bmi.s   .has                            ; (nor a full stop: as it was)
+        movem.l (sp)+,d0/d4
+        cmp.w   d0,d0
+        rts
+.has:   movem.l (sp)+,d0/d4
+        cmp.l   #0,d4                           ; (not zero: Z clear)
+.not:   rts
 
 ; A2 = a font, D4 = a code point it may lack → D4 = the one to draw for it: the nearest it has, as the
 ; uifont's (– as -, … as .), else as it was (its ? is drawn)
@@ -2200,6 +2261,10 @@ g_next_glyph:
         blo.s   .ascii
         cmp.l   #$10000,d4
         bhs.s   .unknown
+        cmp.w   #$2026,d4                       ; … : the uifont's own, three dots (g_unicode has
+        bne.s   .map                            ; a point for it: a program's font's stand-in)
+        moveq   #103,d4
+        bra.s   .done
 .map:   lea     g_unicode,a1                  ; the code point → the glyph
 .find:  move.w  (a1)+,d5
         beq.s   .unknown
@@ -2244,14 +2309,25 @@ f_font_text:
         move.w  d1,d7                           ; the pen
         move.w  d2,d6                           ; the letters' top
         move.w  d4,a4                           ; the style
+        sub.l   a3,a3                           ; (full stops still to draw, of an ellipsis)
 .letter:
-        bsr     g_utf8
+        move.w  a3,d0
+        beq.s   .read
+        subq.w  #1,a3
+        moveq   #'.',d4
+        bra.s   .as
+.read:  bsr     g_utf8
         tst.l   d4
         bmi     .done
         move.w  a4,d0
         btst    #8,d0                           ; (FNT_STANDIN)
         beq.s   .as
-        bsr     g_stand_in
+        bsr     g_ellipsis                      ; … the font lacks: three of its full stops
+        bne.s   .stand
+        moveq   #'.',d4
+        addq.w  #2,a3
+        bra.s   .as
+.stand: bsr     g_stand_in
 .as:    bsr     fnt_letter                      ; → A1 its rows, D5 its width
         tst.l   d5
         bmi.s   .letter
@@ -2287,7 +2363,7 @@ f_font_text:
         blo.s   .row
         bsr.s   fnt_advance
         add.w   d0,d7
-        bra.s   .letter
+        bra     .letter
 .done:  move.w  d7,d0
         ext.l   d0
         movem.l (sp)+,d1-d7/a0-a4

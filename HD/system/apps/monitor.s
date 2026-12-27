@@ -28,7 +28,7 @@ HEAD_Y          equ     (PAD+GRAPH_H+10)        ; the list's headings …
 ROWS_Y          equ     (HEAD_Y+ROW_H)          ; … and its rows
 KIND_X          equ     230
 CPU_R           equ     330                     ; the CPU's column: its right edge
-BTN_W           equ     70
+BTN_W           equ     58                      ; (the memory's three names beside them, in Phosphor's letters too)
 BTN_H           equ     22
 BAR_H           equ     14
 MAX_ROWS        equ     16
@@ -700,8 +700,7 @@ legend: movem.l d0-d5/a0-a1,-(sp)
         lea     line_buf,a1
         bsr     append
         bsr     size_text
-        lea     txt_gap,a0
-        bsr     append
+        clr.b   (a1)
         move.l  d6,d1
         move.l  d7,d2
         addq.l  #1,d2
@@ -718,6 +717,7 @@ legend: movem.l d0-d5/a0-a1,-(sp)
         moveq   #0,d4
         rom     ROM_GFXTEXT                     ; → D0 after it
         move.l  d0,d6
+        addq.l  #6,d6                           ; (the next one's place)
         movem.l (sp)+,d0-d5/a0-a1
         rts
 
@@ -956,7 +956,6 @@ txt_close:      dc.b    "Close",0
 txt_m_novaos:   dc.b    "NovaOS ",0
 txt_m_apps:     dc.b    "Apps ",0
 txt_m_free:     dc.b    "Free ",0
-txt_gap:        dc.b    "   ",0
 txt_percent:    dc.b    " %",0
 txt_kb:         dc.b    " KB",0
 txt_mb:         dc.b    " MB",0

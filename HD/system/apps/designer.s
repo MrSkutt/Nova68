@@ -17,7 +17,7 @@
 
         include "nova68.i"
 
-W               equ     600                     ; its contents' size, at first (room for a new form, 240 wide)
+W               equ     620                     ; its contents' size, at first (room for a new form, 240 wide)
 H               equ     280
 PATH            equ     192
 MAX_CTL         equ     64                      ; a form's controls, at most
@@ -43,7 +43,7 @@ UNDO_MEMORY     equ     ((2*SLOTS)*SNAP)
 TOOLS           equ     13                      ; Arrow, then a tool for each kind (FK_…), two a row
 TOOL_X          equ     8
 TOOL_Y          equ     8
-TOOL_W          equ     54
+TOOL_W          equ     64                      ; (Segments and Progress in Phosphor's letters too)
 TOOL_H          equ     20
 TOOL_STEP       equ     23                      ; a row's
 TOOL_COL        equ     (TOOL_W+4)              ; the second's place in its row

@@ -218,12 +218,80 @@ public class FontRomTests
                     rom     ROM_GUIFONT
                     move.l  $DC0.w,$3FFFD4
             """.Replace("{{W2}}", font.Width("Hi").ToString()));
-        const string drawn = "Hiw. x";                              // (… as NovaOS's font has it: .)
+        const string drawn = "Hiw... x";                            // (… the font has not: three of its full stops)
         Assert.Equal(AsTheEditorShows(font, drawn, 3, 5), Drawn(m)); // (8 rows: a row down, in the middle of 10)
         Assert.Equal((0u, (uint)(3 + font.Width(drawn)), (uint)font.Width(drawn)), (Long(m, 0x3FFFF0), Long(m, 0x3FFFF4), Long(m, 0x3FFFF8)));
         Assert.Equal((2u, 3u), (Long(m, 0x3FFFE0), Long(m, 0x3FFFE4)));   // w is 7 wide: before its middle, after it
         var at = Long(m, 0x3FFFE8);
         Assert.Equal(BitmapFont.Magic, Long(m, at));
         Assert.Equal((0xFFFFFFFFu, at, 0u), (Long(m, 0x3FFFEC), Long(m, 0x3FFFD0), Long(m, 0x3FFFD4)));
+    }
+
+    private static byte[] Pixels(Machine m)
+    {
+        var all = new byte[Width * Height];
+        for (var i = 0; i < all.Length; i++) all[i] = m.Bus.Read8(Canvas + (uint)i);
+        return all;
+    }
+
+    // A button, two segments and a stepper, with the font given the GUI or with the ROM's
+    private static byte[] Controls(bool font, int button, int segment, int stepper)
+    {
+        using var m = Run(Blocky(), $$"""
+                    bra.s   .go
+            .one:   dc.b    "Explosion",0
+            .two:   dc.b    "Hit",0,"Explosion",0,0
+            .tempo: dc.b    "Tempo 125",0
+                    even
+            .go:    {{(font ? "lea     font(pc),a0" : "suba.l  a0,a0")}}
+                    rom     ROM_GUIFONT
+                    lea     .one(pc),a0
+                    moveq   #2,d1
+                    moveq   #2,d2
+                    moveq   #{{button}},d3
+                    moveq   #16,d4
+                    moveq   #0,d5
+                    rom     ROM_GUIBUTTON
+                    lea     .two(pc),a0
+                    moveq   #2,d1
+                    moveq   #21,d2
+                    moveq   #{{segment}},d3
+                    moveq   #16,d4
+                    moveq   #0,d5
+                    rom     ROM_GUISEGMENTS
+                    lea     .tempo(pc),a0
+                    moveq   #84,d1
+                    moveq   #2,d2
+                    moveq   #{{stepper}},d3
+                    moveq   #16,d4
+                    rom     ROM_GUISTEPPER
+                    move.l  $DC0.w,$3FFFF0
+            """);
+        Assert.Equal(font, Long(m, 0x3FFFF0) != 0);                 // (the font the GUI has is kept)
+        return Pixels(m);
+    }
+
+    [Fact]
+    public void A_label_too_wide_for_its_place_in_the_GUIs_font_is_drawn_in_the_ROMs_narrower_letters()
+    {
+        // Explosion is 62 wide in Phosphor's letters and 47 in the ROM's, Tempo 125 63 and 49: a button 54 wide, two
+        // segments of 54 and a stepper with 54 between its ends (each 16) are drawn as with the ROM's letters, the
+        // short Hit beside Explosion too (a row of segments has one kind of letters); the stepper's < and > have
+        // room in its ends, and are the font's …
+        bool End(int i) => i / Width < 20 && (i % Width is >= 84 and < 100 or >= 154 and < 170);
+        byte[] Labels(byte[] all) => [.. all.Where((_, i) => !End(i))];
+        var narrow = Controls(true, 54, 54, 86);
+        var narrowRoms = Controls(false, 54, 54, 86);
+        Assert.Equal(Labels(narrowRoms), Labels(narrow));
+        Assert.NotEqual(narrowRoms, narrow);
+        // … and with room for them, each in the font's own
+        var own = Controls(true, 70, 70, 104);
+        var roms = Controls(false, 70, 70, 104);
+        Assert.NotEqual(roms, own);
+        for (var part = 0; part < 3; part++)                        // (all three of them)
+        {
+            bool In(int i) => part switch { 0 => i / Width < 20 && i % Width < 80, 1 => i / Width >= 20, _ => i / Width < 20 && i % Width >= 84 };
+            Assert.Contains(Enumerable.Range(0, own.Length), i => In(i) && own[i] != roms[i]);
+        }
     }
 }

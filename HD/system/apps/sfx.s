@@ -42,18 +42,19 @@ KIND_W          equ     56
 KIND_H          equ     22
 KIND_STEP       equ     60
 WAVE_Y          equ     34                      ; … the waves …
-WAVE_W          equ     58                      ; (Sawtooth has room; Undo ends where Random does)
-WAVE_H          equ     20
-MUT_X           equ     (AREA_X+(6*WAVE_W)+10)  ; … Mutate and Undo …
-MUT_W           equ     60
-UNDO_X          equ     (MUT_X+MUT_W+6)
-UNDO_W          equ     52
+WAVE_W          equ     61                      ; (Sawtooth has room, in Phosphor's letters too; Undo
+WAVE_H          equ     20                      ; ends where Random does)
+MUT_X           equ     (AREA_X+(6*WAVE_W)+8)   ; … Mutate and Undo …
+MUT_W           equ     54
+UNDO_X          equ     (MUT_X+MUT_W+4)
+UNDO_W          equ     44
 SL_Y            equ     66                      ; … the sliders: two columns of nine …
 SL_STEP         equ     19
 COL_W           equ     240
-LABEL_W         equ     76
-SLIDER_W        equ     84
-VALUE_X         equ     (LABEL_W+SLIDER_W+8)
+LABEL_W         equ     76                      ; (in the ROM's letters: measure gives a look's wider
+SLIDER_W        equ     84                      ; ones their room, and the slider what is left)
+SLIDER_MIN      equ     40
+VALUE_W         equ     (COL_W-LABEL_W-SLIDER_W-8)
 BTN_Y           equ     242                     ; … the buttons …
 BTN_H           equ     22
 PLAY_X          equ     AREA_X
@@ -861,7 +862,9 @@ slider_at:
         moveq   #0,d3
         lea     layout,a0
         move.b  (a0,d0.w),d3
-        move.l  #AREA_X+LABEL_W,d1
+        moveq   #0,d1
+        move.w  label_w,d1
+        add.l   #AREA_X,d1
         cmp.w   #9,d0
         blo.s   .first
         sub.w   #9,d0
@@ -939,7 +942,10 @@ slide_to:
         sub.l   d1,d0
         subq.l  #5,d0
         mulu.l  #1000,d0                        ; (as the ROM's: (x − its x − 5) × 1000 / (width − 10))
-        divs.l  #SLIDER_W-10,d0
+        moveq   #0,d1
+        move.w  slider_w,d1
+        sub.l   #10,d1
+        divs.l  d1,d0
         bsr     set_number
         bsr     changed
 .done:  movem.l (sp)+,d0-d4/a0
@@ -1023,7 +1029,8 @@ press:  move.l  d1,d5                           ; (the point, for ROM_GUIHIT)
 .slider:
         move.l  d7,d0
         bsr     slider_at
-        move.l  #SLIDER_W,d3
+        moveq   #0,d3
+        move.w  slider_w,d3
         moveq   #14,d4
         rom     ROM_GUIHIT
         tst.l   d0
@@ -1112,12 +1119,96 @@ do_mutate:
 
 ; Kind D7's button → D1–D4: its box (D5, D6 kept)
 kind_box:
-        move.l  d7,d1
-        mulu.w  #KIND_STEP,d1
-        add.l   #AREA_X,d1
+        move.l  a1,-(sp)
+        lea     kind_x,a1
+        moveq   #0,d1
+        move.w  (a1,d7.w*2),d1
+        lea     kind_w,a1
+        moveq   #0,d3
+        move.w  (a1,d7.w*2),d3
+        move.l  (sp)+,a1
         moveq   #KIND_Y,d2
-        moveq   #KIND_W,d3
         moveq   #KIND_H,d4
+        rts
+
+; The look's letters measured, before it is drawn. With the ROM's it is as it was laid out; wider
+; ones (Phosphor's) have their room: the sliders' labels their widest's, the sliders what is left of
+; a column beside the widest value, and the kinds' buttons each its name's share of their row when
+; a name would not fit an equal one
+measure:
+        movem.l d0-d7/a0-a2,-(sp)
+        moveq   #0,d6                           ; the widest label
+        moveq   #17,d7
+        lea     labels,a2
+.label: move.l  (a2)+,a0
+        moveq   #0,d1
+        rom     ROM_GFXTEXTW
+        cmp.l   d6,d0
+        ble.s   .lnext
+        move.l  d0,d6
+.lnext: dbf     d7,.label
+        addq.l  #6,d6
+        cmp.l   #LABEL_W,d6
+        bge.s   .lset
+        moveq   #LABEL_W,d6
+.lset:  move.w  d6,label_w
+        lea     txt_widest,a0                   ; the widest value
+        moveq   #0,d1
+        rom     ROM_GFXTEXTW
+        addq.l  #2,d0
+        sub.l   #VALUE_W,d0                     ; (what it takes more than it had)
+        bpl.s   .more
+        moveq   #0,d0
+.more:  add.l   d6,d0
+        sub.l   #LABEL_W,d0                     ; … and the label: off the slider
+        moveq   #SLIDER_W,d1
+        sub.l   d0,d1
+        cmp.l   #SLIDER_MIN,d1
+        bge.s   .sset
+        moveq   #SLIDER_MIN,d1
+.sset:  move.w  d1,slider_w
+        moveq   #0,d6                           ; the kinds' names: all of them, and the widest
+        moveq   #0,d5
+        moveq   #0,d7
+        lea     kind_w,a2
+.name:  move.l  d7,d0
+        bsr     kind_name
+        moveq   #0,d1
+        rom     ROM_GFXTEXTW
+        move.w  d0,(a2)+
+        add.l   d0,d6
+        cmp.l   d5,d0
+        ble.s   .nnext
+        move.l  d0,d5
+.nnext: addq.l  #1,d7
+        cmp.l   #KINDS,d7
+        blo.s   .name
+        lea     kind_x,a1
+        lea     kind_w,a2
+        move.l  #AREA_X,d1                      ; (the next one's x)
+        moveq   #KINDS-1,d7
+        addq.l  #4,d5
+        cmp.l   #KIND_W,d5
+        bgt.s   .share
+.equal: move.w  d1,(a1)+                        ; each as wide
+        move.w  #KIND_W,(a2)+
+        add.l   #KIND_STEP,d1
+        dbf     d7,.equal
+        bra.s   .done
+.share: move.l  #KINDS*KIND_W,d0                ; what is left of the row, shared out
+        sub.l   d6,d0
+        bpl.s   .left
+        moveq   #0,d0
+.left:  lsr.l   #3,d0                           ; (KINDS of them)
+.each:  move.w  d1,(a1)+
+        add.w   d0,(a2)
+        add.w   (a2)+,d1
+        addq.l  #KIND_STEP-KIND_W,d1
+        dbf     d7,.each
+        move.l  #AREA_X+((KINDS-1)*KIND_STEP)+KIND_W,d0 ; the last ends where the row does
+        sub.w   -2(a1),d0
+        move.w  d0,-2(a2)
+.done:  movem.l (sp)+,d0-d7/a0-a2
         rts
 
 ; The name's field → D1–D4: its box
@@ -1431,7 +1522,8 @@ fs_chosen:
 
 ; ── Drawn ───────────────────────────────────────────────────────────────────
 
-draw:   bsr     draw_list
+draw:   bsr     measure
+        bsr     draw_list
         bsr     draw_kinds
         bsr     chosen_fx
         beq.s   .empty
@@ -1580,7 +1672,9 @@ draw_effect:
         lea     labels,a0                       ; its label …
         move.l  (a0,d6.w*4),a0
         movem.l d1-d2,-(sp)
-        sub.l   #LABEL_W,d1
+        moveq   #0,d0
+        move.w  label_w,d0
+        sub.l   d0,d1
         addq.l  #2,d2
         moveq   #C_TEXT,d3
         moveq   #0,d4
@@ -1590,7 +1684,8 @@ draw_effect:
         move.l  d6,d3
         bsr     knob
         move.l  d0,d5
-        move.l  #SLIDER_W,d3
+        moveq   #0,d3
+        move.w  slider_w,d3
         rom     ROM_GUISLIDER
         lea     line_buf,a1                     ; … and its value
         move.l  d6,d0
@@ -1599,7 +1694,10 @@ draw_effect:
         move.l  d7,d0
         bsr     slider_at
         lea     line_buf,a0
-        add.l   #SLIDER_W+8,d1
+        moveq   #0,d0
+        move.w  slider_w,d0
+        addq.l  #8,d0
+        add.l   d0,d1
         addq.l  #2,d2
         moveq   #C_TEXTDIM,d3
         cmp.w   #P_WIDTH,d6                     ; (the pulse's width: of the pulse only)
@@ -1777,6 +1875,7 @@ draw_status:
         moveq   #C_TEXT,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
+        move.l  d0,d5                           ; (where it ends)
         lea     bank_path,a0
         bsr     last_part
         tst.b   (a0)
@@ -1788,11 +1887,14 @@ draw_status:
         move.l  (sp)+,a0
         move.l  #W-8,d1
         sub.l   d0,d1
+        add.l   #10,d5                          ; its file: where the message leaves it room (a long
+        cmp.l   d1,d5                           ; one in a look's wide letters does not)
+        bgt.s   .full
         move.l  #H-STATUS_H+3,d2
         moveq   #C_TEXTDIM,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
-        movem.l (sp)+,d0-d5/a0-a1
+.full:  movem.l (sp)+,d0-d5/a0-a1
         rts
 
 ; The window's title: the bank's file (a star before it when it is changed and not saved)
@@ -2017,6 +2119,7 @@ txt_copy:       dc.b    "Copy",0
 txt_delete:     dc.b    "Delete",0
 txt_name:       dc.b    "Name",0
 txt_none:       dc.b    "none",0
+txt_widest:     dc.b    "-24 semitones",0       ; (the widest a value is said)
 txt_once:       dc.b    "once",0
 txt_percent:    dc.b    " %",0
 txt_load1:      dc.b    "TRACK SFX LOAD ",34,0
@@ -2046,6 +2149,10 @@ chosen:         ds.w    1                       ; the effect chosen (−1: none)
 top:            ds.w    1                       ; the list's first row shown
 modified:       ds.w    1
 dragging:       ds.w    1                       ; a slider held: its place + 1 (0 none)
+label_w:        ds.w    1                       ; the sliders' labels' room, and a slider's width
+slider_w:       ds.w    1                       ; (measure's)
+kind_x:         ds.w    KINDS                   ; the kinds' buttons: where each is, and how wide
+kind_w:         ds.w    KINDS
 field_on:       ds.w    1                       ; its name being typed
 after_save:     ds.w    1                       ; (saved as it closed: closed then)
 ubase:          ds.w    1                       ; the oldest step kept …
