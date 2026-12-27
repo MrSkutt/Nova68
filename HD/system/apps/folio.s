@@ -118,6 +118,10 @@ ZOOM100         equ     18577                   ; a point a pixel: pixels a tent
 TOP_H           equ     34
 STATUS_H        equ     18
 PAGE_PAD        equ     16                      ; around the page, in pixels
+STRIP_W         equ     92                      ; the pages in small at the right (the page whole, more than one)
+TH_W            equ     56                      ; one of them, its size
+TH_H            equ     79
+TH_PER          equ     (TH_H+22)               ; one under the next
 HANDLE          equ     6
 SYM_CATS        equ     16                      ; Place Symbol's sheet: categories (folders) …
 SYM_CN          equ     24                      ; … a name's bytes
@@ -710,6 +714,21 @@ geom:   movem.l d0-d3,-(sp)
         sub.l   d2,d0
 .yset:  add.w   view_y,d0
         move.w  d0,page_y0
+        clr.w   strip_w                         ; the page whole and more than one, room at its right:
+        tst.w   zoom                            ; them in small there
+        bne.s   .nostrip
+        cmp.w   #2,npages
+        blo.s   .nostrip
+        move.w  view_x,d0
+        add.w   view_w,d0
+        sub.w   #STRIP_W,d0
+        move.w  page_x0,d1
+        add.w   page_pw,d1
+        add.w   #PAGE_PAD,d1
+        cmp.w   d0,d1
+        bgt.s   .nostrip
+        move.w  #STRIP_W,strip_w
+.nostrip:
         movem.l (sp)+,d0-d3
         rts
 
@@ -1266,6 +1285,7 @@ draw:   move.w  d1,win_w
         rom     ROM_GFXCANVASGET
         move.w  d0,cv_h
         bsr     draw_view
+        bsr     draw_strip
         bsr     draw_rulers
         bsr     draw_bar
         bsr     draw_status
@@ -1331,6 +1351,254 @@ draw_view:
         bsr     all_clip
         movem.l (sp)+,d0-d7/a0-a2
         rts
+
+; The pages in small, in a strip at the right of the view: each frame's place on them (a text's lines,
+; a picture grey, a rectangle's edges, a line), the page shown edged in blue, as many as fit (the one
+; shown among them)
+draw_strip:
+        tst.w   strip_w
+        bne.s   .on
+        rts
+.on:    movem.l d0-d7/a0-a2,-(sp)
+        bsr     all_clip
+        moveq   #0,d1                           ; its ground, a line at its left
+        move.w  view_x,d1
+        add.w   view_w,d1
+        sub.w   strip_w,d1
+        moveq   #0,d2
+        move.w  view_y,d2
+        moveq   #0,d3
+        move.w  strip_w,d3
+        moveq   #0,d4
+        move.w  view_h,d4
+        moveq   #C_TRACK,d5
+        rom     ROM_GFXFILL
+        moveq   #1,d3
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        moveq   #0,d6                           ; D6 how many fit
+        move.w  view_h,d6
+        sub.w   #8,d6
+        bpl.s   .fit
+        moveq   #0,d6
+.fit:   divu.w  #TH_PER,d6
+        and.l   #$FFFF,d6
+        bne.s   .fits
+        moveq   #1,d6
+.fits:  move.w  th_first,d0                     ; the first: the one shown among them
+        cmp.w   page,d0
+        bls.s   .before
+        move.w  page,d0
+.before:
+        move.w  page,d1
+        sub.w   d6,d1
+        addq.w  #1,d1
+        cmp.w   d1,d0
+        bge.s   .after
+        move.w  d1,d0
+.after: move.w  npages,d1
+        sub.w   d6,d1
+        cmp.w   d1,d0
+        ble.s   .most
+        move.w  d1,d0
+.most:  tst.w   d0
+        bpl.s   .least
+        moveq   #0,d0
+.least: move.w  d0,th_first
+        moveq   #0,d7
+        move.w  d0,d7                           ; D7 the page
+.page:  cmp.w   npages,d7
+        bhs     .done
+        move.w  d7,d0
+        sub.w   th_first,d0
+        cmp.w   d6,d0
+        bhs     .done
+        bsr     th_box                          ; → D1, D2 its top left
+        movem.l d1-d2,-(sp)
+        moveq   #TH_W,d3
+        moveq   #TH_H,d4
+        addq.l  #2,d1                           ; a shadow, the page white, its edge
+        addq.l  #2,d2
+        moveq   #C_GREYDARK,d5
+        rom     ROM_GFXFILL
+        subq.l  #2,d1
+        subq.l  #2,d2
+        move.l  #C_SNOW,d5
+        rom     ROM_GFXFILL
+        moveq   #0,d0                           ; each frame on it
+.frame: bsr     frame_at
+        move.b  FR_KIND(a2),d5
+        beq     .fnext
+        moveq   #0,d4
+        move.b  FR_PAGE(a2),d4
+        cmp.w   #EVERY,d4
+        beq.s   .ours
+        cmp.w   d7,d4
+        bne     .fnext
+.ours:  movem.l d0/d6-d7,-(sp)
+        move.l  4*3(sp),d6                      ; (its top left)
+        move.l  4*3+4(sp),d7
+        bsr     th_frame
+        movem.l (sp)+,d0/d6-d7
+.fnext: addq.w  #1,d0
+        cmp.w   #MAX_FRAMES,d0
+        blo.s   .frame
+        movem.l (sp)+,d1-d2
+        moveq   #TH_W,d3
+        moveq   #TH_H,d4
+        moveq   #C_BORDER,d5
+        cmp.w   page,d7
+        bne.s   .edge
+        subq.l  #1,d1                           ; (the one shown: blue, two wide)
+        subq.l  #1,d2
+        addq.l  #2,d3
+        addq.l  #2,d4
+        moveq   #C_ACCENT,d5
+        rom     ROM_GFXFRAME
+        addq.l  #1,d1
+        addq.l  #1,d2
+        subq.l  #2,d3
+        subq.l  #2,d4
+.edge:  rom     ROM_GFXFRAME
+        movem.l d1-d2,-(sp)                     ; its number under it, in the middle
+        moveq   #0,d0
+        move.w  d7,d0
+        addq.l  #1,d0
+        lea     num_buf,a1
+        bsr     number
+        clr.b   (a1)
+        lea     num_buf,a0
+        moveq   #0,d1
+        rom     ROM_GFXTEXTW
+        movem.l (sp)+,d1-d2
+        moveq   #TH_W,d3
+        sub.l   d0,d3
+        asr.l   #1,d3
+        add.l   d3,d1
+        add.l   #TH_H+5,d2
+        lea     num_buf,a0
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        addq.w  #1,d7
+        bra     .page
+.done:  movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; The small page D0 (counted from th_first) → D1, D2 its top left
+th_box: moveq   #0,d1
+        move.w  view_x,d1
+        add.w   view_w,d1
+        sub.w   strip_w,d1
+        add.w   #(STRIP_W-TH_W)/2,d1
+        moveq   #0,d2
+        move.w  d0,d2
+        mulu.w  #TH_PER,d2
+        add.w   view_y,d2
+        add.l   #8,d2
+        rts
+
+; Frame A2 (its kind D5) on the small page at D6, D7: its place in small
+th_frame:
+        movem.l d0-d7,-(sp)
+        moveq   #0,d1                           ; D1–D4 its rectangle
+        move.w  FR_X(a2),d1
+        mulu.w  #TH_W,d1
+        divu.w  #PAGE_W,d1
+        and.l   #$FFFF,d1
+        add.l   d6,d1
+        moveq   #0,d2
+        move.w  FR_Y(a2),d2
+        mulu.w  #TH_H,d2
+        divu.w  #PAGE_H,d2
+        and.l   #$FFFF,d2
+        add.l   d7,d2
+        moveq   #0,d3
+        move.w  FR_W(a2),d3
+        mulu.w  #TH_W,d3
+        divu.w  #PAGE_W,d3
+        and.l   #$FFFF,d3
+        bne.s   .wide
+        moveq   #1,d3
+.wide:  moveq   #0,d4
+        move.w  FR_H(a2),d4
+        mulu.w  #TH_H,d4
+        divu.w  #PAGE_H,d4
+        and.l   #$FFFF,d4
+        bne.s   .high
+        moveq   #1,d4
+.high:  cmp.b   #K_TEXT,d5
+        beq     .text
+        cmp.b   #K_PICTURE,d5
+        beq     .pic
+        cmp.b   #K_BOX,d5
+        beq     .box
+        move.l  d3,d6                           ; a line: dots along it
+        cmp.l   d4,d6
+        bhs.s   .long
+        move.l  d4,d6                           ; D6 how many
+.long:  moveq   #0,d0
+.dot:   movem.l d1-d4,-(sp)
+        move.l  d3,d5                           ; across: k × w / n
+        mulu.w  d0,d5
+        divu.w  d6,d5
+        and.l   #$FFFF,d5
+        add.l   d5,d1
+        move.l  d4,d5
+        mulu.w  d0,d5
+        divu.w  d6,d5
+        and.l   #$FFFF,d5
+        tst.b   FR_FLIP(a2)
+        beq.s   .down
+        neg.l   d5
+        add.l   d4,d5
+.down:  add.l   d5,d2
+        moveq   #1,d3
+        moveq   #1,d4
+        moveq   #C_TEXT,d5
+        rom     ROM_GFXFILL
+        movem.l (sp)+,d1-d4
+        addq.l  #1,d0
+        cmp.l   d6,d0
+        bls.s   .dot
+        bra.s   .done
+.pic:   moveq   #C_GREYDARK,d5
+        rom     ROM_GFXFILL
+        bra.s   .done
+.box:   moveq   #C_TEXTDIM,d5
+        rom     ROM_GFXFRAME
+        bra.s   .done
+.text:  tst.w   FR_LEN(a2)                      ; a text: a line every other pixel (or its edge, empty)
+        bne.s   .lines
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFRAME
+        bra.s   .done
+.lines: move.l  d4,d6
+        add.l   d2,d6                           ; D6 its bottom
+        moveq   #1,d4
+        moveq   #C_TEXTDIM,d5
+.line:  rom     ROM_GFXFILL
+        addq.l  #2,d2
+        cmp.l   d6,d2
+        blo.s   .line
+.done:  movem.l (sp)+,d0-d7
+        rts
+
+; A press in the strip of pages in small (D2 down): that page shown
+strip_press:
+        moveq   #0,d0
+        move.w  d2,d0
+        sub.w   view_y,d0
+        sub.w   #8,d0
+        bmi     none
+        divu.w  #TH_PER,d0
+        and.l   #$FFFF,d0
+        add.w   th_first,d0
+        cmp.w   npages,d0
+        bhs     none
+        cmp.w   page,d0
+        beq     none
+        bra     go_page
 
 ; Z set if frame A2 is on the page shown (show_page), or on every page
 on_page:
@@ -4272,6 +4540,14 @@ press:  clr.l   msg
         sub.w   #STATUS_H,d0
         cmp.w   d0,d2
         bge     foot_press
+        tst.w   strip_w                         ; the pages in small: one gone to
+        beq.s   .nostrip
+        move.w  view_x,d0
+        add.w   view_w,d0
+        sub.w   strip_w,d0
+        cmp.w   d0,d1
+        bge     strip_press
+.nostrip:
         bsr     size_done                       ; a size being typed: taken
         bsr     remember
         move.w  d1,press_x
@@ -8851,6 +9127,8 @@ fr_b:       ds.w    1
 cur_frame:  ds.w    1
 nlines:     ds.w    1
 page:       ds.w    1                           ; the page shown (0 the first)
+strip_w:    ds.w    1                           ; the strip of pages in small: its width (0: none)
+th_first:   ds.w    1                           ; the first page in it
 npages:     ds.w    1
 show_page:  ds.w    1                           ; the page drawn (shown or printed)
 pg_num:     ds.w    1                           ; … its number

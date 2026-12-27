@@ -35,6 +35,7 @@
 - *Place Symbol*: 93 scalable symbols in thirteen kinds (arrows, shapes, signs, office, weather, nature, festive, music, transport, home, food, people, sport), in `system/symbols`, made by `tools/assets/system/make_symbols.py` as Calamus pictures, chosen from a sheet that draws them a kind at a time; a picture is drawn in its frame's ink.
 - Rectangles and lines of their own (the bar's **Box** and **Line**), in 11 colours, a rectangle filled or not, lines 0.5–4 points; text in a colour too. Undo and redo (Cmd+Z, Shift+Cmd+Z) as many steps back as fit in 6 MB; frames cut, copied and pasted (Cmd+X, C, V), and text pasted while typing.
 - *Place Text* reads Write's `.n68w` too (its text).
+- The pages in small in a strip at the right (the page whole, more than one page): a click goes to one.
 - A `.folio` keeps the pages; the fonts (`system/fonts/*.n68o`) are made from Tinos and Lato.
 
 ### Cards, a card file

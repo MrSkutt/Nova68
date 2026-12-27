@@ -300,6 +300,35 @@ public class FolioTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public void The_pages_are_shown_in_small_at_the_right_and_one_is_gone_to_by_a_click()
+    {
+        var dir = Drive();
+        File.WriteAllBytes(Path.Combine(dir, "three.folio"), Make(3, [],
+            new Frame(1, 0, 0, 0, 150, 150, 1800, 1000, 11, Story, [], Page: 0),
+            new Frame(2, 0, 0, 0, 150, 1500, 900, 900, 12, "", Cvg(200, 100, (0, 0, 16384, 16384, 100, Square)), Page: 1),
+            new Frame(1, 0, 0, 0, 1050, 150, 900, 2600, 11, Story, [], Page: 2)));
+        try
+        {
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("three"); s.Key(Return); s.Frames(150);
+            const int Left = 65 + 1180 - 92 + (92 - 56) / 2, Top = 71 + 34 + 16 + 8;  // the first small page
+            const int Per = 79 + 22;
+            Assert.Equal(0xFFFFFFu, s.Pixel(Left + 50, Top + 70));      // three pages, white
+            Assert.Equal(0xFFFFFFu, s.Pixel(Left + 50, Top + Per + 70));
+            Assert.Equal(0xFFFFFFu, s.Pixel(Left + 50, Top + 2 * Per + 70));
+            Assert.NotEqual(0xFFFFFFu, s.Pixel(Left + 10, Top + Per + 50));   // the second's picture, grey
+            Assert.Equal(0xFFFFFFu, s.Pixel(Left + 10, Top + 2 * Per + 50));  // the third's text at the right only
+            s.Click(Left + 28, Top + 2 * Per + 40);                     // the third gone to
+            s.Frames(200);
+            var (tx, ty) = At(1100, 300); var (ux, uy) = At(1900, 2700);
+            Assert.InRange(Ink(s, tx, ty, ux, uy), 50, 200000);         // its text, on the page
+            var (lx, ly) = At(150, 300); var (mx, my) = At(950, 1000);
+            Assert.Equal(0, Ink(s, lx, ly, mx, my));                    // (nothing at its left)
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     private const string Story = "The valley lies still under the snow, and the river has frozen from the mill to the bridge. " +
         "In the evenings the lamps are lit one by one along the road, and the children skate until they are called in. ";
 
