@@ -43,6 +43,7 @@
 - The pages in small in a strip at the right (the page whole, more than one page): a click goes to one.
 - A `.folio` keeps the pages; the fonts (`system/fonts/*.n68o`) are made from Tinos and Lato.
 
+- Italic (**I** in the bar, Cmd+I): a text frame's letters slanted, on the screen and printed.
 ### Cards, a card file
 
 - **Cards** (*Apps → Office → Cards*) is the third of NovaOS's office: index cards with up to 8 fields (addresses to begin with), listed by their first field, found by anything in them as they are typed, sorted by any field as Swedish sorts, their fields added, renamed and removed. A file of cards is a CSV with its fields' names first; any CSV opens. It prints the cards found as a list or as labels three across.

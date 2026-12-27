@@ -63,6 +63,7 @@ FR_INK          equ     25                      ; B its letters' (a text's: its 
 FR_LW           equ     26                      ; B its lines' width, in quarter points (0: none)
 FR_FLIP         equ     27                      ; B a line: 1 from its bottom left to its top right
 FR_WRAP         equ     28                      ; B a picture or rectangle: 1 text flows around it
+FR_ITALIC       equ     29                      ; B 1 italic (its letters slanted)
 FR_SIZE         equ     32
 K_TEXT          equ     1
 K_PICTURE       equ     2
@@ -210,6 +211,7 @@ KEY_TAB         equ     $2B
 KEY_PGUP        equ     $4B
 KEY_PGDN        equ     $4E
 KEY_P           equ     $13
+KEY_I           equ     $0C
 
 ; the bar at the top
 TOOL_X          equ     8
@@ -219,7 +221,9 @@ FONT_W          equ     42
 SIZE_X          equ     362
 SIZE_W          equ     32
 BOLD_X          equ     418
-BOLD_W          equ     22
+BOLD_W          equ     15
+ITAL_X          equ     434                     ; Italic, beside Bold
+ITAL_W          equ     15
 ALIGN_X         equ     450
 ALIGN_W         equ     48
 COLS_L          equ     654                     ; "Cols", then its segments
@@ -446,6 +450,7 @@ empty:  movem.l d0/a0,-(sp)
         clr.w   tool
         clr.b   def_font
         clr.b   def_bold
+        clr.b   def_italic
         clr.b   def_align
         move.w  #12,def_pt
         clr.w   zoom
@@ -2174,6 +2179,12 @@ draw_bar:
         moveq   #0,d5
         move.b  at_bold,d5
         rom     ROM_GUIBUTTON
+        lea     txt_i,a0
+        move.l  #ITAL_X,d1
+        moveq   #ITAL_W,d3
+        moveq   #0,d5
+        move.b  at_italic,d5
+        rom     ROM_GUIBUTTON
         lea     txt_aligns,a0
         move.l  #ALIGN_X,d1
         moveq   #ALIGN_W,d3
@@ -2230,6 +2241,7 @@ shown_attrs:
         move.b  FR_INK(a2),at_ink
 .look:  move.b  def_font,at_font
         move.b  def_bold,at_bold
+        move.b  def_italic,at_italic
         move.b  def_align,at_align
         move.b  def_cols,at_cols
         move.w  def_pt,d0
@@ -2248,6 +2260,7 @@ shown_attrs:
         bsr     frame_at
         move.b  FR_FONT(a2),at_font
         move.b  FR_BOLD(a2),at_bold
+        move.b  FR_ITALIC(a2),at_italic
         move.b  FR_ALIGN(a2),at_align
         move.w  FR_PT(a2),d0
 .size:  tst.w   size_focus                      ; (being typed: as it is)
@@ -2462,7 +2475,12 @@ frame_font:
         moveq   #0,d0                           ; (not there: the serif)
         moveq   #0,d1
 .have:  add.l   d1,a3
-        move.w  d0,lay_fidx
+        clr.w   lay_slant
+        tst.b   FR_ITALIC(a2)
+        beq.s   .up
+        addq.w  #4,d0                           ; (its letters kept apart from the upright ones)
+        move.w  #1,lay_slant
+.up:    move.w  d0,lay_fidx
         move.l  a3,lay_font
         moveq   #0,d0
         move.w  FR_PT(a2),d0
@@ -3460,12 +3478,26 @@ glyph_box:
         bsr     outline_of
         move.w  (a0),d0                         ; left: rounded down
         ext.l   d0
-        bsr     fu_fine
+        tst.w   lay_slant                       ; (italic: as far as its bottom leans)
+        beq.s   .l0
+        move.w  2(a0),d2
+        ext.l   d2
+        muls.w  #13,d2
+        asr.l   #6,d2
+        add.l   d2,d0
+.l0:    bsr     fu_fine
         asr.l   #4,d0
         move.l  d0,d2
         move.w  4(a0),d0                        ; right: up
         ext.l   d0
-        bsr     fu_fine
+        tst.w   lay_slant                       ; (italic: as far as its top leans)
+        beq.s   .r0
+        move.w  6(a0),d3
+        ext.l   d3
+        muls.w  #13,d3
+        asr.l   #6,d3
+        add.l   d3,d0
+.r0:    bsr     fu_fine
         add.l   #15,d0
         asr.l   #4,d0
         sub.l   d2,d0
@@ -3570,6 +3602,14 @@ glyph_point:
         move.l  d2,-(sp)
         move.w  (a0)+,d0
         ext.l   d0
+        tst.w   lay_slant                       ; italic: slanted, x + y × 13/64
+        beq.s   .upright
+        move.w  (a0),d2
+        ext.l   d2
+        muls.w  #13,d2
+        asr.l   #6,d2
+        add.l   d2,d0
+.upright:
         bsr     fu_fine
         move.w  gb_left,d2
         ext.l   d2
@@ -5008,6 +5048,7 @@ add_frame:
         move.b  d6,FR_KIND(a2)
         move.b  def_font,FR_FONT(a2)
         move.b  def_bold,FR_BOLD(a2)
+        move.b  def_italic,FR_ITALIC(a2)
         move.b  def_align,FR_ALIGN(a2)
         move.w  def_pt,FR_PT(a2)
         move.b  page+1,FR_PAGE(a2)
@@ -5309,6 +5350,11 @@ bar_press:
         rom     ROM_GUIHIT
         tst.l   d0
         bne     toggle_bold
+        move.l  #ITAL_X,d1
+        moveq   #ITAL_W,d3
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne     toggle_italic
         move.l  #ALIGN_X,d1
         move.l  #4*ALIGN_W,d3
         rom     ROM_GUIHIT
@@ -5396,7 +5442,30 @@ toggle_bold:
 .set:   move.b  d0,def_bold
         moveq   #FR_BOLD,d1                     ; (on to set_attr)
 
-; D0 put at D1 (FR_FONT, FR_BOLD, FR_ALIGN) of the text frame chosen
+; Italic on or off: the text frame chosen's (its text's first frame's), else new ones'
+toggle_italic:
+        moveq   #1,d0
+        tst.w   sel
+        bmi.s   .def
+        moveq   #0,d0
+        move.w  sel,d0
+        bsr     head_of
+        bsr     frame_at
+        moveq   #1,d0
+        cmp.b   #K_TEXT,FR_KIND(a2)
+        bne.s   .def
+        tst.b   FR_ITALIC(a2)
+        beq.s   .set
+        moveq   #0,d0
+        bra.s   .set
+.def:   tst.b   def_italic
+        beq.s   .set
+        moveq   #0,d0
+.set:   move.b  d0,def_italic
+        moveq   #FR_ITALIC,d1
+        bra     set_attr
+
+; D0 put at D1 (FR_FONT, FR_BOLD, FR_ITALIC, FR_ALIGN) of the text frame chosen
 set_attr:
         tst.w   sel
         bmi     redraw
@@ -5847,6 +5916,7 @@ clip_frame:
         bsr     frame_at
         move.b  FR_FONT(a2),FR_FONT(a3)
         move.b  FR_BOLD(a2),FR_BOLD(a3)
+        move.b  FR_ITALIC(a2),FR_ITALIC(a3)
         move.b  FR_ALIGN(a2),FR_ALIGN(a3)
         move.w  FR_PT(a2),FR_PT(a3)
         move.b  FR_INK(a2),FR_INK(a3)
@@ -5912,6 +5982,7 @@ paste:  tst.w   editing
         move.w  FR_Y(a2),FR_Y(a3)
         move.b  FR_FONT(a3),FR_FONT(a2)         ; its look as it was
         move.b  FR_BOLD(a3),FR_BOLD(a2)
+        move.b  FR_ITALIC(a3),FR_ITALIC(a2)
         move.b  FR_ALIGN(a3),FR_ALIGN(a2)
         move.w  FR_PT(a3),FR_PT(a2)
         move.b  FR_COLS(a3),FR_COLS(a2)
@@ -6169,9 +6240,13 @@ cmd_key:
 .open:  cmp.w   #KEY_O,d2
         beq     open_sheet
         cmp.w   #KEY_B,d2
-        bne.s   .kp
+        bne.s   .ki
         bsr     remember
         bra     toggle_bold
+.ki:    cmp.w   #KEY_I,d2
+        bne.s   .kp
+        bsr     remember
+        bra     toggle_italic
 .kp:     cmp.w   #KEY_P,d2
         beq     print_doc
         tst.w   editing
@@ -6500,6 +6575,7 @@ remove_frame:
         bsr     frame_at
         move.b  FR_FONT(a1),FR_FONT(a2)
         move.b  FR_BOLD(a1),FR_BOLD(a2)
+        move.b  FR_ITALIC(a1),FR_ITALIC(a2)
         move.b  FR_ALIGN(a1),FR_ALIGN(a2)
         move.w  FR_PT(a1),FR_PT(a2)
         move.w  FR_LEN(a1),FR_LEN(a2)
@@ -6679,6 +6755,7 @@ unlink:
         bsr     frame_at                        ; A2 the first of the rest
         move.b  FR_FONT(a1),FR_FONT(a2)
         move.b  FR_BOLD(a1),FR_BOLD(a2)
+        move.b  FR_ITALIC(a1),FR_ITALIC(a2)
         move.b  FR_ALIGN(a1),FR_ALIGN(a2)
         move.w  FR_PT(a1),FR_PT(a2)
         moveq   #0,d1
@@ -7938,6 +8015,7 @@ parse_doc:
         bhi     .fail
         and.b   #1,FR_FONT(a2)
         and.b   #1,FR_BOLD(a2)
+        and.b   #1,FR_ITALIC(a2)
         and.b   #3,FR_ALIGN(a2)
         cmp.w   #PT_MIN,FR_PT(a2)
         bhs.s   .ptlow
@@ -8965,6 +9043,7 @@ txt_toolong:    dc.b    "The two texts together would be too long.",0
 txt_noprinter:  dc.b    "There is no printer.",0
 txt_pt:         dc.b    "pt",0
 txt_b:          dc.b    "B",0
+txt_i:          dc.b    "I",0
 txt_a4:         dc.b    "A4",0
 txt_comma:      dc.b    ", ",0
 txt_mm:         dc.b    " mm",0
@@ -9170,6 +9249,7 @@ lay_guard:  ds.w    1
 lay_sp:     ds.w    1
 lay_spl:    ds.w    1
 lay_fidx:   ds.w    1
+lay_slant:  ds.w    1                           ; its letters slanted (italic)
 gl_font:    ds.w    1
 base_px:    ds.w    1
 gb_left:    ds.w    1
@@ -9197,9 +9277,11 @@ rec_lf:     ds.w    1
 rec_la:     ds.w    1
 def_font:   ds.b    1
 def_bold:   ds.b    1
+def_italic: ds.b    1
 def_align:  ds.b    1
 at_font:    ds.b    1
 at_bold:    ds.b    1
+at_italic:  ds.b    1
 at_align:   ds.b    1
 def_cols:   ds.b    1
 at_cols:    ds.b    1

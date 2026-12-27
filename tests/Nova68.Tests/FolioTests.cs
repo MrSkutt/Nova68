@@ -91,7 +91,7 @@ public class FolioTests
     }
 
     private sealed record Frame(int Kind, int Font, int Bold, int Align, int X, int Y, int W, int H, int Pt, string Text, byte[] Picture,
-        int Page = 0, int Next = 0, int Cols = 1, int Wrap = 0);
+        int Page = 0, int Next = 0, int Cols = 1, int Wrap = 0, int Italic = 0);
 
     private sealed record Doc(int Pages, int[] Guides, List<Frame> Frames);
 
@@ -117,7 +117,7 @@ public class FolioTests
             var text = Encoding.UTF8.GetString(b, o, len); o += len + (len & 1);
             var pic = b[o..(o + plen)]; o += plen + (plen & 1);
             frames.Add(new Frame(b[r], b[r + 1], b[r + 2], b[r + 3], Be16(b, r + 4), Be16(b, r + 6), Be16(b, r + 8), Be16(b, r + 10), Be16(b, r + 12), text, pic,
-                b[r + 21], b[r + 22], b[r + 23]));
+                b[r + 21], b[r + 22], b[r + 23], b[r + 28], b[r + 29]));
         }
         Assert.Equal(b.Length, o);
         return new Doc(Be16(b, 10), guides, frames);
@@ -136,7 +136,7 @@ public class FolioTests
             b.AddRange([(byte)f.Kind, (byte)f.Font, (byte)f.Bold, (byte)f.Align]);
             Word(f.X); Word(f.Y); Word(f.W); Word(f.H); Word(f.Pt); Word(text.Length);
             Word(f.Picture.Length >> 16); Word(f.Picture.Length & 0xFFFF);
-            b.AddRange([0, (byte)f.Page, (byte)f.Next, (byte)f.Cols, 0, 0, 0, 0, (byte)f.Wrap, 0, 0, 0]);
+            b.AddRange([0, (byte)f.Page, (byte)f.Next, (byte)f.Cols, 0, 0, 0, 0, (byte)f.Wrap, (byte)f.Italic, 0, 0]);
             b.AddRange(text); if ((text.Length & 1) != 0) b.Add(0);
             b.AddRange(f.Picture); if ((f.Picture.Length & 1) != 0) b.Add(0);
         }
@@ -618,5 +618,39 @@ public class FolioTests
         Directory.CreateDirectory(to);
         foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
         foreach (var d in Directory.GetDirectories(from)) CopyAll(d, Path.Combine(to, Path.GetFileName(d)));
+    }
+
+    [Fact]
+    public void Italic_slants_a_text_frames_letters_kept_in_the_file()
+    {
+        // The dark pixels' middle across, in the top half of the letters and the bottom half
+        (double Top, double Bottom) Lean(int italic)
+        {
+            var dir = Drive();
+            File.WriteAllBytes(Path.Combine(dir, "lean.folio"), Make(1, [],
+                new Frame(1, 1, 1, 0, 300, 300, 1500, 600, 96, "IIII", [], Italic: italic)));
+            try
+            {
+                using var s = new Session(dir);
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type("lean"); s.Key(Return); s.Frames(150);
+                var dark = new List<(int X, int Y)>();
+                for (var y = 140; y < 400; y++)                               // (the page's top, the frame on it)
+                    for (var x = 490; x < 835; x++)
+                        if (s.Pixel(x, y) is var c && ((c >> 16) & 255) < 90 && ((c >> 8) & 255) < 90 && (c & 255) < 90) dark.Add((x, y));
+                Assert.True(dark.Count > 50, $"{dark.Count} dark");
+                int y0 = dark.Min(p => p.Y), y1 = dark.Max(p => p.Y), mid = (y0 + y1) / 2;
+                if (italic == 1)                                              // (saved again: italic still)
+                {
+                    s.SaveAs("again");
+                    Assert.Equal(1, Read(Path.Combine(dir, "again.folio")).Frames[0].Italic);
+                }
+                return (dark.Where(p => p.Y < mid).Average(p => p.X), dark.Where(p => p.Y > mid).Average(p => p.X));
+            }
+            finally { Directory.Delete(dir, true); }
+        }
+        var upright = Lean(0);
+        var italic = Lean(1);
+        Assert.InRange(upright.Top - upright.Bottom, -1.0, 1.0);
+        Assert.True(italic.Top - italic.Bottom > 2, $"{italic.Top} over {italic.Bottom}");
     }
 }
