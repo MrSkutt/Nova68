@@ -103,7 +103,7 @@ public class WriteTests
                     + "Dear June, the radio works again. We heard voices from the camp by the river, and they asked for food and doctors. Tell the others that the old road is open as far as the bridge, an{4}d tha{0}t we will meet there when the snow is gone.|0\n|0\n"
                     + "Yours, {3}Pip|2\n",
                     Shown(File.ReadAllBytes(Path.Combine(dir, "letter.n68w"))));
-                s.Key(KeyP, Cmd); s.Frames(60);                                // printed: as the page is
+                s.Key(KeyP, Cmd); s.Frames(10); s.Key(Return); s.Frames(60);                                // printed: as the page is
                 printed = File.ReadAllBytes(Path.Combine(dir, "Printouts", "letter.prn"));
             }
             var margin = new string(' ', 10);
@@ -126,7 +126,7 @@ public class WriteTests
             {
                 s.Key(KeyO, Cmd);
                 s.Type("l"); s.Key(Return); s.Frames(20);
-                s.Key(KeyP, Cmd); s.Frames(60);
+                s.Key(KeyP, Cmd); s.Frames(10); s.Key(Return); s.Frames(60);
                 var again = Directory.GetFiles(Path.Combine(dir, "Printouts"), "*.prn").Single();   // ("letter 2": its PDF is there)
                 Assert.Equal(printed, File.ReadAllBytes(again));
             }
@@ -212,7 +212,7 @@ public class WriteTests
             using (var s = new Session(dir))                                   // opened again: the same, printed
             {
                 s.Key(KeyO, Cmd); s.Type("lo"); s.Key(Return); s.Frames(20);
-                s.Key(KeyP, Cmd); s.Frames(90);
+                s.Key(KeyP, Cmd); s.Frames(10); s.Key(Return); s.Frames(90);
                 var pages = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(Directory.GetFiles(Path.Combine(dir, "Printouts"), "*.prn").Single())).Split('\f');
                 Assert.Equal(4, pages.Length);                                 // 70 lines, 27 a page: three
                 Assert.StartsWith("\u001b@\r\n" + new string(' ', 35) + "Letter to Hedda\r\n\r\n\u001bA\u0018", pages[0]);
@@ -243,7 +243,7 @@ public class WriteTests
             using (var s = new Session(dir))                                   // opened again: 50, printed so
             {
                 s.Key(KeyO, Cmd); s.Type("na"); s.Key(Return); s.Frames(20);
-                s.Key(KeyP, Cmd); s.Frames(90);
+                s.Key(KeyP, Cmd); s.Frames(10); s.Key(Return); s.Frames(90);
                 var lines = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(Directory.GetFiles(Path.Combine(dir, "Printouts"), "*.prn").Single()))
                     .Split("\r\n").Where(l => l.Contains("radio") || l.Contains("bridge") || l.Contains("food")).ToList();
                 Assert.NotEmpty(lines);

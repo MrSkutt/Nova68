@@ -100,7 +100,7 @@ public class CalcTests
                 + ",,,101.1,,,,,\nMean,11.8625,11,90.99,,,,,\nMore,1024,0.67,4,8.5,12,#ERR,1,29.25\n"
                 + "Errors,#DIV/0,#REF,#VALUE,#NUM,#ERR,#ERR,8.5,#NUM\n",
                 File.ReadAllText(Path.Combine(dir, "shop.csv")));
-            s.Key(KeyP, Cmd); s.Frames(60);                                    // printed: the columns that fit
+            s.Key(KeyP, Cmd); s.Frames(10); s.Key(Return); s.Frames(60);                                    // printed: the columns that fit
             var printed = File.ReadAllText(Directory.GetFiles(Path.Combine(dir, "Printouts"), "*.prn").Single());
             var lines = printed.Split("\r\n");
             Assert.Equal("\u001b@", lines[0]);
@@ -277,7 +277,7 @@ public class CalcTests
             s.Key(KeyS, Cmd); s.Frames(10);
             s.Open("f"); s.SaveAs("g");                                         // read again as it was
             Assert.Equal(saved, File.ReadAllText(Path.Combine(dir, "g.n68c")));
-            s.Key(KeyP, Cmd); s.Frames(60);                                     // printed as shown
+            s.Key(KeyP, Cmd); s.Frames(10); s.Key(Return); s.Frames(60);                                     // printed as shown
             var line = File.ReadAllText(Directory.GetFiles(Path.Combine(dir, "Printouts"), "*.prn").Single()).Split("\r\n")[3];
             Assert.Equal("       1234.60     1 235  1 234.60    12.5 %  -1 234.50 kr      0.00", line.TrimEnd());
         }
@@ -301,7 +301,7 @@ public class CalcTests
             for (var i = 0; i < 4; i++) s.Key(Right);                          // E1 as a date, its column wide enough
             for (var i = 0; i < 6; i++) s.Key(Key1, Cmd);
             s.Key(RBracket, Cmd);
-            s.Key(KeyP, Cmd); s.Frames(60);
+            s.Key(KeyP, Cmd); s.Frames(10); s.Key(Return); s.Frames(60);
             var line = File.ReadAllText(Directory.GetFiles(Path.Combine(dir, "Printouts"), "*.prn").Single()).Split("\r\n")[3];
             Assert.Contains(" 2026-12-27 ", line);
         }
@@ -342,7 +342,7 @@ public class CalcTests
             using (var s = new Session(dir))                                  // read again: printed with A1 and B1 bold
             {
                 s.Open("st");
-                s.Key(KeyP, Cmd); s.Frames(60);
+                s.Key(KeyP, Cmd); s.Frames(10); s.Key(Return); s.Frames(60);
                 var line = File.ReadAllText(Directory.GetFiles(Path.Combine(dir, "Printouts"), "*.prn").Single()).Split("\r\n").First(l => l.Contains("Fruit"));
                 Assert.Contains("\u001bEFruit\u001bF", line);
                 Assert.Contains("\u001bECount\u001bF", line);
@@ -382,7 +382,7 @@ public class CalcTests
             File.WriteAllText(Path.Combine(dir, "printed.n68c"), lines.ToString());
             using var p = new Session(dir);
             p.Open("printed");
-            p.Key(KeyP, Cmd); p.Frames(90);                                     // printed: the frozen rows atop each page
+            p.Key(KeyP, Cmd); p.Frames(10); p.Key(Return); p.Frames(90);                                     // printed: the frozen rows atop each page
             var pages = File.ReadAllText(Directory.GetFiles(Path.Combine(dir, "Printouts"), "*.prn").Single()).Split('\f');
             Assert.True(pages[1].IndexOf("Month") >= 0 && pages[1].IndexOf("Month") < pages[1].IndexOf("M54"), pages[1]);
             Assert.Contains("- 2 -", pages[1]);
@@ -568,7 +568,7 @@ public class CalcTests
             for (var i = 0; i < 3; i++) s.Key(Down, Shift);                 // A1:C4
             for (var i = 0; i < 2; i++) s.Key(Right, Shift);
             s.Key(KeyG, Cmd); s.Frames(30);
-            s.Key(KeyP, Cmd);
+            s.Key(KeyP, Cmd); s.Frames(10); s.Key(Return);
             var outs = Path.Combine(dir, "Printouts");
             for (var i = 0; i < 200 && !(Directory.Exists(outs) && Directory.EnumerateFiles(outs, "*.prn").Any()); i++) s.Frames(10);
             var prn = File.ReadAllBytes(Assert.Single(Directory.GetFiles(outs, "*.prn")));

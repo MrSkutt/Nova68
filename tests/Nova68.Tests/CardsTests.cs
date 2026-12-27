@@ -94,7 +94,7 @@ public class CardsTests
                 + ",,,,,,\n",
                 File.ReadAllText(Path.Combine(dir, "people.cards")));
             s.Type("GÖTEBORG");                                                 // found, as capitals or not
-            s.Key(KeyP, Cmd); s.Frames(60);                                     // the cards found, printed
+            s.Key(KeyP, Cmd); s.Frames(10); s.Key(Return); s.Frames(60);                                     // the cards found, printed
             var lines = Printout(dir).Split("\r\n");
             Assert.Equal("\u001b@", lines[0]);
             // each column as wide as its widest (of those found), as many as fit in 75 letters: Notes does not
@@ -133,7 +133,7 @@ public class CardsTests
             Assert.Equal(
                 "Name,City,Born\n\"Lind, Anna\",Göteborg,\nHolm; Ärla,Lund,1970\n\"Ek, Åsa\",Uppsala,\n",
                 File.ReadAllText(Path.Combine(dir, "club2.csv")));
-            s.Menu(MenuLabels); s.Frames(60);
+            s.Menu(MenuLabels); s.Frames(10); s.Key(Return); s.Frames(60);
             var lines = Printout(dir).Split("\r\n");
             static string Labels(params string[] texts) => ("     " + string.Concat(texts.Select(t => t.PadRight(25)))).TrimEnd();
             Assert.Equal("", lines[3]);                                         // (a label's top)
@@ -189,7 +189,8 @@ public class CardsTests
                 s.Card("Anna Lind", "Storgatan 1", "222 22", "Lund");
                 s.Card("Åsa Ek", "Byvägen 2", "752 31", "Uppsala");
                 s.Menu(MenuLetters); s.Frames(10);
-                s.Type("meeting.n68w"); s.Key(Return); s.Frames(120);
+                s.Type("meeting.n68w"); s.Key(Return); s.Frames(30);
+                s.Key(Return); s.Frames(120);                                       // (Print's sheet: as it is)
             }
             var pages = Printout(dir).Split('\f');
             Assert.Equal(3, pages.Length);                                   // two letters, a page each
@@ -218,7 +219,7 @@ public class CardsTests
             {
                 s.Card("Anna Lind", "Storgatan 1", "222 22", "Lund");
                 s.Card("Åsa Ek", "Byvägen 2", "", "Uppsala");                   // (no postcode: the city alone)
-                s.Menu(MenuLabels); s.Frames(60);
+                s.Menu(MenuLabels); s.Frames(10); s.Key(Return); s.Frames(60);
             }
             var lines = Printout(dir).Split("\r\n");
             static string Labels(params string[] texts) => ("     " + string.Concat(texts.Select(t => t.PadRight(25)))).TrimEnd();
@@ -246,7 +247,7 @@ public class CardsTests
                 s.Card("Anna Lind", "Storgatan 1", "222 22", "Lund");
                 s.Key(Esc);
                 s.Type(search);
-                s.Key(KeyP, Cmd); s.Frames(60);
+                s.Key(KeyP, Cmd); s.Frames(10); s.Key(Return); s.Frames(60);
                 if (!Directory.Exists(printouts)) return "";                   // (none found: nothing printed)
                 var text = Printout(dir);
                 return string.Join(",", new[] { "Lund Berg", "Anna Lind" }.Where(text.Contains));

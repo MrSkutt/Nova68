@@ -488,6 +488,11 @@ HOST_PRNPAPER   equ     41              ; ARG0 = the paper printed on: 0 green-b
                                         ;   fan-fold, 2 a laser printer's sheets; + 16 sideways (landscape:
                                         ;   PRN_LANDSCAPE), + 32 a 24-pin head (PRN_24PIN) or + 64 a laser printer (PRN_LASER); −1 asks → the
                                         ;   paper (kept in /system/printer.cfg)
+HOST_PRNPAGES   equ     63              ; ARG0 = the first page (from 1), ARG1 = the last (0: to the end), ARG2
+                                        ;   = copies (1–99) → 0: of the printout ended next (HOST_PRNEND) the
+                                        ;   printer prints those pages, that many times (its bytes cut where
+                                        ;   it begins its pages, what set it before them sent first); all of
+                                        ;   it once again after that. What Print's sheet asks (ROM_PRINTASK)
 HOST_PRNSCROLL  equ     42              ; ARG0 = how far the paper watched is pulled back (1/72 inch, from
                                         ;   the view's own), ARG1 = width << 16 | height, ARG2 = the moment
                                         ;   (ms) → as far as it went (kept within the paper)
@@ -544,7 +549,11 @@ HOST_FONTREAD   equ     62              ; ARG0 = a Calamus font of the Atari ST'
                                         ;   buffer, ARG2 = its size, ARG3 = its letters' rows (6 to 32; 0: 16)
                                         ;   → it as an .n68f (as much as fits): its length, and << 16 how many
                                         ;   letters were wider than 16 pixels and were narrowed to them;
-                                        ;   ERR_NOT_FONT if it is none. The letters it has of Latin-1's, 32 on
+                                        ;   ERR_NOT_FONT if it is none. The letters it has of Latin-1's, 32 on.
+                                        ;   ARG3 = FONT_OUTLINE: as an outline font instead (an .n68o, Folio's:
+                                        ;   drawn at any size) → its length; FONT_OUTLINEBOLD: so the bold font
+                                        ;   that goes with it by Calamus's names (TIME__50: TIME_100), if it is
+                                        ;   beside it (ERR_NOT_FOUND: none)
 HOST_PACK       equ     60              ; ARG0 = a program on the drive (.n68) → it packed beside it as
                                         ;   name-packed.n68 (an unpacker in front of it squeezed): its size;
                                         ;   0 if it would not get smaller (nothing written), or an error
@@ -580,6 +589,8 @@ NET_CONNECTING  equ     0               ; (HOST_NETSTATE's top byte: still being
 NET_OPEN        equ     1               ; (made: READ gives what has come, 0 if nothing has)
 NET_CLOSED      equ     2               ; (closed at the other end: READ gives ERR_CLOSED once all is read)
 NET_ANYCERT     equ     1               ; (HOST_OPEN's mode for tls://: any certificate trusted, as Gemini's)
+FONT_OUTLINE    equ     256             ; (HOST_FONTREAD's ARG3: the font as outlines, an .n68o)
+FONT_OUTLINEBOLD equ    257             ; (… the bold font beside it, so)
 PRN_LANDSCAPE   equ     16              ; (HOST_PRNPAPER: its pages turned, landscape)
 PRN_24PIN       equ     32              ; (HOST_PRNPAPER: a 24-pin head, letter quality; else 9 pins)
 PRN_LASER       equ     64              ; (HOST_PRNPAPER: a laser printer, 300 dots an inch, on sheets; not with PRN_24PIN:

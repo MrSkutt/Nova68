@@ -69,7 +69,8 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnScroll = 42;  // Arg0 = how far the paper is pulled back (1/72 inch, from the view's own), Arg1 = width << 16 | height, Arg2 = the moment (ms) → as far as it went
     public const uint CmdPicRead = 43;    // Arg0 = a picture of the Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF), Arg1 = a buffer, Arg2 = its size, Arg3 = 1: an .n68i of its own palette if it has one → it as a PNG (or that .n68i; as much as fits), its whole length
     public const uint CmdDocRead = 61;    // Arg0 = a Calamus document (.cdk), Arg1 = a buffer, Arg2 = its size → it as a .folio (CalamusDocument; as much as fits), its whole length
-    public const uint CmdFontRead = 62;   // Arg0 = a Calamus font (.cfn), Arg1 = a buffer, Arg2 = its size, Arg3 = its letters' rows (6 to 32; 0: 16) → it as an .n68f (CalamusFont; as much as fits), its length, + how many letters were narrowed to 16 pixels << 16
+    public const uint CmdFontRead = 62;   // Arg0 = a Calamus font (.cfn), Arg1 = a buffer, Arg2 = its size, Arg3 = its letters' rows (6 to 32; 0: 16) → it as an .n68f (CalamusFont; as much as fits), its length, + how many letters were narrowed to 16 pixels << 16; Arg3 = FontOutline: as an outline font (an .n68o), its length; FontOutlineBold: the bold font beside it so (ErrNotFound: it has none)
+    public const uint FontOutline = 256, FontOutlineBold = 257;
     public const uint CmdMapRead = 48;    // Arg0 = a map (.amosmap), Arg1 = a buffer, Arg2 = its size → its image (MapImage), its length
     public const uint CmdAppReload = 50;  // Arg0 = a buffer, Arg1 = its size → 0, or an app to open again (AppToReload): its path's length
     public const uint CmdMapWrite = 49;   // Arg0 = a path (.amosmap), Arg1 = an image → 0: saved (the file's other fields kept)
@@ -84,6 +85,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdSay = 59;        // Arg0 = a speech block (SpeechBlockSize: text, its length, pitch, speed, throat, melody), Arg1 = a buffer, Arg2 = its size → the speech's frames: [frames.l][rate.l][16-bit samples] there (as many as fit)
     public const int SpeechBlockSize = 32;
     public const uint CmdSfxMake = 54;    // Arg0 = an effect's block (EFX_SIZE), Arg1 = a kind (0 Coin … 7 Random, 8 its own changed a little), Arg2 = a seed → 0: its new numbers there
+    public const uint CmdPrnPages = 63;   // Arg0 = the first page (from 1), Arg1 = the last (0: to the end), Arg2 = copies (1–99): what is printed of the printout ended next (PRNEND), and how many times → 0
     public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
     public const uint CmdNetPut = 45;     // Arg0 = an FTP folder's address (NetUrlSize bytes: the folder's written back), Arg1 = a buffer, Arg2 = its size, Arg3 = a file on the drive → 1 being sent (NETDONE: the folder's page after it), or an error
@@ -228,6 +230,9 @@ public sealed class HostInterface : IDevice, IDisposable
         var data = _printing.ToArray();
         _printing.SetLength(0);
         ReadPaper();
+        var (first, last, copies) = _prnPages;
+        _prnPages = (1, 0, 1);
+        if (data.Length != 0 && (first, last, copies) != (1, 0, 1)) data = Printer.Select(data, first, last, copies);
         if (data.Length == 0) return 0;
         var folder = Path.Combine(_root, "Printouts");
         if (InRemote(folder)) return ErrAccess;
@@ -241,6 +246,17 @@ public sealed class HostInterface : IDevice, IDisposable
         Changes++;
         if (pathBuffer != 0) WriteString("/Printouts/" + Path.GetFileName(pdf), pathBuffer, 256);
         return Printer.Pages(data);
+    }
+
+    // The pages and copies asked for of the printout ended next (PRNPAGES: Print's sheet in NovaOS), all of it once after it
+    private (int First, int Last, int Copies) _prnPages = (1, 0, 1);
+
+    private int PrnPages(uint first, uint last, uint copies)
+    {
+        if (Printer is null) return ErrBadCommand;
+        if (first is 0 or > 9999 || last > 9999 || copies is 0 or > 99 || (last != 0 && last < first)) return ErrBadArgument;
+        _prnPages = ((int)first, (int)last, (int)copies);
+        return 0;
     }
 
     private IPrintout? _printout;
@@ -971,7 +987,9 @@ public sealed class HostInterface : IDevice, IDisposable
     }
 
     // A Calamus font (CalamusFont) as an .n68f of so many rows into the buffer: as much as fits; its length, and
-    // above it how many of its letters were wider than a bitmap font's 16 pixels and were narrowed to them
+    // above it how many of its letters were wider than a bitmap font's 16 pixels and were narrowed to them. Or
+    // (rows FontOutline) as an outline font, an .n68o, for Folio: its length; FontOutlineBold, the bold font
+    // that Calamus's names say goes with it (TIME__50: TIME_100), if it is beside it
     private int FontRead(uint pathAddress, uint buffer, uint size, uint rows)
     {
         if (_root is null) return ErrNoDrive;
@@ -985,8 +1003,27 @@ public sealed class HostInterface : IDevice, IDisposable
         {
             var file = System.IO.File.ReadAllBytes(full);
             if (!CalamusFont.IsCfn(file)) return ErrNotFont;
-            (var made, _, narrowed) = CalamusFont.ToBitmap(file, rows == 0 ? 16 : (int)Math.Min(rows, 255));
-            font = made.Write();
+            if (rows is FontOutline or FontOutlineBold)
+            {
+                if (rows == FontOutlineBold)                    // the bold one of its name, beside it
+                {
+                    var folder = Path.GetDirectoryName(full);
+                    if (CalamusFont.BoldName(Path.GetFileNameWithoutExtension(full)) is not { } bold || folder is null || !Directory.Exists(folder))
+                        return ErrNotFound;
+                    var beside = Directory.EnumerateFiles(folder).FirstOrDefault(f =>
+                        string.Equals(Path.GetFileName(f), bold + Path.GetExtension(full), StringComparison.OrdinalIgnoreCase));
+                    if (beside is null) return ErrNotFound;
+                    file = System.IO.File.ReadAllBytes(beside);
+                    if (!CalamusFont.IsCfn(file)) return ErrNotFound;
+                }
+                font = CalamusFont.ToOutline(file).Font;
+                narrowed = 0;
+            }
+            else
+            {
+                (var made, _, narrowed) = CalamusFont.ToBitmap(file, rows == 0 ? 16 : (int)Math.Min(rows, 255));
+                font = made.Write();
+            }
         }
         catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException or ArgumentException) { return ErrNotFont; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
@@ -1322,6 +1359,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdPrnOpen => PrnOpen(_arg0, _arg1),
                 CmdPrnView => PrnView(_arg0, _arg1, _arg2, _arg3),
                 CmdPrnPaper => PrnPaper(_arg0),
+                CmdPrnPages => PrnPages(_arg0, _arg1, _arg2),
                 CmdPrnScroll => PrnScroll((int)_arg0, _arg1, _arg2),
                 CmdArcList => ArcList(_arg0, _arg1, _arg2),
                 CmdArcExtract => ArcExtract(_arg0, _arg1, _arg2, _arg3),

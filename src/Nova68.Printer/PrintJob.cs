@@ -115,7 +115,7 @@ public sealed class PrintJob
         _landscape = landscape;
         if (landscape) (_left, _width, _top, _bottom, _page) = (0.5f, 10f, LeftMargin, LeftMargin, PaperWidth);
         _x = _head = _left;
-        _y = _top;
+        _y = _down = _top;
     }
 
     /// <summary>Whether it was printed sideways.</summary>
@@ -125,12 +125,71 @@ public sealed class PrintJob
     /// <summary>What the printer was sent, printed.</summary>
     public static PrintJob Print(ReadOnlySpan<byte> data, bool landscape = false, int pins = 9)
     {
+        var own = Sideways(data);
+        landscape = own ?? landscape;
         var job = new PrintJob(landscape, pins);
         job.Run(data);
         if (job.Laser) job.Sheets();
-        else if (landscape) job.Turn();
+        else if (landscape) job.Turn(own == true);
         return job;
     }
+
+    /// <summary>
+    /// Pages <paramref name="first"/> to <paramref name="last"/> (from 1; last 0: to its end) of what the printer was
+    /// sent, <paramref name="copies"/> times over: its bytes, cut where the printer begins its pages as it lays them out
+    /// (so by its paper upright or sideways), what set the printer before them (bold, the pitch, the line spacing, the
+    /// ribbon …) sent first, each copy from a page's top. All of it once: as it is. No such pages: nothing.
+    /// </summary>
+    public static byte[] Select(ReadOnlySpan<byte> data, int first, int last, int copies, bool landscape = false, int pins = 9)
+    {
+        copies = Math.Clamp(copies, 1, 99);
+        first = Math.Max(1, first);
+        if (first == 1 && last <= 0 && copies == 1) return data.ToArray();
+        var own = Sideways(data);
+        var head = own is null ? 0 : 3;                                 // (ESC ~ n stays at its start)
+        var job = new PrintJob(own ?? landscape, pins) { _cuts = [head], _sets = [] };
+        job.Run(data);
+        var cuts = job._cuts;
+        var pages = cuts.Count;
+        if (pages > 1 && job._inked < cuts[^1]) pages--;                // (the last begun and nothing on it: none)
+        if (last <= 0 || last > pages) last = pages;
+        if (first > last) return [];
+        int from = cuts[first - 1], to = last < cuts.Count ? cuts[last] : data.Length;
+        var o = new List<byte>(data.Length);
+        o.AddRange(data[..head]);
+        for (var c = 0; c < copies; c++)
+        {
+            if (c > 0) { o.Add(27); o.Add((byte)'@'); }                 // (the printer as it was first set …
+            foreach (var (a, b) in job._sets)                           //  … and as it was at the page's top)
+                if (b <= from) o.AddRange(data[a..b]);
+            o.AddRange(data[from..to]);
+            if (c < copies - 1 && last >= cuts.Count) o.Add(12);        // (its last page not ended: the next copy's a new one)
+        }
+        return [.. o];
+    }
+
+    // Select's: where its pages begin in what it was sent, what of it set the printer (not its text, graphics and
+    // feeds), and where its last text or graphics was
+    private List<int>? _cuts;
+    private List<(int From, int To)>? _sets;
+    private int _inked = -1;
+
+    private void Track(ReadOnlySpan<byte> d, int at, int end)
+    {
+        var b = d[at];
+        var esc = b == 27 && at + 1 < d.Length ? (char)d[at + 1] : '\0';
+        if (b >= 32 || esc is 'K' or 'L' or 'Y' or 'Z' or '*') _inked = at;
+        else if (b is 15 or 18 || (b == 27 && esc is not ('J' or '+' or '~' or '\0'))) _sets!.Add((at, Math.Min(end, d.Length)));
+        while (_cuts!.Count <= _pageNo) _cuts.Add(Math.Min(end, d.Length));
+    }
+
+    /// <summary>
+    /// What a printout says of its own pages, where it starts with ESC ~ n: 1 sideways (laid out turned a
+    /// quarter, 10 inches of line and 8 of page), 0 upright — whatever the printer is set to (a page layout
+    /// program's pages are its own: Folio's landscape pages). Null: it says nothing, the printer's setting.
+    /// </summary>
+    public static bool? Sideways(ReadOnlySpan<byte> data) =>
+        data.Length >= 3 && data[0] == 27 && data[1] == '~' ? (data[2] & 1) != 0 : null;
 
     // A laser printer's sheets: its marks turned onto the sheet if the page is laid out sideways, down
     // the paper, and when each comes out — the mirror run up, then a sheet after the other, top first
@@ -165,13 +224,18 @@ public sealed class PrintJob
 
     // Sideways: the page laid out turned onto the paper (its lines down the paper from the bottom of
     // each sheet, its top at the paper's left), each dot on a row of pins, and printed again as the
-    // printer would: a band of 8 rows a pass, left to right, the paper fed between them
-    private void Turn()
+    // printer would: a band of 8 rows a pass, left to right, the paper fed between them. A printout
+    // that laid its own pages out sideways (thirds: a page of graphics) keeps its dots a 216th of an
+    // inch apart across the paper too: 9 pins strike a band in three passes, the paper fed a 216th
+    // between them, as they do its rows.
+    private void Turn(bool thirds = false)
     {
         _oneWay = true;
         var fine = _pins == 24;                                         // (24 pins: a band of 24 of its rows)
-        var pitch = fine ? FinePitch : PinPitch;
-        var rows = fine ? 24 : 8;
+        thirds &= !fine;
+        var pitch = fine ? FinePitch : thirds ? PinPitch / 3 : PinPitch;
+        var rows = fine || thirds ? 24 : 8;
+        var passes = thirds ? 3 : 1;
         var dots = Dots.Select(d =>
         {
             var sheet = MathF.Floor(d.Y / _page);
@@ -189,18 +253,23 @@ public sealed class PrintJob
             var row = dots[i].Row;                                       // a band: these 8 rows
             var band = dots.Skip(i).TakeWhile(d => d.Row < row + rows).ToList();
             i += band.Count;
-            var y = row * pitch;
-            if (y > _y + 0.0001f) Feed(y);
-            foreach (var ink in band.GroupBy(d => d.Colour))               // (a pass for each ink)
+            for (var pass = 0; pass < passes; pass++)                      // (thirds: every third row a pass)
             {
-                _colour = ink.Key;
-                foreach (var column in ink.GroupBy(d => (MathF.Round(d.X * 1000), d.Fine)))
+                var struck = thirds ? band.Where(d => (d.Row - row) % 3 == pass).ToList() : band;
+                if (struck.Count == 0) continue;
+                var y = (row + pass) * pitch;
+                if (y > _y + 0.0001f) Feed(y);
+                foreach (var ink in struck.GroupBy(d => d.Colour))         // (a pass for each ink)
                 {
-                    var pins = 0;
-                    foreach (var d in column) pins |= fine ? 1 << (d.Row - row) : 0x80 >> (d.Row - row);
-                    _columns.Add((column.First().X, fine ? pins | (column.Key.Fine ? FineLetter : FineRows) : pins));
+                    _colour = ink.Key;
+                    foreach (var column in ink.GroupBy(d => (MathF.Round(d.X * 1000), d.Fine)))
+                    {
+                        var pins = 0;
+                        foreach (var d in column) pins |= fine ? 1 << (d.Row - row) : 0x80 >> ((d.Row - row) / passes);
+                        _columns.Add((column.First().X, fine ? pins | (column.Key.Fine ? FineLetter : FineRows) : pins));
+                    }
+                    PrintLine();
                 }
-                PrintLine();
             }
         }
         var last = (int)(_y / PageHeight);
@@ -214,6 +283,7 @@ public sealed class PrintJob
         for (var i = 0; i < d.Length; i++)
         {
             var b = d[i];
+            var at = i;
             switch (b)
             {
                 case 13: PrintLine(); _x = _left; break;                                // CR
@@ -239,6 +309,7 @@ public sealed class PrintJob
                     Char(code);
                     break;
             }
+            if (_cuts is not null) Track(d, at, i + 1);
         }
         PrintLine();
         Duration = _time;
@@ -270,13 +341,14 @@ public sealed class PrintJob
             case '+': PrintLine(); LineFeed(arg1 * LaserPitch, false); return i + 2;       // the paper on, in a laser printer's dots
             case 'r': PrintLine(); _colour = (byte)(arg1 % 7); return i + 2;               // the ribbon's colour (what is gathered printed first)
             case 'x' or 'l' or 'Q' or 'C' or 'N' or 'R' or 't': return i + 2;           // (NLQ, margins, page length …: taken, not done)
+            case '~': return i + 2;                                                        // (at a printout's start: its pages sideways or upright, Sideways)
             case 'K': return Graphics(d, i + 1, 60);
             case 'L': return Graphics(d, i + 1, 120);
             case 'Y': return Graphics(d, i + 1, 120);
             case 'Z': return Graphics(d, i + 1, 240);
             case '*':
                 // (30: a laser printer's own, 300 dots an inch either way: 8 rows of its dots a column)
-                var dpi = arg1 switch { 0 => 60, 1 or 2 => 120, 3 => 240, 4 => 80, 5 => 72, 6 => 90, 30 => 300, _ => 60 };
+                var dpi = arg1 switch { 0 => 60, 1 or 2 => 120, 3 => 240, 4 => 80, 5 => 72, 6 => 90, 7 => 144, 30 => 300, _ => 60 };
                 return Graphics(d, i + 2, dpi, arg1 == 30);
             default: return i + 1;
         }
@@ -583,20 +655,28 @@ public sealed class PrintJob
     private void LineFeed(float inches, bool rows = true)
     {
         if (rows && inches > 0.0005f && inches < _rows - 0.0005f) _rows = inches;
-        var y = _y + inches;
-        var page = (int)(_y / _page);
-        if (y > (page + 1) * _page - _bottom)                  // (over the fold: the next page's top)
+        var down = _down + inches;
+        if (down > _page - _bottom)                             // (over the fold: the next page's top)
         {
-            y = (page + 1) * _page + _top;
+            _pageNo++;
+            down = _top;
         }
-        Feed(y);
+        _down = down;
+        Feed(_pageNo * _page + down);
     }
 
     private void FormFeed()
     {
-        var page = (int)(_y / _page);
-        Feed((page + 1) * _page + _top);
+        _pageNo++;
+        _down = _top;
+        Feed(_pageNo * _page + _top);
     }
+
+    // Where the paper is, counted a page at a time (the page, and how far down it): every page is laid out as the
+    // first is, whatever was printed before it (at six lines an inch 60 lines a page, not 61 on some, as the sums'
+    // rounding had it further down the paper), and a page cut out of a printout as it was in it (Select)
+    private int _pageNo;
+    private float _down;
 
     private void Feed(float y)
     {

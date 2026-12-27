@@ -405,6 +405,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_PRNOPEN` | `39` | ARG0 = a printout's .prn, ARG1 = a buffer for its sound or 0 (as |
 | `HOST_PRNVIEW` | `40` | ARG0 = pixels (a byte each, NovaOS's colours), ARG1 = width &lt;&lt; 16 \| |
 | `HOST_PRNPAPER` | `41` | ARG0 = the paper printed on: 0 green-bar fan-fold, 1 white |
+| `HOST_PRNPAGES` | `63` | ARG0 = the first page (from 1), ARG1 = the last (0: to the end), ARG2 |
 | `HOST_PRNSCROLL` | `42` | ARG0 = how far the paper watched is pulled back (1/72 inch, from |
 | `HOST_PICREAD` | `43` | ARG0 = a picture of the Atari ST's or the Amiga's (DEGAS .pi1–.pi3, |
 | `HOST_MAPREAD` | `48` | ARG0 = a map (.amosmap, the map editors' JSON; a Tiled .tmx or .tmj: |
@@ -439,6 +440,8 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `NET_OPEN` | `1` | (made: READ gives what has come, 0 if nothing has) |
 | `NET_CLOSED` | `2` | (closed at the other end: READ gives ERR_CLOSED once all is read) |
 | `NET_ANYCERT` | `1` | (HOST_OPEN's mode for tls://: any certificate trusted, as Gemini's) |
+| `FONT_OUTLINE` | `256` | (HOST_FONTREAD's ARG3: the font as outlines, an .n68o) |
+| `FONT_OUTLINEBOLD` | `257` | (… the bold font beside it, so) |
 | `PRN_LANDSCAPE` | `16` | (HOST_PRNPAPER: its pages turned, landscape) |
 | `PRN_24PIN` | `32` | (HOST_PRNPAPER: a 24-pin head, letter quality; else 9 pins) |
 | `PRN_LASER` | `64` | (HOST_PRNPAPER: a laser printer, 300 dots an inch, on sheets; not with PRN_24PIN: |
@@ -546,6 +549,8 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_MUSICSYNC` | `65` | what the song has just done, for a picture that goes with it. D1 = 0: its |
 | `SYNC_PAD` | `$100` |  |
 | `ROM_GUIFONT` | `66` | A0 = a font (.n68f) at most 10 rows high, or 0: the ROM's. The text of |
+| `ROM_PRINTASK` | `67` | Print's sheet, asked before a printout is sent: D1 = its pages (0: not |
+| `ROM_PRINTHOOK` | `68` | A0 = what shows Print's sheet (NovaOS's), 0 none: called with |
 | `FORM_MAGIC` | `0` | L  "NFRM" |
 | `FORM_VERSION` | `4` | W  1 |
 | `FORM_W` | `6` | W  its size: the window's contents |

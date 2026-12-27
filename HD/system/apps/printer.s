@@ -11,10 +11,11 @@
 ; it all (HOST_PRNSCROLL), as does the platen's knob at the printer's side, dragged (it turns as
 ; the paper goes); Landscape prints the pages turned, sideways (with the paper: PRN_LANDSCAPE),
 ; Sound turns the sound off and on; Green bar, White and Sheets choose the paper printed on from now
-; (HOST_PRNPAPER: kept on the drive), the printout shown on it at once; 9 pin, 24 pin and Laser choose
-; the printer (with the paper: PRN_24PIN, PRN_LASER): 9 pins print a draft, each dot seen, 24 letter
-; quality, the letters' strokes whole, slower and not as loud; Laser is a laser printer, 300 dots an
-; inch, a sheet at a time (so Sheets is chosen with it), letters and pictures smooth and black.
+; (HOST_PRNPAPER: kept on the drive), the printout shown on it at once. Which printer it is is chosen
+; where an app prints, in Print's sheet (ROM_PRINTASK; with the paper: PRN_24PIN, PRN_LASER), and
+; said in the bar: 9 pins print a draft, each dot seen, 24 letter quality, the letters' strokes
+; whole, slower and not as loud; a laser printer prints 300 dots an inch, a sheet at a time (its
+; sheets the paper: none to choose), letters and pictures smooth and black.
 ; A printout's pictures are the dots its program sent: where they were made for the other kind of
 ; printer (Folio's page for pins, shown by the laser printer; its page for the laser printer, on
 ; pins), the line under it says so, as printing it again from its program does it better.
@@ -40,8 +41,7 @@ LINE            equ     12                      ; (1/72 inch: a line of text, th
 PAGE            equ     144                     ; (… and Page Up/Down's, two inches)
 SEG_X           equ     180                     ; the paper: Green bar, White, Sheets
 SEG_W           equ     62
-HEAD_X          equ     370                     ; the head: 9 pin, 24 pin, Laser
-HEAD_W          equ     46
+HEAD_X          equ     370                     ; which printer it is: 9 pins, 24 pins (a laser printer's name: in the paper's place)
 LAND_X          equ     512                     ; Landscape (a box to tick: in the window in
 LAND_W          equ     86                      ; Phosphor's letters too)
 KNOB_X          equ     VIEW_W-56               ; the knob (pressed there and dragged: the paper turned)
@@ -91,7 +91,26 @@ none:   moveq   #0,d0
 redraw: moveq   #APP_REDRAW,d0
         rts
 
-open:   move.l  #-1,HOST+HOST_ARG0               ; the paper the printer has
+open:   bsr     setting
+        move.w  #1,sound
+        clr.b   path
+        clr.w   printing
+        clr.w   loaded
+        bra     none
+
+; A printout given to it (D1 its path): ready, its paper to choose, printed when Print is pressed
+file:   move.l  d1,a0
+        lea     path,a1
+        bsr     copy_str
+        bsr     setting                         ; (the printer: as Print's sheet chose it for this printout)
+        bsr     load
+        bra     redraw
+
+; The printer as it is set (HOST_PRNPAPER): its paper, upright or sideways, and which it is (chosen in
+; Print's sheet, where an app prints)
+setting:
+        movem.l d0-d1,-(sp)
+        move.l  #-1,HOST+HOST_ARG0
         move.l  #HOST_PRNPAPER,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
         bpl.s   .paper
@@ -106,18 +125,8 @@ open:   move.l  #-1,HOST+HOST_ARG0               ; the paper the printer has
         lsr.w   #1,d0
         and.w   #3,d0
         move.w  d0,head
-        move.w  #1,sound
-        clr.b   path
-        clr.w   printing
-        clr.w   loaded
-        bra     none
-
-; A printout given to it (D1 its path): ready, its paper to choose, printed when Print is pressed
-file:   move.l  d1,a0
-        lea     path,a1
-        bsr     copy_str
-        bsr     load
-        bra     redraw
+        movem.l (sp)+,d0-d1
+        rts
 
 ; The printout (path) opened as the printer prints it now (its paper, upright or sideways), waiting
 load:   move.l  d0,-(sp)
@@ -248,22 +257,30 @@ draw:   moveq   #0,d1                           ; the bar: Again, Finish, Sound;
         addq.l  #5,d2                           ; (its box, 12 high, level with the buttons' middles)
         rom     ROM_GUICHECKBOX
 .next:  dbf     d7,.btn
-        lea     txt_papers,a0                   ; the paper
-        move.l  #SEG_X,d1
+        move.l  #SEG_X,d1                       ; the paper (a laser printer has its sheets: none to choose)
+        cmp.w   #2,head
+        beq.s   .pwhich
+        lea     txt_papers,a0
         moveq   #5,d2
         moveq   #SEG_W,d3
         moveq   #22,d4
         moveq   #0,d5
         move.w  paper,d5
         rom     ROM_GUISEGMENTS
-        lea     txt_heads,a0                    ; the head
-        move.l  #HEAD_X,d1
-        moveq   #5,d2
-        moveq   #HEAD_W,d3
-        moveq   #22,d4
-        moveq   #0,d5
-        move.w  head,d5
-        rom     ROM_GUISEGMENTS
+        move.l  #HEAD_X+4,d1
+.pwhich:
+        lea     txt_heads,a0                    ; which printer it is (chosen in Print's sheet): its name
+        move.w  head,d0
+        beq.s   .pnamed
+.pskip: tst.b   (a0)+
+        bne.s   .pskip
+        subq.w  #1,d0
+        bne.s   .pskip
+.pnamed:
+        moveq   #11,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
         move.l  #LAND_X,d1                      ; Landscape
         moveq   #10,d2
         moveq   #LAND_W,d3
@@ -361,10 +378,13 @@ draw_status:
         lea     txt_forlaser,a0
 .other: bsr     copy_str
         bra.s   .say
-.ours:  lea     txt_ready,a0
+.ours:  lea     txt_printed,a0
         tst.w   ready
+        beq.s   .what
+        lea     txt_ready,a0
+        cmp.w   #2,head                         ; (a laser printer: no paper to choose)
         bne.s   .what
-        lea     txt_printed,a0
+        lea     txt_readyl,a0
 .what:  bsr     copy_str
         lea     path,a0
         bsr     copy_str
@@ -391,6 +411,8 @@ press:  move.l  d1,d5
         tst.l   d0
         bne     .hit
         dbf     d7,.btn
+        cmp.w   #2,head                         ; (a laser printer: its sheets)
+        beq.s   .noseg
         moveq   #2,d7                           ; the paper: chosen, the printout shown on it
 .seg:   move.l  d7,d1
         mulu.w  #SEG_W,d1
@@ -402,18 +424,7 @@ press:  move.l  d1,d5
         tst.l   d0
         bne     .paper
         dbf     d7,.seg
-        moveq   #2,d7                           ; the head: 9 pins, 24, or a laser printer
-.pins:  move.l  d7,d1
-        mulu.w  #HEAD_W,d1
-        add.l   #HEAD_X,d1
-        moveq   #5,d2
-        moveq   #HEAD_W,d3
-        moveq   #22,d4
-        rom     ROM_GUIHIT
-        tst.l   d0
-        bne.s   .head
-        dbf     d7,.pins
-        move.l  #LAND_X,d1                      ; Landscape: turned, or upright again
+.noseg: move.l  #LAND_X,d1                      ; Landscape: turned, or upright again
         moveq   #5,d2
         moveq   #LAND_W,d3
         moveq   #22,d4
@@ -433,17 +444,7 @@ press:  move.l  d1,d5
         bra     none
 .land:  eor.w   #1,landscape
         bra.s   .chosen
-.head:  move.w  d7,head
-        cmp.w   #2,d7                           ; (a laser printer prints on sheets)
-        bne.s   .chosen
-        move.w  #2,paper
-        bra.s   .chosen
 .paper: move.w  d7,paper
-        cmp.w   #2,d7                           ; (fan-fold paper: not in a laser printer, the 24 pins then)
-        beq.s   .chosen
-        cmp.w   #2,head
-        bne.s   .chosen
-        move.w  #1,head
 .chosen:
         moveq   #0,d0                           ; the paper, upright or sideways, and the head, for the printer …
         move.w  head,d0
@@ -592,10 +593,11 @@ txt_finish:     dc.b    "Finish",0
 txt_sound:      dc.b    "Sound",0
 txt_landscape:  dc.b    "Landscape",0
 txt_papers:     dc.b    "Green bar",0,"White",0,"Sheets",0,0
-txt_heads:      dc.b    "9 pin",0,"24 pin",0,"Laser",0,0
+txt_heads:      dc.b    "9 pins",0,"24 pins",0,"Laser printer",0,0
 txt_printing:   dc.b    "Printing ",0
 txt_printed:    dc.b    "Printed ",0
-txt_ready:      dc.b    "Ready (choose the paper and the head, then Print): ",0
+txt_ready:      dc.b    "Ready (choose the paper, then Print): ",0
+txt_readyl:     dc.b    "Ready (Print prints it): ",0
 txt_sheet:      dc.b    "  -  sheet ",0
 txt_forpins:    dc.b    "Made for pins: print it again from its app to have the laser printer's dots",0
 txt_forlaser:   dc.b    "Made for the laser printer: print it again from its app to have the pins' dots",0

@@ -302,25 +302,10 @@ public class PrinterTests
             Assert.Equal(2, m.Host.Printer!.Paper);
             var pdf = Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(dir, "test.pdf")));
             Assert.Contains("/MediaBox [0 0 612 792]", pdf);            // its PDF on it: 8.5 × 11 inches
-            var draft = m.Bus.Read32(At("length"));
-            Click(374 + 46 + 23);                                       // 24 pin: its head, the printout opened again for it
-            Assert.Equal("34", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
-            Assert.Equal(24, m.Host.Printer!.Pins);
-            Assert.Equal(1, m.Bus.Read16(At("ready")));
-            Assert.True(m.Bus.Read32(At("length")) > draft);            // (letter quality: slower)
-            Click(374 + 2 * 46 + 23);                                   // Laser: a laser printer, on its sheets
-            Assert.Equal("66", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
-            Assert.Equal(300, m.Host.Printer!.Pins);
-            Assert.Equal(1, m.Bus.Read16(At("ready")));
-            Assert.Contains("/MediaBox [0 0 612 792]", Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(dir, "test.pdf"))));
-            Click(184 + 31);                                            // Green bar: no paper for it, so the 24 pins
-            Assert.Equal("32", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
-            Click(374 + 2 * 46 + 23);                                   // Laser again: Sheets with it
-            Assert.Equal("66", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
-            Click(374 + 23);                                            // 9 pin again
+            Assert.Equal(0, m.Bus.Read16(At("head")));                  // which printer it is: Print's sheet's to choose, only said here
+            Click(374 + 46 + 23);                                       // (where its choice was: nothing there now)
             Assert.Equal("2", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
             Assert.Equal(9, m.Host.Printer!.Pins);
-            Assert.Equal(draft, m.Bus.Read32(At("length")));
             Click(8 + 24);                                              // Print
             Assert.Equal(1, m.Bus.Read16(At("printing")));
             Assert.Equal(1, m.Bus.Read16(At("playing")));               // its sound: the clock
@@ -401,7 +386,9 @@ public class PrinterTests
     {
         void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
         m.Input.KeyDown(0xE3); Frames(2); m.Input.KeyDown(0x13); Frames(3); m.Input.KeyUp(0x13); Frames(2); m.Input.KeyUp(0xE3);
-        Frames(30);
+        Frames(10);
+        m.Input.KeyDown(0x28); Frames(2); m.Input.KeyUp(0x28);          // Print's sheet: as it is (Return)
+        Frames(90);
     }
 
     [Fact]
@@ -516,10 +503,184 @@ public class PrinterTests
                 m.Input.Text("lpr not"); for (var i = 0; i < 12; i++) m.RunFrame();
                 m.Input.Text("es.txt"); for (var i = 0; i < 12; i++) m.RunFrame();
                 m.Input.KeyDown(0x28); m.RunFrame(); m.RunFrame(); m.Input.KeyUp(0x28);
+                for (var i = 0; i < 12; i++) m.RunFrame();
+                m.Input.KeyDown(0x28); m.RunFrame(); m.RunFrame(); m.Input.KeyUp(0x28);     // (Print's sheet: as it is)
                 for (var i = 0; i < 30; i++) m.RunFrame();
             }
             Assert.Equal("Some notes\n\f", File.ReadAllText(Path.Combine(dir, "Printouts", "notes.prn")));
         }
         finally { Directory.Delete(dir, true); }
     }
+    [Fact]
+    public void A_printout_that_says_its_pages_lie_is_laid_out_sideways_its_dots_a_216th_apart_across_the_paper_too()
+    {
+        // ESC ~ 1 at its start (a page layout program's own lying pages), then three columns of graphics, 240 an inch
+        // (ESC * 3), each the top pin: across the page, 1/240 inch apart
+        byte[] lying = [27, (byte)'~', 1, 27, (byte)'@', 27, (byte)'*', 3, 3, 0, 0x80, 0x80, 0x80, 13, 12];
+        Assert.True(PrintJob.Sideways(lying));
+        Assert.False(PrintJob.Sideways([27, (byte)'~', 0, 65]));
+        Assert.Null(PrintJob.Sideways("Text"u8));                           // (says nothing: as the printer is set)
+        var job = PrintJob.Print(lying);                                    // (the printer set upright)
+        Assert.True(job.Landscape);
+        var rows = job.Dots.Select(d => (int)MathF.Round(d.Y * 216)).Distinct().Order().ToArray();
+        Assert.Equal(3, rows.Length);                                       // down the paper now: each a row of its own,
+        Assert.Equal(2, rows[^1] - rows[0]);                                // a 216th apart (three passes of the pins)
+        Assert.Equal(3, job.Passes.Count);
+        Assert.Single(job.Dots.Select(d => MathF.Round(d.X * 1000)).Distinct());   // (and one column across it)
+        var upright = PrintJob.Print(lying[3..]);                           // without it: as the printer is set
+        Assert.False(upright.Landscape);
+        Assert.Single(upright.Dots.Select(d => MathF.Round(d.Y * 1000)).Distinct());
+        // the same set sideways by the printer (a text's way): its dots on the pins' own rows, a 72nd apart
+        var coarse = PrintJob.Print(lying[3..], landscape: true);
+        Assert.True(coarse.Passes.Count < 3);
+        // 72 and 144 columns an inch (ESC * 5, ESC * 7)
+        float Span(byte mode) => PrintJob.Print([27, (byte)'*', mode, 2, 0, 0x80, 0x80, 13]).Dots.Select(d => d.X).Order().ToArray() is { } x ? x[^1] - x[0] : 0;
+        Assert.Equal(1 / 72f, Span(5), 4);
+        Assert.Equal(1 / 144f, Span(7), 4);
+    }
+
+    [Fact]
+    public void The_printer_prints_the_pages_and_copies_asked_for_of_what_it_is_sent()
+    {
+        // three pages: the first ended by a form feed, the second by the paper's end (bold from its second line on)
+        var first = "\u001bEOne\u001bF\r\n\f";
+        var rest = "Two\r\n\u001bE" + string.Concat(Enumerable.Range(2, 70).Select(i => $"line {i}\r\n")) + "Three\r\n";
+        var data = Encoding.Latin1.GetBytes(first + rest);
+        Assert.Equal(3, PrintJob.Print(data).Pages);
+        Assert.Equal(data, PrintJob.Select(data, 1, 0, 1));                 // all of it, once: as it is
+        string Sel(int from, int last, int copies = 1) => Encoding.Latin1.GetString(PrintJob.Select(data, from, last, copies));
+        Assert.Equal(first, Sel(1, 1));
+        const string Plain = "\u001bE\u001bF", Bold = "\u001bE\u001bF\u001bE";   // what set the printer before a page, sent before it
+        var two = Sel(2, 2);
+        Assert.StartsWith(Plain + "Two\r\n\u001bEline 2\r\n", two);
+        Assert.Equal(1, PrintJob.Print(PrintJob.Select(data, 2, 2, 1)).Pages);
+        var three = Sel(3, 0);
+        Assert.StartsWith(Bold + "line 6", three);                          // (bold, as it was at its top)
+        Assert.EndsWith("Three\r\n", three);
+        Assert.Equal(rest, two[Plain.Length..] + three[Bold.Length..]);     // cut where the printer begins its third page
+        Assert.True(PrintJob.Print(Encoding.Latin1.GetBytes(three)).Dots.Count > PrintJob.Print(Encoding.Latin1.GetBytes(three[Bold.Length..])).Dots.Count);
+        Assert.Equal(2, PrintJob.Print(PrintJob.Select(data, 2, 3, 1)).Pages);
+        Assert.Equal("\u001bEOne\u001bF\r\n\f\u001b@\u001bEOne\u001bF\r\n\f", Sel(1, 1, 2));     // twice: the printer set anew between
+        Assert.Equal(2, PrintJob.Print(PrintJob.Select(data, 3, 3, 2)).Pages);         // (its last page not ended: fed out between)
+        Assert.Equal(6, PrintJob.Print(PrintJob.Select(data, 1, 0, 2)).Pages);
+        Assert.Empty(PrintJob.Select(data, 4, 5, 1));                       // no such pages: nothing
+        Assert.Equal("One\f", Encoding.Latin1.GetString(PrintJob.Select("One\fTwo\f"u8, 1, 1, 1)));
+        Assert.Equal("One\fTwo\f", Encoding.Latin1.GetString(PrintJob.Select("One\fTwo\f"u8, 1, 9, 1)));   // (the page its last form feed begins: none)
+        byte[] lying = [27, (byte)'~', 1, .. "One\fTwo\f"u8];
+        Assert.Equal([27, (byte)'~', 1, .. "Two\f"u8], PrintJob.Select(lying, 2, 2, 1));      // what it says of its pages stays first
+    }
+
+    [Fact]
+    public void Print_asks_in_a_sheet_of_NovaOS_for_the_printer_the_pages_and_the_copies()
+    {
+        var pages = "First page\n\fSecond page\n\fThird page\n";
+        var dir = Drive(["todo", "terminal", "printer"], ("To Do.todo", "# Next\n- [ ] Print\n"), ("pages.txt", pages));
+        try
+        {
+            var loaded = new List<string>();
+            var outs = Path.Combine(dir, "Printouts");
+            static void Frames(Machine m, int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            static void Click(Machine m, (int X, int Y) at) { m.Input.MouseMove(at.X, at.Y); Frames(m, 20); m.Input.MouseButton(0, true); Frames(m, 2); m.Input.MouseButton(0, false); Frames(m, 8); }
+            static void Key(Machine m, int code) { m.Input.KeyDown(code); Frames(m, 2); m.Input.KeyUp(code); Frames(m, 8); }
+            static void AskPrint(Machine m) { m.Input.KeyDown(0xE3); Frames(m, 2); m.Input.KeyDown(0x13); Frames(m, 3); m.Input.KeyUp(0x13); Frames(m, 2); m.Input.KeyUp(0xE3); Frames(m, 10); }
+            using (var m = Boot(dir, "system/apps/todo.app", loaded))       // To Do: Cmd+P
+            {
+                var windows = NovaOSTests.NovaWord(m, "zcount");
+                AskPrint(m);
+                Assert.Equal(windows + 1, NovaOSTests.NovaWord(m, "zcount"));            // its sheet, a window in front
+                Key(m, 0x29);                                                // Esc: not printed
+                Frames(m, 30);
+                Assert.Equal(windows, NovaOSTests.NovaWord(m, "zcount"));
+                Assert.False(Directory.Exists(outs));
+                AskPrint(m);
+                var (top, left) = NovaOSTests.FrontOrigin(m);
+                Click(m, (left - 1 + 13, top - 11));                         // its close button: not printed either
+                Frames(m, 30);
+                Assert.Equal(windows, NovaOSTests.NovaWord(m, "zcount"));
+                Assert.False(Directory.Exists(outs));
+                AskPrint(m);
+                Click(m, PrintSheet.Printer(m));                             // the printers' list down: the laser printer, clicked
+                Assert.Equal(1, NovaOSTests.NovaWord(m, "ps_drop"));
+                Click(m, PrintSheet.PrinterRow(m, 2));
+                Assert.Equal(0, NovaOSTests.NovaWord(m, "ps_drop"));
+                Assert.Equal(2, NovaOSTests.NovaWord(m, "ps_printer"));
+                Click(m, PrintSheet.CopiesMore(m));                          // two copies
+                Click(m, PrintSheet.Print(m));                               // Print
+                Frames(m, 60);
+                Assert.Equal("66", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));   // a laser printer, its sheets
+                Assert.Equal(300, m.Host.Printer!.Pins);
+                var todo = Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(outs, "To Do.prn")));
+                Assert.Equal(2, todo.Split("  [ ] Print\r\n").Length - 1);  // printed twice, by the printer
+                Assert.Contains("/system/apps/printer.app", loaded);
+                Assert.Contains("/Count 2", Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(outs, "To Do.pdf"))));
+            }
+            using (var m = Boot(dir, "system/apps/terminal.app", loaded))   // the terminal's lpr: asked too
+            {
+                m.Input.Text("lpr pag"); Frames(m, 12);
+                m.Input.Text("es.txt"); Frames(m, 12);
+                Key(m, 0x28); Frames(m, 12);
+                Assert.Equal(2, NovaOSTests.NovaWord(m, "ps_printer"));      // (the printer chosen last)
+                var open = PrintSheet.Printer(m);
+                Click(m, open);                                              // the list down, by a click …
+                Assert.Equal(1, NovaOSTests.NovaWord(m, "ps_drop"));
+                Click(m, PrintSheet.CopiesMore(m));                          // … a press off it: away, nothing chosen (nor pressed under it)
+                Assert.Equal(0, NovaOSTests.NovaWord(m, "ps_drop"));
+                Assert.Equal((2, 1), (NovaOSTests.NovaWord(m, "ps_printer"), NovaOSTests.NovaWord(m, "ps_copies")));
+                var nine = PrintSheet.PrinterRow(m, 0);                      // nine pins again: pressed, drawn down to it, let go
+                m.Input.MouseMove(open.X, open.Y); Frames(m, 20);
+                m.Input.MouseButton(0, true); Frames(m, 4);
+                m.Input.MouseMove(nine.X, nine.Y); Frames(m, 6);
+                Assert.Equal(0, NovaOSTests.NovaWord(m, "ps_hover"));
+                m.Input.MouseButton(0, false); Frames(m, 6);
+                Assert.Equal((0, 0), (NovaOSTests.NovaWord(m, "ps_printer"), NovaOSTests.NovaWord(m, "ps_drop")));
+                Click(m, PrintSheet.FromMore(m, shown: false));              // from page 2 …
+                Click(m, PrintSheet.ToMore(m, shown: false));                // … to 3
+                Assert.Equal((2, 2, 3), (NovaOSTests.NovaWord(m, "ps_pages"), NovaOSTests.NovaWord(m, "ps_from"), NovaOSTests.NovaWord(m, "ps_to")));
+                Key(m, 0x28);                                                // Return: printed
+                Frames(m, 60);
+                Assert.Equal("0", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));    // pins after a laser printer: fan-fold paper again
+                Assert.Equal("Second page\n\fThird page\n\f", File.ReadAllText(Path.Combine(outs, "pages.prn")));
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_laser_printers_sheet_lies_where_it_came_out_and_the_next_comes_out_over_it()
+    {
+        var text = string.Concat(Enumerable.Range(1, 58).Select(i => $"Line {i} of the first sheet, to its right edge and on\r\n")) + "\fSecond\r\n";
+        var job = PrintJob.Print(Encoding.Latin1.GetBytes(text), pins: 300);
+        Assert.Equal(2, job.Pages);
+        var printout = new Printout(job);
+        const int W = 600, H = 228;
+        byte[] rest = new byte[W * H], over = new byte[W * H], pulled = new byte[W * H];
+        Feed first = job.Feeds[0], second = job.Feeds[1];
+        printout.View(rest, W, H, (first.T1 + second.T0) / 2);         // between them: the first out, its foot at the slot
+        var some = second.T0 + (second.T1 - second.T0) * 0.1;          // a tenth of the second out: 1.1 inches of it
+        printout.View(over, W, H, some);
+        var dpi = W / Printout.ViewInches;
+        int line = (int)(H * 0.7f), edge = line - (int)(1.05f * dpi);  // (the slot, and the second's top edge above it)
+        byte[] Rows(byte[] view, int from, int to) => view[(from * W)..(to * W)];
+        Assert.Contains(Rows(rest, 0, edge - 6), b => b != rest[0]);   // (the first's last lines are there)
+        Assert.Equal(Rows(rest, 0, edge - 6), Rows(over, 0, edge - 6));           // above the edge: the first, where it lay
+        Assert.NotEqual(Rows(rest, edge + 4, line - 6), Rows(over, edge + 4, line - 6));   // under it: the second, over the first's lines
+        printout.Scroll = 0.5;                                          // pulled back to be read: one after the other, as a strip
+        printout.View(pulled, W, H, some);
+        Assert.NotEqual(Rows(rest, 0, edge - 6), Rows(pulled, 0, edge - 6));
+    }
+}
+
+/// <summary>Print's sheet (NovaOS's, the window in front): where its controls are on the screen.</summary>
+internal static class PrintSheet
+{
+    private static (int X, int Y) At(Machine m, int x, int y) { var (top, left) = NovaOSTests.FrontOrigin(m); return (left + x, top + y); }
+    /// <summary>The printer's name: pressed, its list drops down.</summary>
+    public static (int X, int Y) Printer(Machine m) => At(m, 96 + 100, 16 + 10);
+    /// <summary>A row of the list (0 nine pins, 1 24 pins, 2 the laser printer).</summary>
+    public static (int X, int Y) PrinterRow(Machine m, int row) => At(m, 96 + 100, 16 + 20 + 1 + 18 * row + 9);
+    /// <summary>From's "more" (<paramref name="shown"/>: the app told the page shown, so This is there too).</summary>
+    public static (int X, int Y) FromMore(Machine m, bool shown) => At(m, 96 + (shown ? 3 : 2) * 52 + 12 + 48 + 10, 46 + 10);
+    public static (int X, int Y) ToMore(Machine m, bool shown) => At(m, 96 + (shown ? 3 : 2) * 52 + 12 + 96 + 48 + 10, 46 + 10);
+    public static (int X, int Y) CopiesMore(Machine m) => At(m, 96 + 48 + 10, 76 + 10);
+    public static (int X, int Y) Print(Machine m) => At(m, 444 - 2 * 90 - 8 + 41, 150 - 22 - 12 + 11);
 }

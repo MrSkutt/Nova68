@@ -1,5 +1,6 @@
 ; Folio: page layout, an app (see the manual's Apps), the fifth of NovaOS's office, in the spirit of
-; the desktop publishing of the Atari ST: an A4 page, and on it frames of text and of pictures, put
+; the desktop publishing of the Atari ST: a page (A4 at first: Page Setup gives it another paper, lying
+; or upright, and how fine it is printed), and on it frames of text and of pictures, put
 ; where they are wanted and as large, the text in outline fonts (system/fonts/*.n68o) at any size
 ; with smooth edges, the pictures vector graphics (Calamus's .cvg) drawn at any size, or pixels (a
 ; PNG, an .n68i, the Atari ST's and the Amiga's). Made for 1280 × 720: at 640 × 360 it is close.
@@ -10,8 +11,10 @@
 ; makes it as large). A double-click in a text frame (or Return) types in it: the arrows, Home and End move the
 ; cursor, Esc leaves it, Tab goes on to the next tab stop (the text's own: while typing, a press on the
 ; top ruler over its frame sets one, dragged along it moves it, dragged down off it takes it away; past
-; them, every centimetre). A double-click in a picture frame places a picture in it. The font (Serif,
-; Sans), its size in points (the bar's field: pressed, the sizes to choose from open under it; typed
+; them, every centimetre). A double-click in a picture frame places a picture in it. The font (the
+; bar's button: a menu of Serif, Sans and those in system/fonts, and Add Calamus Font..., which has
+; the host make a Calamus .cfn an outline font there: HOST_FONTREAD; a page keeps the names of up to
+; six of its own), its size in points (the bar's field: pressed, the sizes to choose from open under it; typed
 ; in, Return takes it; Up and Down step it), Bold (Cmd+B) and the paragraphs' place (Left, Centre,
 ; Right, Justify) are each text frame's own. While typing, letters are chosen (Shift and the arrows, a
 ; drag, a word by a double-click, all with Cmd+A): Bold and Italic then turn those letters' alone, and
@@ -30,9 +33,12 @@
 ; frame's), and Unlink ends it at the frame chosen. Up to 99 pages: New Page, Delete Page, PageUp and
 ; PageDown or the foot's < and >. On Every Page puts the frame chosen on each (a head, a foot), and
 ; Insert Page Number puts its page's number in it (Insert Roman Page Number: i, ii, iii …). Rulers in centimetres: dragged from, a guide;
-; frames snap to guides. Print (Cmd+P) draws each page at 216 dots an inch and strikes it on the
-; dot-matrix printer (ESC * 3, three passes a band), greys as more or fewer dots; on a laser printer
-; (HOST_PRNPAPER answers PRN_LASER) at 300 dots an inch, its own ESC * 30 bands of 8 rows, dot for dot.
+; frames snap to guides. Print (Cmd+P) asks in NovaOS's sheet (ROM_PRINTASK: the printer, which of
+; its pages, how many times), then draws each page chosen at 216 dots an inch and strikes it on the
+; dot-matrix printer (ESC * 3, three passes a band), greys as more or fewer dots (Page Setup's 72: ESC
+; * 5, a pass a band); on a laser printer (HOST_PRNPAPER answers PRN_LASER) at 300 dots an inch (or
+; 150, or 75), its own ESC * 30 bands of 8 rows, dot for dot. A page that lies says so to the printer
+; (ESC ~ 1) and is printed sideways; one larger than the printer's 8 × 10 inches is made to fit.
 ;
 ; Ink and Fill: 11 colours for the text, a picture, the lines and a frame's ground; lines 0.5–4
 ; points wide. Text Flows Around keeps text 2 mm clear of the picture or rectangle chosen.
@@ -63,7 +69,7 @@ PATH            equ     192
 
 ; a frame (FR_SIZE bytes)
 FR_KIND         equ     0                       ; B 0 none, 1 text, 2 picture
-FR_FONT         equ     1                       ; B 0 serif, 1 sans
+FR_FONT         equ     1                       ; B 0 serif, 1 sans, 2 on one of the page's own (fam_names)
 FR_BOLD         equ     2                       ; B 1 bold
 FR_ALIGN        equ     3                       ; B 0 left, 1 centre, 2 right, 3 justified
 FR_X            equ     4                       ; W its place and size, in tenths of a millimetre
@@ -136,10 +142,16 @@ SL_ROW          equ     14
 NSIZES          equ     15
 MAX_PAGES       equ     99
 MAX_GUIDES      equ     32
-FILE_MAX        equ     (16+(2*MAX_GUIDES)+(MAX_FRAMES*(FR_SIZE+(2*TEXT_MAX)+PIC_MAX+4)))
+NFAM            equ     8                       ; a page's fonts: Serif, Sans and six more of its own
+FAM_NAME        equ     24                      ; … one's name (its file's in system/fonts, without .n68o)
+FAMS_LEN        equ     ((NFAM-2)*FAM_NAME)     ; (in a file from version 4: after its paper's four bytes)
+HEAD4           equ     (4+FAMS_LEN)
+FILE_MAX        equ     (16+(2*MAX_GUIDES)+HEAD4+(MAX_FRAMES*(FR_SIZE+(2*TEXT_MAX)+PIC_MAX+4)))
 CLIP_MAX        equ     (FR_SIZE+(2*TEXT_MAX)+PIC_MAX) ; a frame copied
 FONT_MAX        equ     131072                  ; a font file's bytes, at most
-NFONTS          equ     4                       ; serif, serif bold, sans, sans bold
+NFONTS          equ     (2*NFAM)                ; a family's upright and its bold: Serif's, Sans's, the page's own
+NBUILT          equ     4                       ; … those of Serif and Sans, always there
+FL_MAX          equ     20                      ; the fonts the bar's menu lists beside Serif and Sans
 POOL_MAX        equ     1048576                 ; the letters drawn, kept to be drawn again
 PC_MAX          equ     4194304                 ; the pictures drawn, kept
 SLOTS           equ     8                       ; letters kept for so many fonts and sizes at once
@@ -153,21 +165,26 @@ MAX_COLS        equ     4
 GUTTER          equ     50                      ; between a frame's columns: 5 mm
 GUIDE_NEAR      equ     20                      ; a frame's edge goes to a guide 2 mm from it
 RULER           equ     16                      ; the rulers' width
-PR_W            equ     1527                    ; a page printed: its pixels, 216 an inch, A4 made
-PR_H            equ     2160                    ;   10 inches high (what the printer prints of a page)
-PR_SCALE        equ     47662                   ;   pixels a tenth of a mm (16.16)
-PR_COLS         equ     1697                    ; its columns on the printer, 240 an inch
-PR_LEFT         equ     111                     ; and the columns left blank before them (in the middle)
-LZ_W            equ     2124                    ; a page printed by a laser printer: 300 dots an inch either
-LZ_H            equ     3000                    ;   way, A4 made 10 inches high (2121 of its columns used)
-LZ_SCALE        equ     66198                   ;   pixels a tenth of a mm (16.16)
-LZ_PW           equ     2121
-LZ_LEFT         equ     139                     ; the columns left blank before it (in the middle of 8 inches)
+PB_LINE         equ     3000                    ; a page printed: its pixels at most, 10 inches by 8 (or 8 by
+PB_ROWS         equ     3000                    ;   10) of a laser printer's 300 dots an inch (print_size)
+PB_MAX          equ     ((3000*2400)+64)        ;   … and all of them
 LZ_EDGE         equ     6                       ; a letter's dot is printed where so many of its 16 parts are the letter's
+LOW_EDGE        equ     5                       ; … at 75 dots an inch or 72, its thin strokes thinner than a dot
 ACC_MAX         equ     2048                    ; a letter or picture: at most so many pixels across
 BMP_MAX         equ     2048                    ; … and down
-PAGE_W          equ     2100                    ; A4, in tenths of a millimetre
+PAGE_W          equ     2100                    ; A4, in tenths of a millimetre (a page's paper: set_page)
 PAGE_H          equ     2970
+NPAPERS         equ     6                       ; A4, A3, A5, B5, Letter, Legal
+SU_W            equ     470                     ; Page Setup's sheet
+SU_H            equ     178
+SU_LX           equ     16                      ; its labels
+SU_SX           equ     118                     ; its choices
+SU_PW           equ     56                      ; a paper
+SU_OW           equ     84                      ; upright, lying
+SU_DW           equ     56                      ; dots an inch
+SU_Y1           equ     40                      ; its rows
+SU_Y2           equ     70
+SU_Y3           equ     100
 SNAP            equ     10                      ; frames put on whole millimetres
 MIN_SIZE        equ     50                      ; a frame 5 mm at least
 PT_MIN          equ     4
@@ -326,6 +343,9 @@ M_TURNL         equ     21
 M_TURNR         equ     22
 M_TURNQ         equ     23
 M_UPRIGHT       equ     24
+M_SETUP         equ     25
+M_ADDFONT       equ     26
+M_FONT          equ     64                      ; a font of the bar's menu: + its place in it (0 Serif, 1 Sans, those found)
 TURN_STEP       equ     150                     ; Turn Left, Turn Right: 15 degrees
 WRAP_GAP        equ     20                      ; text flowing around a frame: this far from it (tenths of a mm)
 SH_N            equ     64                      ; a picture's shape for text flowing round it: so many rows, so many across
@@ -334,6 +354,7 @@ S_OPEN          equ     1                       ; what the file sheet is for
 S_SAVE          equ     2
 S_PIC           equ     3
 S_TEXT          equ     4
+S_FONT          equ     5
 
         text
 
@@ -342,7 +363,7 @@ S_TEXT          equ     4
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    (MAX_FRAMES*((2*TEXT_MAX)+PIC_MAX))+FILE_MAX+(NFONTS*FONT_MAX)+POOL_MAX+PC_MAX+(LZ_W*LZ_H)+UNDO_MAX+CLIP_MAX+SYM_MEM
+        dc.l    (MAX_FRAMES*((2*TEXT_MAX)+PIC_MAX))+FILE_MAX+(NFONTS*FONT_MAX)+POOL_MAX+PC_MAX+PB_MAX+UNDO_MAX+CLIP_MAX+SYM_MEM
         dc.l    exts
         dc.l    icon_pic
         dc.l    menu
@@ -399,7 +420,7 @@ open:   move.l  d1,d7
         move.l  a0,pc_pool
         add.l   #PC_MAX,a0
         move.l  a0,prbuf
-        add.l   #LZ_W*LZ_H,a0
+        add.l   #PB_MAX,a0
         move.l  a0,ubuf
         add.l   #UNDO_MAX,a0
         move.l  a0,clipbuf
@@ -411,7 +432,7 @@ open:   move.l  d1,d7
         clr.l   clip_len
         lea     fonts,a3                        ; the fonts read, after them
         lea     font_names,a2
-        moveq   #NFONTS-1,d6
+        moveq   #NBUILT-1,d6
 .font:  clr.l   FN_DATA(a3)
         move.l  a0,a1
         move.l  a0,a4
@@ -431,6 +452,17 @@ open:   move.l  d1,d7
 .name:  tst.b   (a2)+
         bne.s   .name
         dbf     d6,.font
+        move.l  a0,fam_mem                      ; (a page's own fonts' room: load_fams)
+        moveq   #NFONTS-NBUILT-1,d6
+.own:   clr.l   FN_DATA(a3)
+        lea     FN_SIZE(a3),a3
+        dbf     d6,.own
+        lea     fam_have,a1                     ; (none of them read yet)
+        moveq   #(FAMS_LEN/4)-1,d6
+.forget:
+        clr.l   (a1)+
+        dbf     d6,.forget
+        clr.b   cfn_path
         bsr     flush_glyphs
         bsr     flush_pics
         move.w  #W,win_w
@@ -519,7 +551,16 @@ empty:  movem.l d0/a0,-(sp)
         clr.w   size_focus
         clr.w   asking
         clr.w   closing
+        clr.w   setup_on
         clr.l   msg
+        clr.b   paper                           ; A4, upright, printed as fine as the printer has it
+        clr.b   landscape
+        move.b  #2,dpi
+        jsr     set_page                        ; (far)
+        lea     fam_names,a0                    ; no fonts of its own
+        moveq   #(FAMS_LEN/4)-1,d0
+.fams:  clr.l   (a0)+
+        dbf     d0,.fams
         bsr     flush_pics
         movem.l (sp)+,d0/a0
         rts
@@ -537,14 +578,20 @@ file:   bsr     remember
         beq.s   .page
         move.l  d0,d1
         move.l  a2,a0
+        cmp.w   #S_FONT,d1                      ; a Calamus font: one of the page's
+        bne.s   .nofont
+        jmp     add_font
+.nofont:
         cmp.w   #S_TEXT,d1                      ; a Calamus document: opened whole if this page is
-        bne     place_file                      ; empty, else its text placed
+        bne.s   .placed                         ; empty, else its text placed
         bsr     cdk_name
-        bne     place_file
+        bne.s   .placed
         tst.w   modified
-        bne     place_file
+        bne.s   .placed
         tst.w   nz
-        bne     place_file
+        beq.s   .page
+.placed:
+        jmp     place_file                      ; (far)
 .page:  tst.w   modified                        ; a page: here, if this one is empty
         bne     beep_none
         tst.w   nz
@@ -618,7 +665,11 @@ kind_of:
         bne.s   .pics
         moveq   #S_PIC,d0
         bra.s   .done
-.txt:   cmp.l   #$747874,d1                     ; txt
+.txt:   cmp.l   #$63666E,d1                     ; cfn: a Calamus font
+        bne.s   .nocfn
+        moveq   #S_FONT,d0
+        bra.s   .done
+.nocfn: cmp.l   #$747874,d1                     ; txt
         beq.s   .text
         cmp.l   #$63646B,d1                     ; cdk
         bne.s   .done
@@ -743,7 +794,7 @@ geom:   movem.l d0-d3,-(sp)
         moveq   #1,d0
 .wpos:  swap    d0
         clr.w   d0
-        divu.l  #PAGE_W,d0
+        divu.l  page_wl,d0
         moveq   #0,d1
         move.w  view_h,d1
         sub.l   #2*PAGE_PAD,d1
@@ -751,7 +802,7 @@ geom:   movem.l d0-d3,-(sp)
         moveq   #1,d1
 .hpos:  swap    d1
         clr.w   d1
-        divu.l  #PAGE_H,d1
+        divu.l  page_hl,d1
         cmp.l   d0,d1
         bhs.s   .set
         move.l  d1,d0
@@ -761,12 +812,12 @@ geom:   movem.l d0-d3,-(sp)
         beq.s   .set
         add.l   d0,d0
 .set:   move.l  d0,scale
-        move.l  #PAGE_W,d1                      ; the page's size in pixels
+        move.l  page_wl,d1                      ; the page's size in pixels
         mulu.l  d0,d1
         swap    d1
         and.l   #$FFFF,d1
         move.w  d1,page_pw
-        move.l  #PAGE_H,d1
+        move.l  page_hl,d1
         mulu.l  d0,d1
         swap    d1
         and.l   #$FFFF,d1
@@ -1162,10 +1213,10 @@ make_ramp:
 .pr:    move.l  d3,d5
         muls.w  d4,d5
         divs.w  #16,d5
-        tst.w   laser                           ; (a laser printer's dots are sharp: a letter is there
-        beq.s   .soft                           ; or not, where LZ_EDGE of a dot's 16 parts are its,
-        moveq   #0,d5                           ; and no greys at its edges to be made of dots)
-        cmp.w   #LZ_EDGE,d4
+        tst.w   pr_edge                         ; (a laser printer's dots are sharp, and pins' at 72 an
+        beq.s   .soft                           ; inch apart: a letter is there or not, where pr_edge of
+        moveq   #0,d5                           ; a dot's 16 parts are its, and no greys at its edges to
+        cmp.w   pr_edge,d4                      ; be made of dots)
         blo.s   .soft
         move.l  d3,d5
 .soft:  add.w   d2,d5
@@ -1442,6 +1493,7 @@ snap:   add.l   #SNAP/2,d1
 
 draw:   move.w  d1,win_w
         move.w  d2,win_h
+        jsr     load_fams                       ; (the page's own fonts read, if they are not)
         bsr     geom
         moveq   #0,d1                           ; the canvas, to draw on directly
         rom     ROM_GFXCANVASGET
@@ -1470,7 +1522,11 @@ draw:   move.w  d1,win_w
 .shut:  tst.w   sym_on
         beq.s   .nosym
         bsr     draw_sym
-.nosym: tst.w   asking
+.nosym: tst.w   setup_on
+        beq.s   .noset
+        jsr     draw_setup                      ; (far)
+.noset:
+.asks:  tst.w   asking
         beq.s   .done
         bsr     draw_ask
 .done:  moveq   #0,d0
@@ -1590,8 +1646,10 @@ draw_strip:
         bhs     .done
         bsr     th_box                          ; → D1, D2 its top left
         movem.l d1-d2,-(sp)
-        moveq   #TH_W,d3
-        moveq   #TH_H,d4
+        moveq   #0,d3
+        move.w  th_w,d3
+        moveq   #0,d4
+        move.w  th_h,d4
         addq.l  #2,d1                           ; a shadow, the page white, its edge
         addq.l  #2,d2
         moveq   #C_GREYDARK,d5
@@ -1620,8 +1678,10 @@ draw_strip:
         cmp.w   #MAX_FRAMES,d0
         blo.s   .frame
         movem.l (sp)+,d1-d2
-        moveq   #TH_W,d3
-        moveq   #TH_H,d4
+        moveq   #0,d3
+        move.w  th_w,d3
+        moveq   #0,d4
+        move.w  th_h,d4
         moveq   #C_BORDER,d5
         cmp.w   page,d7
         bne.s   .edge
@@ -1647,11 +1707,13 @@ draw_strip:
         moveq   #0,d1
         rom     ROM_GFXTEXTW
         movem.l (sp)+,d1-d2
-        moveq   #TH_W,d3
+        moveq   #0,d3
+        move.w  th_w,d3
         sub.l   d0,d3
         asr.l   #1,d3
         add.l   d3,d1
-        add.l   #TH_H+5,d2
+        add.w   th_h,d2
+        addq.l  #5,d2
         lea     num_buf,a0
         moveq   #C_TEXTDIM,d3
         moveq   #0,d4
@@ -1666,7 +1728,10 @@ th_box: moveq   #0,d1
         move.w  view_x,d1
         add.w   view_w,d1
         sub.w   strip_w,d1
-        add.w   #(STRIP_W-TH_W)/2,d1
+        add.w   #STRIP_W/2,d1                   ; (in the strip's middle)
+        move.w  th_w,d2
+        lsr.w   #1,d2
+        sub.w   d2,d1
         moveq   #0,d2
         move.w  d0,d2
         mulu.w  #TH_PER,d2
@@ -1679,27 +1744,27 @@ th_frame:
         movem.l d0-d7,-(sp)
         moveq   #0,d1                           ; D1–D4 its rectangle
         move.w  FR_X(a2),d1
-        mulu.w  #TH_W,d1
-        divu.w  #PAGE_W,d1
+        mulu.w  th_w,d1
+        divu.w  page_wl+2,d1
         and.l   #$FFFF,d1
         add.l   d6,d1
         moveq   #0,d2
         move.w  FR_Y(a2),d2
-        mulu.w  #TH_H,d2
-        divu.w  #PAGE_H,d2
+        mulu.w  th_h,d2
+        divu.w  page_hl+2,d2
         and.l   #$FFFF,d2
         add.l   d7,d2
         moveq   #0,d3
         move.w  FR_W(a2),d3
-        mulu.w  #TH_W,d3
-        divu.w  #PAGE_W,d3
+        mulu.w  th_w,d3
+        divu.w  page_wl+2,d3
         and.l   #$FFFF,d3
         bne.s   .wide
         moveq   #1,d3
 .wide:  moveq   #0,d4
         move.w  FR_H(a2),d4
-        mulu.w  #TH_H,d4
-        divu.w  #PAGE_H,d4
+        mulu.w  th_h,d4
+        divu.w  page_hl+2,d4
         and.l   #$FFFF,d4
         bne.s   .high
         moveq   #1,d4
@@ -1957,7 +2022,7 @@ draw_rulers:
         moveq   #TOP_H+RULER,d4
         rom     ROM_GFXCLIP
         moveq   #0,d6                           ; D6 the millimetre
-.top:   cmp.w   #PAGE_W/10,d6
+.top:   cmp.w   page_w10,d6
         bhi.s   .stops
         bsr     tick_len                        ; → D4 its length, D5 = 1 numbered
         beq.s   .tnext
@@ -2015,7 +2080,7 @@ draw_rulers:
         add.w   view_h,d4
         rom     ROM_GFXCLIP
         moveq   #0,d6
-.side:  cmp.w   #PAGE_H/10,d6
+.side:  cmp.w   page_h10,d6
         bhi.s   .done
         bsr     tick_len
         beq.s   .snext
@@ -2385,12 +2450,29 @@ draw_bar:
         moveq   #0,d5
         move.w  tool,d5
         rom     ROM_GUISEGMENTS
-        lea     txt_fonts,a0
+        moveq   #0,d0                           ; the letters' font: a button, the fonts in a menu under it
+        move.b  at_font,d0
+        jsr     fam_label                       ; → A0
         move.l  #FONT_X,d1
-        moveq   #FONT_W,d3
+        moveq   #2*FONT_W,d3
         moveq   #0,d5
-        move.b  at_font,d5
-        rom     ROM_GUISEGMENTS
+        rom     ROM_GUIBUTTON
+        movem.l d1-d5,-(sp)                     ; (a small arrow)
+        move.l  #FONT_X+(2*FONT_W)-11,d1
+        moveq   #BAR_Y+9,d2
+        moveq   #5,d3
+        moveq   #1,d4
+        moveq   #C_TEXTDIM,d5
+        rom     ROM_GFXFILL
+        addq.l  #1,d1
+        addq.l  #1,d2
+        moveq   #3,d3
+        rom     ROM_GFXFILL
+        addq.l  #1,d1
+        addq.l  #1,d2
+        moveq   #1,d3
+        rom     ROM_GFXFILL
+        movem.l (sp)+,d1-d5
         lea     size_buf,a0                     ; its size, to type
         moveq   #-1,d5
         tst.w   size_focus
@@ -2550,7 +2632,11 @@ draw_status:
         move.l  d0,a0
 .told:  bsr     append
         bra     .draw
-.where: lea     txt_a4,a0                       ; A4, the frame chosen: its kind, place and size
+.where: jsr     paper_name                      ; A4, the frame chosen: its kind, place and size
+        bsr     append
+        tst.b   landscape
+        beq.s   .frame
+        lea     txt_lying,a0
         bsr     append
 .frame: move.w  sel,d0                          ; the frame chosen: its kind, place and size
         bmi     .draw
@@ -2769,12 +2855,19 @@ style_font:
         and.w   #1,d2                           ; D2 italic
         moveq   #0,d0
         move.b  FR_FONT(a2),d0
-        and.w   #1,d0
-        add.w   d0,d0
+        cmp.w   #NFAM,d0
+        blo.s   .fam
+        moveq   #0,d0
+.fam:   add.w   d0,d0
         add.w   d1,d0
         move.w  d0,d1
         mulu.w  #FN_SIZE,d1
         lea     fonts,a3
+        tst.l   (a3,d1.l)
+        bne.s   .have
+        and.w   #$FFFE,d0                       ; (no bold of its own: its upright)
+        move.w  d0,d1
+        mulu.w  #FN_SIZE,d1
         tst.l   (a3,d1.l)
         bne.s   .have
         moveq   #0,d0                           ; (not there: the serif)
@@ -2782,7 +2875,7 @@ style_font:
 .have:  add.l   d1,a3
         move.w  d2,lay_slant
         beq.s   .up
-        addq.w  #4,d0                           ; (its letters kept apart from the upright ones)
+        add.w   #NFONTS,d0                      ; (its letters kept apart from the upright ones)
 .up:    move.w  d0,lay_fidx
         move.w  d0,gl_font
         move.l  a3,lay_font
@@ -5442,7 +5535,7 @@ render_pic:
         move.l  d3,d1
         divu.l  d0,d1
         move.l  d1,av_py
-        bsr     png_nears                       ; (NovaOS's colours by their RGB: png_exact)
+        jsr     png_nears                       ; (NovaOS's colours by their RGB: png_exact)
         lea     VID+VID_PALETTE,a0
         lea     px_rgb,a4
         move.w  #255,d0
@@ -6573,8 +6666,12 @@ bm_plot:
 
 press:  clr.l   msg
         move.w  d3,press_mods
+        clr.w   drag_mode                       ; (nothing dragged yet: a frame drawn before is not sized on
+                                                ;   by the button held on the bar)
         tst.w   asking
         bne     ask_press
+        tst.w   setup_on
+        bne     setup_press
         tst.w   sym_on
         bne     sym_press
         tst.w   pal_open
@@ -6878,11 +6975,11 @@ guide_drag:
 .vert:  cmp.w   view_x,d1
         blt.s   .out
 .in:    bsr     to_page
-        move.l  #PAGE_W,d3
+        move.l  page_wl,d3
         tst.w   guide_kind
         bne.s   .across
         move.l  d2,d1
-        move.l  #PAGE_H,d3
+        move.l  page_hl,d3
 .across:
         bsr     snap
         tst.l   d1
@@ -7395,15 +7492,15 @@ add_frame:
         moveq   #0,d5
 .y0:    move.l  d4,d1
         add.l   d2,d1
-        cmp.l   #PAGE_W,d1
+        cmp.l   page_wl,d1
         ble.s   .xin
-        move.l  #PAGE_W,d4
+        move.l  page_wl,d4
         sub.l   d2,d4
 .xin:   move.l  d5,d1
         add.l   d3,d1
-        cmp.l   #PAGE_H,d1
+        cmp.l   page_hl,d1
         ble.s   .yin
-        move.l  #PAGE_H,d5
+        move.l  page_hl,d5
         sub.l   d3,d5
 .yin:   move.w  d4,FR_X(a2)
         move.w  d5,FR_Y(a2)
@@ -7476,7 +7573,7 @@ drag:   move.w  drag_mode,d0
         move.w  #$8000,d0
         bsr     guide_snap
         sub.l   d3,d1
-.xg:    move.l  #PAGE_W,d4
+.xg:    move.l  page_wl,d4
         bsr     keep_in
         move.w  d1,FR_X(a2)
         move.l  d2,d3
@@ -7494,7 +7591,7 @@ drag:   move.w  drag_mode,d0
         moveq   #0,d0
         bsr     guide_snap
         sub.l   d3,d1
-.yg:    move.l  #PAGE_H,d4
+.yg:    move.l  page_hl,d4
         bsr     keep_in
         move.w  d1,FR_Y(a2)
         bra     .moved
@@ -7512,7 +7609,7 @@ drag:   move.w  drag_mode,d0
         bne.s   .xfix
         add.w   orig_w,d0
 .xfix:  move.l  d3,d1
-        move.l  #PAGE_W,d2
+        move.l  page_wl,d2
         bsr     span_of
         move.w  d0,FR_X(a2)
         move.w  d1,FR_W(a2)
@@ -7529,7 +7626,7 @@ drag:   move.w  drag_mode,d0
         bne.s   .yfix
         add.w   orig_h,d0
 .yfix:  move.l  d3,d1
-        move.l  #PAGE_H,d2
+        move.l  page_hl,d2
         bsr     span_of
         move.w  d0,FR_Y(a2)
         move.w  d1,FR_H(a2)
@@ -7631,6 +7728,8 @@ span_of:
 ; The wheel (D1 steps, > 0 down): the page scrolled
 wheel:  tst.w   sym_on
         bne     none
+        tst.w   setup_on
+        bne     none
         muls.w  #48,d1
         add.l   d1,scroll_y
         bra     redraw_only
@@ -7665,13 +7764,7 @@ bar_press:
         rom     ROM_GUIHIT
         tst.l   d0
         beq.s   .bold
-        move.l  d5,d0
-        sub.l   #FONT_X,d0
-        divu.w  #FONT_W,d0
-        and.l   #$FFFF,d0
-        move.b  d0,def_font
-        moveq   #FR_FONT,d1
-        bra     set_attr
+        jmp     font_menu                       ; (its menu, at the pointer)
 .bold:  move.l  #BOLD_X,d1
         moveq   #BOLD_W,d3
         rom     ROM_GUIHIT
@@ -8839,6 +8932,8 @@ ask_answer:
 
 key:    tst.w   sym_on
         bne     sym_key
+        tst.w   setup_on
+        bne     setup_key
         tst.w   asking
         beq.s   .keys
         cmp.w   #KEY_RETURN,d2                  ; Return saves, Esc cancels
@@ -8919,7 +9014,7 @@ cmd_key:
         bsr     remember
         bra     toggle_italic
 .kp:     cmp.w   #KEY_P,d2
-        beq     print_doc
+        beq     print_open
         tst.w   editing
         bmi     none
         cmp.w   #KEY_A,d2                       ; typing: Cmd+A chooses all its letters
@@ -9274,13 +9369,13 @@ frame_key:
         add.l   d4,d5
 .go:    moveq   #0,d3
         move.w  FR_W(a2),d3
-        move.l  #PAGE_W,d4
+        move.l  page_wl,d4
         bsr     keep_in
         move.w  d1,FR_X(a2)
         move.l  d5,d1
         moveq   #0,d3
         move.w  FR_H(a2),d3
-        move.l  #PAGE_H,d4
+        move.l  page_hl,d4
         bsr     keep_in
         move.w  d1,FR_Y(a2)
         bra     changed
@@ -9750,13 +9845,20 @@ target_frame:
 menu_chosen:
         clr.l   msg
         clr.w   sym_on
+        clr.w   setup_on
         clr.w   link_mode
         clr.w   pal_open
         bsr     remember
         bsr     size_done
         and.w   #$3FFF,d1
         cmp.w   #M_PRINT,d1
-        beq     print_doc
+        beq     print_open
+        cmp.w   #M_SETUP,d1
+        beq     setup_open
+        cmp.w   #M_ADDFONT,d1
+        beq     font_sheet
+        cmp.w   #M_FONT,d1
+        bhs     font_chosen
         cmp.w   #M_LINK,d1
         beq     link_start
         cmp.w   #M_UNLINK,d1
@@ -10390,6 +10492,10 @@ sym_key:
 
 ; The sheet's file chosen (A0, D1 what for)
 fs_chosen:
+        cmp.w   #S_FONT,d1                      ; a Calamus font, added
+        bne.s   .nofont
+        jmp     add_font
+.nofont:
         cmp.w   #S_PIC,d1                       ; to be placed
         beq.s   .place
         cmp.w   #S_TEXT,d1
@@ -10412,7 +10518,7 @@ fs_chosen:
         bsr     load_doc
         beq     redraw
         clr.b   keep
-        bsr     empty
+        jsr     empty                           ; (far)
         bsr     beep
         move.l  #txt_notread,msg
         bra     redraw
@@ -10987,7 +11093,7 @@ parse_doc:
         bhi     .fail
         jsr     empty
         cmp.w   #2,d5                           ; (the first had one page, no guides)
-        blo.s   .frames
+        blo     .frames
         move.w  (a3)+,d0                        ; its pages
         beq     .fail
         cmp.w   #MAX_PAGES,d0
@@ -11003,6 +11109,31 @@ parse_doc:
 .gn:    dbf     d0,.gl
         cmp.l   a4,a3
         bhi     .fail
+        cmp.w   #4,d5                           ; (from version 4: its paper, and its fonts' names)
+        blo.s   .frames
+        lea     HEAD4(a3),a0
+        cmp.l   a4,a0
+        bhi     .fail
+        move.b  (a3)+,paper
+        moveq   #1,d0
+        and.b   (a3)+,d0
+        move.b  d0,landscape
+        move.b  (a3)+,d0
+        cmp.b   #2,d0
+        bls.s   .dpi
+        moveq   #2,d0
+.dpi:   move.b  d0,dpi
+        addq.l  #1,a3
+        jsr     set_page
+        lea     fam_names,a0                    ; its own fonts' names (each ended)
+        move.w  #FAMS_LEN-1,d0
+.fams:  move.b  (a3)+,(a0)+
+        dbf     d0,.fams
+        lea     fam_names+FAM_NAME-1,a0
+        moveq   #NFAM-3,d0
+.ended: clr.b   (a0)
+        lea     FAM_NAME(a0),a0
+        dbf     d0,.ended
 .frames:
         moveq   #0,d6
 .frame: cmp.w   d7,d6
@@ -11045,7 +11176,10 @@ parse_doc:
         bhs     .fail
         cmp.l   #PIC_MAX,FR_PLEN(a2)
         bhi     .fail
-        and.b   #1,FR_FONT(a2)
+        cmp.b   #NFAM,FR_FONT(a2)
+        blo.s   .fontok
+        clr.b   FR_FONT(a2)
+.fontok:
         and.b   #1,FR_BOLD(a2)
         and.b   #1,FR_ITALIC(a2)
         and.b   #3,FR_ALIGN(a2)
@@ -11086,6 +11220,7 @@ parse_doc:
         sub.l   fbuf,d0
         move.l  d0,doc_end
         bsr     tidy
+        jsr     load_fams                       ; (its own fonts read)
         clr.w   modified
         moveq   #0,d0
         bra.s   .done
@@ -11164,7 +11299,7 @@ tidy:   movem.l d0-d3/a0/a2-a3,-(sp)
         move.w  nz,d3
 .walk:  move.l  d0,d2
         move.l  d1,d0
-        bsr     frame_at
+        jsr     frame_at                        ; (far)
         move.l  d2,d0
         moveq   #0,d1
         move.b  FR_NEXT(a2),d1
@@ -11173,7 +11308,7 @@ tidy:   movem.l d0-d3/a0/a2-a3,-(sp)
         cmp.w   d0,d1
         beq.s   .rcut
         dbf     d3,.walk
-.rcut:  bsr     frame_at
+.rcut:  jsr     frame_at                        ; (far)
         clr.b   FR_NEXT(a2)
 .rnext: addq.w  #1,d0
         bra.s   .ring
@@ -11209,7 +11344,7 @@ make_doc:
         move.l  fbuf,a1
         move.l  #"FOLI",(a1)+
         move.w  #$4F31,(a1)+
-        move.w  #3,(a1)+
+        move.w  #4,(a1)+
         move.w  nz,(a1)+
         move.w  npages,(a1)+
         move.w  nguides,(a1)+
@@ -11218,13 +11353,21 @@ make_doc:
         bra.s   .gn
 .gl:    move.w  (a0)+,(a1)+
 .gn:    dbf     d1,.gl
+        move.b  paper,(a1)+                     ; its paper, lying or not, how fine it is printed
+        move.b  landscape,(a1)+
+        move.b  dpi,(a1)+
+        move.b  #NFAM-2,(a1)+                   ; and its own fonts' names
+        lea     fam_names,a0
+        move.w  #FAMS_LEN-1,d1
+.fn:    move.b  (a0)+,(a1)+
+        dbf     d1,.fn
         moveq   #0,d3
 .frame: cmp.w   nz,d3
         bhs.s   .end
         lea     zorder,a0
         moveq   #0,d0
         move.b  (a0,d3.w),d0
-        bsr     frame_at
+        jsr     frame_at                        ; (far)
         move.l  a2,a0
         moveq   #(FR_SIZE/4)-1,d1
 .rec:   move.l  (a0)+,(a1)+
@@ -11238,19 +11381,19 @@ make_doc:
         move.b  d1,(FR_NEXT-FR_SIZE)(a1)
 .linked:
         clr.b   (FR_STYLED-FR_SIZE)(a1)
-        bsr     styled                          ; letters with a style of their own: a byte for each
+        jsr     styled                          ; letters with a style of their own: a byte for each
         sne     d2                              ; of its text's after it
         beq.s   .text
         move.b  #1,(FR_STYLED-FR_SIZE)(a1)
-.text:  bsr     text_of
+.text:  jsr     text_of                         ; (far)
         moveq   #0,d1
         move.w  FR_LEN(a2),d1
         bsr     put_bytes
         tst.b   d2
         beq.s   .plain
-        bsr     sty_of
+        jsr     sty_of                          ; (far)
         bsr     put_bytes
-.plain: bsr     pic_of
+.plain: jsr     pic_of                          ; (far)
         move.l  FR_PLEN(a2),d1
         bsr     put_bytes
         addq.w  #1,d3
@@ -11381,8 +11524,9 @@ make_title:
 
 ; ── Printed ──────────────────────────────────────────────────────────────────
 
-; Print: each page drawn as the printer's dots, as large as its paper takes (10 inches high), its
-; letters and pictures at 216 dots an inch, greys as more or fewer dots; then the Printer shows it
+; Print: each page drawn as the printer's dots, as large as the printer's sheet takes (print_size), its
+; letters and pictures at the dots an inch chosen (Page Setup), greys as more or fewer dots; then the
+; Printer shows it
 print_doc:
         clr.w   size_focus
         clr.w   laser                           ; a laser printer, or pins?
@@ -11437,27 +11581,56 @@ print_doc:
         addq.w  #1,d0
         cmp.w   #17,d0
         blo.s   .inv
+        bsr     print_size                      ; how large, how fine
         lea     xmap,a0                         ; each column of the printer's: its pixel
         moveq   #0,d0
 .xm:    move.l  d0,d1
+        cmp.w   #3,pb_mode                      ; (240 columns an inch of 216 pixels: 9/10 on)
+        bne.s   .xsame
         mulu.w  #9,d1
+        tst.b   landscape
+        bne.s   .xone
         divu.w  #10,d1
-        cmp.w   #PR_W,d1
+        bra.s   .xsame
+.xone:  addq.l  #5,d1                           ; a lying page: a pixel in the column nearest it only (each
+        divu.w  #10,d1                          ;   10th left blank), so that, the page turned onto the paper,
+        and.l   #$FFFF,d1                       ;   each is a row of the pins' own, a 216th apart
+        move.l  d1,d2
+        mulu.w  #20,d2
+        add.l   #9,d2
+        divu.w  #18,d2
+        cmp.w   d0,d2
+        beq.s   .xsame
+        moveq   #-1,d1
+        bra.s   .xok
+.xsame: cmp.w   pb_w+2,d1
         blo.s   .xok
-        move.w  #PR_W-1,d1
+        move.w  pb_w+2,d1
+        subq.w  #1,d1
 .xok:   move.w  d1,(a0)+
         addq.w  #1,d0
-        cmp.w   #PR_COLS,d0
+        cmp.w   pb_cols+2,d0
         blo.s   .xm
+        tst.b   landscape                       ; a lying page: laid out sideways, whatever the printer is set to
+        beq.s   .upright
+        lea     prn_lying,a0
+        bsr     prn_str
+.upright:
         lea     prn_reset,a0
         bsr     prn_str
-        moveq   #0,d7
-.page:  cmp.w   npages,d7
-        bhs.s   .ended
+        move.w  pd_copies,d6                    ; the pages chosen (Print's sheet), as many times
+.copy:  move.w  pr_first,d7
+.page:  cmp.w   pr_last,d7
+        bhi.s   .copied
+        cmp.w   npages,d7
+        bhs.s   .copied
         bsr     print_page
         addq.w  #1,d7
         bra.s   .page
-.ended: move.l  pr_scale,scale
+.copied:
+        subq.w  #1,d6
+        bgt.s   .copy
+        move.l  pr_scale,scale
         move.l  pr_base,cv_base
         move.l  pr_bpl,cv_bpl
         move.w  pr_x0,page_x0
@@ -11502,19 +11675,14 @@ print_page:
         move.w  d7,show_page
         move.w  d7,pg_num
         addq.w  #1,pg_num
-        move.l  #PR_SCALE,scale                 ; its size, as the printer prints
-        move.l  #PR_W,cv_bpl
-        move.w  #PR_W,cv_w
-        move.w  #PR_H,cv_h
-        tst.w   laser
-        beq.s   .sized
-        move.l  #LZ_SCALE,scale
-        move.l  #LZ_W,cv_bpl
-        move.w  #LZ_W,cv_w
-        move.w  #LZ_H,cv_h
-.sized: move.l  prbuf,a0                        ; white
+        move.l  pb_scale,scale                  ; its size, as the printer prints (print_size)
+        move.l  pb_bpl,cv_bpl
+        move.w  pb_bpl+2,cv_w
+        move.w  pb_h+2,cv_h
+        move.l  prbuf,a0                        ; white
         move.l  cv_bpl,d0
         mulu.w  cv_h,d0
+        add.l   #15,d0
         lsr.l   #4,d0
 .white: clr.l   (a0)+
         clr.l   (a0)+
@@ -11533,7 +11701,7 @@ print_page:
         move.b  (a0,d6.w),d0
         move.w  d0,cur_frame
         jsr     frame_at
-        bsr     on_page
+        jsr     on_page                         ; (far)
         bne     .next
         jsr     frame_px
         move.w  d1,fr_l
@@ -11631,22 +11799,125 @@ blit_dark:
 .done:  movem.l (sp)+,d0-d7/a0-a3
         rts
 
+; How large and how fine the page is printed: as large as the 8 by 10 inches a printer prints of a sheet
+; take (a lying page: 10 by 8, sideways), its own size at most, at the dots an inch chosen in Page Setup:
+; pins 216 (three passes a band, 240 columns an inch) or 72 (a pass), a laser printer 300, 150 or 75
+; (a pixel 1, 2 or 4 of its dots either way) → pb_scale, pb_w, pb_h, pb_bpl, pb_cols, pb_left …
+print_size:
+        movem.l d0-d5,-(sp)
+        moveq   #0,d0
+        move.b  landscape,d0
+        move.l  page_wl,d1
+        move.l  page_hl,d2
+        jsr     fit_of                          ; → D0 how much of its size (16.16)
+        moveq   #8,d4                           ; D4, D5 the inches of line and of page
+        moveq   #10,d5
+        tst.b   landscape
+        beq.s   .up
+        exg     d4,d5
+.up:    moveq   #0,d3                           ; D3 the dots an inch
+        move.b  dpi,d3
+        tst.w   laser
+        beq.s   .pins
+        move.w  #LZ_EDGE,pr_edge                ; (its letters sharp)
+        tst.w   d3
+        bne.s   .lz
+        move.w  #LOW_EDGE,pr_edge
+.lz:    moveq   #2,d1
+        sub.w   d3,d1
+        move.w  d1,pb_shift
+        moveq   #75,d1
+        lsl.l   d3,d1
+        move.l  d1,d3
+        bra.s   .dpi
+.pins:  clr.w   pb_shift
+        clr.w   pr_edge                         ; (pins a 216th apart: a letter's edges as fewer dots)
+        cmp.w   #2,d3
+        blo.s   .coarse
+        move.l  #216,d3
+        move.w  #3,pb_mode
+        move.w  #3,pb_step
+        move.w  #3,pb_passes
+        bra.s   .dpi
+.coarse:
+        moveq   #72,d3
+        move.w  #5,pb_mode
+        move.w  #1,pb_step
+        move.w  #1,pb_passes
+        move.w  #LOW_EDGE,pr_edge
+.dpi:   mulu.l  d3,d0                           ; pixels a tenth of a mm
+        divu.l  #254,d0
+        move.l  d0,pb_scale
+        move.l  page_wl,d1                      ; the page in them, in the line and the page at most
+        mulu.l  d0,d1
+        add.l   #$8000,d1
+        clr.w   d1
+        swap    d1
+        move.l  d4,d2
+        mulu.w  d3,d2
+        cmp.l   d2,d1
+        bls.s   .wide
+        move.l  d2,d1
+.wide:  move.l  d1,pb_w
+        addq.l  #3,d1
+        and.l   #-4,d1
+        move.l  d1,pb_bpl
+        move.l  page_hl,d1
+        mulu.l  d0,d1
+        add.l   #$8000,d1
+        clr.w   d1
+        swap    d1
+        move.l  d5,d2
+        mulu.w  d3,d2
+        cmp.l   d2,d1
+        bls.s   .high
+        move.l  d2,d1
+.high:  move.l  d1,pb_h
+        move.l  pb_w,d1                         ; its columns: a laser printer's dots, pins' 240 an inch
+        move.l  d4,d2                           ;   (10 for 9 pixels) or 72; D2 the line's
+        tst.w   laser
+        beq.s   .pcols
+        move.w  pb_shift,d0
+        lsl.l   d0,d1
+        mulu.w  #300,d2
+        bra.s   .cols
+.pcols: mulu.w  #72,d2
+        cmp.w   #3,pb_mode
+        bne.s   .cols
+        mulu.w  #10,d1
+        addq.l  #8,d1
+        divu.w  #9,d1
+        and.l   #$FFFF,d1
+        move.l  d4,d2
+        mulu.w  #240,d2
+.cols:  cmp.l   d2,d1
+        bls.s   .fits
+        move.l  d2,d1
+.fits:  move.l  d1,pb_cols
+        sub.l   d1,d2                           ; in the line's middle
+        lsr.l   #1,d2
+        move.l  d2,pb_left
+        movem.l (sp)+,d0-d5
+        rts
+
 ; The page drawn (prbuf) to the printer: bands of 24 rows, each struck in three passes of its 8
 ; pins a 216th of an inch apart (ESC * 3: 240 columns an inch, each a pixel's 9/10 on), the paper
-; fed a 216th between them and on to the next band after; greys as some dots of their 4 × 4. The
-; rows after the last with ink are not fed.
+; fed a 216th between them and on to the next band after; or, 72 dots an inch, bands of 8 rows in a
+; pass (ESC * 5: 72 columns an inch); greys as some dots of their 4 × 4. The rows after the last
+; with ink are not fed.
 print_bands:
         movem.l d0-d7/a0-a4,-(sp)
         lea     rowink,a1                       ; which rows have ink, the last that has
         moveq   #0,d7
         moveq   #-1,d6
-.ink:   cmp.l   #PR_H,d7
+.ink:   cmp.l   pb_h,d7
         bhs.s   .inked
         move.l  prbuf,a0
         move.l  d7,d0
-        mulu.l  #PR_W,d0
+        mulu.l  pb_bpl,d0
         add.l   d0,a0
-        move.w  #PR_W-1,d0
+        move.w  pb_w+2,d0
+        subq.w  #1,d0
 .scan:  tst.b   (a0)+
         dbne    d0,.scan
         sne     (a1)+
@@ -11663,38 +11934,42 @@ print_bands:
         add.l   d5,d0
         moveq   #0,d4
         moveq   #7,d1
-.any:   cmp.l   #PR_H,d0
+        moveq   #0,d2
+        move.w  pb_step,d2
+.any:   cmp.l   pb_h,d0
         bhs.s   .anyd
         or.b    (a1,d0.l),d4
-        addq.l  #3,d0
+        add.l   d2,d0
         dbf     d1,.any
 .anyd:  lea     prn_buf,a2
         tst.b   d4
         beq     .feed
-        move.b  #27,(a2)+                       ; ESC * 3, its count (later), the margin
+        move.b  #27,(a2)+                       ; ESC * 3 (or 5), its count (later), the margin
         move.b  #'*',(a2)+
-        move.b  #3,(a2)+
+        move.b  pb_mode+1,(a2)+
         addq.l  #2,a2
-        move.w  #PR_LEFT-1,d0
+        move.l  pb_left,d0
+        bra.s   .marn
 .mar:   clr.b   (a2)+
-        dbf     d0,.mar
+.marn:  dbf     d0,.mar
         move.l  a2,a4                           ; A4 its columns, cleared
-        move.w  #PR_COLS-1,d0
+        move.w  pb_cols+2,d0
+        subq.w  #1,d0
 .zero:  clr.b   (a2)+
         dbf     d0,.zero
         moveq   #0,d4                           ; D4 the pin (0 the top: bit 7)
 .pin:   move.l  d4,d0
-        mulu.w  #3,d0
+        mulu.w  pb_step,d0
         add.l   d7,d0
         add.l   d5,d0                           ; its row
-        cmp.l   #PR_H,d0
-        bhs.s   .pinned
+        cmp.l   pb_h,d0
+        bhs     .pinned
         lea     rowink,a1
         tst.b   (a1,d0.l)
         beq.s   .pinned
         move.l  prbuf,a0
         move.l  d0,d1
-        mulu.l  #PR_W,d1
+        mulu.l  pb_bpl,d1
         add.l   d1,a0                           ; A0 the row
         and.w   #7,d0
         lsl.w   #3,d0
@@ -11706,10 +11981,15 @@ print_bands:
         bset    d3,d2                           ; D2 its bit
         lea     xmap,a1
         move.l  a4,a2
-        move.w  #PR_COLS-1,d3
+        move.w  pb_cols+2,d3
+        subq.w  #1,d3
         move.l  a5,-(sp)
         lea     dots,a5
-.col:   move.w  (a1)+,d0                        ; its pixel: dark enough there?
+        cmp.w   #1,pb_passes                    ; (72 an inch: a dot fills its place and no more)
+        bne.s   .col
+        lea     sharp,a5
+.col:   move.w  (a1)+,d0                        ; its pixel (none: a blank column): dark enough there?
+        bmi.s   .nodot
         move.b  (a0,d0.w),d1
         beq.s   .nodot
         ext.w   d1
@@ -11725,7 +12005,8 @@ print_bands:
         addq.w  #1,d4
         cmp.w   #8,d4
         blo     .pin
-        lea     PR_COLS(a4),a2                  ; blank columns at its end left off
+        move.l  a4,a2                           ; blank columns at its end left off
+        add.l   pb_cols,a2
 .trim:  cmp.l   a4,a2
         bls.s   .trimmed
         tst.b   -1(a2)
@@ -11735,7 +12016,7 @@ print_bands:
 .trimmed:
         move.l  a2,d0
         sub.l   #prn_buf+5,d0                   ; its columns, with the margin
-        cmp.l   #PR_LEFT,d0
+        cmp.l   pb_left,d0
         bhi.s   .count
         lea     prn_buf,a2                      ; (no dots after all: only fed)
         bra.s   .feed
@@ -11745,6 +12026,9 @@ print_bands:
         move.b  #13,(a2)+                       ; back to the line's start
 .feed:  move.b  #27,(a2)+                       ; the paper on: ESC J
         move.b  #'J',(a2)+
+        moveq   #24,d0                          ; (a pass a band: on to the next)
+        cmp.w   #1,pb_passes
+        beq.s   .fed
         moveq   #1,d0
         cmp.w   #2,d5
         blo.s   .fed
@@ -11755,28 +12039,32 @@ print_bands:
         sub.l   a0,d0
         bsr     prn_bytes
         addq.w  #1,d5
-        cmp.w   #3,d5
+        cmp.w   pb_passes,d5
         blo     .pass
-        add.l   #24,d7
+        moveq   #8,d0                           ; (a band: its 8 pins' rows)
+        mulu.w  pb_step,d0
+        add.l   d0,d7
         bra     .band
 .done:  movem.l (sp)+,d0-d7/a0-a4
         rts
 
-; The page drawn (prbuf, LZ_W a row) to a laser printer: bands of 8 rows, ESC * 30 (300 columns an
+; The page drawn (prbuf) to a laser printer: bands of 8 rows of its dots, ESC * 30 (300 columns an
 ; inch, a byte a column, bit 7 its top row), the paper on 8/300 inch after each (ESC + 8; bands with
-; no ink only fed, together); greys as some dots of their 8 × 8 (a laser printer's dots are sharp)
+; no ink only fed, together); greys as some dots of their 8 × 8 (a laser printer's dots are sharp).
+; A page drawn at 150 or 75 pixels an inch: a pixel 2 or 4 dots either way (pb_shift).
 laser_bands:
         movem.l d0-d7/a0-a5,-(sp)
         lea     rowink,a1                       ; which rows have ink, the last that has
         moveq   #0,d7
         moveq   #-1,d6
-.ink:   cmp.l   #LZ_H,d7
+.ink:   cmp.l   pb_h,d7
         bhs.s   .inked
         move.l  prbuf,a0
         move.l  d7,d0
-        mulu.l  #LZ_W,d0
+        mulu.l  pb_bpl,d0
         add.l   d0,a0
-        move.w  #LZ_PW-1,d0
+        move.w  pb_w+2,d0
+        subq.w  #1,d0
 .scan:  tst.b   (a0)+
         dbne    d0,.scan
         sne     (a1)+
@@ -11784,7 +12072,11 @@ laser_bands:
         move.l  d7,d6
 .blank: addq.l  #1,d7
         bra.s   .ink
-.inked: moveq   #0,d7                           ; D7 the band's first row
+.inked: move.w  pb_shift,d0                     ; D6 the last row of dots with ink
+        addq.l  #1,d6
+        lsl.l   d0,d6
+        subq.l  #1,d6
+        moveq   #0,d7                           ; D7 the band's first row of dots
         moveq   #0,d5                           ; D5 the paper still to be fed (300ths)
 .band:  cmp.l   d6,d7
         bgt     .done
@@ -11792,9 +12084,12 @@ laser_bands:
         moveq   #0,d4
         moveq   #7,d1
         move.l  d7,d0
-.any:   cmp.l   #LZ_H,d0
+        move.w  pb_shift,d3
+.any:   move.l  d0,d2
+        lsr.l   d3,d2
+        cmp.l   pb_h,d2
         bhs.s   .anyd
-        or.b    (a1,d0.l),d4
+        or.b    (a1,d2.l),d4
         addq.l  #1,d0
         dbf     d1,.any
 .anyd:  tst.b   d4
@@ -11816,24 +12111,28 @@ laser_bands:
         move.b  #'*',(a2)+
         move.b  #30,(a2)+
         addq.l  #2,a2
-        move.w  #LZ_LEFT-1,d0
+        move.l  pb_left,d0
+        bra.s   .marn
 .mar:   clr.b   (a2)+
-        dbf     d0,.mar
+.marn:  dbf     d0,.mar
         move.l  a2,a4                           ; A4 its columns, cleared
-        move.w  #LZ_PW-1,d0
+        move.w  pb_cols+2,d0
+        subq.w  #1,d0
 .zero:  clr.b   (a2)+
         dbf     d0,.zero
         moveq   #0,d4                           ; D4 the row (0 the top: bit 7)
 .row:   move.l  d7,d0
         add.l   d4,d0
-        cmp.l   #LZ_H,d0
+        move.l  d0,d1                           ; its pixels' row
+        move.w  pb_shift,d3
+        lsr.l   d3,d1
+        cmp.l   pb_h,d1
         bhs.s   .rowed
         lea     rowink,a1
-        tst.b   (a1,d0.l)
+        tst.b   (a1,d1.l)
         beq.s   .rowed
         move.l  prbuf,a0
-        move.l  d0,d1
-        mulu.l  #LZ_W,d1
+        mulu.l  pb_bpl,d1
         add.l   d1,a0                           ; A0 the row
         and.w   #7,d0
         lsl.w   #3,d0
@@ -11845,8 +12144,12 @@ laser_bands:
         bset    d3,d2                           ; D2 its bit
         lea     sharp,a1
         move.l  a4,a2
+        move.l  d6,-(sp)
+        move.w  pb_shift,d6
         moveq   #0,d3                           ; D3 the column
-.col:   move.b  (a0)+,d1
+.col:   move.w  d3,d1                           ; (its pixel)
+        lsr.w   d6,d1
+        move.b  (a0,d1.w),d1
         beq.s   .nodot
         ext.w   d1
         move.b  (a1,d1.w),d1                    ; (its dots of 64)
@@ -11857,12 +12160,14 @@ laser_bands:
         or.b    d2,(a2)
 .nodot: addq.l  #1,a2
         addq.w  #1,d3
-        cmp.w   #LZ_PW,d3
+        cmp.w   pb_cols+2,d3
         blo.s   .col
+        move.l  (sp)+,d6
 .rowed: addq.w  #1,d4
         cmp.w   #8,d4
         blo     .row
-        lea     LZ_PW(a4),a2                    ; blank columns at its end left off
+        move.l  a4,a2                           ; blank columns at its end left off
+        add.l   pb_cols,a2
 .trim:  cmp.l   a4,a2
         bls.s   .trimmed
         tst.b   -1(a2)
@@ -11873,7 +12178,7 @@ laser_bands:
         move.l  a2,d0
         sub.l   a5,d0
         subq.l  #5,d0                           ; its columns, with the margin
-        cmp.l   #LZ_LEFT,d0
+        cmp.l   pb_left,d0
         bhi.s   .count
         move.l  a5,a2                           ; (no dots after all)
         bra.s   .send
@@ -11912,6 +12217,906 @@ prn_bytes:
         move.l  #HOST_PRNWRITE,HOST+HOST_CMD
         rts
 
+
+; ── The page's paper ─────────────────────────────────────────────────────────
+
+; The page's size from its paper and whether it lies: page_wl, page_hl (tenths of a mm), in millimetres for
+; the rulers, and the small pages' size: the page's shape, in TH_W by TH_H
+set_page:
+        movem.l d0-d2/a0,-(sp)
+        moveq   #0,d0
+        move.b  paper,d0
+        cmp.b   #NPAPERS,d0
+        blo.s   .known
+        moveq   #0,d0
+        clr.b   paper
+.known: lea     papers,a0
+        moveq   #0,d1
+        moveq   #0,d2
+        move.w  (a0,d0.w*4),d1
+        move.w  2(a0,d0.w*4),d2
+        tst.b   landscape
+        beq.s   .up
+        exg     d1,d2
+.up:    move.l  d1,page_wl
+        move.l  d2,page_hl
+        move.l  d1,d0
+        addq.l  #5,d0
+        divu.w  #10,d0
+        move.w  d0,page_w10
+        move.l  d2,d0
+        addq.l  #5,d0
+        divu.w  #10,d0
+        move.w  d0,page_h10
+        move.l  d1,d0                           ; TH_H high and as wide as its shape, or (wider than
+        mulu.w  #TH_H,d0                        ; TH_W so) TH_W wide and as high
+        divu.w  d2,d0
+        cmp.w   #TH_W,d0
+        bhi.s   .wide
+        move.w  d0,th_w
+        move.w  #TH_H,th_h
+        bra.s   .done
+.wide:  move.w  #TH_W,th_w
+        move.l  d2,d0
+        mulu.w  #TH_W,d0
+        divu.w  d1,d0
+        move.w  d0,th_h
+.done:  movem.l (sp)+,d0-d2/a0
+        rts
+
+; The page's paper's name → A0
+paper_name:
+        move.l  d0,-(sp)
+        lea     txt_papers,a0
+        moveq   #0,d0
+        move.b  paper,d0
+        bra.s   .next
+.skip:  tst.b   (a0)+
+        bne.s   .skip
+.next:  dbf     d0,.skip
+        move.l  (sp)+,d0
+        rts
+
+; Each frame kept on the page (its paper changed): no wider or higher than it, and all of it on it (one
+; turned stays where it is)
+frames_in:
+        movem.l d0-d4/a2,-(sp)
+        moveq   #0,d0
+.each:  jsr     frame_at                        ; (far)
+        tst.b   FR_KIND(a2)
+        beq.s   .next
+        tst.w   FR_ANGLE(a2)
+        bne.s   .next
+        moveq   #0,d3
+        move.w  FR_W(a2),d3
+        cmp.l   page_wl,d3
+        bls.s   .wide
+        move.l  page_wl,d3
+        move.w  d3,FR_W(a2)
+.wide:  move.w  FR_X(a2),d1
+        ext.l   d1
+        move.l  page_wl,d4
+        bsr     keep_in
+        move.w  d1,FR_X(a2)
+        moveq   #0,d3
+        move.w  FR_H(a2),d3
+        cmp.l   page_hl,d3
+        bls.s   .high
+        move.l  page_hl,d3
+        move.w  d3,FR_H(a2)
+.high:  move.w  FR_Y(a2),d1
+        ext.l   d1
+        move.l  page_hl,d4
+        bsr     keep_in
+        move.w  d1,FR_Y(a2)
+.next:  addq.w  #1,d0
+        cmp.w   #MAX_FRAMES,d0
+        blo.s   .each
+        movem.l (sp)+,d0-d4/a2
+        rts
+
+; How much of its size a page D1 wide and D2 high (tenths of a mm) is printed at, on the 8 by 10 inches a
+; printer prints of a sheet (D0 = 1, lying: 10 by 8) → D0 (16.16: 1 at most, its own size)
+fit_of: movem.l d1-d4,-(sp)
+        move.l  #2032<<16,d3                    ; 8 inches, 10 inches
+        move.l  #2540<<16,d4
+        tst.b   d0
+        beq.s   .up
+        exg     d3,d4
+.up:    divu.l  d1,d3
+        divu.l  d2,d4
+        move.l  d3,d0
+        cmp.l   d4,d0
+        bls.s   .least
+        move.l  d4,d0
+.least: cmp.l   #$10000,d0
+        bls.s   .done
+        move.l  #$10000,d0
+.done:  movem.l (sp)+,d1-d4
+        rts
+
+; Is the printer chosen (in the Printer) a laser printer? → D0 = 1, or 0: pins
+laser_now:
+        move.l  #-1,HOST+HOST_ARG0
+        move.l  #HOST_PRNPAPER,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .pins
+        and.l   #PRN_LASER,d0
+        beq.s   .pins
+        moveq   #1,d0
+        rts
+.pins:  moveq   #0,d0
+        rts
+
+; ── Page Setup: the paper, upright or lying, and how fine it is printed ─────
+
+setup_open:
+        clr.w   drag_mode
+        move.b  paper,su_paper
+        move.b  landscape,su_land
+        move.b  dpi,su_dpi
+        bsr     laser_now
+        move.w  d0,su_laser
+        move.w  #1,setup_on
+        bra     redraw_only
+
+; The sheet → D1, D2 its top left
+su_box: moveq   #0,d1
+        move.w  win_w,d1
+        sub.l   #SU_W,d1
+        asr.l   #1,d1
+        bpl.s   .xo
+        moveq   #0,d1
+.xo:    moveq   #0,d2
+        move.w  win_h,d2
+        sub.l   #SU_H,d2
+        asr.l   #1,d2
+        bpl.s   .yo
+        moveq   #0,d2
+.yo:    rts
+
+; Its button D6 (0 OK, 1 Cancel), from the sheet at D1, D2 → D1 … D4
+su_button:
+        add.l   #SU_W-(2*(BTN_W+8))-8,d1
+        tst.w   d6
+        beq.s   .y
+        add.l   #BTN_W+8,d1
+.y:     add.l   #SU_H-ABTN_H-12,d2
+        moveq   #BTN_W,d3
+        moveq   #ABTN_H,d4
+        rts
+
+; The dots an inch's segment chosen → D0: pins' 72 and 216 (the finest, or not), a laser printer's 75, 150, 300
+su_seg: moveq   #0,d0
+        move.b  su_dpi,d0
+        tst.w   su_laser
+        bne.s   .done
+        lsr.w   #1,d0
+.done:  rts
+
+draw_setup:
+        movem.l d0-d7/a0-a2,-(sp)
+        jsr     all_clip                        ; (far)
+        bsr     su_box
+        movem.l d1-d2,-(sp)
+        move.l  #SU_W,d3
+        move.l  #SU_H,d4
+        moveq   #C_WHITE,d5
+        rom     ROM_GFXFILL
+        moveq   #C_BORDER,d5
+        rom     ROM_GFXFRAME
+        movem.l (sp),d1-d2
+        lea     txt_t_setup,a0
+        add.l   #SU_LX,d1
+        add.l   #14,d2
+        moveq   #C_TEXT,d3
+        moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+        lea     txt_su_paper,a0                 ; its three rows: a name, and the choices
+        moveq   #SU_Y1,d6
+        bsr     .name
+        lea     txt_papers,a0
+        moveq   #SU_PW,d3
+        moveq   #0,d5
+        move.b  su_paper,d5
+        rom     ROM_GUISEGMENTS
+        lea     txt_su_lying,a0
+        moveq   #SU_Y2,d6
+        bsr     .name
+        lea     txt_lyings,a0
+        moveq   #SU_OW,d3
+        moveq   #0,d5
+        move.b  su_land,d5
+        rom     ROM_GUISEGMENTS
+        lea     txt_su_dots,a0
+        moveq   #SU_Y3,d6
+        bsr     .name
+        lea     txt_dpi_pins,a0
+        lea     txt_su_pins,a2
+        moveq   #2*SU_DW+10,d7                  ; (D7 where the printer's name goes, after them)
+        tst.w   su_laser
+        beq.s   .dots
+        lea     txt_dpi_laser,a0
+        lea     txt_su_laser,a2
+        move.l  #3*SU_DW+10,d7
+.dots:  moveq   #SU_DW,d3
+        bsr     su_seg
+        move.l  d0,d5
+        rom     ROM_GUISEGMENTS
+        move.l  a2,a0                           ; which printer they are
+        add.l   d7,d1
+        addq.l  #6,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        lea     su_buf,a1                       ; the paper's size, and how large it is printed
+        lea     papers,a0
+        moveq   #0,d0
+        move.b  su_paper,d0
+        moveq   #0,d1
+        moveq   #0,d2
+        move.w  (a0,d0.w*4),d1
+        move.w  2(a0,d0.w*4),d2
+        tst.b   su_land
+        beq.s   .up
+        exg     d1,d2
+.up:    move.l  d1,d0
+        addq.l  #5,d0
+        divu.w  #10,d0
+        and.l   #$FFFF,d0
+        bsr     number
+        lea     txt_su_by,a0
+        bsr     append
+        move.l  d2,d0
+        addq.l  #5,d0
+        divu.w  #10,d0
+        and.l   #$FFFF,d0
+        bsr     number
+        lea     txt_su_mm,a0
+        bsr     append
+        moveq   #0,d0
+        move.b  su_land,d0
+        bsr     fit_of
+        mulu.l  #100,d0
+        add.l   #$8000,d0
+        clr.w   d0
+        swap    d0
+        bsr     number
+        lea     txt_su_pct,a0
+        bsr     append
+        movem.l (sp),d1-d2
+        lea     su_buf,a0
+        add.l   #SU_SX,d1
+        add.l   #SU_Y3+30,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        moveq   #0,d6                           ; OK, Cancel
+.button:
+        movem.l (sp),d1-d2
+        bsr     su_button
+        lea     txt_ok,a0
+        moveq   #1,d5
+        tst.w   d6
+        beq.s   .label
+        lea     txt_cancel,a0
+        moveq   #0,d5
+.label: rom     ROM_GUIBUTTON
+        addq.w  #1,d6
+        cmp.w   #2,d6
+        blo.s   .button
+        addq.l  #8,sp
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+; (a row's name A0 at D6 down the sheet, whose corner is under the return address → D1, D2, D4 its choices' place)
+.name:  movem.l 4(sp),d1-d2
+        add.l   #SU_LX,d1
+        add.l   d6,d2
+        addq.l  #6,d2
+        moveq   #C_TEXT,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        movem.l 4(sp),d1-d2
+        add.l   #SU_SX,d1
+        add.l   d6,d2
+        moveq   #BAR_H,d4
+        rts
+
+; A press on the sheet (D1, D2): a choice, or a button
+setup_press:
+        move.l  d1,d5
+        move.l  d2,d6
+        bsr     su_box                          ; a paper
+        add.l   #SU_SX,d1
+        add.l   #SU_Y1,d2
+        move.l  #NPAPERS*SU_PW,d3
+        moveq   #BAR_H,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .lying
+        move.l  d5,d0
+        sub.l   d1,d0
+        divu.w  #SU_PW,d0
+        move.b  d0,su_paper
+        bra     redraw_only
+.lying: bsr     su_box                          ; upright, lying
+        add.l   #SU_SX,d1
+        add.l   #SU_Y2,d2
+        move.l  #2*SU_OW,d3
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .dots
+        move.l  d5,d0
+        sub.l   d1,d0
+        divu.w  #SU_OW,d0
+        move.b  d0,su_land
+        bra     redraw_only
+.dots:  bsr     su_box                          ; dots an inch
+        add.l   #SU_SX,d1
+        add.l   #SU_Y3,d2
+        move.l  #2*SU_DW,d3
+        tst.w   su_laser
+        beq.s   .two
+        move.l  #3*SU_DW,d3
+.two:   rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .btns
+        move.l  d5,d0
+        sub.l   d1,d0
+        divu.w  #SU_DW,d0
+        tst.w   su_laser
+        bne.s   .fine
+        add.w   d0,d0                           ; (pins: 72, or as fine as they print)
+.fine:  move.b  d0,su_dpi
+        bra     redraw_only
+.btns:  moveq   #0,d7
+.each:  bsr     su_box
+        move.l  d6,-(sp)
+        move.w  d7,d6
+        bsr     su_button
+        move.l  (sp)+,d6
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne.s   .hit
+        addq.w  #1,d7
+        cmp.w   #2,d7
+        blo.s   .each
+        bra     none2
+.hit:   tst.w   d7
+        beq.s   setup_ok
+setup_shut:
+        clr.w   setup_on
+        bra     redraw_only
+
+; A key with the sheet open: Return takes it, Esc forgets it
+setup_key:
+        cmp.w   #KEY_ESC,d2
+        beq.s   setup_shut
+        cmp.w   #KEY_RETURN,d2
+        bne     none2
+        ; (on to setup_ok)
+
+; The sheet's choices the page's: its frames kept on it
+setup_ok:
+        clr.w   setup_on
+        move.b  su_paper,d0
+        cmp.b   paper,d0
+        bne.s   .new
+        move.b  su_land,d0
+        cmp.b   landscape,d0
+        bne.s   .new
+        move.b  su_dpi,d0
+        cmp.b   dpi,d0
+        beq     redraw_only
+.new:   bsr     remember                        ; (as it was, to go back to)
+        move.b  su_paper,paper
+        move.b  su_land,landscape
+        move.b  su_dpi,dpi
+        bsr     set_page
+        bsr     frames_in
+        clr.l   scroll_x
+        clr.l   scroll_y
+        bra     changed
+
+; ── Print: NovaOS's sheet first (the printer, which pages, how many times) ──
+
+; Print's sheet asked (ROM_PRINTASK: the pages there are and the one shown; what is chosen comes in
+; pd_from, pd_to and pd_copies, as the pages are printed here and not cut out by the printer),
+; then those pages printed
+print_open:
+        clr.w   drag_mode
+        clr.w   size_focus
+        moveq   #0,d1
+        move.w  npages,d1
+        moveq   #0,d2
+        move.w  page,d2
+        addq.l  #1,d2
+        lea     pd_from,a1
+        rom     ROM_PRINTASK
+        tst.l   d0
+        beq     none2
+        move.w  pd_to,d1                        ; the last (0: to the end), among its pages
+        beq.s   .end
+        cmp.w   npages,d1
+        bls.s   .last
+.end:   move.w  npages,d1
+.last:  subq.w  #1,d1
+        move.w  d1,pr_last
+        move.w  pd_from,d0                      ; the first
+        subq.w  #1,d0
+        bpl.s   .first
+        moveq   #0,d0
+.first: move.w  d0,pr_first
+        cmp.w   d1,d0
+        bhi     none2                           ; (no such pages)
+        tst.w   pd_copies
+        bne.s   .some
+        move.w  #1,pd_copies
+.some:  jmp     print_doc
+
+; ── The page's own fonts ─────────────────────────────────────────────────────
+
+; The page's own fonts read, where their names are not those read already: each family's upright file and
+; its bold one (system/fonts: name.n68o, name_bold.n68o)
+load_fams:
+        movem.l d0-d7/a0-a4,-(sp)
+        moveq   #0,d7                           ; D7 the family, among its own
+        moveq   #0,d5                           ; D5: any read
+.fam:   lea     fam_names,a0
+        lea     fam_have,a1
+        move.w  d7,d0
+        mulu.w  #FAM_NAME,d0
+        add.l   d0,a0
+        add.l   d0,a1
+        jsr     same_text
+        beq     .next
+        moveq   #1,d5
+        move.l  a0,a2                           ; A2 its name
+        moveq   #FAM_NAME-1,d0
+.cp:    move.b  (a0)+,(a1)+
+        dbf     d0,.cp
+        moveq   #0,d6                           ; D6 0 its upright, 1 its bold
+.one:   move.w  d7,d0
+        add.w   d0,d0
+        add.w   d6,d0
+        ext.l   d0
+        move.l  d0,d1
+        mulu.l  #FONT_MAX,d1
+        move.l  fam_mem,a4
+        add.l   d1,a4                           ; A4 its file's room
+        addq.w  #NBUILT,d0
+        mulu.w  #FN_SIZE,d0
+        lea     fonts,a3
+        add.l   d0,a3                           ; A3 the font
+        clr.l   FN_DATA(a3)
+        tst.b   (a2)
+        beq.s   .none
+        lea     font_path,a1
+        lea     fonts_dir,a0
+        jsr     append
+        move.l  a2,a0
+        jsr     append
+        tst.w   d6
+        beq.s   .ext
+        lea     txt_ubold,a0
+        jsr     append
+.ext:   lea     txt_n68o,a0
+        jsr     append
+        lea     font_path,a0
+        move.l  a4,a1
+        move.l  #FONT_MAX,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        ble.s   .none
+        cmp.l   #"N68O",(a4)
+        bne.s   .none
+        move.l  a4,FN_DATA(a3)
+        jsr     font_ready
+.none:  addq.w  #1,d6
+        cmp.w   #2,d6
+        blo     .one
+.next:  addq.w  #1,d7
+        cmp.w   #NFAM-2,d7
+        blo     .fam
+        tst.w   d5
+        beq.s   .done
+        jsr     flush_glyphs
+        jsr     dirty
+.done:  movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; Family D0 of the page (0 Serif, 1 Sans, then its own) → A0 its file's name
+fam_file:
+        lea     txt_serif_f,a0
+        tst.b   d0
+        beq.s   .done
+        lea     txt_sans_f,a0
+        cmp.b   #1,d0
+        beq.s   .done
+        move.l  d0,-(sp)
+        and.l   #$FF,d0
+        subq.l  #2,d0
+        mulu.w  #FAM_NAME,d0
+        lea     fam_names,a0
+        add.l   d0,a0
+        move.l  (sp)+,d0
+.done:  rts
+
+; … → A0 its name as the bar shows it
+fam_label:
+        bsr     fam_file
+        tst.b   d0
+        bne.s   .n1
+        lea     txt_serif,a0
+.n1:    cmp.b   #1,d0
+        bne.s   .n2
+        lea     txt_sans,a0
+.n2:    tst.b   (a0)                            ; (no font there: Serif's letters)
+        bne.s   .done
+        lea     txt_serif,a0
+.done:  rts
+
+; Font D2 of the bar's menu → A0 its file's name (serif, sans, then those found)
+fl_file:
+        lea     txt_serif_f,a0
+        tst.w   d2
+        beq.s   .done
+        lea     txt_sans_f,a0
+        cmp.w   #1,d2
+        beq.s   .done
+        move.l  d0,-(sp)
+        moveq   #0,d0
+        move.w  d2,d0
+        subq.l  #2,d0
+        mulu.w  #FAM_NAME,d0
+        lea     fl_names,a0
+        add.l   d0,a0
+        move.l  (sp)+,d0
+.done:  rts
+
+; The fonts of system/fonts listed: each family's upright file's name without its .n68o (Serif's and Sans's,
+; always there, and the bold ones left out) → fl_n, fl_names
+list_fonts:
+        movem.l d0-d2/d7/a0-a3,-(sp)
+        clr.w   fl_n
+        moveq   #0,d7
+.entry: cmp.w   #FL_MAX,fl_n
+        bhs     .done
+        move.l  #fonts_folder,HOST+HOST_ARG0
+        move.l  d7,HOST+HOST_ARG1
+        move.l  #sym_ent,HOST+HOST_ARG2
+        move.l  #HOST_DIRINFO,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        ble     .done
+        addq.l  #1,d7
+        tst.l   sym_ent
+        bmi.s   .entry                          ; (a folder)
+        lea     sym_ent+8,a0                    ; its name: one .n68o?
+        move.l  a0,a1
+.end:   tst.b   (a1)+
+        bne.s   .end
+        subq.l  #1,a1                           ; A1 its end
+        move.l  a1,d0
+        sub.l   a0,d0
+        cmp.l   #6,d0
+        blo.s   .entry
+        cmp.l   #FAM_NAME-1+5,d0                ; (a name longer than a page keeps)
+        bhi.s   .entry
+        lea     -5(a1),a2
+        lea     txt_n68o,a3
+        moveq   #4,d1
+.ext:   move.b  (a2)+,d2
+        or.b    #$20,d2
+        cmp.b   (a3)+,d2
+        bne.s   .entry
+        dbf     d1,.ext
+        lea     -5(a1),a1
+        clr.b   (a1)                            ; (without it)
+        move.l  a1,d0
+        sub.l   a0,d0
+        cmp.l   #5,d0                           ; a bold one (…_bold)?
+        blo.s   .keep
+        lea     -5(a1),a2
+        lea     txt_ubold,a3
+        moveq   #4,d1
+.bold:  move.b  (a2)+,d2
+        cmp.b   (a3)+,d2
+        bne.s   .keep
+        dbf     d1,.bold
+        bra     .entry
+.keep:  lea     txt_serif_f,a1                  ; (Serif's and Sans's own)
+        jsr     same_text
+        beq     .entry
+        lea     txt_sans_f,a1
+        jsr     same_text
+        beq     .entry
+        move.w  fl_n,d0
+        mulu.w  #FAM_NAME,d0
+        lea     fl_names,a1
+        add.l   d0,a1
+.cp:    move.b  (a0)+,(a1)+
+        bne.s   .cp
+        addq.w  #1,fl_n
+        bra     .entry
+.done:  movem.l (sp)+,d0-d2/d7/a0-a3
+        rts
+
+; The bar's font pressed: a menu at the pointer of Serif, Sans and the fonts in system/fonts, the letters' own
+; ticked, and Add Calamus Font
+font_menu:
+        movem.l d1-d3/a1-a3,-(sp)
+        bsr     list_fonts
+        moveq   #0,d0
+        move.b  at_font,d0
+        bsr     fam_file
+        move.l  a0,a2                           ; A2 the letters' font's file
+        lea     fm_items,a3
+        moveq   #0,d2
+.item:  move.w  fl_n,d0
+        addq.w  #2,d0
+        cmp.w   d0,d2
+        bhs.s   .listed
+        bsr     fl_file                         ; → A0
+        move.w  d2,d3
+        add.w   #M_FONT,d3
+        move.l  a2,a1
+        jsr     same_text
+        bne.s   .plain
+        or.w    #MENU_CHECKED,d3
+.plain: move.w  d3,(a3)+
+        tst.w   d2
+        bne.s   .n1
+        lea     txt_serif,a0
+.n1:    cmp.w   #1,d2
+        bne.s   .n2
+        lea     txt_sans,a0
+.n2:    move.l  a0,(a3)+
+        addq.w  #1,d2
+        bra.s   .item
+.listed:
+        clr.w   (a3)+                           ; a line, and Add Calamus Font
+        clr.l   (a3)+
+        move.w  #M_ADDFONT,(a3)+
+        move.l  #txt_addfont,(a3)+
+        move.w  #-1,(a3)+
+        lea     fm_items,a0
+        movem.l (sp)+,d1-d3/a1-a3
+        move.l  #APP_POPUP|APP_REDRAW,d0
+        rts
+
+; A font of the bar's menu chosen (D1 its item): the letters' (the text frame chosen's), and the next frame's
+font_chosen:
+        sub.w   #M_FONT,d1
+        move.w  d1,d2
+        bsr     list_fonts                      ; (as the menu had them)
+        move.w  fl_n,d0
+        addq.w  #2,d0
+        cmp.w   d0,d2
+        bhs     none2
+        bsr     fl_file                         ; → A0 its file's name
+        ; (on to use_font)
+
+; The font whose file's name is A0: the letters'
+use_font:
+        bsr     fam_of                          ; → D0 its family in the page
+        bmi.s   .full
+        move.b  d0,def_font
+        moveq   #FR_FONT,d1
+        tst.w   sel                             ; (no frame chosen: the next frame's, and the page has it)
+        bpl.s   .set
+        jsr     edited
+.set:   jmp     set_attr
+.full:  jsr     beep
+        move.l  #txt_fontsfull,msg
+        jmp     redraw
+
+; The font whose file's name is A0 → D0 its family in the page: Serif's 0, Sans's 1, one of the page's own
+; (if it is not among them: the first free of them, or the first no frame has); −1, N set: no room
+fam_of: movem.l d1/a0-a2,-(sp)
+        move.l  a0,a2
+        lea     txt_serif_f,a1
+        jsr     same_text
+        beq     .serif
+        lea     txt_sans_f,a1
+        jsr     same_text
+        beq     .sans
+        lea     fam_names,a1                    ; among its own?
+        moveq   #2,d0
+.own:   jsr     same_text
+        beq     .done
+        lea     FAM_NAME(a1),a1
+        addq.w  #1,d0
+        cmp.w   #NFAM,d0
+        blo.s   .own
+        lea     fam_names,a1                    ; a free one
+        moveq   #2,d0
+.free:  tst.b   (a1)
+        beq.s   .take
+        lea     FAM_NAME(a1),a1
+        addq.w  #1,d0
+        cmp.w   #NFAM,d0
+        blo.s   .free
+        lea     fam_names,a1                    ; one no frame has
+        moveq   #2,d0
+.unused:
+        bsr     fam_used
+        beq.s   .take
+        lea     FAM_NAME(a1),a1
+        addq.w  #1,d0
+        cmp.w   #NFAM,d0
+        blo.s   .unused
+        moveq   #-1,d0
+        bra.s   .done
+.take:  move.l  a2,a0                           ; its name there
+        moveq   #FAM_NAME-2,d1
+.cp:    move.b  (a0)+,(a1)+
+        dbeq    d1,.cp
+        clr.b   (a1)
+        bra.s   .done
+.serif: moveq   #0,d0
+        bra.s   .done
+.sans:  moveq   #1,d0
+.done:  movem.l (sp)+,d1/a0-a2
+        tst.l   d0
+        rts
+
+; Has a frame family D0 (2 on)? → Z set if none has
+fam_used:
+        movem.l d1/a2,-(sp)
+        lea     frame_tab,a2
+        move.w  #MAX_FRAMES-1,d1
+.each:  tst.b   FR_KIND(a2)
+        beq.s   .next
+        cmp.b   FR_FONT(a2),d0
+        beq.s   .used
+.next:  lea     FR_SIZE(a2),a2
+        dbf     d1,.each
+        movem.l (sp)+,d1/a2
+        cmp.w   d0,d0
+        rts
+.used:  movem.l (sp)+,d1/a2
+        tst.w   d0
+        rts
+
+; Add Calamus Font: a sheet for its file (.cfn), in the folder of the last one added
+font_sheet:
+        clr.w   drag_mode
+        moveq   #S_FONT,d1
+        lea     font_kinds,a1
+        lea     txt_t_addfont,a2
+        lea     cfn_path,a0
+        tst.b   (a0)
+        bne.s   .file
+        sub.l   a0,a0
+.file:  moveq   #FS_OPEN,d0
+        jsr     fs_start
+        jmp     redraw_only
+
+; The Calamus font A0 (a .cfn) made one of Folio's: the host makes its outlines an .n68o (HOST_FONTREAD,
+; FONT_OUTLINE), kept in system/fonts under its file's name (TIME__50: Time 50), and so the bold font that
+; goes with it by Calamus's names (TIME_100, if it is beside it) as its bold; then it is the letters' font
+add_font:
+        lea     cfn_path,a1
+        jsr     copy
+        lea     cfn_path,a0
+        bsr     cfn_name                        ; → fam_new
+        tst.b   fam_new
+        beq     .bad
+        moveq   #0,d6                           ; D6 0 it, 1 its bold
+.one:   move.l  #cfn_path,HOST+HOST_ARG0
+        move.l  fbuf,HOST+HOST_ARG1
+        move.l  #FONT_MAX,HOST+HOST_ARG2
+        move.l  #FONT_OUTLINE,d0
+        add.l   d6,d0
+        move.l  d0,HOST+HOST_ARG3
+        move.l  #HOST_FONTREAD,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d5             ; D5 its bytes
+        ble.s   .none
+        cmp.l   #FONT_MAX,d5
+        bhi.s   .none
+        lea     font_path,a1                    ; kept
+        lea     fonts_dir,a0
+        jsr     append
+        lea     fam_new,a0
+        jsr     append
+        tst.w   d6
+        beq.s   .ext
+        lea     txt_ubold,a0
+        jsr     append
+.ext:   lea     txt_n68o,a0
+        jsr     append
+        lea     font_path,a0
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .notkept
+        move.l  d0,d3
+        move.l  d3,d1
+        move.l  fbuf,a0
+        move.l  d5,d2
+        rom     ROM_WRITE
+        move.l  d0,d4
+        move.l  d3,d1
+        rom     ROM_CLOSE
+        cmp.l   d5,d4
+        bne.s   .notkept
+        bra.s   .next
+.none:  tst.w   d6                              ; (no bold one beside it: it alone)
+        beq.s   .bad
+.next:  addq.w  #1,d6
+        cmp.w   #2,d6
+        blo     .one
+        lea     fam_have,a1                     ; (one of its name read before: read again)
+        moveq   #NFAM-3,d0
+.again: lea     fam_new,a0
+        jsr     same_text
+        bne.s   .other
+        clr.b   (a1)
+.other: lea     FAM_NAME(a1),a1
+        dbf     d0,.again
+        lea     fam_new,a0
+        bra     use_font
+.bad:   jsr     beep
+        move.l  #txt_notfont,msg
+        jmp     redraw
+.notkept:
+        jsr     beep
+        move.l  #txt_fontkept,msg
+        jmp     redraw
+
+; The name a Calamus font's file A0 gives its font → fam_new: its name without its folders and its .cfn, each
+; run of _ and spaces a space, a word's first letter a capital and its others small (TIME__50: Time 50)
+cfn_name:
+        movem.l d0-d2/a0-a2,-(sp)
+        move.l  a0,a1                           ; A1 its name: after the last /
+.find:  move.b  (a0)+,d0
+        beq.s   .found
+        cmp.b   #'/',d0
+        bne.s   .find
+        move.l  a0,a1
+        bra.s   .find
+.found: lea     fam_new,a2
+        moveq   #0,d1                           ; D1 its letters so far
+        moveq   #1,d2                           ; D2 1: a word begins (2: after a space)
+.ch:    move.b  (a1)+,d0
+        beq.s   .end
+        cmp.b   #'.',d0
+        beq.s   .end
+        cmp.b   #'_',d0
+        beq.s   .gap
+        cmp.b   #' ',d0
+        bne.s   .letter
+.gap:   tst.w   d1                              ; (none before its first letter)
+        beq.s   .ch
+        moveq   #2,d2
+        bra.s   .ch
+.letter:
+        cmp.w   #FAM_NAME-3,d1
+        bhs.s   .end
+        cmp.w   #2,d2
+        bne.s   .nosp
+        move.b  #' ',(a2)+
+        addq.w  #1,d1
+.nosp:  cmp.b   #'A',d0
+        blo.s   .cased
+        cmp.b   #'Z',d0
+        bhi.s   .cased
+        add.b   #32,d0
+.cased: tst.w   d2
+        beq.s   .put
+        cmp.b   #'a',d0
+        blo.s   .put
+        cmp.b   #'z',d0
+        bhi.s   .put
+        sub.b   #32,d0
+.put:   move.b  d0,(a2)+
+        addq.w  #1,d1
+        moveq   #0,d2
+        bra.s   .ch
+.end:   clr.b   (a2)
+        movem.l (sp)+,d0-d2/a0-a2
+        rts
+
 ; (files.s goes on to the app's events at fs_app: here, as the app's own start is too far for a branch)
 fs_app: pea     app_event
         rts
@@ -11930,6 +13135,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_save
         dc.w    M_SAVEAS
         dc.l    txt_m_saveas
+        dc.w    M_SETUP
+        dc.l    txt_m_setup
         dc.w    M_PRINT
         dc.l    txt_m_print
         dc.w    0
@@ -12048,6 +13255,7 @@ dots:   dc.b    0,1,1,2,3,3,4,5,6,8,9,11,13,15,19,25,64
 sharp:  dc.b    0,4,8,12,16,20,24,28,32,36,40,44,48,52,56,60,64
 
 prn_reset:      dc.b    27,"@",0
+prn_lying:      dc.b    27,"~",1,0              ; (a printout's start: its pages lie, laid out sideways)
 prn_ff:         dc.b    12,0
 
 ; Signs words do not have (a bit for each of the codes 0–127)
@@ -12096,7 +13304,20 @@ txt_tools:      dc.b    "Pointer",0,"Text",0,"Picture",0,"Box",0,"Line",0,0
 txt_ink_l:      dc.b    "Ink",0
 txt_fill_l:     dc.b    "Fill",0
 txt_lws:        dc.b    "-",0,"0.5",0,"1",0,"2",0,"4",0,0
-txt_fonts:      dc.b    "Serif",0,"Sans",0,0
+txt_serif:      dc.b    "Serif",0
+txt_sans:       dc.b    "Sans",0
+txt_serif_f:    dc.b    "serif",0               ; (their files' names, as a font of the page's own has its)
+txt_sans_f:     dc.b    "sans",0
+txt_ubold:      dc.b    "_bold",0
+txt_n68o:       dc.b    ".n68o",0
+fonts_dir:      dc.b    "/system/fonts/",0
+fonts_folder:   dc.b    "/system/fonts",0
+txt_addfont:    dc.b    "Add Calamus Font...",0
+txt_t_addfont:  dc.b    "Add a Calamus Font",0
+font_kinds:     dc.b    ".cfn",0,0
+txt_notfont:    dc.b    "That is not a Calamus font.",0
+txt_fontkept:   dc.b    "The font could not be kept in /system/fonts/.",0
+txt_fontsfull:  dc.b    "A page has room for six fonts beside Serif and Sans.",0
 txt_aligns:     dc.b    "Left",0,"Centre",0,"Right",0,"Justify",0,0
 txt_zooms:      dc.b    "Page",0,"100 %",0,"200 %",0,0
 txt_cols_l:     dc.b    "Cols",0
@@ -12120,7 +13341,22 @@ txt_every_r:    dc.b    "On the right-hand pages, 1, 3, 5 ... (again: the left-h
 txt_every_l:    dc.b    "On the left-hand pages, 2, 4, 6 ... (again: this page only)",0
 txt_every_1:    dc.b    "On this page only",0
 txt_i:          dc.b    "I",0
-txt_a4:         dc.b    "A4",0
+txt_lying:      dc.b    " landscape",0
+txt_m_setup:    dc.b    "Page Setup...",0
+txt_t_setup:    dc.b    "Page Setup",0
+txt_su_paper:   dc.b    "Paper",0
+txt_su_lying:   dc.b    "Orientation",0
+txt_su_dots:    dc.b    "Dots an inch",0
+txt_papers:     dc.b    "A4",0,"A3",0,"A5",0,"B5",0,"Letter",0,"Legal",0,0
+txt_lyings:     dc.b    "Portrait",0,"Landscape",0,0
+txt_dpi_pins:   dc.b    "72",0,"216",0,0
+txt_dpi_laser:  dc.b    "75",0,"150",0,"300",0,0
+txt_su_pins:    dc.b    "on the dot matrix printer",0
+txt_su_laser:   dc.b    "on the laser printer",0
+txt_su_by:      dc.b    " ",$C3,$97," ",0
+txt_su_mm:      dc.b    " mm, printed at ",0
+txt_su_pct:     dc.b    " %",0
+txt_ok:         dc.b    "OK",0
 txt_comma:      dc.b    ", ",0
 txt_mm:         dc.b    " mm",0
 txt_turnl:      dc.b    ", turned left ",0
@@ -12175,6 +13411,8 @@ text_kinds:     dc.b    ".txt",0,".n68w",0,".cdk",0,0
 pic_exts:       dc.l    $637667,$706E67,$706931,$706932,$706933,$706331,$706332,$706333 ; cvg png pi1–3 pc1–3
                 dc.l    $6E656F,$737075,$737063,$696666,$6C626D,0                       ; neo spu spc iff lbm
 sizes:          dc.b    8,9,10,11,12,14,16,18,24,30,36,48,60,72,96
+        even
+papers:         dc.w    PAGE_W,PAGE_H,2970,4200,1480,2100,1760,2500,2159,2794,2159,3556   ; A4, A3, A5, B5, Letter, Legal
         even
 dither:         incbin  "../dither.bin"         ; (png.s: the cube's parts for each place in a 4 × 4 matrix)
 icon_pic:       incbin  "folio_icon.bin"
@@ -12302,6 +13540,25 @@ ramp_at:    ds.l    1                           ; the ramp letters are drawn wit
 def_pt:     ds.w    1
 modified:   ds.w    1
 asking:     ds.w    1
+setup_on:   ds.w    1                           ; Page Setup's sheet open
+pd_from:    ds.w    1                           ; what Print's sheet has chosen (ROM_PRINTASK's six bytes): its pages from, to
+pd_to:      ds.w    1                           ;   (from 1; to 0: the end), its copies
+pd_copies:  ds.w    1
+pr_first:   ds.w    1                           ; the pages printed (from 0)
+pr_last:    ds.w    1
+su_laser:   ds.w    1                           ; … the printer then: 1 a laser printer, 0 pins
+page_wl:    ds.l    1                           ; the page's size (tenths of a mm), each a long: its word at + 2
+page_hl:    ds.l    1
+page_w10:   ds.w    1                           ; … in millimetres (the rulers)
+page_h10:   ds.w    1
+th_w:       ds.w    1                           ; a small page's size: the page's shape
+th_h:       ds.w    1
+paper:      ds.b    1                           ; the page's paper (0 A4, A3, A5, B5, Letter, Legal)
+landscape:  ds.b    1                           ; 1: lying
+dpi:        ds.b    1                           ; printed: 2 as fine as the printer has it, 1 and 0 coarser
+su_paper:   ds.b    1                           ; (as the sheet has them)
+su_land:    ds.b    1
+su_dpi:     ds.b    1
 closing:    ds.w    1
 blink:      ds.w    1
 infront:    ds.w    1
@@ -12453,6 +13710,15 @@ pic_colour: ds.b    1
 frame_tab:  ds.b    MAX_FRAMES*FR_SIZE
 zorder:     ds.b    MAX_FRAMES                  ; the frames, the lowest first
 fonts:      ds.b    NFONTS*FN_SIZE
+fam_mem:    ds.l    1                           ; the page's own fonts' files: room for each (FONT_MAX), from here
+fl_n:       ds.w    1                           ; the fonts listed (list_fonts)
+fm_items:   ds.b    ((FL_MAX+4)*6)+4            ; the bar's font menu's items
+fam_names:  ds.b    FAMS_LEN                    ; the page's own fonts (families 2 on): each its file's name
+fam_have:   ds.b    FAMS_LEN                    ; … and those read (load_fams)
+fl_names:   ds.b    FL_MAX*FAM_NAME
+fam_new:    ds.b    FAM_NAME                    ; a font added: its name
+cfn_path:   ds.b    PATH                        ; … its Calamus file (the sheet opens there again)
+font_path:  ds.b    PATH
 slots:      ds.b    SLOTS*SL_SIZE
 pc_tab:     ds.b    MAX_FRAMES*PC_SIZE
 lines:      ds.b    MAX_LINES*LN_SIZE
@@ -12468,12 +13734,24 @@ pic_ramp:   ds.b    18
 shape_ok:   ds.b    MAX_FRAMES                  ; each picture frame's shape found
 shapes:     ds.b    MAX_FRAMES*SH_N*2           ; … its rows' leftmost and rightmost with ink
 shape_bm:   ds.b    SH_N*SH_N                   ; (drawn here to find it)
-rowink:     ds.b    LZ_H
+rowink:     ds.b    PB_ROWS+8
         even
-xmap:       ds.w    PR_COLS
-prn_buf:    ds.b    LZ_LEFT+LZ_PW+(3*20)+16
+xmap:       ds.w    2400+8
+prn_buf:    ds.b    PB_LINE+(3*20)+32
+pb_w:       ds.l    1                           ; the page printed: its pixels across
+pb_h:       ds.l    1                           ; … and down
+pb_bpl:     ds.l    1                           ; … a row's bytes at prbuf
+pb_scale:   ds.l    1                           ; … pixels a tenth of a mm (16.16)
+pb_cols:    ds.l    1                           ; its columns on the printer
+pb_left:    ds.l    1                           ; … and the columns left blank before them (in the middle)
+pr_edge:    ds.w    1                           ; printed: a letter's dot where so many of its 16 parts are its (0: its edges greys)
+pb_shift:   ds.w    1                           ; a laser printer: a pixel 1 << this of its dots either way
+pb_mode:    ds.w    1                           ; pins: ESC *'s way (3: 240 columns an inch, 5: 72)
+pb_step:    ds.w    1                           ; … the rows between two pins (3, or 1)
+pb_passes:  ds.w    1                           ; … the passes a band (3, or 1)
 prn_path:   ds.b    256
 ruler_buf:  ds.b    8
+su_buf:     ds.b    64                          ; Page Setup's line: the paper's size, how large it is printed
 pgnum_buf:  ds.b    16
 title:      ds.b    80
 status_buf: ds.b    200

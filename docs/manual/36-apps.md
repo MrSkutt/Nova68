@@ -206,6 +206,20 @@ my_popup:
 
 The host keeps a clipboard for every program: `HOST_CLIPPUT` and `HOST_CLIPGET`.
 
+**Printing.** An app that prints asks first with `ROM_PRINTASK`, and NovaOS shows Print's sheet (the printer, the pages, the copies) and waits for its answer:
+
+```
+print:  moveq   #0,d1                   ; its pages: not known
+        moveq   #0,d2                   ; the page shown: none
+        sub.l   a1,a1                   ; the printer prints the pages and copies chosen
+        rom     ROM_PRINTASK
+        tst.l   d0
+        beq     none                    ; Cancel
+        …                               ; HOST_PRNWRITE, HOST_PRNEND: as without it
+```
+
+The printer chosen is set by then, and it cuts the pages chosen out of what the app sends and prints them as many times as asked: the app prints as it always did. An app that draws its own pages, as Folio does, gives the pages it has in D1, the one shown in D2 (from 1), and six bytes at A1: it gets the first page, the last (0: to the end) and the copies there as words, and prints those itself.
+
 ## Drawing
 
 Before each call NovaOS makes its window's contents the ROM's canvas, 0, 0 their top left, filled with the window's colour (`C_WHITE`). At `APP_REDRAW` NovaOS draws only the contents again (that colour, then `EV_DRAW`); the window's frame and title bar stay as they are, unless the app's title changed. The app draws with the ROM's drawing calls and controls ([The system ROM](34-rom.md), calls 23–38), the very calls NovaOS draws its own windows, menus and Control Panel with: `ROM_GUIBUTTON`, `ROM_GUICHECKBOX`, `ROM_GUISEGMENTS`, `ROM_GUISLIDER`, `ROM_GUIFIELD`, `ROM_GUILISTROW`, `ROM_GUISTEPPER`, with text by `ROM_GFXTEXT`. `ROM_GUIHIT` tells whether a press was on one of them. The theme's colours (`ROM_GUITHEME` with A0 = 0 gives where they are) are NovaOS's palette's. An app may also draw on its contents itself: `ROM_GFXCANVASGET` (43) gives the canvas's address and its bytes a line, and the blitter draws there as anywhere in memory. Paint (`system/apps/paint.s`) draws its picture so, zoomed by the blitter, its see-through pixels left out with the mask colour, on a band of checks; wait for the blitter (`BLT_CMD` bit 0) before the CPU draws over what it drew.

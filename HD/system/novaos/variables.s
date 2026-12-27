@@ -100,6 +100,20 @@ blk_count:  ds.w    1                           ; the apps' blocks (MemAlloc) �
 blks:       ds.b    MAX_BLK*BLK_SIZE            ; … in no order
 alert_title: ds.l   1                           ; an app's alert: its title (its app's name) …
 alert_pressed: ds.w 1                           ; … and its button held down (0 none)
+ps_answer:  ds.l    1                           ; Print's sheet: where the app wants what is chosen, or 0 (the printer's) …
+ps_cfg:     ds.l    1                           ; … the printer as it was set (HOST_PRNPAPER) …
+ps_count:   ds.w    1                           ; … the pages there are (0: not known), the one shown (0: none) …
+ps_shown:   ds.w    1
+ps_printer: ds.w    1                           ; … what is chosen: 0 nine pins, 1 24 pins, 2 a laser printer,
+ps_pages:   ds.w    1                           ;   0 all its pages, 1 the one shown, 2 from … to,
+ps_from:    ds.w    1
+ps_to:      ds.w    1
+ps_copies:  ds.w    1
+ps_pressed: ds.w    1                           ; … its button held down (1 Print, 2 Cancel), the mouse's button held
+ps_held:    ds.w    1
+ps_drop:    ds.w    1                           ; … the printers' list down, its row under the pointer (−1: none)
+ps_hover:   ds.w    1
+ps_buf:     ds.b    16
 mouse_x:    ds.w    1
 mouse_y:    ds.w    1
 buttons:    ds.w    1

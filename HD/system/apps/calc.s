@@ -3515,6 +3515,16 @@ ch_cbutton:
 ; room for, then struck a dot a pixel (ESC * 5: 72 an inch, as the pins are apart), its colours as
 ; greys of their darkness, a band of 8 rows at a time
 print_chart:
+        movem.l d0-d2/a1,-(sp)                  ; Print's sheet first (ROM_PRINTASK: the printer, the pages, the copies)
+        moveq   #0,d1
+        moveq   #0,d2
+        sub.l   a1,a1
+        rom     ROM_PRINTASK
+        tst.l   d0
+        movem.l (sp)+,d0-d2/a1                  ; (the flags as they are)
+        bne.s   .pask
+        jmp     none                            ; (Cancel)
+.pask:
         movem.l d1-d7/a0-a4,-(sp)
         bsr     chart_canvas
         bra     chart_struck
@@ -7785,6 +7795,16 @@ print_doc:
         bsr     used_extent
         move.l  d0,d7                           ; D7 the last row
         bmi     beep_none
+        movem.l d0-d2/a1,-(sp)                  ; Print's sheet first (ROM_PRINTASK: the printer, the pages, the copies)
+        moveq   #0,d1
+        moveq   #0,d2
+        sub.l   a1,a1
+        rom     ROM_PRINTASK
+        tst.l   d0
+        movem.l (sp)+,d0-d2/a1                  ; (the flags as they are)
+        bne.s   .pask
+        jmp     none                            ; (Cancel)
+.pask:
         move.l  d1,d6                           ; D6 the last column printed: as many as fit
         lea     widths,a0
         moveq   #0,d0

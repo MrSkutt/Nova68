@@ -3911,6 +3911,16 @@ cmd_lpr:
         bne     cmd_done
         tst.w   opc
         beq     missing
+        movem.l d0-d2/a1,-(sp)                  ; Print's sheet first (ROM_PRINTASK: the printer, the pages, the copies)
+        moveq   #0,d1
+        moveq   #0,d2
+        sub.l   a1,a1
+        rom     ROM_PRINTASK
+        tst.l   d0
+        movem.l (sp)+,d0-d2/a1                  ; (the flags as they are)
+        bne.s   .pask
+        jmp     cmd_done                            ; (Cancel)
+.pask:
         moveq   #0,d6
         clr.w   lpr_done
 .each:  cmp.w   opc,d6

@@ -133,6 +133,16 @@ ROM_GUIFONT     equ     66              ; A0 = a font (.n68f) at most 10 rows hi
                                         ;   −1 if it is no such font. A program started has the ROM's. A button's,
                                         ;   a stepper's or a segment's label too wide for its place in the font
                                         ;   is drawn in the ROM's narrower letters
+ROM_PRINTASK    equ     67              ; Print's sheet, asked before a printout is sent: D1 = its pages (0: not
+                                        ;   known), D2 = the page shown (0: none), A1 = 0, or six bytes for what
+                                        ;   is chosen (words: the first page, the last, 0 to the end, the copies)
+                                        ;   → D0 = 1 print it, 0 not (Cancel). In NovaOS: a sheet with the three
+                                        ;   printers (the one chosen is set: HOST_PRNPAPER), All, This or From–to
+                                        ;   of its pages, and the copies; with A1 = 0 the printer prints those
+                                        ;   pages and copies of what is sent next (HOST_PRNPAGES), with a buffer
+                                        ;   the program prints them itself. Without NovaOS: 1, all of it once
+ROM_PRINTHOOK   equ     68              ; A0 = what shows Print's sheet (NovaOS's), 0 none: called with
+                                        ;   ROM_PRINTASK's registers, it answers D0
 
 ; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
 FORM_MAGIC      equ     0               ; L  "NFRM"

@@ -1619,6 +1619,12 @@ new_alert:
 ; source, what went wrong), and its buttons
 render_alert:
         movem.l d0-d7/a0-a2,-(sp)
+        cmp.w   #ALERT_PRINT,W_VIEW(a3)         ; Print's sheet
+        bne.s   .notprint
+        jsr     ps_draw
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+.notprint:
         cmp.w   #ALERT_APP,W_VIEW(a3)
         bne.s   .ours
         bsr     app_canvas                      ; an app's: the ROM's alert, on its window's inside

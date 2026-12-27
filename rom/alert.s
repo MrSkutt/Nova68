@@ -214,6 +214,32 @@ f_alert_hook:
         moveq   #0,d0
         rts
 
+; 67 PrintAsk: Print's sheet, asked before a printout is sent. D1 = its pages (0: not known), D2 = the
+;   page shown (0: none), A1 = 0, or six bytes for what is chosen: the first page, the last (0: to
+;   the end) and the copies, words → D0 = 1 print it, 0 not (Cancel). NovaOS shows it (PrintHook),
+;   sets the printer chosen (HOST_PRNPAPER) and, where A1 is 0, has the printer print the pages
+;   and copies chosen of what is sent next (HOST_PRNPAGES). Without NovaOS nothing is asked: all of
+;   it, once
+f_print_ask:
+        move.l  (sv_printhook).w,d0
+        beq.s   .none
+        move.l  d0,-(sp)                        ; (NovaOS's, the registers as they came)
+        rts
+.none:  move.l  a1,d0
+        beq.s   .all
+        move.w  #1,(a1)
+        clr.w   2(a1)
+        move.w  #1,4(a1)
+.all:   moveq   #1,d0
+        rts
+
+; 68 PrintHook: A0 = the routine that shows Print's sheet (NovaOS's), 0 none: it is called with
+;   PrintAsk's registers, and answers D0
+f_print_hook:
+        move.l  a0,(sv_printhook).w
+        moveq   #0,d0
+        rts
+
 ; ── Laying it out ───────────────────────────────────────────────────────────
 
 ; A0 = the message, A1 = the buttons, A2 = the title, D1 = the icon → AL_REC: what it is, wrapped

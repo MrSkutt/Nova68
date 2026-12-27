@@ -100,6 +100,7 @@ ERRORS_H        equ     140
 ALERT_TRASH     equ     0                       ; an alert's kind, in W_VIEW
 ALERT_BUILD     equ     1
 ALERT_APP       equ     2                       ; an app's (ROM_ALERT): the ROM's layout, drawn by the ROM
+ALERT_PRINT     equ     3                       ; Print's sheet (ROM_PRINTASK: printsheet.s)
 HOST_BUILD_SIZE equ     256                     ; BUILD's buffer
 DRIVE_W         equ     64                      ; the drive's place on the desktop
 DOCK_ICON       equ     32                      ; the Dock: an icon
@@ -389,6 +390,8 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
         rom     ROM_MEMHOOK
         lea     nos_appwin,a0                   ; and windows of their own
         rom     ROM_APPWINHOOK
+        lea     nos_print,a0                    ; Print's sheet, asked before they print
+        rom     ROM_PRINTHOOK
         bsr     render_desktop
         jsr     render_dock
         bsr     render_bar
@@ -464,6 +467,8 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         include "novaos/app_names.s"               ; the Apps menu's names, from the apps' titles
         include "novaos/looks.s"                   ; the looks: NovaOS's colours from system/themes
         include "novaos/texts.s"                   ; texts, menus and tables
+        include "novaos/printsheet.s"              ; Print's sheet, asked before an app prints (the last of the code:
+                                                   ; what is before it stays within a bsr's reach)
         data
 palette:    incbin  "palette.bin"
         even

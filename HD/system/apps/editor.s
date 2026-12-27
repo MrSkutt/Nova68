@@ -1713,6 +1713,16 @@ go_line:
 ; printer, the page fed out at the end): a PDF in /Printouts; the printout opened, so that the
 ; Printer shows it printed
 print_text:
+        movem.l d0-d2/a1,-(sp)                  ; Print's sheet first (ROM_PRINTASK: the printer, the pages, the copies)
+        moveq   #0,d1
+        moveq   #0,d2
+        sub.l   a1,a1
+        rom     ROM_PRINTASK
+        tst.l   d0
+        movem.l (sp)+,d0-d2/a1                  ; (the flags as they are)
+        bne.s   .pask
+        jmp     none                            ; (Cancel)
+.pask:
         lea     prn_head,a0
         bsr     prn_str
         lea     keep,a0                         ; its name

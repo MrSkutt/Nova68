@@ -21,6 +21,10 @@ namespace Nova68.Core;
 ///   …     7, how many, and two bytes each: its ink's left and right edge (in 64 units)
 /// A letter has no room of its own beside its ink, so a bitmap letter is as wide as its ink, with the font's pixels
 /// between two.
+///
+/// The same font as outlines for Folio (an .n68o, <see cref="ToOutline"/>): the square is the font's body, 1000 units
+/// of the .n68o's em (so a text is as large as Calamus set it at the same size in points), its curves, each by
+/// two points, made the .n68o's, each by one.
 /// </summary>
 public static class CalamusFont
 {
@@ -37,8 +41,11 @@ public static class CalamusFont
         public double Left = double.MaxValue, Right = double.MinValue, Top = double.MaxValue, Bottom = double.MinValue;
     }
 
-    /// <summary>A font's name, its letters' outlines by the Atari ST's code, and its space's width (in its units).</summary>
-    public static (string Name, Dictionary<int, Outline> Outlines, double Space) Read(byte[] file)
+    // A step of a contour as the file has it: 0 where it starts, 1 a line to X Y, 2 a curve to X Y by two points
+    private readonly record struct Step(int Kind, double X1, double Y1, double X2, double Y2, double X, double Y);
+
+    // A font's name, its letters by the Atari ST's code (each its contours, each its steps), and its space's width
+    private static (string Name, Dictionary<int, List<List<Step>>> Letters, double Space) Parse(byte[] file)
     {
         if (!IsCfn(file)) throw new InvalidDataException("Not a Calamus font");
         int W(int at) => BinaryPrimitives.ReadUInt16BigEndian(file.AsSpan(at));
@@ -64,60 +71,86 @@ public static class CalamusFont
         var from = lines + 6;
         var till = (int)Math.Min(file.Length, from + L(lines + 2));
 
-        var outlines = new Dictionary<int, Outline>();
+        var letters = new Dictionary<int, List<List<Step>>>();
         for (var i = 0; i < Letters; i++)
         {
             var offset = L(table + 8 + i * 4);
             if (offset >= till - from) continue;
-            var o = new Outline();
-            var points = new List<(double X, double Y)>();
-            void Close()
-            {
-                if (points.Count >= 3) o.Contours.Add([.. points]);
-                points.Clear();
-            }
-            void Point(double x, double y)
-            {
-                points.Add((x, y));
-                o.Left = Math.Min(o.Left, x); o.Right = Math.Max(o.Right, x);
-                o.Top = Math.Min(o.Top, y); o.Bottom = Math.Max(o.Bottom, y);
-            }
+            var contours = new List<List<Step>>();
+            List<Step>? steps = null;
             for (var at = from + (int)offset; at + 2 <= till;)
             {
                 var what = W(at);
                 at += 2;
                 if (what == 0 && at + 4 <= till)
                 {
-                    Close();
-                    Point(S(at), S(at + 2));
+                    contours.Add(steps = [new Step(0, 0, 0, 0, 0, S(at), S(at + 2))]);
                     at += 4;
                 }
-                else if (what == 1 && at + 4 <= till && points.Count > 0)
+                else if (what == 1 && at + 4 <= till && steps is not null)
                 {
-                    Point(S(at), S(at + 2));
+                    steps.Add(new Step(1, 0, 0, 0, 0, S(at), S(at + 2)));
                     at += 4;
                 }
-                else if (what == 2 && at + 12 <= till && points.Count > 0)
+                else if (what == 2 && at + 12 <= till && steps is not null)
                 {
-                    var (x0, y0) = points[^1];
-                    double x1 = S(at), y1 = S(at + 2), x2 = S(at + 4), y2 = S(at + 6), x3 = S(at + 8), y3 = S(at + 10);
-                    const int steps = 12;
-                    for (var k = 1; k <= steps; k++)
-                    {
-                        double t = (double)k / steps, u = 1 - t;
-                        Point(u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
-                              u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3);
-                    }
+                    steps.Add(new Step(2, S(at), S(at + 2), S(at + 4), S(at + 6), S(at + 8), S(at + 10)));
                     at += 12;
                 }
                 else break;                                     // (15 ends it; anything else too)
             }
-            Close();
-            if (o.Contours.Count > 0) outlines[32 + i] = o;
+            if (contours.Count > 0) letters[32 + i] = contours;
         }
         var widths = from + (int)L(lines + 2);                  // the space's width: its ink's edges, though it has none
         double space = widths >= 0 && widths + 6 <= file.Length && W(widths) == 7 && file[widths + 5] > file[widths + 4]
             ? (file[widths + 5] - file[widths + 4]) * 64 : 2304;
+        return (name, letters, space);
+    }
+
+    // A letter's contours as an outline: its curves made lines
+    private static Outline Flat(List<List<Step>> contours)
+    {
+        var o = new Outline();
+        var points = new List<(double X, double Y)>();
+        void Close()
+        {
+            if (points.Count >= 3) o.Contours.Add([.. points]);
+            points.Clear();
+        }
+        void Point(double x, double y)
+        {
+            points.Add((x, y));
+            o.Left = Math.Min(o.Left, x); o.Right = Math.Max(o.Right, x);
+            o.Top = Math.Min(o.Top, y); o.Bottom = Math.Max(o.Bottom, y);
+        }
+        foreach (var steps in contours)
+        {
+            Close();
+            foreach (var s in steps)
+                if (s.Kind < 2) Point(s.X, s.Y);
+                else
+                {
+                    var (x0, y0) = points[^1];
+                    const int parts = 12;
+                    for (var k = 1; k <= parts; k++)
+                    {
+                        double t = (double)k / parts, u = 1 - t;
+                        Point(u * u * u * x0 + 3 * u * u * t * s.X1 + 3 * u * t * t * s.X2 + t * t * t * s.X,
+                              u * u * u * y0 + 3 * u * u * t * s.Y1 + 3 * u * t * t * s.Y2 + t * t * t * s.Y);
+                    }
+                }
+        }
+        Close();
+        return o;
+    }
+
+    /// <summary>A font's name, its letters' outlines by the Atari ST's code, and its space's width (in its units).</summary>
+    public static (string Name, Dictionary<int, Outline> Outlines, double Space) Read(byte[] file)
+    {
+        var (name, letters, space) = Parse(file);
+        var outlines = new Dictionary<int, Outline>();
+        foreach (var (code, contours) in letters)
+            if (Flat(contours) is { Contours.Count: > 0 } o) outlines[code] = o;
         return (name, outlines, space);
     }
 
@@ -196,6 +229,180 @@ public static class CalamusFont
             letter.Width = Math.Max(1, last + 1);
         }
         return (font, name, narrowed);
+    }
+
+    /// <summary>An .n68o's units an em: a Calamus font's square (its body) is made so many.</summary>
+    public const int Em = 1000;
+    private const double Body = 16384;                          // a letter's square
+    public const double Apart = 800;                            // a letter's ink and the next's: about a 20th of the body
+    private const double Near = 6;                              // a curve by one point is no farther from the font's own than this (of the body)
+
+    /// <summary>The font as an outline font (an .n68o, Folio's: see tools/assets/system/make_outline_fonts.py), for
+    /// the codes 32 to 255 of Latin-1 it has and the dashes, quotes and three dots made of its own: its square is
+    /// the em (1000 units), the line its letters stand on (H's foot) the baseline, a letter as wide as its ink and
+    /// a 20th of the square. A capital with an accent that the Atari ST's letters lack (Á, È, Ô …) is made of the
+    /// capital and the small letter's accent. → the font, and its name.</summary>
+    public static (byte[] Font, string Name) ToOutline(byte[] file)
+    {
+        var (name, raw, space) = Parse(file);
+        var letters = new SortedDictionary<int, List<List<Step>>>();
+        for (var code = 33; code < 256; code++)
+            if (AtariCode(code) is > 0 and var atari && raw.TryGetValue(atari, out var contours) && Flat(contours).Contours.Count > 0)
+                letters.TryAdd(code, contours);
+        if (letters.Count == 0) throw new InvalidDataException("A Calamus font without letters");
+        var flat = letters.ToDictionary(l => l.Key, l => Flat(l.Value));
+        Outline? h = flat.GetValueOrDefault('H'), x = flat.GetValueOrDefault('x');
+        var line = Math.Clamp(h?.Bottom ?? x?.Bottom ?? flat.Values.Max(o => o.Bottom), 1, Body);
+
+        // A capital with an accent it lacks: the capital, and over it what the small letter has above the small
+        // letters' top (its accent), raised as far as a capital is higher and moved over the capital's middle
+        if (h is not null && x is not null)
+            for (var code = 0xC0; code <= 0xDD; code++)
+            {
+                const string plain = "AAAAAA\0\0EEEEIIII\0NOOOOO\0\0UUUUY";
+                if (letters.ContainsKey(code) || plain[code - 0xC0] is not (> '\0' and var capital)) continue;
+                if (!letters.TryGetValue(capital, out var body) || !letters.TryGetValue(code + 32, out var small)) continue;
+                var accent = small.Where(c => Flat([c]) is { Contours.Count: > 0 } o && o.Bottom < x.Top + 96).ToList();
+                var rest = small.Except(accent).ToList();
+                if (accent.Count == 0 || rest.Count == 0) continue;
+                Outline over = Flat(accent), under = Flat(rest), cap = flat[capital];
+                double dx = (cap.Left + cap.Right) / 2 - (under.Left + under.Right) / 2, dy = h.Top - x.Top;
+                if (over.Top + dy < 0) dy = -over.Top;          // (not above the square)
+                letters[code] = [.. body, .. accent.Select(c => c.Select(s =>
+                    s with { X1 = s.X1 + dx, Y1 = s.Y1 + dy, X2 = s.X2 + dx, Y2 = s.Y2 + dy, X = s.X + dx, Y = s.Y + dy }).ToList())];
+                flat[code] = Flat(letters[code]);
+            }
+
+        const double k = Em / Body;
+        // A letter's commands: 1 x y a contour starts, 2 x y a line, 3 cx cy x y a curve, y upwards from the baseline;
+        // moved so that its ink starts half of what is between two letters from its left
+        List<short> Commands(List<List<Step>> contours, double left, double shift, out int[] box)
+        {
+            var cmd = new List<short>();
+            int x0 = int.MaxValue, y0 = int.MaxValue, x1 = int.MinValue, y1 = int.MinValue;
+            (short X, short Y) P(double px, double py)
+            {
+                int ax = (int)Math.Round((px - left + shift) * k), ay = (int)Math.Round((line - py) * k);
+                (x0, y0, x1, y1) = (Math.Min(x0, ax), Math.Min(y0, ay), Math.Max(x1, ax), Math.Max(y1, ay));
+                return ((short)ax, (short)ay);
+            }
+            foreach (var steps in contours)
+            {
+                if (steps.Count < 3) continue;
+                double fx = steps[0].X, fy = steps[0].Y, cx = fx, cy = fy;
+                var (sx, sy) = P(fx, fy);
+                cmd.AddRange([1, sx, sy]);
+                foreach (var s in steps.Skip(1))
+                {
+                    if (s.Kind == 1)
+                    {
+                        var (lx, ly) = P(s.X, s.Y);
+                        cmd.AddRange([2, lx, ly]);
+                    }
+                    else
+                    {
+                        // a curve by two points as curves by one: in so many parts that none is far from it
+                        double ex = s.X - 3 * s.X2 + 3 * s.X1 - cx, ey = s.Y - 3 * s.Y2 + 3 * s.Y1 - cy;
+                        var parts = Math.Clamp((int)Math.Ceiling(Math.Cbrt(Math.Sqrt(ex * ex + ey * ey) * Math.Sqrt(3) / 36 / Near)), 1, 8);
+                        (double X, double Y) At(double t)
+                        {
+                            var u = 1 - t;
+                            return (u * u * u * cx + 3 * u * u * t * s.X1 + 3 * u * t * t * s.X2 + t * t * t * s.X,
+                                    u * u * u * cy + 3 * u * u * t * s.Y1 + 3 * u * t * t * s.Y2 + t * t * t * s.Y);
+                        }
+                        (double X, double Y) Way(double t)      // (a third of how fast it goes there)
+                        {
+                            var u = 1 - t;
+                            return (u * u * (s.X1 - cx) + 2 * u * t * (s.X2 - s.X1) + t * t * (s.X - s.X2),
+                                    u * u * (s.Y1 - cy) + 2 * u * t * (s.Y2 - s.Y1) + t * t * (s.Y - s.Y2));
+                        }
+                        for (var i = 0; i < parts; i++)
+                        {
+                            double t0 = (double)i / parts, t1 = (double)(i + 1) / parts, dt = t1 - t0;
+                            var (ax, ay) = At(t0);
+                            var (bx, by) = At(t1);
+                            var (wa, wb) = (Way(t0), Way(t1));
+                            // the part's own two points, and the one point between them that takes their place
+                            double c1x = ax + wa.X * dt, c1y = ay + wa.Y * dt, c2x = bx - wb.X * dt, c2y = by - wb.Y * dt;
+                            var (qx, qy) = P((3 * (c1x + c2x) - (ax + bx)) / 4, (3 * (c1y + c2y) - (ay + by)) / 4);
+                            var (px, py) = P(bx, by);
+                            cmd.AddRange([3, qx, qy, px, py]);
+                        }
+                    }
+                    (cx, cy) = (s.X, s.Y);
+                }
+                if (cx != fx || cy != fy) cmd.AddRange([2, sx, sy]);     // (closed)
+            }
+            box = x0 > x1 ? [0, 0, 0, 0] : [x0, y0, x1, y1];
+            return cmd;
+        }
+
+        // Each letter: its code point, how far the next is, its commands
+        var made = new SortedDictionary<int, (int Advance, List<short> Commands, int[] Box)>();
+        var gap = (int)Math.Round((space + Apart) * k);
+        made[32] = (gap, [], [0, 0, 0, 0]);
+        made[160] = made[32];
+        foreach (var (code, contours) in letters)
+        {
+            var o = flat[code];
+            var cmd = Commands(contours, o.Left, Apart / 2, out var box);
+            made[code] = ((int)Math.Round((o.Right - o.Left + Apart) * k), cmd, box);
+        }
+        // … and those made of others: the quotes and dashes of the typewriter's, three dots of the full stop
+        void Of(int code, params int[] parts)
+        {
+            if (made.ContainsKey(code) || parts.Any(p => !letters.ContainsKey(p))) return;
+            var cmd = new List<short>();
+            int[] box = [int.MaxValue, int.MaxValue, int.MinValue, int.MinValue];
+            double at = Apart / 2;
+            foreach (var p in parts)
+            {
+                var o = flat[p];
+                cmd.AddRange(Commands(letters[p], o.Left, at, out var b));
+                box = [Math.Min(box[0], b[0]), Math.Min(box[1], b[1]), Math.Max(box[2], b[2]), Math.Max(box[3], b[3])];
+                at += o.Right - o.Left + (p == '-' ? 0 : Apart * 3 / 4);       // (a dash's two halves meet)
+            }
+            made[code] = ((int)Math.Round((at + (parts[^1] == '-' ? Apart / 2 : -Apart / 4)) * k), cmd, box);
+        }
+        Of(0x2013, '-'); Of(0x2014, '-', '-');
+        Of(0x2018, '`'); Of(0x2018, '\''); Of(0x2019, '\''); Of(0x201A, ',');
+        Of(0x201C, '"'); Of(0x201D, '"'); Of(0x201E, ',', ',');
+        Of(0x2022, 0xB7); Of(0x2026, '.', '.', '.');
+
+        var ascent = (int)Math.Round(line * k);
+        var bytes = new List<byte>();
+        void Word(int v) { bytes.Add((byte)(v >> 8)); bytes.Add((byte)v); }
+        bytes.AddRange("N68O"u8.ToArray());
+        Word(1); Word(Em); Word(ascent); Word(Em - ascent); Word(0); Word(made.Count);
+        var at0 = 16 + 8 * made.Count;
+        var outlines = new List<byte>();
+        foreach (var (code, (advance, cmd, box)) in made)
+        {
+            var where = at0 + outlines.Count;
+            Word(code); Word(advance);
+            Word(where >> 16); Word(where);
+            void Out(int v) { outlines.Add((byte)(v >> 8)); outlines.Add((byte)v); }
+            foreach (var b in box) Out(b);
+            foreach (var c in cmd) Out(c);
+            Out(0);
+        }
+        bytes.AddRange(outlines);
+        return ([.. bytes], name);
+    }
+
+    /// <summary>The bold font that goes with a Calamus font, by the names Calamus's fonts have: four letters, then
+    /// how heavy (25, 50, 100) to the name's eighth letter, or with an I after it for italic to there (TIME__50,
+    /// TIME_50I, TIME_100, TIME100I). → the 100 of the same letters and slant's name, or null: it is the 100, or
+    /// not so named.</summary>
+    public static string? BoldName(string name)
+    {
+        if (name.Length != 8) return null;
+        var rest = name[4..].TrimStart('_');
+        var italic = rest.EndsWith('I') || rest.EndsWith('i');
+        if (italic) rest = rest[..^1];
+        if (rest.Length == 0 || !rest.All(char.IsAsciiDigit) || !int.TryParse(rest, out var weight) || weight >= 100) return null;
+        var end = italic ? "100" + name[^1] : "100";
+        return name[..4] + new string('_', 4 - end.Length) + end;
     }
 
     // The pixels that are ink: those the contours cover half of or more; where a stroke is too thin to cover any

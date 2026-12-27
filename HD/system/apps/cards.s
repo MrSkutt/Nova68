@@ -2523,6 +2523,16 @@ make_title:
 print_list:
         tst.w   nfound
         beq     beep_none
+        movem.l d0-d2/a1,-(sp)                  ; Print's sheet first (ROM_PRINTASK: the printer, the pages, the copies)
+        moveq   #0,d1
+        moveq   #0,d2
+        sub.l   a1,a1
+        rom     ROM_PRINTASK
+        tst.l   d0
+        movem.l (sp)+,d0-d2/a1                  ; (the flags as they are)
+        bne.s   .pask
+        jmp     none                            ; (Cancel)
+.pask:
         moveq   #0,d5                           ; each field's width
 .wf:    cmp.w   nfields,d5
         bhs.s   .wdone
@@ -2651,6 +2661,16 @@ prn_rule:
 print_labels:
         tst.w   nfound
         beq     beep_none
+        movem.l d0-d2/a1,-(sp)                  ; Print's sheet first (ROM_PRINTASK: the printer, the pages, the copies)
+        moveq   #0,d1
+        moveq   #0,d2
+        sub.l   a1,a1
+        rom     ROM_PRINTASK
+        tst.l   d0
+        movem.l (sp)+,d0-d2/a1                  ; (the flags as they are)
+        bne.s   .pask
+        jmp     none                            ; (Cancel)
+.pask:
         lea     prn_reset,a0
         bsr     prn_str
         moveq   #0,d6                           ; the card (of those found)
@@ -2760,6 +2780,16 @@ letter_sheet:
 
 ; The letter A0 printed to each card found
 print_letters:
+        movem.l d0-d2/a1,-(sp)                  ; Print's sheet first (ROM_PRINTASK: the printer, the pages, the copies)
+        moveq   #0,d1
+        moveq   #0,d2
+        sub.l   a1,a1
+        rom     ROM_PRINTASK
+        tst.l   d0
+        movem.l (sp)+,d0-d2/a1                  ; (the flags as they are)
+        bne.s   .pask
+        jmp     none                            ; (Cancel)
+.pask:
         move.l  fbuf,a1
         move.l  #FILE_MAX-1,d1
         rom     ROM_LOAD

@@ -167,6 +167,37 @@ public class CalamusFontTests
         Assert.Equal(32, CalamusFont.ToBitmap(file, 99).Font.Height);
     }
 
+    private static int Be(byte[] b, int o) => (b[o] << 8) | b[o + 1];
+
+    [Fact]
+    public void Its_outlines_are_kept_as_an_outline_font_drawn_at_any_size_and_its_bold_goes_by_its_name()
+    {
+        var (font, name) = CalamusFont.ToOutline(Demo());
+        Assert.Equal("DEMO 50", name);
+        Assert.Equal("N68O", System.Text.Encoding.ASCII.GetString(font, 0, 4));
+        Assert.Equal((1, 1000), (Be(font, 4), Be(font, 6)));               // version 1, 1000 units an em: the font's square
+        int ascent = Be(font, 8), descent = Be(font, 10), n = Be(font, 14);
+        Assert.Equal(1000, ascent + descent);                               // the square: down to H's foot, and under it
+        Assert.Equal(732, ascent);                                          // (H stands at 12000 of 16384)
+        var codes = Enumerable.Range(0, n).Select(i => Be(font, 16 + 8 * i)).ToArray();
+        Assert.Equal(codes.Order(), codes);                                 // in the order of their code points
+        Assert.Contains((int)'H', codes); Assert.Contains((int)'x', codes); Assert.Contains(0xC5, codes);   // Å, from the Atari ST's 143
+        Assert.Contains(32, codes);
+        int At(int code) => 16 + 8 * Array.IndexOf(codes, code);
+        // H: 6000 units of ink and the room letters stand apart by, of the square's 16384
+        Assert.Equal((int)Math.Round((6000 + CalamusFont.Apart) * 1000 / 16384.0), Be(font, At('H') + 2));
+        var o = (Be(font, At('H') + 4) << 16) | Be(font, At('H') + 6);      // its outline: a box, then its contours
+        short S(int at) => (short)Be(font, at);
+        Assert.Equal(S(o) + (S(o + 4) - S(o)), S(o + 4));
+        Assert.True(S(o) >= 0 && S(o + 2) == 0 && S(o + 6) > 400, $"{S(o)} {S(o + 2)} {S(o + 4)} {S(o + 6)}");   // on the baseline, its top up the em
+        Assert.Equal(1, Be(font, o + 8));                                   // a contour begins
+        Assert.Equal("TIME_100", CalamusFont.BoldName("TIME__50"));
+        Assert.Equal("TIME100I", CalamusFont.BoldName("TIME_50I"));
+        Assert.Equal("SWIS_100", CalamusFont.BoldName("SWIS__25"));
+        Assert.Null(CalamusFont.BoldName("TIME_100"));
+        Assert.Null(CalamusFont.BoldName("DESKTOP"));
+    }
+
     [Fact]
     public void What_is_no_Calamus_font_or_a_damaged_one_is_refused()
     {

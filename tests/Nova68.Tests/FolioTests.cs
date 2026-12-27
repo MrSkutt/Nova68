@@ -20,14 +20,14 @@ public class FolioTests
     private const int Cmd = 0xE3, Shift = 0xE1, Return = 0x28, Esc = 0x29, Backspace = 0x2A, Right = 0x4F, Down = 0x51;
     private const int KeyO = 0x12, KeyS = 0x16;
     // Its bar and menu, as they are on the screen (its window's contents from 65, 71)
-    private const int ToolText = 148, ToolBox = 248, ToolLine = 298, FontSans = 396, SizeField = 443, AlignJustify = 683, BarY = 87;
+    private const int ToolText = 148, ToolBox = 248, ToolLine = 298, FontButton = 375, SizeField = 443, AlignJustify = 683, BarY = 87;
     private const int Cols2 = 777, PageNext = 1226, PageY = 664, InkSwatch = 873, FillSwatch = 927, Lw2 = 1040, SwatchY = 119;
     private const int KeyZ = 0x1D, KeyC = 0x06, KeyV = 0x19;
     private const int KeyP = 0x13, PageDown = 0x4E;
     // Its four menus in the bar (Folio, Text, Page, Frame): each item's menu's name across, and the item down
     private const int BarFolio = 309, BarText = 350, BarPage = 391, BarFrame = 436;
-    private static readonly (int X, int Y) MenuOpen = (BarFolio, 28), MenuPrint = (BarFolio, 79), MenuPlaceText = (BarFolio, 103), MenuPlacePicture = (BarFolio, 120),
-        MenuPlaceSymbol = (BarFolio, 137), MenuBold = (BarText, 28), MenuItalic = (BarText, 45), MenuLink = (BarText, 69), MenuUnlink = (BarText, 86),
+    private static readonly (int X, int Y) MenuOpen = (BarFolio, 28), MenuSetup = (BarFolio, 79), MenuPrint = (BarFolio, 96), MenuPlaceText = (BarFolio, 120),
+        MenuPlacePicture = (BarFolio, 137), MenuPlaceSymbol = (BarFolio, 154), MenuBold = (BarText, 28), MenuItalic = (BarText, 45), MenuLink = (BarText, 69), MenuUnlink = (BarText, 86),
         MenuPageNumber = (BarText, 110), MenuPageRoman = (BarText, 127), MenuNewPage = (BarPage, 28), MenuWrap = (BarFrame, 69),
         MenuEvery = (BarFrame, 86), MenuTurnLeft = (BarFrame, 110), MenuTurnRight = (BarFrame, 127), MenuTurnQuarter = (BarFrame, 144),
         MenuUpright = (BarFrame, 161);
@@ -97,6 +97,11 @@ public class FolioTests
         public void Menu((int X, int Y) item) { Click(item.X, 9); Frames(8); Click(item.X + 21, item.Y); Frames(15); }
         public void Place((int X, int Y) item, string name) { Menu(item); Type(name); Key(Return); Frames(60); }
         public void SaveAs(string name) { Key(KeyS, Cmd, Shift); Frames(10); Type(name); Key(Return); Frames(30); }
+        /// <summary>The bar's font pressed, and an item of the menu that opens at the pointer chosen (0 Serif, 1 Sans, then
+        /// the fonts found in system/fonts; after them a line and Add Calamus Font: <paramref name="add"/>).</summary>
+        public void Font(int item, bool add = false) { Click(FontButton, BarY); Frames(8); Click(FontButton + 30, BarY + 10 + 17 * item + (add ? 7 : 0)); Frames(15); }
+        /// <summary>Cmd+P, and Print's sheet taken as it is (Return).</summary>
+        public void Print() { Key(KeyP, Cmd); Frames(10); Key(Return); }
         public uint Pixel(int x, int y) => M.Screen[y * M.Video.ScreenWidth + x] & 0xFFFFFF;
         public void Dispose() => M.Dispose();
     }
@@ -106,7 +111,7 @@ public class FolioTests
     private sealed record Frame(int Kind, int Font, int Bold, int Align, int X, int Y, int W, int H, int Pt, string Text, byte[] Picture,
         int Page = 0, int Next = 0, int Cols = 1, int Wrap = 0, int Italic = 0, string Styles = "", int[]? Tabs = null, int Angle = 0);
 
-    private sealed record Doc(int Pages, int[] Guides, List<Frame> Frames, List<Pixels> Pixels);
+    private sealed record Doc(int Pages, int[] Guides, List<Frame> Frames, List<Pixels> Pixels, int Paper = 0, int Landscape = 0, int Dpi = 2, string[]? Fonts = null);
 
     /// <summary>A picture of pixels kept after a page's frames: its number (what a frame's picture names), its size, its
     /// bytes (NovaOS's colours, 0 see-through).</summary>
@@ -117,9 +122,14 @@ public class FolioTests
 
     private static int Be16(byte[] b, int o) => (b[o] << 8) | b[o + 1];
 
+    /// <summary>Where the frames of a saved page without guides begin: after its head (14 bytes), its paper (4) and its
+    /// own fonts' names (6 of 24).</summary>
+    private const int Frames0 = 14 + 4 + 6 * 24;
+
     private static List<Frame> Page(string path) => Read(path).Frames;
 
-    /// <summary>A .folio read: "FOLIO1", its version (3), its frames, pages and guides, the guides, then its frames each
+    /// <summary>A .folio read: "FOLIO1", its version (4), its frames, pages and guides, the guides, its paper (which, lying
+    /// or not, how fine it is printed) and the names of its six own fonts (24 bytes each), then its frames each
     /// (a record of 64 bytes: after the first 32, a word kept for an angle, its tab stops: how many, and twelve words)
     /// with its text, its letters' styles if it has them (a byte for each of its text's) and its picture (each padded
     /// even).</summary>
@@ -127,10 +137,14 @@ public class FolioTests
     {
         var b = File.ReadAllBytes(path);
         Assert.Equal("FOLIO1", Encoding.ASCII.GetString(b, 0, 6));
-        Assert.Equal(3, Be16(b, 6));
+        Assert.Equal(4, Be16(b, 6));
         var frames = new List<Frame>();
         var guides = Enumerable.Range(0, Be16(b, 12)).Select(i => Be16(b, 14 + 2 * i)).ToArray();
         var o = 14 + 2 * guides.Length;
+        int paper = b[o], landscape = b[o + 1], dpi = b[o + 2];
+        Assert.Equal(6, b[o + 3]);
+        var fonts = Enumerable.Range(0, 6).Select(i => Encoding.UTF8.GetString(b, o + 4 + 24 * i, 24).Split('\0')[0]).ToArray();
+        o += 4 + 6 * 24;
         for (var i = 0; i < Be16(b, 8); i++)
         {
             var r = o; o += 64;
@@ -161,7 +175,7 @@ public class FolioTests
             }
         }
         Assert.Equal(b.Length, o);
-        return new Doc(Be16(b, 10), guides, frames, pixels);
+        return new Doc(Be16(b, 10), guides, frames, pixels, paper, landscape, dpi, fonts);
     }
 
     /// <summary>A .folio made: its pages, guides and frames, as version 2 wrote one (a frame's record 32 bytes).</summary>
@@ -240,7 +254,7 @@ public class FolioTests
             s.Key(Return);
             s.Type("Åsa läser.");
             s.Key(Esc);
-            s.Click(FontSans, BarY);
+            s.Font(1);
             s.Click(SizeField, BarY); s.Key(Backspace); s.Key(Backspace); s.Type("20"); s.Key(Return);
             s.Click(AlignJustify, BarY);
             s.Drag(x1, y1, x2, y2);                                     // its corner: larger, on whole millimetres
@@ -412,7 +426,7 @@ public class FolioTests
             {
                 using var s = new Session(dir);
                 s.Key(KeyO, Cmd); s.Frames(10); s.Type(name); s.Key(Return); s.Frames(150);
-                s.Key(KeyP, Cmd);
+                s.Print();
                 var outs = Path.Combine(dir, "Printouts");
                 for (var i = 0; i < 400 && !(Directory.Exists(outs) && Directory.EnumerateFiles(outs, name + "*.prn").Any()); i++) s.Frames(10);
                 var prn = File.ReadAllBytes(Assert.Single(Directory.GetFiles(outs, name + "*.prn")));
@@ -733,7 +747,7 @@ public class FolioTests
             s.Key(PageDown); s.Frames(120);
             Assert.InRange(Ink(s, l, t, r, b), 500, 60000);            // the rest on the next page
             Assert.InRange(Ink(s, fl, ft, fr, fb), 10, 3000);          // and its number
-            s.Key(KeyP, Cmd);
+            s.Print();
             var outs = Path.Combine(dir, "Printouts");
             for (var i = 0; i < 400 && !(Directory.Exists(outs) && Directory.EnumerateFiles(outs, "*.prn").Any()); i++) s.Frames(10);
             var prn = File.ReadAllBytes(Assert.Single(Directory.GetFiles(outs, "winter*.prn")));
@@ -860,6 +874,170 @@ public class FolioTests
         finally { Directory.Delete(dir, true); }
     }
 
+    // Page Setup's sheet, in the window's middle (its contents 1180 × 602 from 65, 71): a row's choices
+    private static (int X, int Y) SetupPaper(int i) => (539 + 56 * i + 28, 333);
+    private static (int X, int Y) SetupLying(int i) => (539 + 84 * i + 42, 363);
+    private static (int X, int Y) SetupDots(int i) => (539 + 56 * i + 28, 393);
+
+    /// <summary>A printout's bytes sorted: how many bands of each of ESC *'s ways, its pages, what ESC J fed, and what it
+    /// begins with.</summary>
+    private static (Dictionary<int, int> Bands, int Pages, List<int> Fed, byte[] Start) Printout(byte[] prn)
+    {
+        var bands = new Dictionary<int, int>(); var fed = new List<int>(); var pages = 0;
+        for (var i = 0; i < prn.Length;)
+            if (prn[i] == 27 && prn[i + 1] == '*') { bands[prn[i + 2]] = bands.GetValueOrDefault(prn[i + 2]) + 1; i += 5 + (prn[i + 3] | (prn[i + 4] << 8)); }
+            else if (prn[i] == 27 && prn[i + 1] == 'J') { fed.Add(prn[i + 2]); i += 3; }
+            else if (prn[i] == 27 && (prn[i + 1] == '+' || prn[i + 1] == '~')) i += 3;
+            else if (prn[i] == 27 && prn[i + 1] == '@') i += 2;
+            else { if (prn[i] == 12) pages++; i++; }
+        return (bands, pages, fed, prn[..Math.Min(prn.Length, 5)]);
+    }
+
+    private static byte[] Printed(Session s, string dir, string name)
+    {
+        var outs = Path.Combine(dir, "Printouts");
+        for (var i = 0; i < 400 && !(Directory.Exists(outs) && Directory.EnumerateFiles(outs, name + "*.prn").Any()); i++) s.Frames(10);
+        return File.ReadAllBytes(Assert.Single(Directory.GetFiles(outs, name + "*.prn")));
+    }
+
+    [Fact]
+    public void Page_Setup_gives_the_page_another_paper_lying_kept_with_it_and_printed_sideways_at_the_dots_an_inch_chosen()
+    {
+        var dir = Drive();
+        File.WriteAllBytes(Path.Combine(dir, "sheet.folio"), Make(1, [],
+            new Frame(1, 0, 0, 0, 1500, 2300, 500, 600, 12, "Low on an upright page.", []),
+            new Frame(3, 0, 0, 0, 200, 200, 600, 400, 12, "", [])));
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type("sheet"); s.Key(Return); s.Frames(150);
+                s.Menu(MenuSetup);                                      // A5, lying, 72 dots an inch: taken with Return
+                var (px, py) = SetupPaper(2); s.Click(px, py);
+                var (lx, ly) = SetupLying(1); s.Click(lx, ly);
+                var (dx, dy) = SetupDots(0); s.Click(dx, dy);
+                s.Key(Return); s.Frames(30);
+                s.SaveAs("lying");
+                var doc = Read(Path.Combine(dir, "lying.folio"));
+                Assert.Equal((2, 1, 0), (doc.Paper, doc.Landscape, doc.Dpi));
+                var low = doc.Frames[0];                                // its frames kept on the page: 210 × 148 mm now
+                Assert.True(low.X + low.W <= 2100 && low.Y + low.H <= 1480, $"{low.X} {low.Y} {low.W} {low.H}");
+                Assert.Equal((200, 200, 600, 400), (doc.Frames[1].X, doc.Frames[1].Y, doc.Frames[1].W, doc.Frames[1].H));
+                s.Print();
+                var (bands, pages, fed, start) = Printout(Printed(s, dir, "lying"));
+                Assert.Equal(new byte[] { 27, (byte)'~', 1, 27, (byte)'@' }, start);     // its pages lie: laid out sideways
+                Assert.Equal(1, pages);
+                Assert.Equal([5], bands.Keys);                          // 72 columns an inch, a pass a band
+                Assert.All(fed, f => Assert.Equal(24, f));              // … the paper on 8 rows of them
+                s.Key(KeyZ, Cmd); s.Frames(20);                         // undone: A4, upright again
+                s.SaveAs("back");
+                var back = Read(Path.Combine(dir, "back.folio"));
+                Assert.Equal((0, 0, 2), (back.Paper, back.Landscape, back.Dpi));
+                Assert.Equal((1500, 2300), (back.Frames[0].X, back.Frames[0].Y));
+            }
+            using (var s = new Session(dir))                           // opened again: lying, as it was saved
+            {
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type("lying"); s.Key(Return); s.Frames(150);
+                s.SaveAs("again");
+                Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "lying.folio")), File.ReadAllBytes(Path.Combine(dir, "again.folio")));
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Print_asks_for_the_printer_the_pages_and_the_copies_and_the_printer_chosen_is_the_Printers_too()
+    {
+        var dir = Drive();
+        File.WriteAllBytes(Path.Combine(dir, "two.folio"), Make(2, [],
+            new Frame(1, 0, 0, 0, 200, 200, 1600, 400, 24, "The first page.", []),
+            new Frame(1, 0, 0, 0, 200, 200, 1600, 400, 24, "The second page.", [], Page: 1)));
+        try
+        {
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("two"); s.Key(Return); s.Frames(150);
+            s.Key(KeyP, Cmd); s.Frames(10);
+            s.Key(Esc); s.Frames(30);                                   // Esc: nothing printed
+            Assert.False(Directory.Exists(Path.Combine(dir, "Printouts")) && Directory.EnumerateFiles(Path.Combine(dir, "Printouts")).Any());
+            s.Menu(MenuPrint); s.Frames(10);                            // NovaOS's sheet, told its pages and the one shown
+            var (px, py) = PrintSheet.Printer(s.M); s.Click(px, py);   // the printers' list down: the laser printer,
+            var (rx, ry) = PrintSheet.PrinterRow(s.M, 2); s.Click(rx, ry);
+            var (fx, fy) = PrintSheet.FromMore(s.M, shown: true); s.Click(fx, fy);   // from page 2 (to 2), twice
+            var (cx, cy) = PrintSheet.CopiesMore(s.M); s.Click(cx, cy);
+            s.Key(Return);
+            var (bands, pages, _, start) = Printout(Printed(s, dir, "two"));
+            Assert.Equal([30], bands.Keys);                             // a laser printer's own graphics
+            Assert.Equal(2, pages);
+            Assert.Equal(new byte[] { 27, (byte)'@' }, start[..2]);    // (upright: as the printer is set)
+            Assert.Equal("66", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")).Trim());   // a laser printer, its sheets
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_Calamus_font_is_added_from_the_bars_menu_kept_in_system_fonts_and_with_the_page()
+    {
+        var dir = Drive();
+        File.WriteAllBytes(Path.Combine(dir, "DEMO__50.CFN"), CalamusFontTests.Demo());
+        File.WriteAllBytes(Path.Combine(dir, "DEMO_100.CFN"), CalamusFontTests.Demo());   // (its bold, by Calamus's names)
+        try
+        {
+            var (x0, y0) = At(160, 170); var (x1, y1) = At(1940, 800);
+            int serif, demo;
+            using (var s = new Session(dir))
+            {
+                s.Click(ToolText, BarY);
+                s.Drag(x0, y0, x1, y1);
+                s.Click(SizeField, BarY); s.Key(Backspace); s.Key(Backspace); s.Type("48"); s.Key(Return);
+                s.Type("xxxx"); s.Key(Esc); s.Frames(20);
+                serif = Ink(s, x0, y0, x1, y1);
+                s.Font(2, add: true);                                   // Add Calamus Font...: its file, in the sheet
+                s.Type("DEMO__50"); s.Key(Return); s.Frames(80);
+                Assert.Equal(["Demo 50.n68o", "Demo 50_bold.n68o", "sans.n68o", "sans_bold.n68o", "serif.n68o", "serif_bold.n68o"],
+                    Directory.GetFiles(Path.Combine(dir, "system", "fonts")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+                foreach (var f in new[] { "Demo 50.n68o", "Demo 50_bold.n68o" })
+                    Assert.Equal("N68O", Encoding.ASCII.GetString(File.ReadAllBytes(Path.Combine(dir, "system", "fonts", f)), 0, 4));
+                demo = Ink(s, x0, y0, x1, y1);                          // its x is a filled square: other ink than Serif's
+                Assert.True(demo > 100 && demo != serif, $"{serif} {demo}");
+                s.SaveAs("fonted");
+                var doc = Read(Path.Combine(dir, "fonted.folio"));
+                Assert.Equal(2, doc.Frames[0].Font);                    // the first of the page's own fonts
+                Assert.Equal("Demo 50", doc.Fonts![0]);
+                s.Font(0); s.Frames(20);                                // Serif again, and the font from the menu's list
+                Assert.Equal(serif, Ink(s, x0, y0, x1, y1));
+                s.Font(2); s.Frames(20);
+                Assert.Equal(demo, Ink(s, x0, y0, x1, y1));
+            }
+            using (var s = new Session(dir))                           // opened again: its font read with it
+            {
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type("fonted"); s.Key(Return); s.Frames(150);
+                Assert.Equal(demo, Ink(s, x0, y0, x1, y1));
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_frame_drawn_is_not_sized_on_by_a_press_on_the_bar_with_the_pointer_still_moving()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            var (x0, y0) = At(400, 400); var (x1, y1) = At(1400, 900);
+            s.Click(ToolText, BarY);
+            s.Drag(x0, y0, x1, y1);
+            s.Type("Here"); s.Key(Esc); s.Frames(10);
+            s.M.Input.MouseMove(ToolBox, BarY); s.M.Input.MouseButton(0, true); s.Frames(6);   // (the pointer and the button at once)
+            s.M.Input.MouseButton(0, false); s.Frames(10);
+            s.Click(65 + 20, BarY);                                     // (the pointer tool again)
+            s.SaveAs("kept");
+            var f = Assert.Single(Page(Path.Combine(dir, "kept.folio")));
+            Assert.Equal((400, 400, 1000, 500), (f.X, f.Y, f.W, f.H));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void On_a_laser_printer_the_page_is_printed_at_300_dots_an_inch_in_its_own_graphics()
     {
@@ -872,7 +1050,7 @@ public class FolioTests
         {
             using var s = new Session(dir);
             s.Key(KeyO, Cmd); s.Frames(10); s.Type("sheet"); s.Key(Return); s.Frames(150);
-            s.Key(KeyP, Cmd);
+            s.Print();
             var outs = Path.Combine(dir, "Printouts");
             for (var i = 0; i < 400 && !(Directory.Exists(outs) && Directory.EnumerateFiles(outs, "*.prn").Any()); i++) s.Frames(10);
             var prn = File.ReadAllBytes(Assert.Single(Directory.GetFiles(outs, "sheet*.prn")));
@@ -937,7 +1115,7 @@ public class FolioTests
             Assert.Equal((4, 1200, 1000, 700, 0), (line.Kind, line.X, line.Y, line.W, line.H));
             Assert.Equal((3, 250, 250, 800, 600), (copy.Kind, copy.X, copy.Y, copy.W, copy.H));
             var b = File.ReadAllBytes(Path.Combine(dir, "shapes.folio"));
-            int Look(int frame, int field) => b[14 + frame * 64 + field];
+            int Look(int frame, int field) => b[Frames0 + frame * 64 + field];
             Assert.Equal((10, 5, 8), (Look(0, 24), Look(0, 25), Look(0, 26)));   // blue + 1, red, 2 points in quarters
             Assert.Equal((0, 5, 8), (Look(1, 24), Look(1, 25), Look(1, 26)));
             Assert.Equal((10, 5, 8), (Look(2, 24), Look(2, 25), Look(2, 26)));
@@ -1005,7 +1183,7 @@ public class FolioTests
             var frames = Page(Path.Combine(dir, "hearts.folio"));
             Assert.Equal(2, Assert.Single(frames).Kind);
             Assert.Equal(File.ReadAllBytes(Path.Combine(root, "Shapes", "heart.cvg")), frames[0].Picture);
-            Assert.Equal(5, File.ReadAllBytes(Path.Combine(dir, "hearts.folio"))[14 + 25]);
+            Assert.Equal(5, File.ReadAllBytes(Path.Combine(dir, "hearts.folio"))[Frames0 + 25]);
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -1029,7 +1207,7 @@ public class FolioTests
             s.Menu(MenuWrap); s.Frames(60);
             Assert.InRange(Ink(s, l, t, r, b), 500, 60000);              // the text over it again
             s.SaveAs("around2");
-            Assert.Equal(0, File.ReadAllBytes(Path.Combine(dir, "around2.folio"))[14 + 64 + 28 + ((Story.Length * 14) + 1 & ~1)]);
+            Assert.Equal(0, File.ReadAllBytes(Path.Combine(dir, "around2.folio"))[Frames0 + 64 + 28 + ((Story.Length * 14) + 1 & ~1)]);
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -1227,7 +1405,7 @@ public class FolioTests
                 Assert.Equal(0xFF0000u, s.Pixel(tx, ty));
                 Assert.Equal(0xFF0000u, s.Pixel(px, py));
                 s.SaveAs("again");                                      // and saved the same
-                s.Key(KeyP, Cmd);                                       // printed: its colours as how dark they are
+                s.Print();                                       // printed: its colours as how dark they are
                 var outs = Path.Combine(dir, "Printouts");
                 for (var i = 0; i < 400 && !(Directory.Exists(outs) && Directory.EnumerateFiles(outs, "*.prn").Any()); i++) s.Frames(10);
                 var prn = File.ReadAllBytes(Assert.Single(Directory.GetFiles(outs, "again*.prn")));

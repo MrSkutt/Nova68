@@ -775,6 +775,11 @@ window_title:
         move.l  alert_title,a0
         bra     .done
 .notapp_alert:
+        cmp.w   #ALERT_PRINT,W_VIEW(a3)          ; Print's sheet
+        bne.s   .notprint
+        lea     txt_ps_title,a0
+        bra     .done
+.notprint:
         cmp.w   #ALERT_BUILD,W_VIEW(a3)
         bne     .done
         lea     txt_build_title,a0

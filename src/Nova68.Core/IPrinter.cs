@@ -12,6 +12,10 @@ public interface IPrinter
     /// <summary>The sheets it takes.</summary>
     int Pages(ReadOnlySpan<byte> data);
 
+    /// <summary>Its pages <paramref name="first"/> to <paramref name="last"/> (from 1; 0: to the end) of what it was sent,
+    /// <paramref name="copies"/> times over, as bytes for it (PRNPAGES); nothing if it has no such pages.</summary>
+    byte[] Select(ReadOnlySpan<byte> data, int first, int last, int copies);
+
     /// <summary>The paper it prints on: 0 green-bar fan-fold, 1 white fan-fold, 2 a laser printer's sheets.</summary>
     int Paper { get; set; }
 

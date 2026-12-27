@@ -10,6 +10,8 @@ public sealed class DotMatrixPrinter : IPrinter
 
     public int Pages(ReadOnlySpan<byte> data) => PrintJob.Print(data, Landscape, Pins).Pages;
 
+    public byte[] Select(ReadOnlySpan<byte> data, int first, int last, int copies) => PrintJob.Select(data, first, last, copies, Landscape, Pins);
+
     /// <summary>Its head (PRNPAPER's 32 and 64): 9 pins, 24 (letter quality), or 300: a laser printer, which prints on sheets whatever the paper.</summary>
     public int Pins { get; set; } = 9;
 
@@ -34,6 +36,6 @@ public sealed class DotMatrixPrinter : IPrinter
         var pages = new byte[job.Pages][];
         Parallel.For(0, job.Pages, p => pages[p] = Nova68.Printer.Paper.Render(job, left, p * PrintJob.PageHeight, w, h, Dpi,
             behind: (behind, behind, laser ? (byte)246 : (byte)232), kind: kind));
-        return PdfWriter.Write(pages, w, h, width, PrintJob.PageHeight, Landscape ? 90 : 0);
+        return PdfWriter.Write(pages, w, h, width, PrintJob.PageHeight, job.Landscape ? 90 : 0);
     }
 }

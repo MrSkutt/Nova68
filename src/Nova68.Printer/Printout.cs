@@ -107,6 +107,30 @@ public sealed class Printout(PrintJob job) : IPrintout
         y -= (float)Scroll;
         top -= (float)Scroll;
         var rgb = global::Nova68.Printer.Paper.Render(Job, -PaperLeft, top, w, h, dpi, (float)seconds, Slot, global::Nova68.Printer.Paper.Screen, Paper);
+        // A laser printer's sheets lie in its tray as they come out: the one before stays where it came to rest (its
+        // foot at the slot), and the next comes up out of the slot over it, a thin shadow before its edge, as a real
+        // printer lays them on each other. (Pulled back to be read, they are one after the other again.)
+        if (Job.Laser && Scroll == 0)
+        {
+            var sheet = (int)((done ? _lastY : PaperY(seconds)) / PrintJob.PageHeight);
+            var edge = (int)MathF.Round((sheet * PrintJob.PageHeight + 0.05f - top) * dpi);     // the top edge of the one coming out
+            if (sheet > 0 && y > sheet * PrintJob.PageHeight && edge > 0)
+            {
+                var rest = sheet * PrintJob.PageHeight - headLine / dpi;                         // (the view as the one before came to rest)
+                var lying = global::Nova68.Printer.Paper.Render(Job, -PaperLeft, rest, w, h, dpi, (float)seconds, Slot, global::Nova68.Printer.Paper.Screen, Paper);
+                var rows = Math.Min(edge, h);
+                lying.AsSpan(0, rows * w * 3).CopyTo(rgb);
+                int x0 = Math.Max(0, (int)((global::Nova68.Printer.Paper.LaserLeft + PaperLeft) * dpi) + 1),
+                    x1 = Math.Min(w, (int)((global::Nova68.Printer.Paper.LaserLeft + global::Nova68.Printer.Paper.LaserWidth + PaperLeft) * dpi));
+                foreach (var (row, c) in new[] { (edge - 1, Pale), (edge - 2, Bright) })       // its shadow on the one under it
+                    if (row >= 0 && row < h)
+                        for (var px = x0; px < x1; px++)
+                        {
+                            var o = (row * w + px) * 3;
+                            if (rgb[o] == 255 && rgb[o + 1] == 255) { rgb[o] = c.R; rgb[o + 1] = c.G; rgb[o + 2] = c.B; }   // (on its white: its letters stay)
+                        }
+            }
+        }
         float X(float inches) => (inches + PaperLeft) * dpi;          // (the paper's x on the screen)
         void Fill(float x0, float y0, float x1, float y1, (byte R, byte G, byte B) c)
         {

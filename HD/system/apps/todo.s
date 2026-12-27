@@ -1550,6 +1550,16 @@ take_away:
 ; The list on the machine's printer: its name wide at the top, its headings bold, its tasks [ ] and
 ; [x] (those shown: with Hide Done not the ones done); the printout opened, so that the Printer shows it printed
 print_list:
+        movem.l d0-d2/a1,-(sp)                  ; Print's sheet first (ROM_PRINTASK: the printer, the pages, the copies)
+        moveq   #0,d1
+        moveq   #0,d2
+        sub.l   a1,a1
+        rom     ROM_PRINTASK
+        tst.l   d0
+        movem.l (sp)+,d0-d2/a1                  ; (the flags as they are)
+        bne.s   .pask
+        jmp     none                            ; (Cancel)
+.pask:
         lea     fbuf,a1
         lea     prn_head,a0
         bsr     copy_str
