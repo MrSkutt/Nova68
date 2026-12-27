@@ -95,6 +95,21 @@ public class LittleHoursTests
     }
 
     [Fact]
+    public void On_the_wedding_day_the_bells_peal_after_noon_and_a_fiddle_plays_from_three()
+    {
+        using var v = new Village();
+        v.Set(new DateTime(2027, 7, 10, 12, 1, 10)); v.Frames(130);        // the peal: the bells one after another
+        var notes = new HashSet<int>();
+        for (var i = 0; i < 130; i++) { v.Frames(1); notes.Add(v.VoicePitch(1) >> 16); }
+        Assert.Superset(new HashSet<int> { 74, 71, 69, 66, 64, 62 }, notes);
+        v.Set(new DateTime(2027, 7, 10, 15, 10, 0)); v.Frames(200);        // the fiddle under the tree
+        Assert.True(v.Sounding(13), "the fiddle");
+        Assert.InRange(v.VoicePitch(13) >> 16, 69, 83);
+        v.Set(new DateTime(2027, 7, 11, 15, 10, 0)); v.Frames(200);        // the day after: neither
+        Assert.False(v.Sounding(13), "no fiddle the day after");
+    }
+
+    [Fact]
     public void Lucia_carries_her_crown_of_candles_and_the_star_boy_his_star_in_the_dark_morning_only()
     {
         using var v = new Village();
@@ -330,6 +345,8 @@ public class LittleHoursTests
             }
         }
 
+        public int VoicePitch(int voice) => (int)_m.Bus.Read32(0xFF030000u + (uint)voice * 0x100 + 4);
+        public bool Sounding(int voice) => (_m.Bus.Read32(0xFF030000u + (uint)voice * 0x100) & 1) != 0;
         public void Hold(int key, int frames) { _m.Input.KeyDown(key); Frames(frames); _m.Input.KeyUp(key); Frames(3); }
         public void Keys(params int[] keys) { foreach (var key in keys) Hold(key, 3); }
         public void Line(int line) { for (var i = 0; i < 20 && Word("menu_line") != line; i++) Keys(Down); Assert.Equal(line, Word("menu_line")); }

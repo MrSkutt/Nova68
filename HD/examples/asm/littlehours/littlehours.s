@@ -5795,7 +5795,7 @@ random: move.l  seed,d0
 ; --- Sounds ---------------------------------------------------------------------------------------------------------------------------
 
 VOICE           equ     0
-VOICES          equ     13
+VOICES          equ     14
 V_WIND          equ     0
 V_BELL          equ     1                       ; three
 V_CHUFF         equ     4
@@ -5804,6 +5804,7 @@ V_TICK          equ     7                       ; (the drawer's)
 V_RAIN          equ     8
 V_BIRD          equ     9                       ; two
 V_BANG          equ     11                      ; two: the fireworks
+V_FIDDLE        equ     13                      ; the wedding's fiddle
 
 sounds: tst.b   opts+OPT_SOUND
         bne.s   .heard
@@ -5929,7 +5930,8 @@ sounds: tst.b   opts+OPT_SOUND
         move.l  #CMD_KEYON,AUD_CMD(a0)
         lea     AUD_VOICE(a0),a0
         dbf     d7,.part
-.quiet: ; the train: it puffs by how fast it goes, and whistles when it is near
+.quiet: bsr     wedding
+        ; the train: it puffs by how fast it goes, and whistles when it is near
         tst.w   train_here
         beq     .notrain
         tst.w   speed
@@ -6305,11 +6307,141 @@ rest_colours: dc.l  $E0FFFFFF,$FFFFF4DC,$F0FFF6DC,$38C8D4F0,$D8080A14,$FFF4F0E4,
             dc.l    $CC10121E,$F05A4628,$FFA8A498
             dc.l    0,0,0,$FF1C222A
 edge:       dc.w    0,1, 0,2, 0,3, 1,1, 1,3, 2,1, 2,2, 2,3, -1
+; The wedding day (2027-07-10), as the people's files have it: after noon's strokes and at a quarter to
+; three the six bells pealed in rounds (the bell's three voices, a bell each 18 frames, a beat's rest
+; after the sixth); from three to five a fiddle's waltz under the tree, twice through, eight seconds'
+; rest. Not while time flies
+wedding:
+        movem.l d0-d3/a0-a1,-(sp)
+        tst.w   speed
+        bne     .off
+        cmp.w   #2027,year_is
+        bne     .off
+        cmp.w   #7,month_is
+        bne     .off
+        cmp.w   #10,day_is
+        bne     .off
+        move.w  minute,d0
+        cmp.w   #12*60+1,d0                     ; the peal: 12.01–12.02, 14.45–14.46
+        blo     .nopeal
+        cmp.w   #12*60+3,d0
+        blo.s   .peal
+        cmp.w   #14*60+45,d0
+        blo     .nopeal
+        cmp.w   #14*60+47,d0
+        bhs     .nopeal
+.peal:  subq.w  #1,peal_in
+        bgt     .nopeal
+        move.w  #18,peal_in
+        move.w  peal_at,d1
+        addq.w  #1,d1
+        cmp.w   #7,d1
+        blo.s   .bell
+        moveq   #0,d1
+.bell:  move.w  d1,peal_at
+        cmp.w   #6,d1                           ; (the beat's rest)
+        beq.s   .nopeal
+        lea     peal_notes,a1
+        moveq   #0,d2
+        move.b  (a1,d1.w),d2
+        swap    d2
+        clr.w   d2                              ; D2 its note
+        lea     AUD+((VOICE+V_BELL)*AUD_VOICE),a0
+        lea     peal_parts,a1
+        moveq   #2,d3
+.part:  move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #WAVE_SINE,AUD_WAVE(a0)
+        move.l  (a1)+,d0
+        add.l   d2,d0
+        move.l  d0,AUD_PITCH(a0)
+        move.l  (a1)+,AUD_VOLUME(a0)
+        move.l  #2<<16,AUD_ATTACK(a0)
+        move.l  (a1)+,AUD_DECAY(a0)
+        clr.l   AUD_SUSTAIN(a0)
+        move.l  #300<<16,AUD_RELEASE(a0)
+        move.l  #FILTER_OFF,AUD_FILTER(a0)
+        move.l  #(24<<16),AUD_PAN(a0)
+        move.l  #(60<<16),AUD_REVERB_SEND(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+        lea     AUD_VOICE(a0),a0
+        dbf     d3,.part
+.nopeal: move.w minute,d0                       ; the fiddle: 15.00–16.59
+        cmp.w   #15*60,d0
+        blo     .off
+        cmp.w   #17*60,d0
+        bhs     .off
+        subq.w  #1,tune_in
+        bgt     .done
+        lea     AUD+((VOICE+V_FIDDLE)*AUD_VOICE),a0
+        move.w  tune_at,d1
+        cmp.w   #160,d1                         ; twice through: a rest
+        blo.s   .note
+        clr.w   tune_at
+        move.w  #480,tune_in
+        move.l  #CMD_KEYOFF,AUD_CMD(a0)
+        bra     .done
+.note:  move.w  d1,d0
+        cmp.w   #80,d0
+        blo.s   .first
+        sub.w   #80,d0
+.first: add.w   d0,d0
+        lea     waltz,a1
+        moveq   #0,d2
+        move.b  (a1,d0.w),d2                    ; its note …
+        moveq   #0,d3
+        move.b  1(a1,d0.w),d3                   ; … its beats
+        mulu.w  #20,d3
+        move.w  d3,tune_in
+        addq.w  #1,tune_at
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #WAVE_SAW,AUD_WAVE(a0)
+        swap    d2
+        clr.w   d2
+        move.l  d2,AUD_PITCH(a0)
+        move.l  #4<<16,AUD_VOLUME(a0)
+        move.l  #40<<16,AUD_ATTACK(a0)
+        move.l  #200<<16,AUD_DECAY(a0)
+        move.l  #70<<16,AUD_SUSTAIN(a0)
+        move.l  #120<<16,AUD_RELEASE(a0)
+        move.l  #FILTER_LOW,AUD_FILTER(a0)
+        move.l  #2400<<16,AUD_CUTOFF(a0)
+        move.l  #18<<16,AUD_VIB_DEPTH(a0)
+        move.l  #(5<<16)+$9999,AUD_VIB_RATE(a0)
+        move.l  #(-30<<16),AUD_PAN(a0)
+        move.l  #(30<<16),AUD_REVERB_SEND(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+        subq.w  #4,tune_in                      ; (let go a little before the next)
+        bra.s   .done
+.off:   tst.w   tune_at                         ; (its last note let go)
+        beq.s   .offed
+        clr.w   tune_at
+        move.l  #CMD_KEYOFF,AUD+((VOICE+V_FIDDLE)*AUD_VOICE)+AUD_CMD
+.offed: clr.w   tune_in
+.done:  movem.l (sp)+,d0-d3/a0-a1
+        rts
+
 ; The bell: three parts of it, each its pitch (semitones), how loud, how long
+peal_parts: dc.l    0,5<<16,1800<<16                ; (the peal's bells: lighter, shorter)
+            dc.l    12<<16,3<<16,1100<<16
+            dc.l    (15<<16)+$9000,2<<16,650<<16
 bell:       dc.l    (62<<16)+$4000,9<<16,3600<<16
             dc.l    (74<<16)+$5000,5<<16,2200<<16
             dc.l    (77<<16)+$9000,3<<16,1300<<16
 whistle:    dc.l    76<<16,(80<<16)+$2000
+; The wedding's peal: six bells (their notes) rung in rounds, high to low; the fiddle's waltz in D, each
+; note and its beats: A twice, B twice (played twice, then a rest)
+peal_notes: dc.b    74,71,69,66,64,62
+waltz:
+            dc.b    69,1,74,1,78,1,76,2,74,1,73,1,76,1,81,1,79,2,78,1
+            dc.b    76,1,78,1,79,1,81,1,78,1,74,1,76,1,73,1,69,1,74,3
+            dc.b    69,1,74,1,78,1,76,2,74,1,73,1,76,1,81,1,79,2,78,1
+            dc.b    76,1,78,1,79,1,81,1,78,1,74,1,76,1,73,1,69,1,74,3
+            dc.b    78,1,81,1,78,1,79,1,83,1,79,1,78,1,74,1,78,1,76,3
+            dc.b    79,1,78,1,76,1,78,1,76,1,74,1,73,1,76,1,73,1,74,3
+            dc.b    78,1,81,1,78,1,79,1,83,1,79,1,78,1,74,1,78,1,76,3
+            dc.b    79,1,78,1,76,1,78,1,76,1,74,1,73,1,76,1,73,1,74,3
+            dc.b    0,0
+            even
 name_text:  dc.b    "village.txt",0
 word_tree:  dc.b    "tree",0
 word_train: dc.b    "train",0
@@ -6455,6 +6587,10 @@ told_day:   ds.l    1                           ; which day it says, and how wid
 day_wide:   ds.w    1
 blows:      ds.w    1
 rung:       ds.w    1
+peal_in:    ds.w    1                           ; frames to the peal's next bell …
+peal_at:    ds.w    1                           ; … the last rung (6: the rest)
+tune_in:    ds.w    1                           ; frames to the fiddle's next note …
+tune_at:    ds.w    1                           ; … which
 strikes:    ds.w    1
 call_in:    ds.w    1                           ; frames till the next note, or the next call
 call_at:    ds.l    1                           ; its next note
