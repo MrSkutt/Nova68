@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Folio: the text's start and end
+
+- **Cmd+Home and Cmd+End** (Cmd+Up and Cmd+Down too) put the cursor at the start and the end of the text typed in; with Shift the letters as far as that are chosen.
+
 ### The tracker: a loop
 
 - **Some places are played round:** a drag along the arrangement's ruler (ARRANGE, F8) marks the places from where it began to where it is let go, and PLAY SONG (F5) plays those round and round; the loop has a bar on the ruler and the rest of the song is dimmed. The right button on the ruler ends it, and *Song → Loop the Place Chosen* (Cmd+L) loops the place the cursor is in, on the pattern page too.

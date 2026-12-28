@@ -9,7 +9,7 @@
 ; larger or smaller by a corner; Delete or Backspace takes it away, the arrows move it a millimetre,
 ; with Shift a centimetre), Text, Picture, Box and Line (a press on the page makes a frame, dragging
 ; makes it as large). A double-click in a text frame (or Return) types in it: the arrows, Home and End move the
-; cursor, Esc leaves it, Tab goes on to the next tab stop (the text's own: while typing, a press on the
+; cursor (with Cmd: Left and Right to its line's ends, Home and End or Up and Down to its text's), Esc leaves it, Tab goes on to the next tab stop (the text's own: while typing, a press on the
 ; top ruler over its frame sets one, dragged along it moves it, dragged down off it takes it away; past
 ; them, every centimetre). A double-click in a picture frame places a picture in it. The font (the
 ; bar's button: a menu of Serif, Sans and those in system/fonts, and Add Calamus Font..., which has
@@ -9217,6 +9217,14 @@ cmd_key:
         beq     edit_key
         cmp.w   #KEY_RIGHT,d2
         beq     edit_key
+        cmp.w   #KEY_HOME,d2                    ; Cmd+Home, End (Up, Down too) its text's
+        beq     edit_key
+        cmp.w   #KEY_END,d2
+        beq     edit_key
+        cmp.w   #KEY_UP,d2
+        beq     edit_key
+        cmp.w   #KEY_DOWN,d2
+        beq     edit_key
         bra     none
 
 ; The size being typed
@@ -9347,6 +9355,18 @@ edit_key:
         beq     .home
         cmp.w   #KEY_RIGHT,d2
         beq     .end
+        cmp.w   #KEY_HOME,d2                    ; Cmd+Home, Cmd+Up: the text's start
+        beq.s   .top
+        cmp.w   #KEY_UP,d2
+        beq.s   .top
+        cmp.w   #KEY_END,d2                     ; Cmd+End, Cmd+Down: its end
+        beq.s   .bot
+        cmp.w   #KEY_DOWN,d2
+        bne.s   .plain
+.bot:   move.w  FR_LEN(a2),cur
+        bra     redraw
+.top:   clr.w   cur
+        bra     redraw
 .plain: cmp.w   #KEY_LEFT,d2
         bne.s   .right
         moveq   #0,d0

@@ -739,6 +739,41 @@ public class FolioTests
     }
 
     [Fact]
+    public void Cmd_with_Home_End_Up_or_Down_goes_to_the_texts_start_and_end_and_with_Shift_chooses_as_far()
+    {
+        const int Left = 0x50, Up = 0x52, Home = 0x4A, End = 0x4D;
+        var dir = Drive();
+        try
+        {
+            var computer = new Computer();
+            using (var s = new Session(dir))
+            {
+                s.M.Host.HostClipboard = computer;
+                s.Click(ToolText, BarY);
+                var (x0, y0) = At(200, 200); var (x1, y1) = At(1900, 1500);
+                s.Drag(x0, y0, x1, y1);
+                s.Type("one"); s.Key(Return); s.Type("two"); s.Key(Return); s.Type("three");
+                s.Key(Up); s.Key(Left);                                 // in the second of its three lines
+                s.Key(Home, Cmd); s.Type("A");                          // the text's start, not the line's
+                s.Key(Down); s.Key(End, Cmd); s.Type("Z");              // its end
+                s.Key(Up); s.Key(Up, Cmd); s.Type("B");                 // Cmd+Up and Cmd+Down: the same
+                s.Key(Down, Cmd); s.Type("Y");
+                s.Key(Up); s.Key(Home);                                 // Home alone: its line's start, as before
+                s.Type("-");
+                s.SaveAs("ends");
+                s.Key(End, Cmd);                                        // (to the end, and from the line before …)
+                s.Key(Up); s.Key(Home);
+                s.Key(End, Cmd, Shift); s.Frames(6);                    // … with Shift: chosen as far as the text goes
+                s.Key(KeyC, Cmd); s.Frames(6);
+            }
+            var f = Assert.Single(Page(Path.Combine(dir, "ends.folio")));
+            Assert.Equal("BAone\n-two\nthreeZY", f.Text);
+            Assert.Equal("-two\nthreeZY", computer.Text);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Letters_are_chosen_with_Shift_a_drag_or_a_double_click_made_bold_or_italic_typed_over_copied_and_saved()
     {
         const int Left = 0x50, Home = 0x4A, End = 0x4D, KeyA = 0x04, KeyB = 0x05, KeyI = 0x0C, KeyX = 0x1B;
