@@ -127,6 +127,130 @@ public static class ClipNotes
     {
         for (int r = 0; r < p.Rows && r < cells.Length; r++) p[r, channel] = cells[r];
     }
+
+    // ── Several notes at once: the piano roll's chosen notes, told by the rows they start at ──────────────
+
+    /// <summary>The notes copied in a piano roll last, their rows counted from the first's (null: the pattern's own
+    /// block was copied since, and Cmd+V is that one's).</summary>
+    public static List<RollNote>? Clipboard { get; set; }
+
+    /// <summary>The notes that start at some rows of a channel's column, the first first: a row with none is left out.</summary>
+    public static List<RollNote> Chosen(TrackerPattern p, int channel, IEnumerable<int> rows)
+    {
+        var set = rows as ISet<int> ?? new HashSet<int>(rows);
+        return Of(p, channel).FindAll(n => set.Contains(n.Row));
+    }
+
+    /// <summary>How far notes can go together and each stay in the column's first rows and on the roll's keys: the
+    /// rows and the semitones asked for, drawn in to what all of them have room for.</summary>
+    public static (int Rows, int Notes) Fit(IReadOnlyList<RollNote> notes, int rows, int byRows, int byNotes)
+    {
+        foreach (var n in notes)
+        {
+            byRows = Math.Clamp(byRows, -n.Row, Math.Max(-n.Row, rows - 1 - n.Row));
+            byNotes = Math.Clamp(byNotes, LowestNote - n.Note, HighestNote - n.Note);
+        }
+        return (byRows, byNotes);
+    }
+
+    /// <summary>Notes moved together, as many rows and semitones (drawn in to what they have room for in the first
+    /// <paramref name="clipRows"/> rows: <see cref="Fit"/>), each with its instrument, volume and length as
+    /// <see cref="Move"/> takes one: they are taken out first and then put, so one may land where another was. A
+    /// note of the column that was not among them is replaced where one lands. The rows they start at then.</summary>
+    public static List<int> MoveAll(TrackerPattern p, int channel, IEnumerable<int> rows, int byRows, int byNotes,
+        Func<int, bool>? oneShot = null, int clipRows = int.MaxValue)
+    {
+        var notes = Chosen(p, channel, rows);
+        (byRows, byNotes) = Fit(notes, Math.Min(clipRows, p.Rows), byRows, byNotes);
+        var at = new List<int>(notes.Count);
+        if (byRows == 0)
+        {
+            foreach (var n in notes)
+            {
+                p[n.Row, channel] = p[n.Row, channel].WithNote(n.Note + byNotes, n.Instrument);
+                at.Add(n.Row);
+            }
+            return at;
+        }
+        for (int i = notes.Count - 1; i >= 0; i--) Erase(p, channel, notes[i].Row, oneShot?.Invoke(notes[i].Instrument) == true);
+        foreach (var n in notes)
+        {
+            p[n.Row + byRows, channel] = p[n.Row + byRows, channel].WithNote(n.Note + byNotes, n.Instrument).WithVolume(n.Volume);
+            at.Add(n.Row + byRows);
+        }
+        foreach (var n in notes)
+            if (oneShot?.Invoke(n.Instrument) != true) SetLength(p, channel, n.Row + byRows, n.Ended ? n.Length : Open);
+        return at;
+    }
+
+    /// <summary>Notes taken away together (<see cref="Erase"/> each, the last first, so that one that sounded into
+    /// the next leaves no note-off behind). How many there were.</summary>
+    public static int EraseAll(TrackerPattern p, int channel, IEnumerable<int> rows, Func<int, bool>? oneShot = null)
+    {
+        var notes = Chosen(p, channel, rows);
+        for (int i = notes.Count - 1; i >= 0; i--) Erase(p, channel, notes[i].Row, oneShot?.Invoke(notes[i].Instrument) == true);
+        return notes.Count;
+    }
+
+    /// <summary>The lengths of notes changed together by as many rows, none shorter than a row; a hit has none.</summary>
+    public static void Lengthen(TrackerPattern p, int channel, IEnumerable<int> rows, int by, Func<int, bool>? oneShot = null)
+    {
+        foreach (var n in Chosen(p, channel, rows))
+            if (oneShot?.Invoke(n.Instrument) != true) SetLength(p, channel, n.Row, Math.Max(1, n.Length + by));
+    }
+
+    /// <summary>A note's volume as it sounds: its volume column's, or with none there its instrument's own, the
+    /// full 64.</summary>
+    public static int Loudness(RollNote n) => n.Volume == TrackerCell.NoVolume ? 64 : Math.Clamp(n.Volume, 0, 64);
+
+    /// <summary>The volumes of notes changed together by as much, each kept within 0 – 64 and written in its row's
+    /// volume column; one that would sound as it did is left as it is (a note with no volume turned up stays without
+    /// one). How many were changed.</summary>
+    public static int Louder(TrackerPattern p, int channel, IEnumerable<int> rows, int by)
+    {
+        int changed = 0;
+        foreach (var n in Chosen(p, channel, rows))
+        {
+            int volume = Math.Clamp(Loudness(n) + by, 0, 64);
+            if (volume == Loudness(n)) continue;
+            p[n.Row, channel] = p[n.Row, channel].WithVolume(volume);
+            changed++;
+        }
+        return changed;
+    }
+
+    /// <summary>Notes as a clipboard keeps them: their rows counted from the first's, each as long as it sounds in the
+    /// column's first <paramref name="clipRows"/> rows.</summary>
+    public static List<RollNote> Copy(TrackerPattern p, int channel, IEnumerable<int> rows, int clipRows = int.MaxValue)
+    {
+        var notes = Chosen(p, channel, rows).FindAll(n => n.Row < clipRows);
+        if (notes.Count == 0) return notes;
+        int first = notes[0].Row;
+        return notes.ConvertAll(n => n with { Row = n.Row - first, Length = Math.Max(1, Math.Min(n.Length, clipRows - n.Row)) });
+    }
+
+    /// <summary>Copied notes put from a row on, each as long as it sounded (a hit as it is); one that would start past
+    /// the first <paramref name="clipRows"/> rows is left out. A note of the column is replaced where one lands, and
+    /// ends where one lands in it. The rows they start at.</summary>
+    public static List<int> Paste(TrackerPattern p, int channel, int atRow, IReadOnlyList<RollNote> notes,
+        Func<int, bool>? oneShot = null, int clipRows = int.MaxValue)
+    {
+        clipRows = Math.Min(clipRows, p.Rows);
+        var at = new List<int>(notes.Count);
+        foreach (var n in notes)
+        {
+            int row = atRow + n.Row;
+            if (row < 0 || row >= clipRows) continue;
+            p[row, channel] = p[row, channel].WithNote(Math.Clamp(n.Note, LowestNote, HighestNote), n.Instrument).WithVolume(n.Volume);
+            at.Add(row);
+        }
+        foreach (var n in notes)
+        {
+            int row = atRow + n.Row;
+            if (row >= 0 && row < clipRows && oneShot?.Invoke(n.Instrument) != true) SetLength(p, channel, row, n.Length);
+        }
+        return at;
+    }
 }
 
 /// <summary>What the DAW view's automation lane draws as a curve: a value a channel's column sets, row by row, with
@@ -290,8 +414,8 @@ public static class ClipAutomation
 /// </summary>
 public static class Clips
 {
-    /// <summary>The patterns a song's file holds.</summary>
-    public const int MaxPatterns = 256;
+    /// <summary>The patterns a song's file holds, and the places of its order list.</summary>
+    public const int MaxPatterns = 256, MaxPlaces = 256;
 
     private static bool Is(TrackerSong song, int position, int channel) =>
         position >= 0 && position < song.Order.Count && channel >= 0 && channel < TrackerSong.MaxChannels;
@@ -363,4 +487,57 @@ public static class Clips
     /// <summary>A clip taken to another place or channel: copied there, and where it was the channel plays nothing.</summary>
     public static bool Move(TrackerSong song, int from, int fromChannel, int to, int toChannel) =>
         Room(song) && Copy(song, from, fromChannel, to, toChannel) && Empty(song, from, fromChannel);
+
+    // The first rows of a pattern, or those from a row on, as a pattern of their own
+    private static TrackerPattern Part(TrackerPattern p, int from, int rows)
+    {
+        var part = new TrackerPattern(rows);
+        for (int r = 0; r < rows; r++)
+            for (int c = 0; c < TrackerSong.MaxChannels; c++) part[r, c] = p[from + r, c];
+        return part;
+    }
+
+    // A place plays a pattern on all its channels: none of them another's column
+    private static void PlayWhole(TrackerSong song, int position, int pattern)
+    {
+        song.Order[position] = pattern;
+        for (int c = 0; c < TrackerSong.MaxChannels; c++) song.SetPatternAt(position, c, pattern);
+    }
+
+    /// <summary>A place of the order list split in two at a row, for all the channels (a place is the song's, not a
+    /// channel's): the rows before it stay at the place, those from it on are a new place after it. Each part is a
+    /// pattern of its own with every channel's column as the place played it, so the song sounds as it did; the
+    /// patterns the place played are still in the song, and other places that play them are whole as before. False
+    /// if the row is not inside the place, or the song has no room for two patterns and a place more.</summary>
+    public static bool Split(TrackerSong song, int position, int row)
+    {
+        if (position < 0 || position >= song.Order.Count) return false;
+        var whole = song.Composed(position);
+        if (row <= 0 || row >= whole.Rows || song.Patterns.Count + 2 > MaxPatterns || song.Order.Count >= MaxPlaces) return false;
+        song.Patterns.Add(Part(whole, 0, row));
+        song.Patterns.Add(Part(whole, row, whole.Rows - row));
+        PlayWhole(song, position, song.Patterns.Count - 2);
+        song.InsertPosition(position + 1, song.Patterns.Count - 1);
+        return true;
+    }
+
+    /// <summary>A place of the order list and the one after it joined to one place: a pattern of its own with the
+    /// rows of both, every channel's column as the two places played it. False if there is no place after it, the
+    /// two have more rows together than a pattern holds, or the song has no room for the pattern.</summary>
+    public static bool Join(TrackerSong song, int position)
+    {
+        if (position < 0 || position + 1 >= song.Order.Count || song.Patterns.Count >= MaxPatterns) return false;
+        TrackerPattern first = song.Composed(position), second = song.Composed(position + 1);
+        if (first.Rows + second.Rows > TrackerSong.MaxRows) return false;
+        var joined = new TrackerPattern(first.Rows + second.Rows);
+        for (int c = 0; c < TrackerSong.MaxChannels; c++)
+        {
+            for (int r = 0; r < first.Rows; r++) joined[r, c] = first[r, c];
+            for (int r = 0; r < second.Rows; r++) joined[first.Rows + r, c] = second[r, c];
+        }
+        song.Patterns.Add(joined);
+        song.RemovePosition(position + 1);
+        PlayWhole(song, position, song.Patterns.Count - 1);
+        return true;
+    }
 }

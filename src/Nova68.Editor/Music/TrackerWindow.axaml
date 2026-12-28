@@ -32,6 +32,11 @@
                 <Separator/>
                 <MenuItem Header="_Edit mode" InputGesture="Space" Click="MenuEditMode_OnClick"/>
                 <MenuItem Header="_Clone pattern" Click="ClonePattern_OnClick"/>
+                <Separator/>
+                <MenuItem Header="_Split the Place at the Cursor's Row" Name="MenuSplitPlace" Click="SplitPlace_OnClick"
+                          ToolTip.Tip="The place of the order list is two from the cursor's row on, for every channel: two patterns of their own. The song sounds as it did"/>
+                <MenuItem Header="_Join the Place with the Next" Name="MenuJoinPlaces" Click="JoinPlaces_OnClick"
+                          ToolTip.Tip="The place and the one after it are one place: a pattern of its own with the rows of both"/>
             </MenuItem>
             <MenuItem Header="_Song">
                 <MenuItem Header="Play _song" InputGesture="F5" Click="PlaySong_OnClick"/>

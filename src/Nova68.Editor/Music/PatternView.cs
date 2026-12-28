@@ -901,6 +901,7 @@ public class PatternView : Control
     private void Copy()
     {
         var (r0, r1, c0, c1) = SelectionOrCursor();
+        ClipNotes.Clipboard = null;                 // (the piano roll's copied notes: Cmd+V is this block's now)
         _clipboard = new TrackerCell[r1 - r0 + 1, c1 - c0 + 1];
         for (int r = r0; r <= r1; r++)
         for (int c = c0; c <= c1; c++)

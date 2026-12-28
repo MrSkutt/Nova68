@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### The tracker: several notes at once, a note's volume, places split and joined
+
+- **Several notes are chosen** in the piano roll (ARRANGE, F8) and handled as one: Cmd and a drag from an empty place draws a band round them (with Shift: added to those chosen), Cmd and a click chooses a note or lets it go, Cmd+A chooses all the clip's, Esc none. A chosen note dragged takes the others with it, by its end they all grow or shrink, the right button or Delete takes them away, and the arrows move them a row or a key (with Shift a beat or an octave).
+- **Copy and paste:** Cmd+C and Cmd+X copy and cut the notes chosen, and Cmd+V puts them at the cursor's row, in the same clip or another, each as long as it sounded; they are chosen then, to be moved into place.
+- **A note's volume:** Option (Alt) and the wheel over a note turn it up and down, over one of several chosen all of them; the ruler's right says the volume of the note under the pointer. It is the row's volume column, as the VOL curve shows it.
+- **A place is split and joined:** *Edit → Split the Place at the Cursor's Row* (Cmd+E) makes a place of the order list two from the cursor's row on, and *Edit → Join the Place with the Next* (Cmd+J) makes two places one (256 rows at most), for every channel; the parts are patterns of their own and the song sounds as it did.
+- On the Arrange page Cmd+A no longer chooses the pattern's whole block unseen (Delete after it emptied the pattern): it chooses the clip's notes, which are seen.
+
 ### The tracker: clips dragged, curves drawn
 
 - **A clip is dragged** in the arrangement (ARRANGE, F8) to another place on its lane or to another channel's lane: the channel plays it there, and nothing where it was; with Alt held it is a copy. Where it would land is outlined, and the ruler's right says it. The right button on a clip takes it out. On its own lane the place plays the same pattern (one colour: a change to one is a change to both), on another lane a pattern of its own with the column copied. Each is one step for Undo, and no pattern is rubbed out.

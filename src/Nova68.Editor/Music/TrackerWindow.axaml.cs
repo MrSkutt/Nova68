@@ -1412,6 +1412,8 @@ public partial class TrackerWindow : Window
             case Key.O when cmd: Load_OnClick(this, e); break;
             case Key.W when cmd: Close(); break;
             case Key.Z when cmd: if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) Redo(); else Undo(); break;
+            case Key.E when cmd: SplitPlace(); break;
+            case Key.J when cmd: JoinPlaces(); break;
             default: return;
         }
         e.Handled = true;
@@ -1783,6 +1785,8 @@ public partial class TrackerWindow : Window
         MenuClose.InputGesture = new KeyGesture(Key.W, cmd);
         MenuUndo.InputGesture = new KeyGesture(Key.Z, cmd);
         MenuRedo.InputGesture = new KeyGesture(Key.Z, cmd | KeyModifiers.Shift);
+        MenuSplitPlace.InputGesture = new KeyGesture(Key.E, cmd);
+        MenuJoinPlaces.InputGesture = new KeyGesture(Key.J, cmd);
 
         FillRecentMenu();
 
@@ -1858,6 +1862,13 @@ public partial class TrackerWindow : Window
             "                         a row down / up, and what is below it in its channels (a row in at its top / the row above it out)",
             $"{c}+Z   undo      {c}+Shift+Z or {c}+Y   redo",
             $"{alt}+↑ / ↓   the channel plays another pattern at this place      {alt}+N   a pattern of its own",
+            $"{c}+E   split the place at the cursor's row      {c}+J   join the place with the next",
+            "",
+            "F8   the arrange page: the song as clips, and the clip chosen as a piano roll. Its arrows: Left / Right a row, Up / Down a channel.",
+            $"{c}+drag from an empty place   a band chooses notes (with Shift: more of them)      {c}+click   a note chosen or let go",
+            $"{c}+A   all the clip's notes      Esc   none      Delete   the chosen notes away      {c}+C / X / V   copy, cut, put at the cursor's row",
+            "With notes chosen the arrows move them: Left / Right a row (Shift: a beat), Up / Down a key (Shift: an octave).",
+            $"{alt}+wheel over a note   its volume (of all the chosen, over one of them)      {c}+wheel   nearer and further away",
             "",
             $"{c}+N   new      {c}+O   open      {c}+S   save      {c}+Shift+S   save as      {c}+W   close",
             "The number boxes: their arrows or the mouse wheel; type a number and Enter keeps it, Esc goes back.",

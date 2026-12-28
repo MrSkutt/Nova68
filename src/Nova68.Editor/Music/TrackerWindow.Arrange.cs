@@ -67,6 +67,7 @@ public partial class TrackerWindow
         Roll.NotePreview += (ch, note, instrument) => TryEngine(() => ChiptuneSynth.TrackPreview(_song, instrument, note, ch));
         Roll.NoteRelease += ChiptuneSynth.TrackPreviewRelease;
         Roll.RowChosen += row => Pattern.SetCursor(row, Pattern.CursorChannel, 0);
+        Roll.Said += SetStatus;
         Roll.KeyDown += (_, e) => HandKeyOn(e, down: true);
         Roll.KeyUp += (_, e) => HandKeyOn(e, down: false);
 
@@ -82,10 +83,17 @@ public partial class TrackerWindow
     }
 
     // A key pressed in the piano roll: the pattern's, handed on. The roll's rows go across, so without Shift or
-    // Cmd Left and Right are the pattern's Up and Down, and Up and Down the channel before and after.
+    // Cmd Left and Right are the pattern's Up and Down, and Up and Down the channel before and after. With notes
+    // chosen in the roll some keys are its own first (PianoRollView.OwnKey): the arrows move them, Delete takes
+    // them away, Esc lets them go, Cmd+C, Cmd+X and Cmd+V copy, cut and put them, Cmd+A chooses all the clip's.
     private void HandKeyOn(KeyEventArgs e, bool down)
     {
         if (e.Handled) return;
+        if (down && Roll.OwnKey(e.Key, e.KeyModifiers))     // (the roll's own: its chosen notes moved, copied, taken away)
+        {
+            e.Handled = true;
+            return;
+        }
         var key = e.Key;
         var mods = e.KeyModifiers;
         if (mods == KeyModifiers.None)
@@ -103,6 +111,62 @@ public partial class TrackerWindow
         if (handed.Handled) e.Handled = true;
         if (down && e.Handled) Pattern.SetCursor(Pattern.CursorRow, Pattern.CursorChannel, 0);     // (the note's column: the keys play)
     }
+
+    // Edit → Split the Place (Cmd+E): the place of the order list is two from the cursor's row on, for every
+    // channel; the cursor is then on the second part's first row, where it was in the song
+    private void SplitPlace()
+    {
+        int pos = _orderPos, row = Pattern.CursorRow, rows = _song.Patterns[_song.Order[pos]].Rows;
+        if (row <= 0 || row >= rows)
+        {
+            SetStatus("A place is split at the cursor's row, which is then the second part's first: put the cursor on another row than the first.");
+            return;
+        }
+        if (_song.Patterns.Count + 2 > Clips.MaxPatterns || _song.Order.Count >= Clips.MaxPlaces)
+        {
+            SetStatus($"No room to split the place: a song has at most {Clips.MaxPatterns} patterns and {Clips.MaxPlaces} places.");
+            return;
+        }
+        PushUndo();
+        Clips.Split(_song, pos, row);
+        RefreshOrderList();
+        SelectOrder(pos + 1);
+        SongChanged();
+        SetStatus($"Place {pos:D2} split at row {row:D2}: its first {row} rows are pattern {_song.Order[pos]:D2}, the {rows - row} after them pattern {_song.Order[pos + 1]:D2} at the new place {pos + 1:D2}. The song sounds as it did.");
+        KeepTypingFocus();
+    }
+
+    // Edit → Join the Place with the Next (Cmd+J): the two are one place, a pattern with the rows of both
+    private void JoinPlaces()
+    {
+        int pos = _orderPos;
+        if (pos + 1 >= _song.Order.Count)
+        {
+            SetStatus("The last place has no place after it to join.");
+            return;
+        }
+        int rows = _song.Patterns[_song.Order[pos]].Rows, next = _song.Patterns[_song.Order[pos + 1]].Rows;
+        if (rows + next > TrackerSong.MaxRows)
+        {
+            SetStatus($"Places {pos:D2} and {pos + 1:D2} have {rows + next} rows together: a pattern holds at most {TrackerSong.MaxRows}.");
+            return;
+        }
+        if (_song.Patterns.Count >= Clips.MaxPatterns)
+        {
+            SetStatus($"The song has its {Clips.MaxPatterns} patterns: no room for the joined one.");
+            return;
+        }
+        PushUndo();
+        Clips.Join(_song, pos);
+        RefreshOrderList();
+        SelectOrder(pos, keepRow: true);
+        SongChanged();
+        SetStatus($"Places {pos:D2} and {pos + 1:D2} joined: pattern {_song.Order[pos]:D2}, {rows + next} rows. The song sounds as it did.");
+        KeepTypingFocus();
+    }
+
+    private void SplitPlace_OnClick(object? sender, RoutedEventArgs e) => SplitPlace();
+    private void JoinPlaces_OnClick(object? sender, RoutedEventArgs e) => JoinPlaces();
 
     // The arrangement's clips changed: the order list, the pattern and what plays follow, the cursor on the clip
     private void ClipsChanged(int position, int channel, string status)

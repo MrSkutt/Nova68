@@ -286,6 +286,47 @@ public class ClipNotesTests
     }
 
     [Fact]
+    public void A_place_split_is_two_places_with_patterns_of_their_own_and_joined_one_again_the_song_as_it_sounded()
+    {
+        var song = ThreePlaces();
+        song.Patterns[1][5, 1] = TrackerCell.Parse("A-3 02");
+        song.SetPatternAt(0, 1, 1);                                     // channel 2 plays pattern 1's column at place 0
+        song.SetPatternAt(2, 3, 0);                                     // and channel 4 pattern 0's at the last place
+        // Every row of the song in turn, as its first channels play it
+        string Sounds() => string.Join("/", Enumerable.Range(0, song.Order.Count).SelectMany(pos =>
+        {
+            var p = song.Composed(pos);
+            return Enumerable.Range(0, p.Rows).Select(r => $"{p[r, 0]}|{p[r, 1]}|{p[r, 3]}");
+        }));
+        string before = Sounds();
+
+        Assert.False(Clips.Split(song, 0, 0));                          // at its first row: nothing to split off
+        Assert.False(Clips.Split(song, 0, 8));
+        Assert.True(Clips.Split(song, 0, 4));
+        Assert.Equal([3, 4, 1, 2], song.Order);
+        Assert.Equal("3 4 1 2", Plays(song, 1));                        // the parts hold channel 2's column as the place played it
+        Assert.Equal((4, 4), (song.Patterns[3].Rows, song.Patterns[4].Rows));
+        Assert.Equal("C-4 01 .. ...", song.Patterns[3][0, 0].ToString());
+        Assert.Equal("E-4 01 .. G40", song.Patterns[4][0, 0].ToString());
+        Assert.Equal("A-3 02 .. ...", song.Patterns[4][1, 1].ToString());
+        Assert.Equal(0, song.PatternAt(3, 3));                          // the place after them: its channel's own pattern went with it
+        Assert.Equal(8, song.Patterns[0].Rows);                         // the pattern the place played is whole, and in the song
+        Assert.Equal(before, Sounds());
+
+        Assert.True(Clips.Join(song, 0));
+        Assert.Equal([5, 1, 2], song.Order);
+        Assert.Equal("5 1 2", Plays(song, 1));
+        Assert.Equal(8, song.Patterns[5].Rows);
+        Assert.Equal(0, song.PatternAt(2, 3));
+        Assert.Equal(before, Sounds());
+        Assert.False(Clips.Join(song, 2));                              // the last place has none after it
+
+        song.Patterns.Add(new TrackerPattern(200));                     // two places of 200 rows: more than a pattern holds
+        song.Order = [6, 6];
+        Assert.False(Clips.Join(song, 0));
+    }
+
+    [Fact]
     public void A_song_with_all_its_patterns_has_no_room_for_a_clips_own()
     {
         var song = ThreePlaces();
@@ -309,6 +350,103 @@ public class ClipNotesTests
 
     /// <summary>The views' own scroll bars: the thumb is as large a part of its track as what is seen is of all, and
     /// as far along it as the scroll is along its own way.</summary>
+    [Fact]
+    public void Notes_chosen_are_moved_together_each_with_its_instrument_volume_and_length()
+    {
+        var p = Column("C-4 01", "---", "===", "E-4 01", "---", "G-4 01 20 ...", "---", "---", "===", "A-4 02", "---", "---");
+        Assert.Equal([1, 4, 6], ClipNotes.MoveAll(p, 0, [0, 3, 5], 1, 2));
+        Assert.Equal(
+        [
+            new RollNote(1, 2, 62, 1, TrackerCell.NoVolume, true),      // its note-off went with it
+            new RollNote(4, 2, 66, 1, TrackerCell.NoVolume, false),     // it lasted to the next of them, and does
+            new RollNote(6, 3, 69, 1, 0x20, false),                     // it reaches the note that was not chosen: no note-off
+            new RollNote(9, 3, 69, 2, TrackerCell.NoVolume, false),
+        ], ClipNotes.Of(p, 0));
+        Assert.Equal(["-", "D-4 01 .. ...", "-", "=== .. .. ...", "F#4 01 .. ...", "-", "A-4 01 20 ...", "-", "-", "A-4 02 .. ...", "-", "-"], Cells(p));
+
+        // Another key alone: the rows are left as they are, lengths and all
+        Assert.Equal([1, 4, 6], ClipNotes.MoveAll(p, 0, [1, 4, 6], 0, -12));
+        Assert.Equal(["-", "D-3 01 .. ...", "-", "=== .. .. ...", "F#3 01 .. ...", "-", "A-3 01 20 ...", "-", "-", "A-4 02 .. ...", "-", "-"], Cells(p));
+    }
+
+    [Fact]
+    public void Notes_moved_together_may_land_where_one_of_them_was_and_go_no_further_than_all_have_room()
+    {
+        var p = Column("C-4 01", "---", "===", "E-4 01", "---", "===", "---", "---");
+        Assert.Equal([3, 6], ClipNotes.MoveAll(p, 0, [0, 3], 3, 0));
+        Assert.Equal(["-", "-", "-", "C-4 01 .. ...", "-", "=== .. .. ...", "E-4 01 .. ...", "-"], Cells(p));
+
+        var notes = ClipNotes.Chosen(p, 0, [3, 6, 7]);                   // (row 7 has no note: it is left out)
+        Assert.Equal([3, 6], notes.Select(n => n.Row));
+        Assert.Equal((1, 55), ClipNotes.Fit(notes, 8, 5, 100));         // the last is a row from the end, the highest 55 keys from the top
+        Assert.Equal((-3, -48), ClipNotes.Fit(notes, 8, -9, -100));
+        Assert.Equal((0, 0), ClipNotes.Fit(notes, 7, 2, 0));            // a clip of 7 rows: the last note is on its last row
+        Assert.Equal([4, 7], ClipNotes.MoveAll(p, 0, [3, 6], 5, 0));    // asked five rows on: one is what there is
+        Assert.Equal(["-", "-", "-", "-", "C-4 01 .. ...", "-", "=== .. .. ...", "E-4 01 .. ..."], Cells(p));
+    }
+
+    [Fact]
+    public void Notes_taken_away_together_leave_no_note_off_between_them_and_one_before_them_ends_where_it_did()
+    {
+        var p = Column("C-4 01", "---", "E-4 01", "---", "===", "G-4 01", "---", "---");
+        Assert.Equal(2, ClipNotes.EraseAll(p, 0, [2, 5]));
+        Assert.Equal(["C-4 01 .. ...", "-", "=== .. .. ...", "-", "-", "-", "-", "-"], Cells(p));
+
+        p = Column("C-4 01", "---", "E-4 01", "---", "---", "---");     // one sounds into the next, both chosen
+        Assert.Equal(2, ClipNotes.EraseAll(p, 0, [0, 2]));
+        Assert.Equal(["-", "-", "-", "-", "-", "-"], Cells(p));
+    }
+
+    [Fact]
+    public void Notes_lengths_are_changed_together_by_as_many_rows_none_shorter_than_a_row_and_a_hit_has_none()
+    {
+        var p = Column("C-4 01", "===", "---", "E-4 01", "---", "===", "G-4 03", "---");
+        ClipNotes.Lengthen(p, 0, [0, 3, 6], 1, oneShot: i => i == 3);
+        Assert.Equal(["C-4 01 .. ...", "-", "=== .. .. ...", "E-4 01 .. ...", "-", "-", "G-4 03 .. ...", "-"], Cells(p));
+        ClipNotes.Lengthen(p, 0, [0, 3, 6], -5, oneShot: i => i == 3);
+        Assert.Equal(["C-4 01 .. ...", "=== .. .. ...", "-", "E-4 01 .. ...", "=== .. .. ...", "-", "G-4 03 .. ...", "-"], Cells(p));
+    }
+
+    [Fact]
+    public void Notes_copied_are_put_at_another_row_each_as_long_as_it_sounded_and_those_past_the_end_left_out()
+    {
+        var from = Column("---", "C-4 01", "---", "E-4 02 30 ...", "---", "===", "---", "---");
+        var copy = ClipNotes.Copy(from, 0, [1, 3]);
+        Assert.Equal(
+        [
+            new RollNote(0, 2, 60, 1, TrackerCell.NoVolume, false),     // rows from the first's
+            new RollNote(2, 2, 64, 2, 0x30, true),
+        ], copy);
+
+        var p = Column("---", "---", "---", "---", "---", "G-4 05", "---", "---");
+        Assert.Equal([2, 4], ClipNotes.Paste(p, 0, 2, copy));
+        // The second is cut by the note that was there after a row; the first reaches the second: no note-off
+        Assert.Equal(["-", "-", "C-4 01 .. ...", "-", "E-4 02 30 ...", "G-4 05 .. ...", "-", "-"], Cells(p));
+
+        p = Column("---", "---", "---", "---", "---", "---", "---", "---");
+        Assert.Equal([4], ClipNotes.Paste(p, 0, 4, copy, clipRows: 6)); // the second would start at the clip's end
+        Assert.Equal(["-", "-", "-", "-", "C-4 01 .. ...", "-", "=== .. .. ...", "-"], Cells(p));
+
+        // A note that lasts to the pattern's end is as long as the clip lets it sound
+        var tail = Column("---", "---", "---", "---", "G-4 01", "---", "---", "---");
+        Assert.Equal([new RollNote(0, 2, 67, 1, TrackerCell.NoVolume, false)], ClipNotes.Copy(tail, 0, [4], clipRows: 6));
+    }
+
+    [Fact]
+    public void Notes_volumes_are_turned_together_within_0_and_64_and_one_with_none_counts_from_the_full_64()
+    {
+        var p = Column("C-4 01", "---", "E-4 01 20 ...", "--- .. 10 ...", "G-4 01 02 ...", "---");
+        Assert.Equal(0, ClipNotes.Louder(p, 0, [0], 4));                // no volume is the full one: none louder
+        Assert.Equal("C-4 01 .. ...", p[0, 0].ToString());
+        Assert.Equal(3, ClipNotes.Louder(p, 0, [0, 2, 4], -4));
+        // (row 3's volume is no note's: it is left)
+        Assert.Equal(["C-4 01 3C ...", "-", "E-4 01 1C ...", "--- .. 10 ...", "G-4 01 00 ...", "-"], Cells(p));
+        Assert.Equal(2, ClipNotes.Louder(p, 0, [0, 2, 4], -100));       // the last is at 0 already
+        Assert.Equal([0, 0, 0], ClipNotes.Of(p, 0).Select(ClipNotes.Loudness));
+        Assert.Equal(3, ClipNotes.Louder(p, 0, [0, 2, 4], 100));
+        Assert.Equal(["C-4 01 40 ...", "-", "E-4 01 40 ...", "--- .. 10 ...", "G-4 01 40 ...", "-"], Cells(p));
+    }
+
     [Fact]
     public void A_scroll_bars_thumb_is_the_part_seen_and_stands_where_the_scroll_is()
     {
