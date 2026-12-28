@@ -29,14 +29,17 @@
 ; other. Text that does not fit in its frame is marked with a red + at its
 ; corner. The page is shown whole, or at 100 % (a point a pixel) or 200 %, the wheel scrolling it.
 ;
-; A text frame is turned about its middle (the Frame menu: Turn Left and Turn Right, 15 degrees each, Quarter Turn
-; to the left, Upright),
-; its letters with it; its edge is shown as it is turned and it is chosen where it is seen, moved by
-; dragging it, but has no corners to take it by (Upright first), no ground, and is typed in upright.
+; A text frame or a picture's is turned about its middle, what is in it and its ground with it: by the
+; round handle off the middle of its top (whole degrees, a quarter's when it is near one, with Shift every
+; fifteenth; turner_at, turner_drag) or by the Frame menu (Turn Left and Turn Right, 15 degrees each,
+; Quarter Turn to the left, Upright). Its edge is shown as it is turned; it is chosen where it is seen, moved
+; by dragging it, out over the page's edge too as long as its middle is on the page (place_at: FR_TX,
+; FR_TY), sized by its corners, the one across from it where it is (turned_drag), and typed in upright.
 ;
-; A text frame's line lies along an arc (the Text menu: Along an Arch, over the top of a circle, and
-; Along a Bowl, under it; chosen again, as any other frame): as much of its text as the arc holds, each
-; letter standing on the arc where its middle is (FR_CURVE; arc_set, arc_pen). The arc is as wide as
+; A text frame's lines lie along arcs (the Text menu: Along an Arch, over the top of a circle, and
+; Along a Bowl, under it; chosen again, as any other frame), one line if its text fits in it, else as many
+; as it takes, one inside the other, up to eight and to the frame's height (arc_more, arc_use), each
+; letter standing on its arc where its middle is (FR_CURVE; arc_set, arc_pen). The arc is as wide as
 ; the frame and rises as far as it is high: the part of a circle through those, and in a frame higher
 ; than half its width the circle that fits its width, as far round as the frame is high: all the way
 ; round in a square one. Left, Centre and Right place the line along it (a text set left is centred
@@ -257,6 +260,7 @@ SLOTS           equ     16                      ; letters kept for so many fonts
 AC_MAX          equ     512                     ; letters along arcs kept, each turned its own way (arc_list)
 ARC_STEP        equ     30                      ; a letter along an arc is turned to the nearest of these (tenths of a degree)
 ARC_MIN         equ     20                      ; an arc's chord, at least (tenths of a mm)
+ARC_LINES       equ     8                       ; a text along an arc: in so many lines at most
 SLOT_GLYPHS     equ     224                     ; a font's letters, at most
 GLYPH_EM_MAX    equ     16000                   ; letters drawn up to 1000 pixels an em (1/16 px)
 MAX_EDGES       equ     6000
@@ -301,6 +305,7 @@ TH_W            equ     56                      ; one of them, its size
 TH_H            equ     79
 TH_PER          equ     (TH_H+22)               ; one under the next
 HANDLE          equ     6
+TURN_AT         equ     18                      ; the handle a frame is turned by: so many pixels from its edge
 SYM_CATS        equ     16                      ; Place Symbol's sheet: categories (folders) …
 SYM_CN          equ     24                      ; … a name's bytes
 SYM_MAXN        equ     30                      ; … symbols in one
@@ -1070,9 +1075,11 @@ to_page:
 ; picture, rectangle's lines or line
 draw_contents:
         movem.l d0-d5,-(sp)
-        bsr     turn_of                         ; (a frame turned: no ground)
-        bne.s   .kind
-        moveq   #0,d0
+        bsr     turn_of                         ; (a frame turned: its ground too)
+        beq.s   .level
+        jsr     turned_ground
+        bra.s   .kind
+.level: moveq   #0,d0
         move.b  FR_FILL(a2),d0
         beq.s   .kind
         cmp.b   #K_LINE,FR_KIND(a2)
@@ -1130,7 +1137,7 @@ col_value:
 
 ; D1 left, D2 top, D3 right, D4 bottom (not included) filled with D5 on the canvas, in the clip
 fill_px:
-        movem.l d0-d4/a0-a1,-(sp)
+        movem.l d0-d7/a0-a1,-(sp)
         move.w  clip_l,d0
         ext.l   d0
         cmp.l   d0,d1
@@ -1160,15 +1167,28 @@ fill_px:
         muls.l  cv_bpl,d0
         add.l   d0,a0
         add.l   d1,a0
-        subq.l  #1,d3
         subq.l  #1,d4
+        and.l   #$FF,d5                         ; D5 four pixels of it
+        mulu.l  #$01010101,d5
+        moveq   #15,d6                          ; D3 16 pixels at a time, D6 and the last ones
+        and.w   d3,d6
+        lsr.l   #4,d3
 .row:   move.l  a0,a1
-        move.l  d3,d0
+        move.w  d3,d0
+        bra.s   .manygo
+.many:  move.l  d5,(a1)+
+        move.l  d5,(a1)+
+        move.l  d5,(a1)+
+        move.l  d5,(a1)+
+.manygo:
+        dbf     d0,.many
+        move.w  d6,d0
+        bra.s   .colgo
 .col:   move.b  d5,(a1)+
-        dbf     d0,.col
+.colgo: dbf     d0,.col
         add.l   cv_bpl,a0
         dbf     d4,.row
-.done:  movem.l (sp)+,d0-d4/a0-a1
+.done:  movem.l (sp)+,d0-d7/a0-a1
         rts
 
 ; Frame A2's lines' width → D0 in pixels (1 at least, if it has lines)
@@ -2372,18 +2392,20 @@ draw_frame:
 .first: bsr     frame_px
         cmp.w   editing,d0                      ; (typed in: its edge whole, no handles)
         beq.s   .typed
-        bsr     is_turned                       ; (turned: its edge whole, as it is turned; it is
-        beq.s   .corners                        ; not taken by a corner)
+        move.l  #C_ACCENT,hd_col                ; its corners' handles (locked: dim), and the one it is
+        tst.b   FR_LOCK(a2)                     ; turned by
+        beq.s   .hcol
+        move.l  #C_TEXTDIM,hd_col
+.hcol:  jsr     draw_turner
+        bsr     is_turned                       ; (turned: its edge whole, as it is turned)
+        beq.s   .corners
         moveq   #C_ACCENT,d5
         moveq   #1,d6
         bsr     turned_rect
+        jsr     turned_handles
         bra     .done
 .corners:
-        move.l  #C_ACCENT,hd_col                ; its corners' handles (locked: dim)
-        tst.b   FR_LOCK(a2)
-        beq.s   .hcol
-        move.l  #C_TEXTDIM,hd_col
-.hcol:  move.l  d1,d6
+        move.l  d1,d6
         move.l  d2,d7
         moveq   #3,d0
 .handle:
@@ -3100,6 +3122,7 @@ layout: movem.l d0-d7/a0-a4,-(sp)
         move.w  editing,lay_ed
         move.w  printing,lay_pr
         move.w  #1,lay_ok
+        move.w  #1,arc_lines                    ; (along an arc: in one line, if it fits in it)
         moveq   #MAX_FRAMES,d2                  ; FR_OVER cleared along them
 .clr:   bsr     frame_at
         clr.b   FR_OVER(a2)
@@ -3193,7 +3216,9 @@ layout: movem.l d0-d7/a0-a4,-(sp)
         tst.l   d1
         beq     .line
         bra.s   .done
-.over:  moveq   #0,d0                           ; not all of it fits: its last frame marked
+.over:  jsr     arc_more                        ; along an arc: in a line more, if there is room for it
+        bne     .cleared
+        moveq   #0,d0                           ; not all of it fits: its last frame marked
         move.w  lay_head,d0
         moveq   #MAX_FRAMES,d2
 .last:  bsr     frame_at
@@ -4260,6 +4285,27 @@ sincos10:
 ; Frame A2 turned: its edge as it is turned, in the colour D5: dashed (D6 = 0) or whole
 turned_rect:
         movem.l d0-d7/a0,-(sp)
+        bsr     turn_points
+        lea     tr_pts,a0
+        move.l  d5,d0
+        moveq   #3,d7
+.edge:  move.w  (a0)+,d1
+        ext.l   d1
+        move.w  (a0)+,d2
+        ext.l   d2
+        move.w  (a0),d3
+        ext.l   d3
+        move.w  2(a0),d4
+        ext.l   d4
+        bsr     dash_line
+        dbf     d7,.edge
+        movem.l (sp)+,d0-d7/a0
+        rts
+
+; Frame A2's corners as it is turned, on the canvas → tr_pts: top left, top right, bottom right, bottom
+; left, and the first again (x, y: words)
+turn_points:
+        movem.l d0-d2/d7/a0,-(sp)
         bsr     turn_of
         bsr     turn_set
         lea     tr_pts,a0
@@ -4289,20 +4335,7 @@ turned_rect:
         cmp.w   #4,d7
         blo.s   .corner
         move.l  tr_pts,(a0)                     ; (and round to the first again)
-        lea     tr_pts,a0
-        move.l  d5,d0
-        moveq   #3,d7
-.edge:  move.w  (a0)+,d1
-        ext.l   d1
-        move.w  (a0)+,d2
-        ext.l   d2
-        move.w  (a0),d3
-        ext.l   d3
-        move.w  2(a0),d4
-        ext.l   d4
-        bsr     dash_line
-        dbf     d7,.edge
-        movem.l (sp)+,d0-d7/a0
+        movem.l (sp)+,d0-d2/d7/a0
         rts
 
 ; A line on the canvas from D1, D2 to D3, D4 in the colour D0: dashed (D6 = 0: three pixels in six)
@@ -5917,7 +5950,7 @@ render_pic:
         and.l   #$FF,d1
         divu.w  d3,d2
         and.l   #$FF,d2
-        bsr     png_exact                       ; NovaOS's own colour: itself
+        jsr     png_exact                       ; NovaOS's own colour: itself
         bne.s   .acol
         move.w  av_dy,d4                        ; else dithered in its cube: the place in the Bayer matrix
         and.w   #3,d4
@@ -7048,14 +7081,17 @@ press:  clr.l   msg
 .leave: move.w  #-1,editing
 .tools: tst.w   tool
         bne     new_frame_press
-        move.w  sel,d0                          ; a corner of the frame chosen
-        bmi.s   .frames
+        move.w  sel,d0                          ; the handle the frame chosen is turned by, or a corner
+        bmi.s   .frames                         ; of it
+        jsr     turner_press
+        bne     redraw
         bsr     corner_hit
         tst.l   d0
         bmi.s   .frames
         move.w  d0,drag_corner
         move.w  #2,drag_mode
         bsr     keep_orig
+        jsr     keep_corner
         bra     redraw
 .frames:
         bsr     guide_hit                       ; a guide, moved
@@ -7471,8 +7507,10 @@ corner_hit:
         bsr     frame_at
         tst.b   FR_LOCK(a2)                     ; (locked: not sized)
         bne.s   .not
-        bsr     turn_of                         ; (turned: no corners to take it by)
+        bsr     turn_of
         beq.s   .level
+        jsr     turned_corner                   ; (turned: where its corners are then)
+        bra     .done
 .not:   moveq   #-1,d0
         bra     .done
 .level: bsr     frame_px
@@ -7514,6 +7552,7 @@ keep_orig:
         move.w  FR_Y(a2),orig_y
         move.w  FR_W(a2),orig_w
         move.w  FR_H(a2),orig_h
+        move.l  FR_TX(a2),orig_tx
         movem.l (sp)+,d0/a2
         rts
 
@@ -7843,6 +7882,10 @@ add_frame:
 ; drawn
 drag:   move.w  drag_mode,d0
         beq     none
+        cmp.w   #8,d0
+        bne.s   .notturn
+        jmp     turner_drag
+.notturn:
         cmp.w   #7,d0
         beq     tab_drag
         cmp.w   #5,d0
@@ -7872,7 +7915,10 @@ drag:   move.w  drag_mode,d0
         move.l  d2,ptr_y
         move.w  sel,d0
         bsr     frame_at
-        move.l  #MIN_SIZE,min_span              ; (a line: as thin as nothing)
+        bsr     is_turned
+        beq.s   .level
+        jmp     turned_drag
+.level: move.l  #MIN_SIZE,min_span              ; (a line: as thin as nothing)
         cmp.b   #K_LINE,FR_KIND(a2)
         bne.s   .minned
         clr.l   min_span
@@ -8904,8 +8950,14 @@ clip_frame:
         bsr     pic_of
         move.l  FR_PLEN(a2),d0
         bsr     move_bytes
-.done:  move.l  #1,clip_len
-        bsr     scrap_empty                     ; (this frame is what Paste gives now)
+        cmp.b   #K_PICTURE,FR_KIND(a3)          ; a picture of pixels: on the scrap too, for Paint
+        bne.s   .done
+        cmp.l   #"PIXS",FR_SIZE(a3)
+        bne.s   .done
+        bsr     scrap_put
+        beq.s   .kept
+.done:  bsr     scrap_empty                     ; (this frame is what Paste gives now)
+.kept:  move.l  #1,clip_len
         movem.l (sp)+,d0-d1/d7/a0-a3
         rts
 
@@ -9747,10 +9799,12 @@ frame_key:
         btst    #0,d3
         beq.s   .step
         moveq   #10*SNAP,d4
-.step:  moveq   #0,d1
-        move.w  FR_X(a2),d1
-        moveq   #0,d5
+.step:  move.w  FR_X(a2),d1                     ; (turned: where it is seen)
+        add.w   FR_TX(a2),d1
+        ext.l   d1
         move.w  FR_Y(a2),d5
+        add.w   FR_TY(a2),d5
+        ext.l   d5
         cmp.w   #KEY_LEFT,d2
         bne.s   .kr
         sub.l   d4,d1
@@ -9766,17 +9820,8 @@ frame_key:
 .kd:    cmp.w   #KEY_DOWN,d2
         bne     none
         add.l   d4,d5
-.go:    moveq   #0,d3
-        move.w  FR_W(a2),d3
-        move.l  page_wl,d4
-        bsr     keep_in
-        move.w  d1,FR_X(a2)
-        move.l  d5,d1
-        moveq   #0,d3
-        move.w  FR_H(a2),d3
-        move.l  page_hl,d4
-        bsr     keep_in
-        move.w  d1,FR_Y(a2)
+.go:    move.l  d5,d2
+        jsr     place_at
         jsr     move_others                     ; (the others chosen with it)
         bra     changed
 
@@ -10327,8 +10372,9 @@ menu_chosen:
         moveq   #1,d1
         jmp     curve_set
 .narch: cmp.w   #M_BOWL,d1
-        bne     none
-        moveq   #2,d1
+        beq.s   .bowl
+        jmp     none                            ; (far)
+.bowl:  moveq   #2,d1
         jmp     curve_set
 
 ; Turn Left, Turn Right (15 degrees), Quarter Turn (90 to the left) and Upright: the text frame or picture frame
@@ -10357,6 +10403,7 @@ turn_by:
         divu.w  #3600,d0
         swap    d0
         move.w  d0,FR_ANGLE(a2)
+        jsr     place_again
         bra     changed
 upright:
         tst.w   sel
@@ -10372,7 +10419,7 @@ upright:
         bne.s   .askew
         jmp     none                            ; (far)
 .askew: clr.w   FR_ANGLE(a2)
-        clr.l   FR_TX(a2)
+        jsr     place_again
         bra     changed
 
 do_save:
@@ -11130,8 +11177,63 @@ place_pixels:
         bsr     px_free
         bra     beep_none
 
-; The scrap's picture (/system/scrap.n68i: a chart copied in Calc) read into fbuf → Z set if there
-; is one, D7 its bytes
+; The copied frame A3's picture of pixels as the scrap's, "FOLI" and a number before its pixels: by
+; that number the frame copied is known to be the later (scrap_read) → Z set if it was written
+SCRAP_HEAD      equ     40
+
+scrap_put:
+        movem.l d0-d5/a0-a2,-(sp)
+        moveq   #0,d0
+        move.w  FR_SIZE+PD_ID(a3),d0
+        lsl.l   #3,d0
+        lea     px_tab,a2
+        add.l   d0,a2
+        tst.l   PXT_PTR(a2)
+        beq     .no
+        rom     ROM_WAITVBL                     ; (the frames since the start: never the same twice)
+        move.l  d0,scrap_no
+        lea     scrap_head,a1
+        move.l  #"N68I",(a1)+
+        move.w  #1,(a1)+
+        move.w  #IMGF_INDEXED,(a1)+
+        move.w  PXT_W(a2),(a1)+
+        move.w  PXT_H(a2),(a1)+
+        move.w  #1,(a1)+
+        clr.l   (a1)+                           ; (no planes, no palette: NovaOS's colours)
+        clr.w   (a1)+
+        move.l  #SCRAP_HEAD,(a1)+
+        move.w  PXT_W(a2),d5
+        mulu.w  PXT_H(a2),d5                    ; D5 its pixels
+        move.l  d5,(a1)+
+        move.l  d5,(a1)+
+        move.l  #"FOLI",(a1)+
+        move.l  d0,(a1)+
+        lea     txt_scrap,a0
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .no
+        move.l  d0,d3
+        move.l  d3,d1
+        lea     scrap_head,a0
+        moveq   #SCRAP_HEAD,d2
+        rom     ROM_WRITE
+        move.l  d3,d1
+        move.l  PXT_PTR(a2),a0
+        move.l  d5,d2
+        rom     ROM_WRITE
+        move.l  d0,d4
+        move.l  d3,d1
+        rom     ROM_CLOSE
+        cmp.l   d4,d5
+        bra.s   .done
+.no:    moveq   #1,d0                           ; (Z clear)
+.done:  movem.l (sp)+,d0-d5/a0-a2
+        rts
+
+; The scrap's picture (/system/scrap.n68i: a chart copied in Calc, a brush or a picture in Paint) read
+; into fbuf → Z set if there is one, and it is not the one the frame copied here left (it is pasted as
+; it is); D7 its bytes
 scrap_read:
         movem.l d0-d1/a0-a1,-(sp)
         lea     txt_scrap,a0
@@ -11143,6 +11245,18 @@ scrap_read:
         move.l  d0,d7
         move.l  fbuf,a0
         cmp.l   #"N68I",(a0)
+        bne.s   .done
+        cmp.l   #SCRAP_HEAD,IMG_DATA(a0)
+        bne.s   .theirs
+        cmp.l   #"FOLI",IMG_PALETTE(a0)
+        bne.s   .theirs
+        move.l  IMG_PALETTE+4(a0),d0
+        cmp.l   scrap_no,d0
+        bne.s   .theirs
+        tst.l   clip_len
+        bne.s   .no
+.theirs:
+        cmp.l   d0,d0                           ; (Z set)
         bra.s   .done
 .no:    moveq   #1,d0                           ; (Z clear)
 .done:  movem.l (sp)+,d0-d1/a0-a1
@@ -12207,10 +12321,11 @@ page_drawn:
         mulu.w  cv_h,d0
         add.l   #15,d0
         lsr.l   #4,d0
-.white: clr.l   (a0)+
-        clr.l   (a0)+
-        clr.l   (a0)+
-        clr.l   (a0)+
+        moveq   #0,d1
+.white: move.l  d1,(a0)+
+        move.l  d1,(a0)+
+        move.l  d1,(a0)+
+        move.l  d1,(a0)+
         subq.l  #1,d0
         bne.s   .white
         clr.w   page_x0
@@ -12438,47 +12553,120 @@ toner_of:
 ; The picture A0 (D3 × D4 bytes of NovaOS's colours, 0 see-through) at D1, D2 on the page printed, as
 ; how dark (in the clip)
 blit_dark:
-        movem.l d0-d7/a0-a3,-(sp)
+        movem.l d0-d7/a0-a6,-(sp)
         lea     inv,a3
         tst.w   colour                          ; (a colour laser printer: pixels each as much of the toner as
         beq.s   .tab                            ; its colour takes; a Calamus picture's greys exactly, as dark
         tst.w   pic_own                         ; as its ink is in the toner)
         bne.s   .tab
         lea     inv_ramp,a3
-.tab:   moveq   #0,d5                           ; D5 its row
-.row:   cmp.l   d4,d5
-        bhs.s   .done
-        move.l  d2,d6
-        add.l   d5,d6
-        cmp.w   clip_t,d6
-        blt.s   .nextr
-        cmp.w   clip_b,d6
-        bge.s   .nextr
-        move.l  cv_base,a1
-        move.l  d6,d0
-        muls.l  cv_bpl,d0
-        add.l   d0,a1
-        move.l  d5,d0
-        mulu.l  d3,d0
-        lea     (a0,d0.l),a2
-        moveq   #0,d7                           ; D7 its column
-.col:   cmp.l   d3,d7
-        bhs.s   .nextr
-        moveq   #0,d0
-        move.b  (a2,d7.l),d0
-        beq.s   .nc
-        move.l  d1,d6
-        add.l   d7,d6
-        cmp.w   clip_l,d6
-        blt.s   .nc
-        cmp.w   clip_r,d6
-        bge.s   .nc
-        move.b  (a3,d0.w),(a1,d6.l)
-.nc:    addq.l  #1,d7
-        bra.s   .col
-.nextr: addq.l  #1,d5
-        bra.s   .row
-.done:  movem.l (sp)+,d0-d7/a0-a3
+.tab:   move.l  d3,a5                           ; A5, A6 a row of it, and of the page's
+        move.l  cv_bpl,a6
+        moveq   #0,d5                           ; its rows and columns in the clip: D5 the first row …
+        move.w  clip_t,d0
+        ext.l   d0
+        sub.l   d2,d0
+        ble.s   .top
+        move.l  d0,d5
+.top:   move.w  clip_b,d7                       ; … D7 how many
+        ext.l   d7
+        sub.l   d2,d7
+        cmp.l   d4,d7
+        ble.s   .bottom
+        move.l  d4,d7
+.bottom:
+        sub.l   d5,d7
+        ble     .done
+        moveq   #0,d6                           ; D6 the first column …
+        move.w  clip_l,d0
+        ext.l   d0
+        sub.l   d1,d0
+        ble.s   .left
+        move.l  d0,d6
+.left:  move.w  clip_r,d0                       ; … D3 how many
+        ext.l   d0
+        sub.l   d1,d0
+        cmp.l   d3,d0
+        bge.s   .right
+        move.l  d0,d3
+.right: sub.l   d6,d3
+        ble     .done
+        move.l  a5,d0                           ; A0 the first of them
+        mulu.l  d5,d0
+        add.l   d0,a0
+        add.l   d6,a0
+        add.l   d5,d2                           ; A4 its place on the page
+        muls.l  cv_bpl,d2
+        add.l   d6,d1
+        add.l   d2,d1
+        move.l  cv_base,a4
+        add.l   d1,a4
+        move.l  d3,d5                           ; D5 the columns
+        moveq   #0,d1                           ; D1 the four pixels before, D4 how dark they are
+        moveq   #0,d2
+.row:   move.l  a0,a2
+        move.l  a4,a1
+        move.l  d5,d6                           ; four at a time
+        lsr.l   #2,d6
+        subq.w  #1,d6
+        bmi.s   .rest
+.four:  move.l  (a2)+,d0
+        beq.s   .none                           ; (see-through)
+        cmp.l   d1,d0
+        beq.s   .same
+        move.b  -4(a2),d2
+        beq.s   .a0
+        move.b  (a3,d2.w),(a1)+
+        move.b  -3(a2),d2
+        beq.s   .a1
+        move.b  (a3,d2.w),(a1)+
+        move.b  -2(a2),d2
+        beq.s   .a2
+        move.b  (a3,d2.w),(a1)+
+        move.b  -1(a2),d2
+        beq.s   .a3
+        move.b  (a3,d2.w),(a1)+
+        move.l  d0,d1
+        move.l  -4(a1),d4
+        dbf     d6,.four
+        bra.s   .rest
+.none:  addq.l  #4,a1
+        dbf     d6,.four
+        bra.s   .rest
+.same:  move.l  d4,(a1)+
+        dbf     d6,.four
+        bra.s   .rest
+.a0:    addq.l  #1,a1                           ; (one of them see-through)
+        move.b  -3(a2),d2
+        beq.s   .a1
+        move.b  (a3,d2.w),(a1)+
+        bra.s   .b2
+.a1:    addq.l  #1,a1
+.b2:    move.b  -2(a2),d2
+        beq.s   .a2
+        move.b  (a3,d2.w),(a1)+
+        bra.s   .b3
+.a2:    addq.l  #1,a1
+.b3:    move.b  -1(a2),d2
+        beq.s   .a3
+        move.b  (a3,d2.w),(a1)+
+        bra.s   .b4
+.a3:    addq.l  #1,a1
+.b4:    dbf     d6,.four
+.rest:  moveq   #3,d6                           ; the last ones
+        and.w   d5,d6
+        bra.s   .restgo
+.one:   move.b  (a2)+,d2
+        beq.s   .skip
+        move.b  (a3,d2.w),(a1)
+.skip:  addq.l  #1,a1
+.restgo:
+        dbf     d6,.one
+        add.l   a5,a0
+        add.l   a6,a4
+        subq.l  #1,d7
+        bne     .row
+.done:  movem.l (sp)+,d0-d7/a0-a6
         rts
 
 ; How large and how fine the page is printed: as large as the 8 by 10 inches a printer prints of a sheet
@@ -12582,6 +12770,43 @@ print_size:
         movem.l (sp)+,d0-d5
         rts
 
+; Which rows of the page drawn have ink → rowink, a byte each, and D6 the last that has (−1: none)
+ink_rows:
+        movem.l d0-d3/d7/a0-a2,-(sp)
+        lea     rowink,a1
+        move.l  prbuf,a2
+        moveq   #0,d7
+        moveq   #-1,d6
+        move.l  pb_w,d2                         ; 16 pixels at a time, then the last ones
+        lsr.l   #4,d2
+        moveq   #15,d3
+        and.l   pb_w,d3
+.row:   cmp.l   pb_h,d7
+        bhs.s   .done
+        move.l  a2,a0
+        move.w  d2,d0
+        bra.s   .go
+.many:  move.l  (a0)+,d1
+        or.l    (a0)+,d1
+        or.l    (a0)+,d1
+        or.l    (a0)+,d1
+        bne.s   .has
+.go:    dbf     d0,.many
+        move.w  d3,d0
+        bra.s   .ones
+.one:   tst.b   (a0)+
+        bne.s   .has
+.ones:  dbf     d0,.one
+        clr.b   (a1)+
+        bra.s   .next
+.has:   st      (a1)+
+        move.l  d7,d6
+.next:  add.l   pb_bpl,a2
+        addq.l  #1,d7
+        bra.s   .row
+.done:  movem.l (sp)+,d0-d3/d7/a0-a2
+        rts
+
 ; The page drawn (prbuf) to the printer: bands of 24 rows, each struck in three passes of its 8
 ; pins a 216th of an inch apart (ESC * 3: 240 columns an inch, each a pixel's 9/10 on), the paper
 ; fed a 216th between them and on to the next band after; or, 72 dots an inch, bands of 8 rows in a
@@ -12589,25 +12814,8 @@ print_size:
 ; with ink are not fed.
 print_bands:
         movem.l d0-d7/a0-a4,-(sp)
-        lea     rowink,a1                       ; which rows have ink, the last that has
-        moveq   #0,d7
-        moveq   #-1,d6
-.ink:   cmp.l   pb_h,d7
-        bhs.s   .inked
-        move.l  prbuf,a0
-        move.l  d7,d0
-        mulu.l  pb_bpl,d0
-        add.l   d0,a0
-        move.w  pb_w+2,d0
-        subq.w  #1,d0
-.scan:  tst.b   (a0)+
-        dbne    d0,.scan
-        sne     (a1)+
-        beq.s   .blank
-        move.l  d7,d6
-.blank: addq.l  #1,d7
-        bra.s   .ink
-.inked: moveq   #0,d7                           ; D7 the band's first row
+        bsr     ink_rows                        ; which rows have ink, D6 the last that has
+        moveq   #0,d7                           ; D7 the band's first row
 .band:  cmp.l   d6,d7
         bgt     .done
         moveq   #0,d5                           ; D5 the pass
@@ -12648,7 +12856,7 @@ print_bands:
         bhs     .pinned
         lea     rowink,a1
         tst.b   (a1,d0.l)
-        beq.s   .pinned
+        beq     .pinned
         move.l  prbuf,a0
         move.l  d0,d1
         mulu.l  pb_bpl,d1
@@ -12661,15 +12869,35 @@ print_bands:
         sub.w   d4,d3
         moveq   #0,d2
         bset    d3,d2                           ; D2 its bit
+        move.l  d6,-(sp)
         lea     xmap,a1
         move.l  a4,a2
         move.w  pb_cols+2,d3
-        subq.w  #1,d3
         move.l  a5,-(sp)
         lea     dots,a5
         cmp.w   #1,pb_passes                    ; (72 an inch: a dot fills its place and no more)
-        bne.s   .col
+        bne.s   .eight
         lea     sharp,a5
+.eight: cmp.w   #8,d3                           ; eight columns, of eight pixels at most: all white?
+        blo.s   .few
+        move.w  (a1),d0
+        bpl.s   .from
+        move.w  2(a1),d0                        ; (a blank column: from the next)
+.from:  tst.l   (a0,d0.w)
+        bne.s   .inkd
+        tst.l   4(a0,d0.w)
+        bne.s   .inkd
+        lea     16(a1),a1
+        addq.l  #8,a2
+        subq.w  #8,d3
+        bne.s   .eight
+        bra.s   .colsd
+.inkd:  moveq   #7,d6
+        subq.w  #8,d3
+        bra.s   .col
+.few:   move.w  d3,d6
+        moveq   #0,d3
+        subq.w  #1,d6
 .col:   move.w  (a1)+,d0                        ; its pixel (none: a blank column): dark enough there?
         bmi.s   .nodot
         move.b  (a0,d0.w),d1
@@ -12681,8 +12909,11 @@ print_bands:
         bls.s   .nodot
         or.b    d2,(a2)
 .nodot: addq.l  #1,a2
-        dbf     d3,.col
-        move.l  (sp)+,a5
+        dbf     d6,.col
+        tst.w   d3
+        bne.s   .eight
+.colsd: move.l  (sp)+,a5
+        move.l  (sp)+,d6
 .pinned:
         addq.w  #1,d4
         cmp.w   #8,d4
@@ -12730,31 +12961,128 @@ print_bands:
 .done:  movem.l (sp)+,d0-d7/a0-a4
         rts
 
+; Row D4 (0–7) of a band of a laser printer's: the pixels A0, a dot in its columns A4 (bit 7 − D4)
+; where one is dark enough for its place in the pattern (dot_tab: eight dots at a time)
+laser_row:
+        movem.l d0-d6/a0-a3,-(sp)
+        move.w  pb_shift,d3                     ; a pixel two or four dots wide: the row so wide first
+        beq.s   .wide
+        lea     wide_row,a1
+        move.w  pb_w+2,d1
+        subq.w  #1,d1
+.px:    move.b  (a0)+,d0
+        move.b  d0,(a1)+
+        move.b  d0,(a1)+
+        cmp.w   #1,d3
+        beq.s   .two
+        move.b  d0,(a1)+
+        move.b  d0,(a1)+
+.two:   dbf     d1,.px
+        clr.l   (a1)+                           ; (white after it)
+        clr.l   (a1)+
+        lea     wide_row,a0
+.wide:  lea     dot_tab+128,a3
+        move.w  d4,d0
+        lsl.w   #8,d0
+        add.w   d0,a3                           ; A3 its thresholds, eight times 32: here is the fifth
+        moveq   #7,d3
+        sub.w   d4,d3
+        moveq   #1,d6
+        lsl.w   d3,d6
+        mulu.l  #$01010101,d6                   ; D6 four dots
+        move.l  #$10101010,d4                   ; D4 four black pixels
+        move.l  a4,a2
+        move.w  pb_cols+2,d3
+        addq.w  #7,d3
+        lsr.w   #3,d3
+        subq.w  #1,d3
+        moveq   #0,d1
+.eight: move.l  (a0)+,d0
+        beq.s   .white1
+        cmp.l   d4,d0
+        beq.s   .black1
+        move.b  -4(a0),d1
+        move.b  -128(a3,d1.w),d0
+        or.b    d0,(a2)+
+        move.b  -3(a0),d1
+        move.b  -96(a3,d1.w),d0
+        or.b    d0,(a2)+
+        move.b  -2(a0),d1
+        move.b  -64(a3,d1.w),d0
+        or.b    d0,(a2)+
+        move.b  -1(a0),d1
+        move.b  -32(a3,d1.w),d0
+        or.b    d0,(a2)+
+.other: move.l  (a0)+,d0
+        beq.s   .white2
+        cmp.l   d4,d0
+        beq.s   .black2
+        move.b  -4(a0),d1
+        move.b  (a3,d1.w),d0
+        or.b    d0,(a2)+
+        move.b  -3(a0),d1
+        move.b  32(a3,d1.w),d0
+        or.b    d0,(a2)+
+        move.b  -2(a0),d1
+        move.b  64(a3,d1.w),d0
+        or.b    d0,(a2)+
+        move.b  -1(a0),d1
+        move.b  96(a3,d1.w),d0
+        or.b    d0,(a2)+
+        dbf     d3,.eight
+        bra.s   .done
+.white1:
+        addq.l  #4,a2
+        bra.s   .other
+.black1:
+        or.l    d6,(a2)+
+        bra.s   .other
+.black2:
+        or.l    d6,(a2)+
+        dbf     d3,.eight
+        bra.s   .done
+.white2:
+        addq.l  #4,a2
+        dbf     d3,.eight
+.done:  movem.l (sp)+,d0-d6/a0-a3
+        rts
+
+; The dots of a laser printer's pattern (pr_dots, 8 × 8 thresholds) → dot_tab: for each of its rows,
+; each of its columns and each of how dark a pixel is (0–16, of 32) the row's bit, or 0 for no dot
+dot_table:
+        movem.l d0-d5/a0-a2,-(sp)
+        lea     dot_tab,a0
+        move.l  pr_dots,a1
+        move.w  #$80,d2                         ; D2 the row's bit
+.row:   moveq   #7,d3
+.col:   move.b  (a1)+,d1                        ; its threshold
+        lea     sharp,a2
+        moveq   #0,d4
+.dark:  moveq   #0,d0
+        cmp.w   #17,d4
+        bhs.s   .put
+        cmp.b   (a2)+,d1                        ; (over it: a dot)
+        bhs.s   .put
+        move.b  d2,d0
+.put:   move.b  d0,(a0)+
+        addq.w  #1,d4
+        cmp.w   #32,d4
+        blo.s   .dark
+        dbf     d3,.col
+        lsr.w   #1,d2
+        bne.s   .row
+        movem.l (sp)+,d0-d5/a0-a2
+        rts
+
 ; The page drawn (prbuf) to a laser printer: bands of 8 rows of its dots, ESC * 30 (300 columns an
 ; inch, a byte a column, bit 7 its top row), the paper on 8/300 inch after each (ESC + 8; bands with
 ; no ink only fed, together); greys as some dots of their 8 × 8 (a laser printer's dots are sharp).
 ; A page drawn at 150 or 75 pixels an inch: a pixel 2 or 4 dots either way (pb_shift).
 laser_bands:
         movem.l d0-d7/a0-a5,-(sp)
-        lea     rowink,a1                       ; which rows have ink, the last that has
-        moveq   #0,d7
-        moveq   #-1,d6
-.ink:   cmp.l   pb_h,d7
-        bhs.s   .inked
-        move.l  prbuf,a0
-        move.l  d7,d0
-        mulu.l  pb_bpl,d0
-        add.l   d0,a0
-        move.w  pb_w+2,d0
-        subq.w  #1,d0
-.scan:  tst.b   (a0)+
-        dbne    d0,.scan
-        sne     (a1)+
-        beq.s   .blank
-        move.l  d7,d6
-.blank: addq.l  #1,d7
-        bra.s   .ink
-.inked: move.w  pb_shift,d0                     ; D6 the last row of dots with ink
+        bsr     ink_rows                        ; which rows have ink, D6 the last that has
+        bsr     dot_table
+        move.w  pb_shift,d0                     ; D6 the last row of dots with ink
         addq.l  #1,d6
         lsl.l   d0,d6
         subq.l  #1,d6
@@ -12799,8 +13127,9 @@ laser_bands:
 .marn:  dbf     d0,.mar
         move.l  a2,a4                           ; A4 its columns, cleared
         move.w  pb_cols+2,d0
-        subq.w  #1,d0
-.zero:  clr.b   (a2)+
+        lsr.w   #2,d0
+        moveq   #0,d1
+.zero:  move.l  d1,(a2)+
         dbf     d0,.zero
         moveq   #0,d4                           ; D4 the row (0 the top: bit 7)
 .row:   move.l  d7,d0
@@ -12816,40 +13145,20 @@ laser_bands:
         move.l  prbuf,a0
         mulu.l  pb_bpl,d1
         add.l   d1,a0                           ; A0 the row
-        and.w   #7,d0
-        lsl.w   #3,d0
-        move.l  pr_dots,a3
-        add.w   d0,a3                           ; A3 its row's thresholds
-        moveq   #7,d3
-        sub.w   d4,d3
-        moveq   #0,d2
-        bset    d3,d2                           ; D2 its bit
-        lea     sharp,a1
-        move.l  a4,a2
-        move.l  d6,-(sp)
-        move.w  pb_shift,d6
-        moveq   #0,d3                           ; D3 the column
-.col:   move.w  d3,d1                           ; (its pixel)
-        lsr.w   d6,d1
-        move.b  (a0,d1.w),d1
-        beq.s   .nodot
-        ext.w   d1
-        move.b  (a1,d1.w),d1                    ; (its dots of 64)
-        move.w  d3,d0
-        and.w   #7,d0
-        cmp.b   (a3,d0.w),d1
-        bls.s   .nodot
-        or.b    d2,(a2)
-.nodot: addq.l  #1,a2
-        addq.w  #1,d3
-        cmp.w   pb_cols+2,d3
-        blo.s   .col
-        move.l  (sp)+,d6
+        bsr     laser_row
 .rowed: addq.w  #1,d4
         cmp.w   #8,d4
         blo     .row
         move.l  a4,a2                           ; blank columns at its end left off
         add.l   pb_cols,a2
+.trim4: move.l  a2,d0
+        sub.l   a4,d0
+        subq.l  #4,d0
+        blo.s   .trim
+        tst.l   -4(a2)
+        bne.s   .trim
+        subq.l  #4,a2
+        bra.s   .trim4
 .trim:  cmp.l   a4,a2
         bls.s   .trimmed
         tst.b   -1(a2)
@@ -13822,10 +14131,10 @@ fs_app: pea     app_event
 ; PNG: png_decode, as NovaOS reads them
         include "../png.s"
 
-; ---- A text frame's line along an arc ----
-; FR_CURVE: its first line, as much as the arc holds, lies along an arch (1: over the top of a circle)
-; or a bowl (2: under it), each letter standing on the arc where its middle is. While its text is
-; typed in it is a frame as any other
+; ---- A text frame's lines along an arc ----
+; FR_CURVE: its lines lie along an arch (1: over the top of a circle) or a bowl (2: under it), each letter
+; standing on the arc where its middle is; more lines than one, on arcs of the same centre. A frame whose
+; text goes on in another has one line. While its text is typed in it is a frame as any other
 
 ; Frame A2 → D1 its arc as it is drawn (1, 2; 0 and Z set: none): as turn_of, none while its text is
 ; typed in
@@ -13872,6 +14181,7 @@ arc_ready:
         moveq   #0,d1
         move.w  arc_on,d1
         bsr     arc_set
+        clr.w   arc_i                           ; (its first line next: arc_line)
         move.w  rot_a,arc_fa
         move.w  gl_cos,arc_fc
         move.w  gl_sin,arc_fs
@@ -13886,6 +14196,9 @@ arc_line:
         clr.l   arc_gap
         tst.w   arc_on
         beq.s   .done
+        move.w  arc_i,d1                        ; (the lines come in their order: each on its own)
+        bsr     arc_use
+        addq.w  #1,arc_i
         move.l  LN_X(a1),arc_x0
         cmp.b   #3,FR_ALIGN(a2)
         bne.s   .done
@@ -13918,16 +14231,19 @@ arc_line:
 .none:  movem.l (sp)+,d0/d2/a0
 .done:  rts
 
-; The box of frame A2 set to be filled (box_set): along an arc it is one line, as long as the arc
+; The box of frame A2 set to be filled (box_set): along an arc each of its lines is a box of its own (as
+; a column is), as long as its arc
 arc_box:
         movem.l d0-d1,-(sp)
         bsr     curve_of
         beq.s   .done
         bsr     arc_set
+        move.w  arc_n,lay_cols
+        move.w  lay_bc,d1
+        bsr     arc_use
         move.l  arc_len,lay_bw
         move.l  lay_ad,lay_bh
         move.w  #1,lay_arc
-        move.w  #1,lay_cols
         moveq   #0,d0
         move.w  FR_X(a2),d0
         swap    d0
@@ -13935,14 +14251,89 @@ arc_box:
 .done:  movem.l (sp)+,d0-d1
         rts
 
+; The text being laid out (layout), whose last frame is lay_bf, does not fit: if that frame lies along
+; an arc, its text laid out in a line more (arc_lines), if the frame is as high as so many lines and the
+; innermost of them does not come too near the arc's centre → Z clear if so
+arc_more:
+        movem.l d0-d2/a2,-(sp)
+        cmp.w   #MAX_LINES,nlines
+        bhs.s   .no
+        moveq   #0,d0
+        move.w  lay_bf,d0
+        jsr     frame_at
+        tst.b   FR_NEXT(a2)
+        bne.s   .no
+        bsr     curve_of                        ; → D1
+        beq.s   .no
+        moveq   #1,d0
+        add.w   arc_lines,d0
+        cmp.w   #ARC_LINES,d0
+        bhi.s   .no
+        move.l  lay_lh,d2
+        lsr.l   #8,d2
+        mulu.l  d0,d2
+        lsr.l   #8,d2
+        cmp.w   FR_H(a2),d2
+        bhi.s   .no
+        move.w  d0,arc_lines
+        bsr     arc_set
+        fmove.d arc_ro,fp0
+        fsub.d  arc_e,fp0
+        fsub.d  arc_p,fp0
+        fcmp.l  #0,fp0
+        fbge    .yes
+        subq.w  #1,arc_lines
+.no:    moveq   #0,d0
+        bra.s   .done
+.yes:   moveq   #1,d0
+.done:  movem.l (sp)+,d0-d2/a2
+        rts
+
+; Line D1 (0 the first) of the arc arc_set made ready: arc_r its radius and arc_len its length. The
+; lines of an arch lie under its first, those of a bowl above its last
+arc_use:
+        movem.l d0-d1,-(sp)
+        and.l   #$FFFF,d1
+        tst.w   arc_sgn
+        bpl.s   .under
+        moveq   #-1,d0
+        add.w   arc_n,d0
+        sub.w   d1,d0
+        bpl.s   .some
+        moveq   #0,d0
+.some:  move.w  d0,d1
+.under: fmove.l d1,fp0
+        fmul.d  arc_p,fp0
+        fneg.x  fp0,fp0
+        fadd.d  arc_ro,fp0
+        fmove.d fp0,arc_r
+        fmul.d  arc_phi,fp0                     ; its length: 2 φ r
+        fmul.l  #131072,fp0
+        fmove.l fp0,arc_len
+        movem.l (sp)+,d0-d1
+        rts
+
 ; Frame A2 along an arc (D1: 1 an arch, 2 a bowl), its letters' sizes in lay_asc and lay_ad: the arc
-; its baseline is: arc_r its radius and arc_mx, arc_my its centre (tenths of a mm), arc_phi half its
-; angle (radians), arc_len its length (16.16), arc_sgn 1 an arch, −1 a bowl. Its chord is the frame's
-; width but an ascent each side, its rise the frame's height but a line: the part of a circle through
-; those; and in a frame higher than half its chord the circle as wide as the chord, as far round as
-; the rise goes: all the way round in a frame as high as it is wide
+; its outermost baseline is: arc_ro its radius and arc_mx, arc_my its centre (tenths of a mm), arc_phi
+; half its angle (radians), arc_sgn 1 an arch, −1 a bowl; arc_n how many lines it has (arc_lines, but
+; one where the text goes on in another frame), arc_p from one to the next and arc_e from the first to
+; the last (arc_use: each line's own). Its chord is the frame's width but an ascent each side, its rise
+; the frame's height but a line, and less so much that the ends of the other lines are in the frame too:
+; the part of a circle through those; and in a frame higher than half its chord the circle as wide as
+; the chord, as far round as the rise goes: all the way round in a frame as high as it is wide
 arc_set:
         move.l  d0,-(sp)
+        move.w  #1,arc_n
+        tst.b   FR_NEXT(a2)
+        bne.s   .lines
+        move.w  arc_lines,arc_n
+.lines: fmove.l lay_lh,fp0
+        fdiv.l  #65536,fp0
+        fmove.d fp0,arc_p
+        moveq   #-1,d0
+        add.w   arc_n,d0
+        fmul.l  d0,fp0
+        fmove.d fp0,arc_e
         move.w  #1,arc_sgn
         cmp.b   #2,d1
         bne.s   .arch
@@ -13963,7 +14354,12 @@ arc_set:
         move.w  FR_H(a2),d0
         fmove.l d0,fp1
         fsub.x  fp3,fp1                         ; FP1 the rise
-        fmove.x fp0,fp4                         ; (a 32nd of the chord at least: all but straight)
+        fmove.d fp1,arc_s
+        moveq   #5,d0                           ; (more lines: found in a few turns)
+        cmp.w   #1,arc_n
+        beq.s   .rise
+        fsub.d  arc_e,fp1
+.rise:  fmove.x fp0,fp4                         ; (a 32nd of the chord at least: all but straight)
         fdiv.l  #32,fp4
         fcmp.x  fp4,fp1
         fbge    .high
@@ -13998,11 +14394,20 @@ arc_set:
         fsqrt.x fp5,fp5
         fatan.x fp5,fp5
         fadd.x  fp5,fp5
-.have:  fmove.d fp6,arc_r
+.have:  cmp.w   #1,arc_n                        ; several lines: the last one's ends are so much lower
+        beq.s   .set
+        subq.w  #1,d0
+        bmi.s   .set
+        fcos.x  fp5,fp7                         ; (more than half round: they are not)
+        fcmp.l  #0,fp7
+        fbge    .lower
+        fmove.l #0,fp7
+.lower: fmul.d  arc_e,fp7
+        fmove.d arc_s,fp1
+        fsub.x  fp7,fp1
+        bra     .rise
+.set:   fmove.d fp6,arc_ro
         fmove.d fp5,arc_phi
-        fmul.x  fp6,fp5                         ; its length: 2 φ r
-        fmul.l  #131072,fp5
-        fmove.l fp5,arc_len
         moveq   #0,d0                           ; its centre: under the frame's middle (a bowl: over it)
         move.w  FR_W(a2),d0
         fmove.l d0,fp4
@@ -15432,19 +15837,22 @@ frames_key:
 
 ; All the frames' places kept (orig_all), and the chosen one's (keep_orig), to move them from
 keep_all:
-        movem.l d0/a0/a2,-(sp)
+        movem.l d0-d1/a0/a2,-(sp)
         tst.w   sel
         bmi.s   .all
         jsr     keep_orig
 .all:   lea     orig_all,a0
         moveq   #0,d0
 .each:  jsr     frame_at
-        move.w  FR_X(a2),(a0)+
-        move.w  FR_Y(a2),(a0)+
+        move.l  FR_X(a2),(a0)
+        move.w  FR_TX(a2),d1                    ; (turned: where it is seen)
+        add.w   d1,(a0)+
+        move.w  FR_TY(a2),d1
+        add.w   d1,(a0)+
         addq.w  #1,d0
         cmp.w   #MAX_FRAMES,d0
         blo.s   .each
-        movem.l (sp)+,d0/a0/a2
+        movem.l (sp)+,d0-d1/a0/a2
         rts
 
 ; The others chosen moved as far as the frame of sel is from where it was (orig_x, orig_y), each from
@@ -15454,15 +15862,16 @@ move_others:
         moveq   #0,d0
         move.w  sel,d0
         jsr     frame_at
-        moveq   #0,d5
         move.w  FR_X(a2),d5
-        moveq   #0,d1
-        move.w  orig_x,d1
-        sub.l   d1,d5                           ; D5 across
-        moveq   #0,d6
+        add.w   FR_TX(a2),d5
+        sub.w   orig_x,d5
+        sub.w   orig_tx,d5
+        ext.l   d5                              ; D5 across
         move.w  FR_Y(a2),d6
-        move.w  orig_y,d1
-        sub.l   d1,d6                           ; D6 down
+        add.w   FR_TY(a2),d6
+        sub.w   orig_y,d6
+        sub.w   orig_tx+2,d6
+        ext.l   d6                              ; D6 down
         lea     picked,a0
         lea     orig_all,a1
         moveq   #0,d0
@@ -15475,22 +15884,13 @@ move_others:
         beq.s   .next
         tst.b   FR_LOCK(a2)
         bne.s   .next
-        moveq   #0,d1
         move.w  (a1,d0.w*4),d1
+        ext.l   d1
         add.l   d5,d1
-        moveq   #0,d3
-        move.w  FR_W(a2),d3
-        move.l  page_wl,d4
-        jsr     keep_in
-        move.w  d1,FR_X(a2)
-        moveq   #0,d1
-        move.w  2(a1,d0.w*4),d1
-        add.l   d6,d1
-        moveq   #0,d3
-        move.w  FR_H(a2),d3
-        move.l  page_hl,d4
-        jsr     keep_in
-        move.w  d1,FR_Y(a2)
+        move.w  2(a1,d0.w*4),d2
+        ext.l   d2
+        add.l   d6,d2
+        jsr     place_at
 .next:  addq.w  #1,d0
         cmp.w   #MAX_FRAMES,d0
         blo.s   .each
@@ -15735,6 +16135,607 @@ status_more:
 .done:  movem.l (sp)+,d0-d1/a0/a3
         rts
 
+; ── A frame turned with the mouse ────────────────────────────────────────────
+
+; The point D0, D1 (across, and up) seen from 0, 0 → D0 which way it is: tenths of a degree
+; anticlockwise from the right (0–3599)
+angle_of:
+        movem.l d1-d7,-(sp)
+        moveq   #0,d3
+        move.l  d0,d4
+        or.l    d1,d4
+        beq.s   .none
+.quad:  tst.l   d0                              ; turned back a quarter at a time until it is up to the
+        ble.s   .back                           ; right
+        tst.l   d1
+        bge.s   .in
+.back:  exg     d0,d1
+        neg.l   d1
+        add.l   #900,d3
+        bra.s   .quad
+.in:    move.l  d0,d6                           ; D6 across, D7 up
+        move.l  d1,d7
+        moveq   #0,d4                           ; between D4 and D5: halved until they are neighbours
+        move.l  #900,d5
+.half:  move.l  d5,d0
+        sub.l   d4,d0
+        cmp.l   #1,d0
+        ble.s   .found
+        lsr.l   #1,d0
+        add.l   d4,d0
+        jsr     sincos10
+        ext.l   d1
+        ext.l   d2
+        muls.l  d7,d1
+        muls.l  d6,d2
+        cmp.l   d2,d1                           ; (up × cos − across × sin ≥ 0: it is further on)
+        blt.s   .less
+        move.l  d0,d4
+        bra.s   .half
+.less:  move.l  d0,d5
+        bra.s   .half
+.found: add.l   d4,d3
+        cmp.l   #3600,d3
+        blo.s   .none
+        sub.l   #3600,d3
+.none:  move.l  d3,d0
+        movem.l (sp)+,d1-d7
+        rts
+
+; Which way the point D1, D2 on the canvas is from the middle of frame A2 → D0
+pointer_angle:
+        movem.l d1-d4,-(sp)
+        move.l  d1,d3
+        move.l  d2,d4
+        jsr     turn_of
+        jsr     turn_set
+        move.l  rot_oy,d0
+        jsr     px_y
+        sub.l   d4,d0
+        move.l  d0,d1
+        move.l  rot_ox,d0
+        jsr     px_x
+        sub.l   d0,d3
+        move.l  d3,d0
+        bsr     angle_of
+        movem.l (sp)+,d1-d4
+        rts
+
+; The handle frame A2 is turned by, off the middle of its top (or of its bottom, if there is no room
+; on the view above it) → D1, D2 its middle on the canvas, D3, D4 where its line to it begins; Z set:
+; it has none (locked, or a rectangle or a line)
+turner_at:
+        movem.l d0/d5-d7,-(sp)
+        tst.b   FR_LOCK(a2)
+        bne     .none
+        cmp.b   #K_PICTURE,FR_KIND(a2)
+        bhi     .none
+        jsr     turn_of
+        jsr     turn_set
+        moveq   #0,d6
+        move.w  FR_Y(a2),d6
+        moveq   #TURN_AT,d7
+.side:  move.l  rot_cx,d0
+        move.l  d6,d1
+        swap    d1
+        jsr     turn_du
+        jsr     px_x
+        move.l  d0,d3
+        move.l  d1,d0
+        jsr     px_y
+        move.l  d0,d4
+        moveq   #14,d5
+        move.w  gl_sin,d1
+        muls.w  d7,d1
+        neg.l   d1
+        asr.l   d5,d1
+        add.l   d3,d1
+        move.w  gl_cos,d2
+        muls.w  d7,d2
+        neg.l   d2
+        asr.l   d5,d2
+        add.l   d4,d2
+        tst.w   d7
+        bmi.s   .has
+        moveq   #HANDLE,d0                      ; on the view?
+        add.w   view_y,d0
+        cmp.l   d0,d2
+        blt.s   .other
+        moveq   #HANDLE,d0
+        add.w   view_x,d0
+        cmp.l   d0,d1
+        blt.s   .other
+        moveq   #-HANDLE,d0
+        add.w   view_x,d0
+        add.w   view_w,d0
+        ext.l   d0
+        cmp.l   d0,d1
+        bgt.s   .other
+        moveq   #-HANDLE,d0
+        add.w   view_y,d0
+        add.w   view_h,d0
+        ext.l   d0
+        cmp.l   d0,d2
+        ble.s   .has
+.other: add.w   FR_H(a2),d6
+        moveq   #-TURN_AT,d7
+        bra     .side
+.has:   moveq   #1,d0
+        bra.s   .done
+.none:  moveq   #0,d0
+.done:  movem.l (sp)+,d0/d5-d7
+        rts
+
+; … drawn: a ring on a stalk
+draw_turner:
+        movem.l d0-d6/a0,-(sp)
+        bsr     turner_at
+        beq     .done
+        move.l  #C_ACCENT,d0
+        moveq   #1,d6
+        exg     d1,d3
+        exg     d2,d4
+        jsr     dash_line
+        exg     d1,d3
+        exg     d2,d4
+        subq.l  #4,d1
+        subq.l  #3,d2
+        moveq   #8,d3
+        moveq   #6,d4
+        moveq   #C_ACCENT,d5
+        rom     ROM_GFXFILL
+        addq.l  #1,d1
+        subq.l  #1,d2
+        moveq   #6,d3
+        moveq   #8,d4
+        rom     ROM_GFXFILL
+        addq.l  #1,d1
+        addq.l  #2,d2
+        moveq   #4,d3
+        moveq   #4,d4
+        move.l  #C_SNOW,d5
+        rom     ROM_GFXFILL
+.done:  movem.l (sp)+,d0-d6/a0
+        rts
+
+; The corners' handles of frame A2, turned (tr_pts as turned_rect left them), in hd_col
+turned_handles:
+        movem.l d0-d5/d7/a0,-(sp)
+        lea     tr_pts,a0
+        moveq   #3,d7                           ; (the ROM answers in D0)
+.each:  move.w  (a0)+,d1
+        ext.l   d1
+        subq.l  #HANDLE/2,d1
+        move.w  (a0)+,d2
+        ext.l   d2
+        subq.l  #HANDLE/2,d2
+        moveq   #HANDLE,d3
+        moveq   #HANDLE,d4
+        move.l  hd_col,d5
+        rom     ROM_GFXFILL
+        dbf     d7,.each
+        movem.l (sp)+,d0-d5/d7/a0
+        rts
+
+; The press (press_x, press_y) on a corner of frame A2 as it is turned → D0 the corner (bit 0 right,
+; bit 1 bottom), or −1
+turned_corner:
+        movem.l d1-d2/a0,-(sp)
+        jsr     turn_points
+        lea     tr_pts,a0
+        moveq   #0,d2
+.each:  move.w  (a0)+,d0
+        sub.w   press_x,d0
+        bpl.s   .ax
+        neg.w   d0
+.ax:    move.w  (a0)+,d1
+        sub.w   press_y,d1
+        bpl.s   .ay
+        neg.w   d1
+.ay:    cmp.w   #HANDLE,d0
+        bgt.s   .next
+        cmp.w   #HANDLE,d1
+        ble.s   .hit
+.next:  addq.w  #1,d2
+        cmp.w   #4,d2
+        blo.s   .each
+        moveq   #-1,d0
+        bra.s   .done
+.hit:   move.w  d2,d0                           ; (round from the top left: 0 1 3 2)
+        lsr.w   #1,d0
+        eor.w   d2,d0
+.done:  movem.l (sp)+,d1-d2/a0
+        rts
+
+; The press on the handle the frame chosen is turned by: turned with it from now on → Z clear if it was
+turner_press:
+        movem.l d0-d4/a2,-(sp)
+        moveq   #0,d0
+        move.w  sel,d0
+        jsr     frame_at
+        bsr     turner_at
+        beq.s   .no
+        sub.w   press_x,d1
+        bpl.s   .ax
+        neg.w   d1
+.ax:    sub.w   press_y,d2
+        bpl.s   .ay
+        neg.w   d2
+.ay:    cmp.w   #HANDLE+1,d1
+        bgt.s   .no
+        cmp.w   #HANDLE+1,d2
+        bgt.s   .no
+        move.w  press_x,d1
+        ext.l   d1
+        move.w  press_y,d2
+        ext.l   d2
+        bsr     pointer_angle                   ; (its angle and the pointer's: so far apart)
+        sub.w   FR_ANGLE(a2),d0
+        bpl.s   .pos
+        add.w   #3600,d0
+.pos:   move.w  d0,turn_base
+        move.w  #8,drag_mode
+        moveq   #1,d0
+        bra.s   .done
+.no:    moveq   #0,d0
+.done:  movem.l (sp)+,d0-d4/a2
+        rts
+
+; … dragged (D1, D2 on the canvas): to whole degrees, a quarter's when it is near one; with Shift to
+; every fifteenth
+turner_drag:
+        moveq   #0,d0
+        move.w  sel,d0
+        bmi     .same
+        jsr     frame_at
+        ext.l   d1
+        ext.l   d2
+        bsr     pointer_angle
+        sub.w   turn_base,d0
+        bpl.s   .pos
+        add.w   #3600,d0
+.pos:   and.l   #$FFFF,d0
+        btst    #0,INP+INP_MODS+1
+        beq.s   .fine
+        add.l   #75,d0
+        divu.w  #150,d0
+        mulu.w  #150,d0
+        bra.s   .round
+.fine:  move.l  d0,d3                           ; within 3 degrees of a quarter
+        add.l   #30,d3
+        divu.w  #900,d3
+        move.l  d3,d4
+        swap    d4
+        cmp.w   #60,d4
+        bhi.s   .whole
+        mulu.w  #900,d3
+        move.l  d3,d0
+        bra.s   .round
+.whole: addq.l  #5,d0
+        divu.w  #10,d0
+        mulu.w  #10,d0
+.round: cmp.l   #3600,d0
+        blo.s   .in
+        sub.l   #3600,d0
+.in:    cmp.w   FR_ANGLE(a2),d0
+        beq.s   .same
+        move.w  d0,FR_ANGLE(a2)
+        bsr     place_again
+        jmp     changed
+.same:  jmp     none
+
+; Frame A2 put with its left at D1 and its top at D2 (signed; as it was before it was turned): on the
+; page, or, turned, with its middle on it (what is then off the page of its own rectangle is in FR_TX
+; and FR_TY)
+place_at:
+        movem.l d0-d4,-(sp)
+        moveq   #0,d3
+        move.w  FR_W(a2),d3
+        move.l  page_wl,d4
+        bsr.s   .one
+        move.w  d1,FR_X(a2)
+        move.w  d0,FR_TX(a2)
+        move.l  d2,d1
+        moveq   #0,d3
+        move.w  FR_H(a2),d3
+        move.l  page_hl,d4
+        bsr.s   .one
+        move.w  d1,FR_Y(a2)
+        move.w  d0,FR_TY(a2)
+        movem.l (sp)+,d0-d4
+        rts
+.one:   move.l  d1,d0                           ; D1, as long as D3, on the page's D4 → D1, D0 the rest
+        tst.w   FR_ANGLE(a2)
+        beq.s   .level
+        move.l  d3,-(sp)
+        lsr.l   #1,d3
+        neg.l   d3
+        cmp.l   d3,d0
+        bge.s   .low
+        move.l  d3,d0
+.low:   add.l   d4,d3
+        cmp.l   d3,d0
+        ble.s   .high
+        move.l  d3,d0
+.high:  move.l  (sp)+,d3
+        move.l  d0,d1
+        jsr     keep_in
+        sub.l   d1,d0
+        rts
+.level: jsr     keep_in
+        moveq   #0,d0
+        rts
+
+; … where it is, its angle another
+place_again:
+        movem.l d1-d2,-(sp)
+        move.w  FR_X(a2),d1
+        add.w   FR_TX(a2),d1
+        ext.l   d1
+        move.w  FR_Y(a2),d2
+        add.w   FR_TY(a2),d2
+        ext.l   d2
+        bsr     place_at
+        movem.l (sp)+,d1-d2
+        rts
+
+; The frame chosen taken by its corner drag_corner: where the one across from it is kept (turn_fx,
+; turn_fy; tenths of a mm, 16.16), for a frame turned
+keep_corner:
+        movem.l d0-d2/a2,-(sp)
+        moveq   #0,d0
+        move.w  sel,d0
+        jsr     frame_at
+        jsr     turn_of
+        jsr     turn_set
+        moveq   #0,d0
+        move.w  FR_X(a2),d0
+        moveq   #0,d1
+        move.w  FR_Y(a2),d1
+        btst    #0,drag_corner+1
+        bne.s   .xs
+        add.w   FR_W(a2),d0
+.xs:    btst    #1,drag_corner+1
+        bne.s   .ys
+        add.w   FR_H(a2),d1
+.ys:    swap    d0
+        swap    d1
+        jsr     turn_du
+        move.l  d0,turn_fx
+        move.l  d1,turn_fy
+        movem.l (sp)+,d0-d2/a2
+        rts
+
+; Frame A2, turned, dragged to D1, D2 on the page: moved (drag_mode 1, the others chosen with it), or
+; sized by a corner (2), the one across from it where it is
+turned_drag:
+        move.l  FR_X(a2),d6                     ; (as it was)
+        move.l  FR_W(a2),d7
+        move.l  FR_TX(a2),a3
+        cmp.w   #1,drag_mode
+        bne     .size
+        sub.l   pg_x,d1
+        move.w  orig_x,d0
+        add.w   orig_tx,d0
+        ext.l   d0
+        add.l   d0,d1
+        jsr     snap
+        move.l  d1,d3
+        move.l  d2,d1
+        sub.l   pg_y,d1
+        move.w  orig_y,d0
+        add.w   orig_tx+2,d0
+        ext.l   d0
+        add.l   d0,d1
+        jsr     snap
+        move.l  d1,d2
+        move.l  d3,d1
+        bsr     place_at
+        jsr     move_others
+        bra     .seen
+.size:  move.l  d1,d4                           ; D4, D5 the pointer from the corner that stays, in
+        move.l  d2,d5                           ; sixteenths of a tenth of a mm
+        jsr     turn_of
+        jsr     turn_set
+        lsl.l   #4,d4
+        move.l  turn_fx,d0
+        asr.l   #8,d0
+        asr.l   #4,d0
+        sub.l   d0,d4
+        lsl.l   #4,d5
+        move.l  turn_fy,d0
+        asr.l   #8,d0
+        asr.l   #4,d0
+        sub.l   d0,d5
+        move.w  gl_cos,d2
+        ext.l   d2
+        move.w  gl_sin,d3
+        ext.l   d3
+        move.l  d4,d1                           ; turned back: across and down in the frame itself
+        muls.l  d2,d1
+        move.l  d5,d0
+        muls.l  d3,d0
+        sub.l   d0,d1
+        muls.l  d2,d5
+        muls.l  d3,d4
+        add.l   d4,d5
+        moveq   #18,d0
+        asr.l   d0,d1
+        asr.l   d0,d5
+        btst    #0,drag_corner+1
+        bne.s   .wide
+        neg.l   d1
+.wide:  btst    #1,drag_corner+1
+        bne.s   .high
+        neg.l   d5
+.high:  move.l  page_wl,d0
+        bsr     .fit
+        move.w  d1,FR_W(a2)
+        move.l  d5,d1
+        move.l  page_hl,d0
+        bsr     .fit
+        move.w  d1,FR_H(a2)
+        btst    #0,INP+INP_MODS+1               ; (with Shift: as high as it is wide, the less of them)
+        beq.s   .free
+        cmp.w   FR_W(a2),d1
+        bls.s   .less
+        move.w  FR_W(a2),d1
+.less:  move.w  d1,FR_W(a2)
+        move.w  d1,FR_H(a2)
+.free:  moveq   #0,d4                           ; half its width and height from that corner, turned:
+        move.w  FR_W(a2),d4                     ; its middle
+        lsl.l   #3,d4
+        btst    #0,drag_corner+1
+        bne.s   .right
+        neg.l   d4
+.right: moveq   #0,d5
+        move.w  FR_H(a2),d5
+        lsl.l   #3,d5
+        btst    #1,drag_corner+1
+        bne.s   .down
+        neg.l   d5
+.down:  move.l  d4,d1
+        muls.l  d2,d1
+        move.l  d5,d0
+        muls.l  d3,d0
+        add.l   d0,d1
+        asr.l   #2,d1
+        add.l   turn_fx,d1
+        muls.l  d2,d5
+        muls.l  d3,d4
+        sub.l   d4,d5
+        asr.l   #2,d5
+        add.l   turn_fy,d5
+        moveq   #0,d0                           ; … and from it its left and its top
+        move.w  FR_W(a2),d0
+        moveq   #15,d4
+        lsl.l   d4,d0
+        sub.l   d0,d1
+        add.l   #$8000,d1
+        swap    d1
+        ext.l   d1
+        moveq   #0,d0
+        move.w  FR_H(a2),d0
+        lsl.l   d4,d0
+        sub.l   d0,d5
+        add.l   #$8000,d5
+        swap    d5
+        ext.l   d5
+        move.l  d5,d2
+        bsr     place_at
+.seen:  cmp.l   FR_W(a2),d7
+        beq.s   .moved
+        moveq   #0,d0
+        move.w  sel,d0
+        jsr     drop_pic
+        jmp     changed
+.moved: cmp.l   FR_X(a2),d6
+        bne.s   .new
+        cmp.l   FR_TX(a2),a3
+        bne.s   .new
+        jmp     none
+.new:   jmp     changed
+.fit:   jsr     snap                            ; D1 on a whole mm, no less than a frame can be, no more
+        cmp.l   #MIN_SIZE,d1                    ; than D0
+        bge.s   .least
+        move.l  #MIN_SIZE,d1
+.least: cmp.l   d0,d1
+        ble.s   .most
+        move.l  d0,d1
+.most:  rts
+
+; Frame A2's ground (FR_FILL), turned as it is: a row at a time, between its edges
+turned_ground:
+        movem.l d0-d7/a0-a1,-(sp)
+        moveq   #0,d0
+        move.b  FR_FILL(a2),d0
+        beq     .done
+        subq.l  #1,d0
+        jsr     col_value
+        tst.w   printing
+        beq.s   .seen
+        clr.w   clip_l
+        clr.w   clip_t
+        move.w  cv_w,clip_r
+        move.w  cv_h,clip_b
+        bra.s   .open
+.seen:  jsr     view_clip
+.open:  jsr     turn_points
+        lea     tr_pts,a0                       ; D6 its top row, D7 after its last
+        move.w  2(a0),d6
+        move.w  d6,d7
+        moveq   #2,d0
+.rows:  addq.l  #4,a0
+        move.w  2(a0),d1
+        cmp.w   d6,d1
+        bge.s   .top
+        move.w  d1,d6
+.top:   cmp.w   d7,d1
+        ble.s   .bottom
+        move.w  d1,d7
+.bottom:
+        dbf     d0,.rows
+        cmp.w   clip_t,d6
+        bge.s   .ct
+        move.w  clip_t,d6
+.ct:    cmp.w   clip_b,d7
+        ble.s   .row
+        move.w  clip_b,d7
+.row:   cmp.w   d7,d6
+        bge     .done
+        move.l  #$7FFF,tg_l                     ; where the row's middle crosses its edges
+        move.l  #-$7FFF,tg_r
+        lea     tr_pts,a0
+        moveq   #3,d0
+.edge:  move.w  (a0)+,d1
+        move.w  (a0)+,d2
+        move.w  (a0),d3
+        move.w  2(a0),d4
+        cmp.w   d2,d4
+        beq.s   .next
+        bgt.s   .way
+        exg     d1,d3
+        exg     d2,d4
+.way:   cmp.w   d2,d6
+        blt.s   .next
+        cmp.w   d4,d6
+        bge.s   .next
+        sub.w   d2,d4
+        ext.l   d4
+        add.l   d4,d4
+        sub.w   d1,d3
+        move.w  d6,a1
+        sub.w   d2,a1
+        move.l  a1,d2
+        add.l   d2,d2
+        addq.l  #1,d2
+        ext.l   d3
+        muls.l  d2,d3
+        divs.l  d4,d3
+        ext.l   d1
+        add.l   d3,d1
+        cmp.l   tg_l,d1
+        bge.s   .right
+        move.l  d1,tg_l
+.right: cmp.l   tg_r,d1
+        ble.s   .next
+        move.l  d1,tg_r
+.next:  dbf     d0,.edge
+        move.l  tg_l,d1
+        move.l  tg_r,d3
+        addq.l  #1,d3
+        cmp.l   d3,d1
+        bge.s   .rowed
+        move.w  d6,d2
+        ext.l   d2
+        move.l  d2,d4
+        addq.l  #1,d4
+        jsr     fill_px
+.rowed: addq.w  #1,d6
+        bra     .row
+.done:  movem.l (sp)+,d0-d7/a0-a1
+        rts
+
 ; ── A picture frame turned ───────────────────────────────────────────────────
 
 ; The picture A0 (D2 × D3 pixels of NovaOS's colours, 0 see-through, as draw_picture has made it to
@@ -15787,8 +16788,18 @@ pic_turned:
         asr.l   d7,d0
         addq.l  #2,d0
         move.l  d0,d6
+        jsr     turn_of                         ; (its middle moved, to lie off the page in part: so far)
+        jsr     turn_set
+        move.l  rot_ox,d0
+        jsr     px_x
+        move.l  d0,d1
+        move.l  rot_cx,d0
+        jsr     px_x
+        sub.l   d0,d1
+        add.l   d1,d1
         move.w  fr_l,d0
         ext.l   d0
+        add.l   d1,d0
         move.w  fr_r,d1
         ext.l   d1
         add.l   d1,d0
@@ -15808,8 +16819,16 @@ pic_turned:
         cmp.l   d0,d3
         ble.s   .xr
         move.l  d0,d3
-.xr:    move.w  fr_t,d0
+.xr:    move.l  rot_oy,d0
+        jsr     px_y
+        move.l  d0,d2
+        move.l  rot_cy,d0
+        jsr     px_y
+        sub.l   d0,d2
+        add.l   d2,d2
+        move.w  fr_t,d0
         ext.l   d0
+        add.l   d2,d0
         move.w  fr_b,d2
         ext.l   d2
         add.l   d2,d0
@@ -18386,6 +19405,12 @@ sh_r:       ds.l    1
 sh_e:       ds.l    1
 sh_on:      ds.l    1                           ; dashes: a dash's length in pixels
 sh_per:     ds.l    1                           ; … a dash and its gap (0: whole lines)
+turn_fx:    ds.l    1                           ; a frame turned, sized: the corner that stays, on the page
+turn_fy:    ds.l    1
+turn_base:  ds.w    1                           ; … turned by its handle: the pointer's angle less its own
+orig_tx:    ds.w    2                           ; … dragged: its FR_TX and FR_TY at the press
+tg_l:       ds.l    1                           ; … its ground: a row's left and right
+tg_r:       ds.l    1
 hd_col:     ds.l    1                           ; the colour of the chosen frame's handles
 pt_w:       ds.l    1                           ; a picture drawn turned (pic_turned): its width and height in pixels
 pt_h:       ds.l    1
@@ -18493,6 +19518,8 @@ doc_end:    ds.l    1
 px_tab:     ds.b    MAX_PX*PXT_SIZE             ; the pictures of pixels
 px_rgb:     ds.l    256
 px_map:     ds.w    MAX_PX
+scrap_no:   ds.l    1                           ; the number of the scrap's picture written here last
+scrap_head: ds.b    SCRAP_HEAD
 px_head:    ds.b    12
 px_used:    ds.b    MAX_PX
 px_same:    ds.b    256
@@ -18553,7 +19580,7 @@ su_dpi:     ds.b    1
 closing:    ds.w    1
 blink:      ds.w    1
 infront:    ds.w    1
-drag_mode:  ds.w    1                           ; 1 moved, 2 a corner, 3 drawn, 4 typed in (5, 6 a guide, 7 a tab stop)
+drag_mode:  ds.w    1                           ; 1 moved, 2 a corner, 3 drawn, 4 typed in (5, 6 a guide, 7 a tab stop, 8 turned)
 dragged:    ds.w    1
 drag_corner:
             ds.w    1
@@ -18662,6 +19689,14 @@ arc_gap:    ds.l    1                           ; the gap after each of its lett
 ac_n:       ds.w    1                           ; the letters along arcs that are kept: how many, and each
 arc_list:   ds.b    AC_MAX*AC_SIZE
 arc_len:    ds.l    1                           ; the arc's length (tenths of a mm, 16.16)
+arc_lines:  ds.w    1                           ; the text laid out along an arc: in how many lines
+arc_n:      ds.w    1                           ; … the arc's (arc_set), and the next to be drawn
+arc_i:      ds.w    1
+            ds.w    1
+arc_ro:     ds.l    2                           ; its outermost line's radius, from one to the next, from the first to the
+arc_p:      ds.l    2                           ;   last, the rise there is for them all: doubles
+arc_e:      ds.l    2
+arc_s:      ds.l    2
 arc_r:      ds.l    2                           ; its radius, half its angle (radians), its centre (tenths of a mm): doubles
 arc_phi:    ds.l    2
 arc_mx:     ds.l    2
@@ -18764,6 +19799,8 @@ shape_bm:   ds.b    SH_N*SH_N                   ; (drawn here to find it)
 rowink:     ds.b    PB_ROWS+8
         even
 xmap:       ds.w    2400+8
+dot_tab:    ds.b    8*8*32                      ; a laser printer's pattern (dot_table)
+wide_row:   ds.b    PB_LINE+16                     ; a row of pixels, each two or four dots wide
 prn_buf:    ds.b    PB_LINE+(3*20)+32
 pb_w:       ds.l    1                           ; the page printed: its pixels across
 pb_h:       ds.l    1                           ; … and down

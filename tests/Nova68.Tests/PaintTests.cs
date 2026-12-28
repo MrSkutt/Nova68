@@ -106,6 +106,83 @@ public class PaintTests
         finally { Directory.Delete(dir, true); }
     }
 
+    // Cmd+C puts the brush, or the picture, on the scrap (/system/scrap.n68i) for Folio, with its colours; Cmd+V takes
+    // the scrap's as the brush: in NovaOS's colours, or in the picture's own
+    [Fact]
+    public void A_brush_is_copied_as_the_scraps_picture_and_the_scraps_is_pasted_as_the_brush_also_in_a_pictures_own_colours()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" }) File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "paint.app"), Path.Combine(dir, "system", "apps", "paint.app"));
+        var scrap = Path.Combine(dir, "system", "scrap.n68i");
+        try
+        {
+            using var m = new Machine();
+            uint app = 0;
+            m.Host.AppLoaded += (_, a) => { if (app == 0) app = a; };
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "system/apps/paint.app";
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(90);
+            uint At(string n) => app + (uint)Symbols.Value[n];
+            int pw = m.Bus.Read16(At("pw")), ph = m.Bus.Read16(At("ph"));
+            byte Pixel(int x, int y) => m.Bus.Read8(m.Bus.Read32(At("pic")) + (uint)(y * pw + x));
+            const byte Red = 76 + 150, Blue = 76 + 4, White = 255;
+            void Key(int code) { m.Input.KeyDown(0xE3); m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); m.Input.KeyUp(0xE3); Frames(30); }
+            const int C = 0x06, V = 0x19;
+
+            Key(V);                                             // nothing copied: no brush
+            Assert.Equal(0, m.Bus.Read16(At("brush_w")));
+            var pic = m.Bus.Read32(At("pic"));
+            for (var y = 10; y < 14; y++)
+                for (var x = 10; x < 16; x++) m.Bus.Write8(pic + (uint)(y * pw + x), (byte)(x == 15 && y == 13 ? 0 : x < 12 ? Red : Blue));
+            Key(C);                                             // no brush taken: all of the picture
+            var b = File.ReadAllBytes(scrap);
+            int Be16(int o) => (b[o] << 8) | b[o + 1];
+            Assert.Equal(("N68I", 1, pw, ph, 256, 1056), (System.Text.Encoding.ASCII.GetString(b, 0, 4), Be16(6), Be16(8), Be16(10), Be16(18), Be16(22)));
+            Assert.Equal((1056 + pw * ph, Red, White), (b.Length, b[1056 + 10 * pw + 10], b[1056]));
+
+            var (top, left) = NovaOSTests.FrontOrigin(m);
+            int vx = m.Bus.Read16(At("view_x")), vy = m.Bus.Read16(At("view_y")), zs = m.Bus.Read16(At("zs"));
+            (int X, int Y) W(int px, int py) => (left + vx + (px << zs) + (1 << zs) / 2, top + vy + (py << zs) + (1 << zs) / 2);
+            void Click((int X, int Y) a) { m.Input.MouseMove(a.X, a.Y); Frames(10); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
+            m.Input.Text("b"); Frames(6);
+            m.Input.MouseMove(W(10, 10).X, W(10, 10).Y); Frames(10); m.Input.MouseButton(0, true); Frames(3);
+            m.Input.MouseMove(W(13, 12).X, W(13, 12).Y); Frames(3); m.Input.MouseMove(W(15, 13).X, W(15, 13).Y); Frames(3); m.Input.MouseButton(0, false); Frames(6);
+            Key(C);
+            b = File.ReadAllBytes(scrap);
+            Assert.Equal((6, 4, 1056 + 24), (Be16(8), Be16(10), b.Length));
+            Assert.Equal((Red, Blue, 0), (b[1056], b[1056 + 5], b[1056 + 23]));
+
+            m.Input.Text("."); Frames(6);                       // a pixel again; then the scrap's as the brush, and drawn
+            Assert.Equal(0, m.Bus.Read16(At("brush_w")));
+            Key(V);
+            Assert.Equal((6, 4, 0), (m.Bus.Read16(At("brush_w")), m.Bus.Read16(At("brush_h")), m.Bus.Read16(At("tool"))));
+            Click(W(100, 50));
+            Assert.Equal((Red, Blue, White), (Pixel(97, 48), Pixel(101, 48), Pixel(102, 51)));   // (its see-through corner not drawn)
+
+            // the picture to its own colours, then a scrap as Calc's (no palette: NovaOS's colours): each the nearest of them
+            m.Bus.Write16(At("own_pal"), 1); m.Bus.Write16(At("pal_n"), 3);
+            m.Bus.Write32(At("pal") + 4, 0x101010); m.Bus.Write32(At("pal") + 8, 0xF02010); m.Bus.Write32(At("pal") + 12, 0xFFFFFF);
+            var plain = new byte[32 + 3];
+            "N68I"u8.CopyTo(plain); plain[5] = 1; plain[7] = 1; plain[9] = 3; plain[11] = 1; plain[13] = 1; plain[23] = 32; plain[27] = 3; plain[31] = 3;
+            plain[32] = Red; plain[33] = 0; plain[34] = 76;     // red, see-through, black
+            File.WriteAllBytes(scrap, plain);
+            Key(V);
+            var brush = m.Bus.Read32(At("brush"));
+            Assert.Equal((3, 1), (m.Bus.Read16(At("brush_w")), m.Bus.Read16(At("brush_h"))));
+            Assert.Equal((2, 0, 1), (m.Bus.Read8(brush), m.Bus.Read8(brush + 1), m.Bus.Read8(brush + 2)));
+            Key(C);                                             // copied: its own colours with it
+            b = File.ReadAllBytes(scrap);
+            Assert.Equal((4, 0xF0, 0x20, 0x10), (Be16(18), (int)b[41], (int)b[42], (int)b[43]));
+            Assert.Equal((2, 0, 1), (b[^3], b[^2], b[^1]));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void A_brush_drawn_on_the_grid_has_its_corner_on_it_and_the_grid_has_the_step_chosen()
     {

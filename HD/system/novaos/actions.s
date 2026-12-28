@@ -179,6 +179,8 @@ do_action:
         bne.s   .notlist
         bsr     leave_apps                      ; the ROM's program list (the apps told first)
         bsr     save_cfg
+        sub.l   a0,a0
+        rom     ROM_SETVBLHOOK
         moveq   #0,d1
         rom     ROM_EXIT
         bra     .done
@@ -513,8 +515,12 @@ launch: movem.l d0-d1/a0,-(sp)
         move.w  #1,busy
         bsr     draw_pointer
         rom     ROM_WAITVBL
+        sub.l   a0,a0                           ; (NovaOS's code is gone when the next one is loaded)
+        rom     ROM_SETVBLHOOK
         movem.l (sp),d0-d1/a0
         rom     ROM_RUN                         ; returns only if it cannot
+        lea     pointer_vbl,a0
+        rom     ROM_SETVBLHOOK
         clr.w   busy
         bsr     beep
         movem.l (sp)+,d0-d1/a0

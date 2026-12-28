@@ -201,6 +201,7 @@ nos_print:
 .apply: tst.w   d7
         beq.s   .none
         bsr     ps_apply
+        jsr     soon_busy                       ; (its pages are drawn and sent now)
 .none:  move.l  calling,d0                      ; the app's canvas as it was
         beq.s   .out
         move.l  d0,a3

@@ -442,6 +442,135 @@ public class FolioTests
         finally { Directory.Delete(dir, true); }
     }
 
+    /// <summary>The handle a frame is turned by: 18 pixels off the middle of its top, as it is turned.</summary>
+    private static (int X, int Y) Turner(int cx, int cy, int h, double degrees)
+    {
+        var (x, y) = At(cx, cy); var up = h / 2 * 11077 / 65536.0 + 18; var a = degrees * Math.PI / 180;
+        return (x - (int)Math.Round(up * Math.Sin(a)), y - (int)Math.Round(up * Math.Cos(a)));
+    }
+
+    [Fact]
+    public void A_frame_is_turned_by_its_handle_sized_by_its_corners_as_it_is_turned_and_moved_out_over_the_pages_edge()
+    {
+        var dir = Drive();
+        try
+        {
+            // a frame 100 mm wide, 40 high, its middle at 100, 120 mm, on an orange ground
+            File.WriteAllBytes(Path.Combine(dir, "plate.folio"), Make(1, [], new Frame(1, 0, 0, 1, 500, 1000, 1000, 400, 24, "HHHHHH", [])));
+            using (var s = new Session(dir))
+            {
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type("plate"); s.Key(Return); s.Frames(120);
+                var (mx, my) = At(1000, 1200);
+                s.Click(mx, my);
+                var (hx, hy) = Turner(1000, 1200, 400, 0);
+                var (ex, ey) = Turner(1000, 1200, 400, 31);             // to 31 degrees, or one beside it (the pointer's pixels)
+                s.Drag(hx, hy, ex, ey);
+                s.SaveAs("turned");
+                (hx, hy) = (ex, ey); (ex, ey) = Turner(1000, 1200, 400, 88);    // near a quarter: it
+                s.Drag(hx, hy, ex, ey);
+                s.SaveAs("quarter");
+                (hx, hy) = Turner(1000, 1200, 400, 90); (ex, ey) = Turner(1000, 1200, 400, 41);
+                s.M.Input.KeyDown(Shift); s.Drag(hx, hy, ex, ey); s.M.Input.KeyUp(Shift); s.Frames(4);  // with Shift: 45, not 41
+                s.SaveAs("fifteenth");
+                s.Key(KeyZ, Cmd); s.Frames(20);                         // undone: the quarter
+                s.Click(mx, my);
+                // up its side, its bottom right corner is at the top right: dragged 20 mm up and 10 to the right
+                var (qx, qy) = At(1200, 700); var (rx, ry) = At(1300, 500);
+                s.Drag(qx, qy, rx, ry);
+                s.SaveAs("sized");
+                // taken by its middle, out over the page's left edge until its own middle is 10 mm from it
+                var (gx, gy) = At(1050, 1100); var (tx, ty) = At(150, 1100);
+                s.Drag(gx, gy, tx, ty);
+                s.Click(At(1700, 2500).X, At(1700, 2500).Y);            // (none chosen)
+                s.Click(At(300, 600).X, At(300, 600).Y); s.Key(Backspace); s.Frames(10);    // taken away where it is seen
+                s.SaveAs("gone");
+                s.Key(KeyZ, Cmd); s.Frames(20);
+                s.SaveAs("out");
+                s.Click(At(300, 600).X, At(300, 600).Y);
+                s.Menu(MenuUpright); s.Frames(20);                      // upright: on the page, all of it
+                s.SaveAs("upright");
+            }
+            Frame Of(string name) => Assert.Single(Page(Path.Combine(dir, name + ".folio")));
+            Assert.InRange(Of("turned").Angle, 290, 330);
+            Assert.Equal(0, Of("turned").Angle % 10);
+            Assert.Equal((500, 1000, 1000, 400), (Of("turned").X, Of("turned").Y, Of("turned").W, Of("turned").H));
+            Assert.Equal(900, Of("quarter").Angle);
+            Assert.Equal(450, Of("fifteenth").Angle);
+            var f = Of("sized");
+            Assert.Equal(900, f.Angle);
+            Assert.InRange(f.W, 1170, 1230); Assert.InRange(f.H, 470, 530);     // 20 mm longer, 10 mm higher …
+            Assert.InRange(f.X + f.W / 2 + f.H / 2, 1270, 1330);                // … and to the right and up it is so
+            Assert.InRange(f.Y + f.H / 2 - f.W / 2, 470, 530);
+            Assert.InRange(f.X + f.W / 2 - f.H / 2, 790, 810);                  // where its other edges were
+            Assert.InRange(f.Y + f.H / 2 + f.W / 2, 1690, 1710);
+            var upright = Of("upright");
+            Assert.Empty(Page(Path.Combine(dir, "gone.folio")));
+            Assert.Equal((0, 900), (Of("out").X, Of("out").Angle));             // (its box is on the page, its middle moved)
+            Assert.Equal((0, 0, f.W), (upright.X, upright.Angle, upright.W));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_turned_frames_ground_is_turned_with_it_on_the_screen()
+    {
+        var dir = Drive();
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "plate.folio"), Make(1, [], new Frame(1, 0, 0, 1, 500, 1000, 1000, 400, 24, "", [])));
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("plate"); s.Key(Return); s.Frames(120);
+            s.Click(At(1000, 1200).X, At(1000, 1200).Y);
+            s.Click(FillSwatch, BarY); s.Click(Swatch(false, 7), SwatchY); s.Frames(20);
+            var ground = s.Pixel(At(600, 1300).X, At(600, 1300).Y);
+            Assert.NotEqual(0xFFFFFFu, ground);
+            Assert.Equal(ground, s.Pixel(At(1400, 1100).X, At(1400, 1100).Y));
+            s.Menu(MenuTurnQuarter); s.Frames(20);                              // up its side: where it was, white, above and below it
+            Assert.Equal(0xFFFFFFu, s.Pixel(At(600, 1300).X, At(600, 1300).Y));
+            Assert.Equal(0xFFFFFFu, s.Pixel(At(1400, 1100).X, At(1400, 1100).Y));
+            Assert.Equal(ground, s.Pixel(At(1100, 800).X, At(1100, 800).Y));
+            Assert.Equal(ground, s.Pixel(At(900, 1600).X, At(900, 1600).Y));
+            s.Menu(MenuTurnRight); s.Menu(MenuTurnRight); s.Menu(MenuTurnRight); s.Frames(20);  // 45 degrees: from the left below
+            Assert.Equal(ground, s.Pixel(At(1280, 920).X, At(1280, 920).Y));    // to the right above
+            Assert.Equal(ground, s.Pixel(At(720, 1480).X, At(720, 1480).Y));
+            Assert.Equal(0xFFFFFFu, s.Pixel(At(720, 920).X, At(720, 920).Y));
+            Assert.Equal(0xFFFFFFu, s.Pixel(At(1280, 1480).X, At(1280, 1480).Y));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_text_along_an_arc_goes_on_in_more_lines_one_inside_the_other_as_many_as_its_frame_is_high_for()
+    {
+        var dir = Drive();
+        try
+        {
+            // a frame 80 mm square: the circle that fits it. One line of it all the way round, then with as much again; and a
+            // frame no higher than two lines, with text for more
+            var round = string.Join(" ", Enumerable.Repeat("HHHH", 9));
+            File.WriteAllBytes(Path.Combine(dir, "one.folio"), Make(1, [], new Frame(1, 0, 0, 1, 600, 800, 800, 800, 20, round, [], Curve: 1)));
+            File.WriteAllBytes(Path.Combine(dir, "two.folio"), Make(1, [], new Frame(1, 0, 0, 1, 600, 800, 800, 800, 20, round + " " + round, [], Curve: 1)));
+            File.WriteAllBytes(Path.Combine(dir, "bowl.folio"), Make(1, [], new Frame(1, 0, 0, 1, 600, 800, 800, 800, 20, round + " " + round, [], Curve: 2)));
+            File.WriteAllBytes(Path.Combine(dir, "low.folio"), Make(1, [], new Frame(1, 0, 0, 1, 600, 800, 800, 200, 20, round, [], Curve: 1)));
+            var (tl, tt) = At(960, 805); var (tr, tb) = At(1040, 870);          // its top's middle, and what is right under that
+            var (ul, ut) = At(960, 885); var (ur, ub) = At(1040, 960);
+            var (bl, bt) = At(960, 1530); var (br, bb) = At(1040, 1595);        // its bottom's middle, and right over it
+            var (vl, vt) = At(960, 1440); var (vr, vb) = At(1040, 1510);
+            (int Top, int Under, int Bottom, int Over) Seen(string name)
+            {
+                using var s = new Session(dir);
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type(name); s.Key(Return); s.Frames(150);
+                return (Ink(s, tl, tt, tr, tb), Ink(s, ul, ut, ur, ub), Ink(s, bl, bt, br, bb), Ink(s, vl, vt, vr, vb));
+            }
+            var one = Seen("one"); var two = Seen("two"); var bowl = Seen("bowl"); var low = Seen("low");
+            Assert.InRange(one.Top, 40, 20000); Assert.Equal(0, one.Under);
+            Assert.InRange(two.Top, 40, 20000); Assert.InRange(two.Under, 40, 20000);   // the second line under the first
+            Assert.InRange(bowl.Bottom, 40, 20000); Assert.InRange(bowl.Over, 40, 20000);   // a bowl's first over its second
+            Assert.InRange(low.Top, 40, 20000); Assert.InRange(low.Under, 40, 20000);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     /// <summary>The page saved under a name on the drive opened and printed: its printout's bands of graphics, and the
     /// dots in them.</summary>
     private static (int Bands, int Dots) PrintedBands(string dir, string name)
@@ -2635,11 +2764,19 @@ public class FolioTests
                 var (mx, my) = At(200 + 127, 200 + 127); var (ex, ey) = At(200 + 20, 200 + 20);
                 Assert.Equal(0x000000u, s.Pixel(mx, my));
                 Assert.Equal(0xFFFFFFu, s.Pixel(ex, ey));
-                s.Key(KeyC, Cmd); s.Frames(20);                         // the frame copied here: it is what Paste gives now
-                Assert.Empty(File.ReadAllBytes(scrap));
-                s.Key(KeyV, Cmd); s.Frames(60);
+                s.Key(KeyC, Cmd); s.Frames(20);                         // the frame copied here: its picture on the scrap (for Paint) …
+                var b = File.ReadAllBytes(scrap);
+                Assert.Equal((96, 96, 40, "FOLI"), (Be16(b, 8), Be16(b, 10), Be16(b, 22), Encoding.ASCII.GetString(b, 32, 4)));
+                Assert.Equal((40 + 96 * 96, 0, 76), (b.Length, b[40 + 4 * 96 + 4], b[40 + 48 * 96 + 48]));
+                s.Key(KeyV, Cmd); s.Frames(60);                         // … but it is the frame that Paste gives here
                 s.SaveAs("pasted");
+                File.WriteAllBytes(scrap, N68i(40, 20, 0, [], (_, _) => 80));    // another app's copied after it: that one
+                s.Key(KeyV, Cmd); s.Frames(60);
+                s.SaveAs("later");
             }
+            var later = Read(Path.Combine(dir, "later.folio"));
+            Assert.Equal((3, 2), (later.Frames.Count, later.Pixels.Count));
+            Assert.Equal((40, 20, 80), (later.Pixels[1].W, later.Pixels[1].H, later.Pixels[1].At(3, 3)));
             var doc = Read(Path.Combine(dir, "pasted.folio"));
             Assert.Equal(2, doc.Frames.Count);
             Assert.Equal((2, 200, 200, 254, 254), (doc.Frames[0].Kind, doc.Frames[0].X, doc.Frames[0].Y, doc.Frames[0].W, doc.Frames[0].H));

@@ -102,11 +102,18 @@ png_decode:
         add.l   d1,a2
         bra.s   .nextchunk
 .down:  move.l  a0,a4                           ; the others moved down after it, over the
-        bra.s   .idatgo                         ; chunks' lengths, kinds and CRCs
+        move.l  d1,d3                           ; chunks' lengths, kinds and CRCs: four bytes at a
+        lsr.l   #2,d3                           ; time, then the last ones
+        bra.s   .longgo
+.long:  move.l  (a4)+,(a2)+
+.longgo:
+        subq.l  #1,d3
+        bpl.s   .long
+        and.w   #3,d1
+        bra.s   .idatgo
 .idat:  move.b  (a4)+,(a2)+
 .idatgo:
-        subq.l  #1,d1
-        bpl.s   .idat
+        dbf     d1,.idat
         bra.s   .nextchunk
 .notidat:
         cmp.l   #"IEND",d2
@@ -195,7 +202,8 @@ png_channels:
         dc.b    1,0,3,1,2,0,4,0
 
 ; The rows unfiltered in place: none, sub, up, average, Paeth, each with a loop of its own. The
-; first row has a row of zeros above it
+; first row has a row of zeros above it. Average and Paeth take a row a byte of the pixel at a
+; time (its reds, its greens …), so that the bytes to the left and above-left stay in registers
 png_unfilter:
         movem.l d0-d7/a0-a6,-(sp)
         lea     png_zeros,a1                    ; the zeros above the first row
@@ -207,16 +215,19 @@ png_unfilter:
         move.l  png_raw,a0                      ; the first row's filter byte
         moveq   #0,d3
         move.w  png_bpp,d3
+        move.l  png_row,d0                      ; the pixels of a row (its bytes, if a byte holds more)
+        divu.w  d3,d0
+        subq.w  #1,d0
+        move.w  d0,png_count
         move.l  png_h,png_rows
 .row:   moveq   #0,d6
         move.b  (a0)+,d6                        ; its filter
-        move.l  png_row,d5                      ; its bytes
-        move.l  d5,d7
-        sub.l   d3,d7                           ; those after the first pixel
+        move.l  a1,a5                           ; from a byte to the one above it
+        sub.l   a0,a5
         cmp.w   #1,d6
         beq.s   .sub
         cmp.w   #2,d6
-        beq.s   .up
+        beq     .up
         cmp.w   #3,d6
         beq     .avg
         cmp.w   #4,d6
@@ -225,90 +236,145 @@ png_unfilter:
         bne     .done                           ; not a PNG filter
         bra     .next
         ; sub: the byte a pixel to the left added
-.sub:   lea     (a0,d3.l),a2
+.sub:   move.l  a0,a2
+        move.w  png_count,d7
+        moveq   #0,d0
+        cmp.w   #4,d3
+        beq.s   .sub4
+        cmp.w   #3,d3
+        beq.s   .sub3
+        lea     (a0,d3.l),a2                    ; any pixel: a byte at a time
         move.l  a0,a3
+        move.l  png_row,d7
+        sub.l   d3,d7
         bra.s   .subgo
 .subl:  move.b  (a3)+,d0
         add.b   d0,(a2)+
 .subgo: subq.l  #1,d7
         bpl.s   .subl
         bra     .next
-        ; up: the byte above
+.sub3:  moveq   #0,d1                           ; three bytes: red, green and blue so far
+        moveq   #0,d2
+.sub3l: add.b   (a2),d0
+        move.b  d0,(a2)+
+        add.b   (a2),d1
+        move.b  d1,(a2)+
+        add.b   (a2),d2
+        move.b  d2,(a2)+
+        dbf     d7,.sub3l
+        bra     .next
+.sub4:  move.l  #$7F7F7F7F,d4                   ; four: added at once, no carry from one to the next
+        move.l  #$80808080,d5
+.sub4l: move.l  (a2),d1
+        move.l  d0,d2
+        eor.l   d1,d2
+        and.l   d5,d2
+        and.l   d4,d0
+        and.l   d4,d1
+        add.l   d1,d0
+        eor.l   d2,d0
+        move.l  d0,(a2)+
+        dbf     d7,.sub4l
+        bra     .next
+        ; up: the byte above, four at once, then the last ones
 .up:    move.l  a0,a2
         move.l  a1,a3
-        move.l  d5,d7
+        move.l  #$7F7F7F7F,d4
+        move.l  #$80808080,d5
+        move.l  png_row,d7
+        lsr.l   #2,d7
         bra.s   .upgo
-.upl:   move.b  (a3)+,d0
+.upl:   move.l  (a3)+,d0
+        move.l  (a2),d1
+        move.l  d0,d2
+        eor.l   d1,d2
+        and.l   d5,d2
+        and.l   d4,d0
+        and.l   d4,d1
+        add.l   d1,d0
+        eor.l   d2,d0
+        move.l  d0,(a2)+
+.upgo:  dbf     d7,.upl
+        move.l  png_row,d7
+        and.w   #3,d7
+        bra.s   .uprest
+.up1:   move.b  (a3)+,d0
         add.b   d0,(a2)+
-.upgo:  subq.l  #1,d7
-        bpl.s   .upl
+.uprest:
+        dbf     d7,.up1
         bra     .next
-        ; average: half of left and above (the first pixel: half of above)
-.avg:   move.l  a0,a2
-        move.l  a1,a4
+        ; average: half of left and above (nothing left of the first pixel)
+.avg:   move.l  a0,a2                           ; its first byte
         move.w  d3,d4
-        bra.s   .avg1go
-.avg1:  move.b  (a4)+,d0
-        lsr.b   #1,d0
-        add.b   d0,(a2)+
-.avg1go:
-        dbf     d4,.avg1
-        move.l  a0,a3
-        bra.s   .avggo
-.avgl:  moveq   #0,d0
-        move.b  (a3)+,d0
-        moveq   #0,d1
-        move.b  (a4)+,d1
+        subq.w  #1,d4
+.avgc:  move.l  a2,a4
+        move.w  png_count,d7
+        moveq   #0,d0
+.avgl:  moveq   #0,d1
+        move.b  (a4,a5.l),d1
         add.w   d1,d0
         lsr.w   #1,d0
-        add.b   d0,(a2)+
-.avggo: subq.l  #1,d7
-        bpl.s   .avgl
-        bra     .next
-        ; Paeth: whichever of left, above and above-left is nearest left + above − above-left
+        add.b   (a4),d0
+        move.b  d0,(a4)
+        add.l   d3,a4
+        dbf     d7,.avgl
+        addq.l  #1,a2
+        dbf     d4,.avgc
+        bra.s   .next
+        ; Paeth: whichever of left (D0), above (D1) and above-left (D2) is nearest left + above −
+        ; above-left (the first pixel: above, for the others are 0). With above-left under both of
+        ; them that is the larger, over both the smaller; between them it is left if above is at
+        ; least twice as near above-left as left is, above if the other way round, else above-left
 .paeth: move.l  a0,a2
-        move.l  a1,a4
-        move.w  d3,d4                           ; the first pixel: above (left and above-left are 0)
-        bra.s   .p1go
-.p1:    move.b  (a4)+,d0
-        add.b   d0,(a2)+
-.p1go:  dbf     d4,.p1
-        move.l  a0,a3                           ; left
-        move.l  a1,a5                           ; above-left
-        bra.s   .pgo
-.pl:    moveq   #0,d0
-        move.b  (a3)+,d0                        ; a
-        moveq   #0,d1
-        move.b  (a4)+,d1                        ; b
+        move.w  d3,png_bytes
+.pc:    move.l  a2,a4
+        move.w  png_count,d7
+        moveq   #0,d0
         moveq   #0,d2
-        move.b  (a5)+,d2                        ; c
-        move.w  d1,d4                           ; pa = |b − c|
+.pl:    moveq   #0,d1
+        move.b  (a4,a5.l),d1
+        cmp.w   d2,d1
+        blo.s   .below
+        cmp.w   d2,d0
+        blo.s   .rises
+        cmp.w   d0,d1                           ; under both: the larger
+        bls.s   .put
+        move.w  d1,d0
+        bra.s   .put
+.below: cmp.w   d2,d0
+        bhi.s   .falls
+        cmp.w   d0,d1                           ; over both: the smaller
+        bhs.s   .put
+        move.w  d1,d0
+        bra.s   .put
+.rises: move.w  d1,d4                           ; left < above-left <= above
         sub.w   d2,d4
-        bpl.s   .pa
-        neg.w   d4
-.pa:    move.w  d0,d5                           ; pb = |a − c|
+        move.w  d2,d5
+        sub.w   d0,d5
+        bra.s   .between
+.falls: move.w  d2,d4                           ; above < above-left < left
+        sub.w   d1,d4
+        move.w  d0,d5
         sub.w   d2,d5
-        bpl.s   .pb
-        neg.w   d5
-.pb:    move.w  d0,d6                           ; pc = |a + b − 2c|
-        add.w   d1,d6
-        sub.w   d2,d6
-        sub.w   d2,d6
-        bpl.s   .pc
-        neg.w   d6
-.pc:    cmp.w   d5,d4
-        bhi.s   .notA
-        cmp.w   d6,d4
-        bhi.s   .notA
-        add.b   d0,(a2)+
-        bra.s   .pgo
-.notA:  cmp.w   d6,d5
+.between:
+        move.w  d4,d6
+        add.w   d6,d6
+        cmp.w   d5,d6
+        bls.s   .put
+        add.w   d5,d5
+        cmp.w   d4,d5
         bhi.s   .isC
-        add.b   d1,(a2)+
-        bra.s   .pgo
-.isC:   add.b   d2,(a2)+
-.pgo:   subq.l  #1,d7
-        bpl.s   .pl
+        move.w  d1,d0
+        bra.s   .put
+.isC:   move.w  d2,d0
+.put:   add.b   (a4),d0
+        move.b  d0,(a4)
+        move.w  d1,d2                           ; what is above this one is above-left of the next
+        add.l   d3,a4
+        dbf     d7,.pl
+        addq.l  #1,a2
+        subq.w  #1,png_bytes
+        bne.s   .pc
 .next:  move.l  a0,a1                           ; this row is above the next
         add.l   png_row,a0                      ; at the next one's filter byte
         subq.l  #1,png_rows
@@ -317,100 +383,183 @@ png_unfilter:
         rts
 
 ; The unfiltered rows → png_out: each pixel NovaOS's colour if it has it, else dithered in the
-; cube; 0 if see-through
+; cube; 0 if see-through. Each row as red, green, blue and alpha, a byte each: 8-bit RGBA is that
+; already, any other is made so in png_zeros first
 png_pixels:
         movem.l d0-d7/a0-a6,-(sp)
         bsr     png_nears
+        bsr     png_values
         move.l  png_out,a1
-        lea     dither,a2                       ; the cube's parts: red (+ the cube's start), green, blue
-        lea     4096(a2),a5
-        lea     8192(a2),a6
         move.l  png_raw,a0
         addq.l  #1,a0                           ; the first row, after its filter byte
-        moveq   #0,d7                           ; y
-        cmp.w   #8,png_depth                    ; 8-bit RGB and RGBA, the most of them: quicker
-        bne.s   .row
+        clr.l   png_rows                        ; y
+.row:   move.l  a0,a3
+        cmp.w   #8,png_depth
+        bne.s   .make
         cmp.w   #6,png_ctype
-        beq     .quick
-        cmp.w   #2,png_ctype
-        beq     .quick
-.row:   moveq   #0,d6                           ; x
-.px:    bsr     png_rgba                        ; → D0–D3 = r, g, b, a
-        cmp.w   #128,d3
-        blo.s   .clear
-        bsr     png_exact                       ; NovaOS's own colour: itself
-        bne.s   .put
-        move.w  d7,d4                           ; the place in the Bayer matrix
-        and.w   #3,d4
-        lsl.w   #2,d4
-        move.w  d6,d5
-        and.w   #3,d5
-        or.w    d5,d4
-        lsl.w   #8,d4
-        move.w  d4,d5
-        add.w   d0,d5
-        move.b  (a2,d5.w),d3
-        move.w  d4,d5
-        add.w   d1,d5
-        add.b   (a5,d5.w),d3
-        add.w   d2,d4
-        add.b   (a6,d4.w),d3
+        beq.s   .ready
+.make:  bsr     png_make
+        lea     png_zeros,a3
+.ready: move.l  png_rows,d4                     ; the row's four places in the Bayer matrix, 256 bytes
+        and.l   #3,d4                           ; each …
+        lsl.l   #8,d4
+        lsl.l   #2,d4
+        lea     dither,a2                       ; … of the cube's parts: red (+ the cube's start),
+        add.l   d4,a2                           ; green, blue
+        lea     4096(a2),a5
+        lea     8192(a2),a6
+        moveq   #0,d4                           ; the place: x & 3, in the high byte
+        lea     png_near,a4
+        moveq   #12,d5
+        move.w  #$FFF,d6
+        move.l  png_w,d7
+        subq.w  #1,d7
+.px:    move.l  (a3)+,d0
+        tst.b   d0                              ; its alpha: under 128 is see-through
+        bpl.s   .clear
+        lsr.l   #8,d0                           ; $00RRGGBB
+        move.l  d0,d1                           ; its hash, as in png_nears
+        lsr.l   d5,d1
+        eor.l   d0,d1
+        and.w   d6,d1
+        moveq   #0,d3
+        move.b  (a4,d1.w),d3
+        bne.s   .near
+.dither:
+        move.w  d4,d2                           ; the parts of blue, green and red at its place
+        move.b  d0,d2
+        move.b  (a6,d2.w),d3
+        lsr.w   #8,d0
+        move.b  d0,d2
+        add.b   (a5,d2.w),d3
+        swap    d0
+        move.b  d0,d2
+        add.b   (a2,d2.w),d3
 .put:   move.b  d3,(a1)+
-        bra.s   .nextpx
+        add.w   #$100,d4
+        and.w   #$300,d4
+        dbf     d7,.px
+        bra.s   .next
 .clear: clr.b   (a1)+
-.nextpx:
-        addq.l  #1,d6
-        cmp.l   png_w,d6
-        blo.s   .px
-        add.l   png_row,a0
+        add.w   #$100,d4
+        and.w   #$300,d4
+        dbf     d7,.px
+.next:  add.l   png_row,a0
         addq.l  #1,a0
-        addq.l  #1,d7
-        cmp.l   png_h,d7
-        blo.s   .row
-.done:  movem.l (sp)+,d0-d7/a0-a6
+        addq.l  #1,png_rows
+        move.l  png_rows,d0
+        cmp.l   png_h,d0
+        blo     .row
+        movem.l (sp)+,d0-d7/a0-a6
         rts
-.quick: move.l  a0,a3                           ; the row
-        move.w  d7,d5                           ; its place in the Bayer matrix, × 256
-        and.w   #3,d5
-        lsl.w   #8,d5
-        lsl.w   #2,d5
-        moveq   #0,d6
-.qpx:   moveq   #0,d0
-        move.b  (a3)+,d0
-        moveq   #0,d1
-        move.b  (a3)+,d1
+.near:  move.l  a0,-(sp)                        ; a colour of NovaOS's with this hash: the same?
+        lea     png_pals,a0
+.probe: cmp.l   (a0,d3.w*4),d0
+        beq.s   .found
+        addq.w  #1,d1
+        and.w   d6,d1
+        move.b  (a4,d1.w),d3
+        bne.s   .probe
+        move.l  (sp)+,a0
+        bra.s   .dither
+.found: move.l  (sp)+,a0
+        bra.s   .put
+
+; The colour of each value a pixel has, if it has a palette or is a grey of up to 8 bits:
+; png_pal's, turned to red, green, blue, alpha (a grey's made there)
+png_values:
+        movem.l d0-d2/a0,-(sp)
+        lea     png_pal,a0
+        move.w  png_ctype,d0
+        cmp.w   #3,d0
+        beq.s   .palette
+        tst.w   d0
+        bne.s   .done
+        cmp.w   #8,png_depth
+        bhi.s   .done
+        moveq   #1,d1                           ; the largest value
+        move.w  png_depth,d0
+        lsl.w   d0,d1
+        subq.w  #1,d1
         moveq   #0,d2
-        move.b  (a3)+,d2
-        cmp.w   #6,png_ctype
-        bne.s   .opaque
-        cmp.b   #128,(a3)+
-        blo.s   .qclear
-.opaque:
-        bsr     png_exact
-        bne.s   .qput
-        move.w  d6,d4
-        and.w   #3,d4
-        lsl.w   #8,d4
-        or.w    d5,d4
-        add.w   d4,d0
-        add.w   d4,d1
-        add.w   d4,d2
-        move.b  (a2,d0.w),d3
-        add.b   (a5,d1.w),d3
-        add.b   (a6,d2.w),d3
-.qput:  move.b  d3,(a1)+
-        bra.s   .qnext
-.qclear:
-        clr.b   (a1)+
-.qnext: addq.l  #1,d6
-        cmp.l   png_w,d6
-        blo.s   .qpx
-        add.l   png_row,a0
-        addq.l  #1,a0
-        addq.l  #1,d7
-        cmp.l   png_h,d7
-        blo.s   .quick
+.grey:  move.l  d2,d0                           ; 0 – 255, in red, green and blue
+        mulu.w  #255,d0
+        divu.w  d1,d0
+        and.l   #$FF,d0
+        mulu.l  #$01010100,d0
+        st      d0
+        move.l  d0,(a0)+
+        addq.w  #1,d2
+        cmp.w   d1,d2
+        bls.s   .grey
         bra.s   .done
+.palette:
+        move.w  #255,d0
+.turn:  move.l  (a0),d1
+        rol.l   #8,d1
+        move.l  d1,(a0)+
+        dbf     d0,.turn
+.done:  movem.l (sp)+,d0-d2/a0
+        rts
+
+; The row A0 (not 8-bit RGBA) → png_zeros: red, green, blue, alpha of each pixel
+png_make:
+        movem.l d0-d7/a0-a3,-(sp)
+        lea     png_zeros,a1
+        move.l  png_w,d7
+        subq.w  #1,d7
+        move.w  png_ctype,d0
+        move.w  png_depth,d1
+        cmp.w   #3,d0
+        beq.s   .values
+        cmp.w   #8,d1
+        bhi.s   .any
+        tst.w   d0
+        beq.s   .values
+        cmp.w   #2,d0
+        bne.s   .any
+.rgb:   move.l  (a0),d0                         ; 8-bit RGB
+        addq.l  #3,a0
+        st      d0
+        move.l  d0,(a1)+
+        dbf     d7,.rgb
+        bra.s   .done
+.any:   moveq   #0,d6                           ; 16 bits, or grey and alpha: a pixel at a time
+.one:   bsr     png_rgba
+        lsl.w   #8,d0
+        move.b  d1,d0
+        swap    d0
+        move.b  d2,d0
+        lsl.w   #8,d0
+        move.b  d3,d0
+        move.l  d0,(a1)+
+        addq.l  #1,d6
+        dbf     d7,.one
+        bra.s   .done
+.values:
+        lea     png_pal,a2                      ; a value of up to 8 bits: its colour
+        cmp.w   #8,d1
+        bne.s   .bits
+.byte:  moveq   #0,d0
+        move.b  (a0)+,d0
+        move.l  (a2,d0.w*4),(a1)+
+        dbf     d7,.byte
+        bra.s   .done
+.bits:  moveq   #1,d2                           ; several in a byte, the first in its highest bits
+        lsl.w   d1,d2
+        subq.w  #1,d2                           ; (a value's bits)
+.more:  moveq   #0,d3
+        move.b  (a0)+,d3
+        moveq   #8,d4
+.value: sub.w   d1,d4
+        bmi.s   .more
+        move.w  d3,d0
+        lsr.w   d4,d0
+        and.w   d2,d0
+        move.l  (a2,d0.w*4),(a1)+
+        dbf     d7,.value
+.done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
 
 ; NovaOS's colours (those that stay as they are: not 0–39, which the lines, the look and the
 ; accent change, but ink, 13, and from 40 on the icons' and the cube) found by their RGB: png_near,
@@ -485,17 +634,14 @@ png_exact:
 .done:  movem.l (sp)+,d4-d6/a4-a5
         rts
 
-; Pixel D6 of the row A0 → D0 = red, D1 = green, D2 = blue, D3 = alpha (0–255)
+; Pixel D6 of the row A0 (8 or 16 bits a channel, no palette) → D0 = red, D1 = green, D2 = blue,
+; D3 = alpha (0–255)
 png_rgba:
         movem.l d4-d5/a3,-(sp)
         moveq   #0,d3
         move.b  #255,d3
         move.w  png_ctype,d4
         move.w  png_depth,d5
-        cmp.w   #8,d5
-        blo.s   .bits
-        cmp.w   #3,d4
-        beq.s   .bits
         lsr.w   #3,d5                           ; a channel's bytes: 1 or 2 (the first is the high one)
         moveq   #0,d0
         lea     png_channels(pc),a3
@@ -524,47 +670,6 @@ png_rgba:
         cmp.w   #6,d4                           ; RGBA
         bne.s   .done
         move.b  (a3),d3
-        bra.s   .done
-        ; under 8 bits, or a palette: the value from its bits
-.bits:  move.l  d6,d0
-        mulu.w  d5,d0                           ; the bit where it starts
-        move.l  d0,d1
-        lsr.l   #3,d1
-        moveq   #0,d2
-        move.b  (a0,d1.l),d2
-        and.w   #7,d0
-        add.w   d5,d0
-        neg.w   d0
-        addq.w  #8,d0                           ; shifted down by 8 − depth − its bit
-        lsr.w   d0,d2
-        moveq   #1,d0
-        lsl.w   d5,d0
-        subq.w  #1,d0
-        and.w   d0,d2                           ; the value
-        cmp.w   #3,d4
-        beq.s   .palette
-        mulu.w  #255,d2                         ; grey: 0 – 255
-        divu.w  d0,d2
-        move.w  d2,d0
-        move.w  d2,d1
-        bra.s   .done
-.palette:
-        lsl.w   #2,d2
-        lea     png_pal,a3
-        move.l  (a3,d2.w),d0
-        moveq   #0,d3
-        rol.l   #8,d0
-        move.b  d0,d3                           ; alpha
-        rol.l   #8,d0
-        moveq   #0,d1
-        moveq   #0,d2
-        move.b  d0,d1                           ; (red, for now)
-        rol.l   #8,d0
-        move.b  d0,d2                           ; (green)
-        rol.l   #8,d0
-        and.l   #$FF,d0                         ; blue
-        exg     d0,d1                           ; red, green, blue in order
-        exg     d1,d2
 .done:  movem.l (sp)+,d4-d5/a3
         rts
 
@@ -638,7 +743,12 @@ inf_bits:
 ; A stored block: its length, its complement, its bytes
 inf_stored:
         movem.l d0-d1,-(sp)
-        moveq   #0,d7                           ; what is left of this byte is dropped
+.back:  cmp.w   #8,d6                           ; the whole bytes read ahead are given back, what is
+        blo.s   .byte                           ; left of this one is dropped
+        subq.l  #1,a5
+        subq.w  #8,d6
+        bra.s   .back
+.byte:  moveq   #0,d7
         moveq   #0,d6
         move.l  a6,d0
         sub.l   a5,d0
@@ -664,12 +774,22 @@ inf_stored:
         movem.l (sp)+,d0-d1
         rts
 
-INF_FAST        equ     (2*(16+320))            ; in a table: the quick one, 512 words: symbol | length << 12
+INF_FAST        equ     (2*(16+320))            ; in a table: the quick one, a long for each INF_QUICK bits:
+INF_QUICK       equ     10                      ; $80 | the code's length | the symbol (a word), one under
+INF_SIZE        equ     (1<<INF_QUICK)          ; 256; or its extra bits | the code's length | the shortest
+                                                ; length or distance it is (a word, 0 at the block's
+                                                ; end); 0 if the code is longer, or is none there is
 
 ; The Huffman table A0 (16 counts, then the symbols, words, then the quick table) from D0 code
-; lengths at A1 (words)
+; lengths at A1 (words), of literals and lengths; inf_condist: of distances
+inf_condist:
+        movem.l d0-d7/a2-a3,-(sp)
+        lea     inf_dists(pc),a3
+        bra.s   inf_table
 inf_construct:
-        movem.l d0-d7/a2,-(sp)
+        movem.l d0-d7/a2-a3,-(sp)
+        sub.l   a3,a3
+inf_table:
         moveq   #15,d1
         move.l  a0,a2
 .clear: clr.w   (a2)+
@@ -706,11 +826,11 @@ inf_construct:
         move.w  d1,32(a0,d3.w)
 .nosym: addq.w  #1,d1
         bra.s   .sym
-        ; the quick table: each code of up to 9 bits, its bits reversed (they come lowest first),
-        ; at every index that starts with them
+        ; the quick table: each code of up to INF_QUICK bits, its bits reversed (they come lowest
+        ; first), at every index that starts with them
 .done:  lea     INF_FAST(a0),a2
-        move.w  #511,d1
-.clrf:  clr.w   (a2)+
+        move.w  #INF_SIZE-1,d1
+.clrf:  clr.l   (a2)+
         dbf     d1,.clrf
         lea     INF_FAST(a0),a2
         moveq   #0,d2                           ; the code
@@ -724,7 +844,7 @@ inf_construct:
         add.w   d5,d5
         move.w  32(a0,d5.w),d5                  ; the symbol
         addq.w  #1,d3
-        cmp.w   #9,d1
+        cmp.w   #INF_QUICK,d1
         bhi.s   .fskip
         move.w  d2,d6                           ; its code reversed
         moveq   #0,d7
@@ -735,17 +855,33 @@ inf_construct:
         bcc.s   .zero
         addq.w  #1,d7
 .zero:  dbf     d0,.rev
-        move.w  d1,d0                           ; the entry
-        lsl.w   #8,d0
-        lsl.w   #4,d0
-        or.w    d0,d5
+        move.l  a3,d0                           ; what it is: a distance …
+        bne.s   .distance
+        cmp.w   #256,d5                         ; … a literal …
+        bhs.s   .length
+        ext.l   d5
+        bset    #31,d5
+        bra.s   .entry
+.length:
+        sub.w   #256,d5                         ; … the end, or a length
+        cmp.w   #29,d5
+        bhi.s   .fskip                          ; (two are none)
+        lea     inf_lens(pc),a2
+        move.l  (a2,d5.w*4),d5
+        bra.s   .listed
+.distance:
+        move.l  (a3,d5.w*4),d5
+.listed:
+        lea     INF_FAST(a0),a2
+.entry: move.w  d1,d0                           ; and its code's length
+        swap    d0
+        clr.w   d0
+        or.l    d0,d5
         moveq   #1,d0                           ; every 2^length from it
         lsl.w   d1,d0
-.fill:  move.w  d7,d6
-        add.w   d6,d6
-        move.w  d5,(a2,d6.w)
+.fill:  move.l  d5,(a2,d7.w*4)
         add.w   d0,d7
-        cmp.w   #512,d7
+        cmp.w   #INF_SIZE,d7
         blo.s   .fill
 .fskip: addq.w  #1,d2
 .fnext: subq.w  #1,d4
@@ -753,14 +889,15 @@ inf_construct:
         add.w   d2,d2
         addq.w  #1,d1
         cmp.w   #15,d1
-        bls.s   .flen
-        movem.l (sp)+,d0-d7/a2
+        bls     .flen
+        movem.l (sp)+,d0-d7/a2-a3
         rts
 
-; A symbol by the table A0 → D0, a bit at a time
+; A symbol by the table A0 → D0: a literal (or a code length) by the quick table, others a bit at
+; a time
 inf_decode:
         movem.l d1-d5/a1,-(sp)
-.need:  cmp.w   #9,d6                           ; nine bits at hand: the quick table
+.need:  cmp.w   #INF_QUICK,d6                   ; ten bits at hand: the quick table
         bhs.s   .quick
         cmp.l   a6,a5
         bhs.s   .slow                           ; at the end of the data: a bit at a time
@@ -771,17 +908,16 @@ inf_decode:
         addq.w  #8,d6
         bra.s   .need
 .quick: move.w  d7,d1
-        and.w   #511,d1
-        add.w   d1,d1
+        and.w   #INF_SIZE-1,d1
         lea     INF_FAST(a0),a1
-        move.w  (a1,d1.w),d0
-        beq.s   .slow                           ; a longer code
-        move.w  d0,d1
-        lsr.w   #8,d1
-        lsr.w   #4,d1
+        move.l  (a1,d1.w*4),d0
+        bpl.s   .slow                           ; not a literal, or a longer code
+        move.l  d0,d1
+        swap    d1
+        and.w   #15,d1
         lsr.l   d1,d7
         sub.w   d1,d6
-        and.w   #$1FF,d0
+        and.l   #$FF,d0
         movem.l (sp)+,d1-d5/a1
         rts
 .slow:  moveq   #0,d1                           ; the code
@@ -821,9 +957,12 @@ inf_decode:
         movem.l (sp)+,d1-d5/a1
         rts
 
-; The symbols of a block, with the tables inf_lencode and inf_distcode, to its end
+; The symbols of a block, with the tables inf_lencode and inf_distcode, to its end: quickly
+; (inf_quick) while there is plenty left of the data and of the room, then with every step looked at
 inf_codes:
         movem.l d0-d4/a0-a1,-(sp)
+        bsr     inf_quick
+        bne     .done                           ; (the block's end came)
 .sym:   lea     inf_lencode,a0
         bsr     inf_decode
         cmp.w   #256,d0
@@ -878,6 +1017,192 @@ inf_codes:
 .done:  movem.l (sp)+,d0-d4/a0-a1
         rts
 
+; The same, quickly: until the block's end (→ Z clear), or until the data's end or the room's is
+; near (→ Z set; what is read and written so far is as inf_codes has it). A2 and A3 are as far as the
+; output and the input may be when they are looked at: when more bits are read for a symbol, and after
+; each match. Between two looks come at most 31 literals or one match (258 bytes, and 3 more that its
+; last long writes), and at most 10 bytes are read
+inf_quick:
+        movem.l d0-d5/a0-a3/a6,-(sp)
+        move.l  inf_end,a2
+        lea     -304(a2),a2
+        lea     -16(a6),a3
+        cmp.l   a3,a5                           ; near already?
+        bhi     .far
+        cmp.l   a2,a4
+        bhi     .far
+        lea     inf_lencode+INF_FAST,a0
+        lea     inf_distcode+INF_FAST,a6
+        move.l  inf_start,-(sp)
+        moveq   #16,d4
+        move.w  #INF_SIZE-1,d5
+        moveq   #0,d3
+.sym:   cmp.w   d4,d6                           ; 16 bits at hand (a code is at most 15)
+        blo.s   .fill
+.full:  move.w  d7,d1
+        and.w   d5,d1
+        move.l  (a0,d1.w*4),d0
+        bpl.s   .length
+        move.b  d0,(a4)+                        ; a literal
+        swap    d0                              ; (its code's length: a shift takes the low 6 bits)
+        lsr.l   d0,d7
+        sub.b   d0,d6
+        cmp.w   d4,d6
+        bhs.s   .full
+.fill:  cmp.l   a3,a5
+        bhi     .near
+        cmp.l   a2,a4
+        bhi     .near
+        moveq   #0,d0                           ; two more bytes, the first the lower
+        move.w  (a5)+,d0
+        ror.w   #8,d0
+        lsl.l   d6,d0
+        or.l    d0,d7
+        add.w   d4,d6
+        bra.s   .full
+.length:
+        move.w  d0,d3                           ; the shortest it is
+        beq     .long                           ; (the end, or a longer code)
+        swap    d0
+        lsr.l   d0,d7
+        sub.b   d0,d6
+.lenext:
+        lsr.w   #8,d0                           ; its extra bits
+        beq.s   .lenok
+        cmp.w   d0,d6                           ; (after a long code)
+        bhs.s   .lenbits
+        bsr     .more
+.lenbits:
+        moveq   #-1,d1
+        lsl.l   d0,d1
+        not.l   d1
+        and.w   d7,d1
+        add.w   d1,d3
+        lsr.l   d0,d7
+        sub.w   d0,d6
+.lenok: cmp.w   d4,d6                           ; its distance
+        bhs.s   .dist
+        bsr     .more
+.dist:  move.w  d7,d1
+        and.w   d5,d1
+        moveq   #0,d2
+        move.l  (a6,d1.w*4),d0
+        beq     .longdist
+        move.w  d0,d2
+        swap    d0
+        lsr.l   d0,d7
+        sub.b   d0,d6
+.distext:
+        lsr.w   #8,d0
+        beq.s   .distok
+        cmp.w   d0,d6
+        bhs.s   .distbits
+        bsr     .more
+.distbits:
+        moveq   #-1,d1
+        lsl.l   d0,d1
+        not.l   d1
+        and.w   d7,d1
+        add.w   d1,d2
+        lsr.l   d0,d7
+        sub.w   d0,d6
+.distok:
+        move.l  a4,a1                           ; from there
+        sub.l   d2,a1
+        cmp.l   (sp),a1
+        blo     inf_fail
+        subq.w  #4,d2
+        blo.s   .close
+        move.l  a4,d1                           ; four bytes at a time (a little too much is written
+        add.l   d3,d1                           ; over by what comes next)
+.four:  move.l  (a1)+,(a4)+
+        subq.w  #4,d3
+        bhi.s   .four
+        move.l  d1,a4
+.copied:
+        moveq   #0,d3
+        cmp.l   a3,a5
+        bhi.s   .near
+        cmp.l   a2,a4
+        bls     .sym
+        bra.s   .near
+.close: move.l  a4,d1
+        add.l   d3,d1
+        addq.w  #3,d2                           ; nearer than that: one byte over and over …
+        bne.s   .bytes
+        moveq   #0,d0
+        move.b  (a1),d0
+        mulu.l  #$01010101,d0
+.run:   move.l  d0,(a4)+
+        subq.w  #4,d3
+        bhi.s   .run
+        move.l  d1,a4
+        bra     .copied
+.bytes: move.b  (a1)+,(a4)+                     ; … or two or three
+        subq.w  #1,d3
+        bne.s   .bytes
+        bra     .copied
+.near:  addq.l  #4,sp
+.far:   moveq   #0,d0
+        bra.s   .done
+.end:   addq.l  #4,sp
+        moveq   #1,d0
+.done:  movem.l (sp)+,d0-d5/a0-a3/a6            ; (the flags stay)
+        rts
+        ; two more bytes, when fewer than 16 bits are left
+.more:  move.l  d0,-(sp)
+        moveq   #0,d0
+        move.w  (a5)+,d0
+        ror.w   #8,d0
+        lsl.l   d6,d0
+        or.l    d0,d7
+        add.w   d4,d6
+        move.l  (sp)+,d0
+        rts
+        ; no length in the quick table: the block's end, or a code that is longer than it has
+.long:  swap    d0
+        tst.w   d0
+        beq.s   .longer
+        lsr.l   d0,d7
+        sub.w   d0,d6
+        bra     .end
+.longer:
+        move.l  a0,-(sp)
+        lea     inf_lencode,a0
+        bsr     .slowly
+        move.l  (sp)+,a0
+        sub.w   #256,d0
+        bhs.s   .longlen
+        move.b  d0,(a4)+
+        bra     .sym
+.longlen:
+        beq     .end
+        cmp.w   #29,d0
+        bhi     inf_fail
+        lea     inf_lens(pc),a1
+        move.l  (a1,d0.w*4),d0
+        move.w  d0,d3
+        swap    d0
+        bra     .lenext
+.longdist:
+        move.l  a0,-(sp)
+        lea     inf_distcode,a0
+        bsr     .slowly
+        move.l  (sp)+,a0
+        cmp.w   #30,d0
+        bhs     inf_fail
+        lea     inf_dists(pc),a1
+        move.l  (a1,d0.w*4),d0
+        move.w  d0,d2
+        swap    d0
+        bra     .distext
+.slowly:
+        move.l  a6,-(sp)
+        lea     16(a3),a6                       ; (the data's end)
+        bsr     inf_decode
+        move.l  (sp)+,a6
+        rts
+
 ; A block with the fixed codes
 inf_fixed:
         movem.l d0-d1/a0-a1,-(sp)
@@ -905,7 +1230,7 @@ inf_fixed:
         lea     inf_distcode,a0
         lea     inf_lengths,a1
         moveq   #30,d0
-        bsr     inf_construct
+        bsr     inf_condist
         bsr     inf_codes
         movem.l (sp)+,d0-d1/a0-a1
         rts
@@ -1006,7 +1331,7 @@ inf_dynamic:
         add.w   d0,d0
         lea     (a1,d0.w),a1
         move.w  d4,d0
-        bsr     inf_construct
+        bsr     inf_condist
         bsr     inf_codes
         movem.l (sp)+,d0-d5/a0-a2
         rts
@@ -1025,6 +1350,16 @@ inf_dbase:
 inf_dext:
         dc.b    0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13
         even
+; the same for the quick tables, in one: the extra bits << 24 | the shortest
+inf_lens:
+        dc.l    0                               ; (the block's end)
+        dc.l    $00000003,$00000004,$00000005,$00000006,$00000007,$00000008,$00000009,$0000000A,$0100000B,$0100000D
+        dc.l    $0100000F,$01000011,$02000013,$02000017,$0200001B,$0200001F,$03000023,$0300002B,$03000033,$0300003B
+        dc.l    $04000043,$04000053,$04000063,$04000073,$05000083,$050000A3,$050000C3,$050000E3,$00000102
+inf_dists:
+        dc.l    $00000001,$00000002,$00000003,$00000004,$01000005,$01000007,$02000009,$0200000D,$03000011,$03000019
+        dc.l    $04000021,$04000031,$05000041,$05000061,$06000081,$060000C1,$07000101,$07000181,$08000201,$08000301
+        dc.l    $09000401,$09000601,$0A000801,$0A000C01,$0B001001,$0B001801,$0C002001,$0C003001,$0D004001,$0D006001
 
         bss
 
@@ -1036,19 +1371,21 @@ png_h:      ds.l    1
 png_row:    ds.l    1
 png_rows:   ds.l    1
 png_bpp:    ds.w    1
+png_count:  ds.w    1                           ; the pixels of a row − 1, as the filters go
+png_bytes:  ds.w    1
 png_depth:  ds.w    1
 png_ctype:  ds.w    1
 png_pal:    ds.l    256
 png_pals:   ds.l    256                         ; NovaOS's colours, $00RRGGBB
 png_near:   ds.b    4096
-png_zeros:  ds.b    PNG_MAXW*8
+png_zeros:  ds.b    PNG_MAXW*8                  ; the row above the first, then a row's colours
 inf_sp:     ds.l    1
 inf_start:  ds.l    1
 inf_end:    ds.l    1
 inf_lencode:
-            ds.w    16+320+512
+            ds.w    16+320+(2*INF_SIZE)
 inf_distcode:
-            ds.w    16+320+512
+            ds.w    16+320+(2*INF_SIZE)
 inf_lengths:
             ds.w    320
 inf_offs:   ds.w    17

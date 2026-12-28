@@ -193,7 +193,7 @@ load_desk_pic:
         movem.l d0-d1/a0-a1,-(sp)
         clr.w   desk_has
         tst.b   desk_pic
-        beq.s   .done
+        beq     .done
         lea     file_buf,a1
         move.b  #'/',(a1)+
         lea     desk_pic,a0
@@ -208,7 +208,7 @@ load_desk_pic:
         move.l  desk_pic_buf,a1
         cmp.l   #$89504E47,(a0)                 ; \x89 P N G
         bne.s   .n68i
-        bsr     png_decode
+        jsr     png_decode
         bra.s   .decoded
 .n68i:  cmp.l   #"N68I",(a0)
         bne.s   .fail

@@ -396,6 +396,9 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
         rom     ROM_APPWINHOOK
         lea     nos_print,a0                    ; Print's sheet, asked before they print
         rom     ROM_PRINTHOOK
+        jsr     spin_make
+        lea     pointer_vbl,a0                  ; the busy pointer while something takes long
+        rom     ROM_SETVBLHOOK
         bsr     render_desktop
         jsr     render_dock
         bsr     render_bar
@@ -455,8 +458,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         include "novaos/windows.s"                 ; windows: opened, drawn, moved, sized, scrolled
         include "novaos/list_view.s"               ; a folder as a list
         include "novaos/kinds.s"                   ; windows of other kinds: found, made
-        include "novaos/pictures.s"                ; pictures: PNG (png.s next) …
-        include "png.s"
+        include "novaos/pictures.s"                ; pictures: PNG (png.s, last) …
         include "novaos/n68i.s"                    ; … and .n68i
         include "novaos/apps.s"                    ; apps: loaded, called, answered
         include "novaos/cpu_info.s"                ; the CPU's time, NovaOS's information (NI_…)
@@ -478,6 +480,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         include "novaos/power.s"                   ; the machine's power button, and Shut Down
         include "novaos/info.s"                    ; Info: what a file or a folder is
         include "novaos/cannot.s"                  ; an app that cannot be opened says why
+        include "png.s"                            ; PNG pictures read (Paint, Folio and Maps read them with it too)
         data
 palette:    incbin  "palette.bin"
         even

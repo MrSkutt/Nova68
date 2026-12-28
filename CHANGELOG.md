@@ -26,7 +26,19 @@
 - **Place Text** takes a 1st Word document of the Atari ST's (`.doc`), and **Place Picture** a drawing of Outline Art's (`.ol`), as sharp at any size as a `.cvg`.
 - **A Calamus document** opened keeps letters underlined, raised and lowered, how each paragraph is set, hollow and shadowed paragraphs, and decimal tab stops.
 - A `.folio` is version 7 (a frame's record 128 bytes); older ones are read as before.
+- **Turned with the mouse:** a frame chosen has a round handle over it that turns it, a degree at a time (Shift: every fifteenth). A turned frame has its ground, is sized by its corners, and can lie out over the page's edge.
+- **Text along an arc in several lines,** one inside the other, as many as the text needs and the frame is high for.
+- **Printing starts sooner:** a page is drawn and sent in half the time or less (a page of text and pictures on the laser printer 4.5 seconds instead of 11), the printout the same.
 - Fixed: a turned text frame, or one with its line along an arc, that was the fifth or later on the page was drawn turned while it was typed in.
+
+### Pictures: copied between Paint and Folio, and PNGs read twice as fast
+
+- Cmd+C in Paint copies the brush, or the whole picture, with its colours, and Cmd+V makes what was copied the brush: a picture goes from Paint to Folio and back, and Calc's charts to both.
+- A PNG is read in about half the time, in NovaOS, Paint, Folio and the map editor. Fixed: one with a part that is not packed after one that is was refused.
+
+### NovaOS: the pointer says when to wait
+
+- While an app works and does not answer, the pointer is a turning wheel that still follows the mouse, after a third of a second, and at once when *Print* is pressed in Print's sheet.
 
 ### GEM's and Calamus's pictures of pixels
 

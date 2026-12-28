@@ -206,6 +206,8 @@ my_popup:
 
 The host keeps a clipboard for every program: `HOST_CLIPPUT` and `HOST_CLIPGET`.
 
+**Work that takes time** needs nothing said: when an app has not returned from its event routine for a third of a second, NovaOS shows the busy pointer, which follows the mouse, until it does.
+
 **Printing.** An app that prints asks first with `ROM_PRINTASK`, and NovaOS shows Print's sheet (the printer, the pages, the copies) and waits for its answer:
 
 ```

@@ -35,6 +35,10 @@
 ; goes back to its frame first. Saved, exported and printed, the frames go under each other, but
 ; those cut from a PNG sheet are saved as a PNG in its layout again, as many across as it had.
 ;
+; Cmd+C copies the brush (none taken: the picture, the frame shown) as the picture on the scrap
+; (/system/scrap.n68i), for Folio or another picture; Cmd+V takes the scrap's as the brush, whoever put it
+; there (Paint, Folio, a chart of Calc's): the next click draws it.
+;
 ; Its Picture menu: Save (Cmd+S), Save As (Shift+Cmd+S), Open (Cmd+O) and Export PNG ask for a
 ; name in the status line, from the drive's top; New Picture and New Sprite of a few sizes; Zoom
 ; In and Out; Clear. A picture is a .n68i (IMGF_INDEXED, its palette NovaOS's), one with frames as
@@ -165,6 +169,8 @@ M_NEWCOL        equ     54                      ; a new colour of its own
 M_RANGE         equ     55                      ; the colours from the last chosen to this cycled
 M_CYCLE         equ     56                      ; the ranges turning, or not (Tab)
 M_NORANGES      equ     57                      ; no ranges
+M_COPY          equ     58                      ; the brush, or the picture, on the scrap …
+M_PASTE         equ     59                      ; … and the scrap's as the brush
 M_PREVFRAME     equ     60                      ; the frame before (1) …
 M_NEXTFRAME     equ     61                      ; … the next (2) …
 M_PLAY          equ     62                      ; … all played, or not (4)
@@ -4371,6 +4377,12 @@ key:    move.l  d3,d4
 .nots:  moveq   #M_OPEN,d1
         cmp.w   #KEY_O,d0
         beq     menu_chosen
+        moveq   #M_COPY,d1                      ; C copies, V pastes
+        cmp.w   #KEY_C,d0
+        beq     menu_chosen
+        moveq   #M_PASTE,d1
+        cmp.w   #KEY_V,d0
+        beq     menu_chosen
         cmp.w   #KEY_P,d0                       ; P: printed (as it was last)
         beq     print_picture
         bra     none
@@ -4460,6 +4472,10 @@ menu_chosen:
         cmp.w   #M_FRAMESOF+7,d1
         bls     frame_menu
 .notframes:
+        cmp.w   #M_COPY,d1
+        beq     scrap_copy
+        cmp.w   #M_PASTE,d1
+        beq     scrap_paste
         cmp.w   #M_UNDO,d1                      ; its menu at the pointer
         beq     undo
         cmp.w   #M_REDO,d1
@@ -4973,6 +4989,198 @@ map_colour:
         bhs.s   .done
 .clear: moveq   #0,d0
 .done:  movem.l (sp)+,d1-d5/a0
+        rts
+
+; ── The scrap: a picture copied, for another app or another picture ─────────
+
+; The brush, or if none is taken the picture (the frame shown), as the picture on the scrap: an .n68i
+; with its palette, its own or NovaOS's
+scrap_copy:
+        bsr     settle
+        movem.l d1-d7/a0-a3,-(sp)
+        move.l  brush,a2
+        move.w  brush_w,d2
+        move.w  brush_h,d3
+        move.l  #txt_brushcopied,a3
+        tst.w   d2
+        bne.s   .taken
+        move.l  pic,a2
+        move.w  pw,d2
+        move.w  ph,d3
+        move.l  #txt_piccopied,a3
+.taken: move.l  fbuf,a1                         ; its head
+        move.l  #"N68I",(a1)+
+        move.w  #1,(a1)+
+        move.w  #IMGF_INDEXED,(a1)+
+        move.w  d2,(a1)+
+        move.w  d3,(a1)+
+        move.w  #1,(a1)+
+        clr.l   (a1)+                           ; (no planes; its palette from 0)
+        bsr     saved_colours                   ; → D5 its colours, D6 where its pixels start
+        move.w  d5,(a1)+
+        move.l  d6,(a1)+
+        mulu.w  d3,d2                           ; D2 its pixels
+        move.l  d2,(a1)+
+        move.l  d2,(a1)+
+        bsr     put_colours
+        move.l  d2,d0
+.px:    move.b  (a2)+,(a1)+
+        subq.l  #1,d0
+        bne.s   .px
+        move.l  a1,d4
+        sub.l   fbuf,d4
+        lea     txt_scrap,a0
+        bsr     write_file
+        beq.s   .copied
+        bsr     beep
+        move.l  #txt_notcopied,a3
+.copied:
+        move.l  a3,msg
+        movem.l (sp)+,d1-d7/a0-a3
+        bra     redraw
+
+; The scrap's picture as the brush, the pencil to draw with it: in NovaOS's colours, or in the
+; picture's own (each the nearest of them)
+scrap_paste:
+        bsr     settle
+        movem.l d1-d7/a0-a3,-(sp)
+        lea     txt_scrap,a0
+        move.l  fbuf,a1
+        move.l  #FILE_MAX,d1
+        rom     ROM_LOAD
+        move.l  #txt_nothing,msg
+        move.l  d0,d7                           ; D7 its bytes
+        cmp.l   #IMG_PALETTE,d7
+        blt     .no
+        move.l  fbuf,a2
+        cmp.l   #"N68I",IMG_MAGIC(a2)
+        bne     .no
+        cmp.w   #IMGF_INDEXED,IMG_FORMAT(a2)
+        bne     .no
+        moveq   #0,d0                           ; (its palette and its pixels: all there)
+        move.w  IMG_COLOURS(a2),d0
+        lsl.l   #2,d0
+        add.l   #IMG_PALETTE,d0
+        cmp.l   d7,d0
+        bhi     .no
+        moveq   #0,d2                           ; D2 × D3
+        move.w  IMG_W(a2),d2
+        beq     .no
+        moveq   #0,d3
+        move.w  IMG_H(a2),d3
+        beq     .no
+        move.l  d2,d4                           ; D4 its pixels
+        mulu.w  d3,d4
+        move.l  IMG_DATA(a2),d0
+        add.l   d4,d0
+        bcs     .no
+        cmp.l   d7,d0
+        bhi     .no
+        move.l  #txt_toolarge,msg
+        cmp.w   #PIC_MAXW,d2
+        bhi     .no
+        cmp.w   #PIC_MAXH,d3
+        bhi     .no
+        move.w  d2,brush_w
+        move.w  d3,brush_h
+        lea     colour_map,a3                   ; each of its colours → the picture's
+        moveq   #0,d6
+.map:   move.l  d6,d0
+        tst.w   own_pal
+        bne.s   .own
+        bsr     map_colour
+        bra.s   .mapped
+.own:   bsr     own_colour
+.mapped:
+        move.b  d0,(a3)+
+        addq.l  #1,d6
+        cmp.l   #256,d6
+        blo.s   .map
+        move.l  a2,a0
+        add.l   IMG_DATA(a2),a0
+        move.l  brush,a1
+        lea     colour_map,a3
+        moveq   #0,d0
+.px:    move.b  (a0)+,d0
+        move.b  (a3,d0.w),(a1)+
+        subq.l  #1,d4
+        bne.s   .px
+        move.w  #T_PENCIL,tool
+        move.l  #txt_pasted,msg
+        movem.l (sp)+,d1-d7/a0-a3
+        bra     redraw
+.no:    movem.l (sp)+,d1-d7/a0-a3
+        bra     beep_none
+
+; Colour D0 of the picture in fbuf → D0 the nearest of the picture's own colours (0, and a
+; see-through one: 0)
+own_colour:
+        movem.l d1-d7/a0-a1,-(sp)
+        tst.l   d0
+        beq     .done
+        move.l  fbuf,a0
+        moveq   #0,d2                           ; its place in the scrap's palette
+        move.w  IMG_FIRST(a0),d2
+        move.l  d0,d1
+        sub.l   d2,d1
+        bmi.s   .novaos
+        moveq   #0,d2
+        move.w  IMG_COLOURS(a0),d2
+        cmp.l   d2,d1
+        bhs.s   .novaos
+        move.l  IMG_PALETTE(a0,d1.l*4),d1
+        move.l  d1,d2
+        rol.l   #8,d2
+        tst.b   d2
+        beq.s   .clear
+        bra.s   .rgb
+.novaos:                                        ; (not in it: NovaOS's)
+        cmp.l   #2,d0
+        blo.s   .clear
+        lea     VID+VID_PALETTE,a1
+        move.l  (a1,d0.l*4),d1
+.rgb:   and.l   #$FFFFFF,d1
+        lea     pal,a1
+        cmp.w   pal_n,d0                        ; the same there: it
+        bhi.s   .look
+        cmp.l   (a1,d0.l*4),d1
+        beq.s   .done
+.look:  moveq   #0,d3
+        move.b  d1,d3                           ; D3 blue, D2 green, D1 red
+        lsr.l   #8,d1
+        moveq   #0,d2
+        move.b  d1,d2
+        lsr.l   #8,d1
+        moveq   #1,d0                           ; D0 the nearest, D7 how far; D6 each
+        moveq   #-1,d7
+        moveq   #1,d6
+.each:  cmp.w   pal_n,d6
+        bhi.s   .done
+        move.l  (a1,d6.l*4),d4
+        moveq   #0,d5
+        move.b  d4,d5
+        sub.w   d3,d5
+        muls.w  d5,d5
+        move.l  d5,a0                           ; A0 the sum
+        lsr.l   #8,d4
+        moveq   #0,d5
+        move.b  d4,d5
+        sub.w   d2,d5
+        muls.w  d5,d5
+        add.l   d5,a0
+        lsr.l   #8,d4
+        and.w   #$FF,d4
+        sub.w   d1,d4
+        muls.w  d4,d4
+        add.l   d4,a0
+        cmp.l   a0,d7
+        bls.s   .next
+        move.l  a0,d7
+        move.l  d6,d0
+.next:  addq.l  #1,d6
+        bra.s   .each
+.clear: moveq   #0,d0
+.done:  movem.l (sp)+,d1-d7/a0-a1
         rts
 
 ; The picture saved as the file A0: a PNG if its name ends in .png, else a .n68i → Z set if it
@@ -6282,6 +6490,12 @@ brush_menu:
         dc.l    0
         dc.w    M_DOT
         dc.l    txt_m_dot
+        dc.w    0
+        dc.l    0
+        dc.w    M_COPY
+        dc.l    txt_m_copy
+        dc.w    M_PASTE
+        dc.l    txt_m_paste
         dc.w    -1
 
 ; Its menu at the pointer (APP_POPUP)
@@ -6434,6 +6648,14 @@ txt_m_rotate:   dc.b    "Rotate 90",$C2,$B0,9,"Z",0
 txt_m_double:   dc.b    "Double",9,"Shift+H",0
 txt_m_halve:    dc.b    "Halve",9,"H",0
 txt_m_dot:      dc.b    "A Pixel Again",9,".",0
+txt_m_copy:     dc.b    "Copy",9,"Cmd+C",0
+txt_m_paste:    dc.b    "Paste as the Brush",9,"Cmd+V",0
+txt_brushcopied: dc.b   "The brush is copied (Paste: here or in Folio)",0
+txt_piccopied:  dc.b    "The picture is copied (Paste: here or in Folio)",0
+txt_notcopied:  dc.b    "It could not be copied",0
+txt_nothing:    dc.b    "No picture is copied",0
+txt_pasted:     dc.b    "Click where it goes (. for a pixel again)",0
+txt_scrap:      dc.b    "/system/scrap.n68i",0
 txt_m_magnify:  dc.b    "Magnify",9,"M",0
 txt_m_gridsub:  dc.b    "Grid",0
 txt_m_grid:     dc.b    "On",9,"G",0

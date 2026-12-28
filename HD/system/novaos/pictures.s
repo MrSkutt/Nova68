@@ -33,7 +33,7 @@ load_picture:
         move.l  W_TEXT(a3),a1
         cmp.l   #$89504E47,(a0)                 ; \x89 P N G
         bne.s   .n68i
-        bsr     png_decode
+        jsr     png_decode
         bra.s   .decoded
 .n68i:  cmp.l   #"N68I",(a0)
         bne.s   .fail

@@ -171,6 +171,9 @@ list_date:  ds.w    1
 list_room:  ds.w    1                           ; the room a size takes, in the look's letters
 clock:      ds.w    1
 busy:       ds.w    1
+spin:       ds.w    1                           ; frames the busy pointer has turned
+spin_pics:  ds.b    4*256                       ; it in four ways (spin_make)
+waited:     ds.w    1                           ; frames since the pointer was drawn (pointer_vbl)
 trash_full: ds.w    1
 theme:      ds.w    1                           ; the Control Panel's settings: the desktop's colours,
 accent:     ds.w    1                           ; the accent, the double-click (0 slow – 2 fast),
