@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.16.1 (preview)
+
+The tracker's arrangement is a place to work in, and there is a colour laser printer. Clips are dragged to other places and channels and the curves drawn with the mouse; the arrangement and the piano roll have scroll bars; several notes are chosen and moved, copied and pasted as one, a note's volume is turned with the wheel, a place of the song is split in two or joined with the next, and a drag along the ruler loops the places played; Help has the effects at hand. NovaOS has a fourth printer, the Nova CLP-68, a colour laser printer: Folio and Paint print in colour on it, in its own dots. Folio has seven greys, and Info tells what a file or a folder is.
 
 ### Info, on a file or a folder
 
