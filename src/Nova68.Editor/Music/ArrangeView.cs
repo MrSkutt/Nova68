@@ -24,10 +24,17 @@ namespace Nova68.Editor.Music;
 // was the channel plays nothing; with Alt held it is a copy, and stays where it was too. Where it would land is
 // outlined as it is dragged, and the ruler's right says it. On its own lane the place plays the same pattern (one
 // colour: changed in one, changed in both), on another lane a pattern of its own with the column copied. The
-// right button on a clip takes it out. Each is one step for the window's Undo.
+// right button on a clip takes it out. Each is one step for the window's Undo. Dragged past the song's last place it
+// makes a new one there, as long as the place it comes from.
+//
+// Several clips are chosen and then handled as one, as the piano roll's notes are: Cmd and a drag draws a band, and
+// the clips it touches are the ones chosen (with Shift too they are added to those chosen already); Cmd and a click
+// on a clip chooses it or lets it go, Esc none. One of them dragged takes the others with it, as many places and
+// lanes; the right button on one takes them all out, as Delete does, and Cmd+D puts a copy of them after themselves.
 //
 // A drag along the ruler sets the loop: the places from where it began to where it is let go are the ones played
-// round (Loop), marked on the ruler, and what is outside them is dimmed; the right button on the ruler ends it.
+// round (Loop), marked on the ruler, and what is outside them is dimmed; the right button on the ruler ends it. A
+// loop of some rows inside a place (LoopRows) is set on the piano roll's ruler, and shown here.
 //
 // A song wider than the view has a scroll bar along the bottom, lanes taller than it one at the right: the view's
 // own, a thumb to drag and a press beside it for a view's width that way. A clip dragged near an edge of the lanes
@@ -47,13 +54,19 @@ public class ArrangeView : Control
     public event Action<int, int, int>? Chosen;     // place, channel, row
     public event Action<int, int>? Opened;          // place, channel: a double-click
     public event Action<int, bool>? MuteToggled;    // channel, alone
-    public event Action<int, int, int, int, bool>? ClipDragged;    // from place and channel, to place and channel, a copy (Alt)
-    public event Action<int, int>? ClipEmptied;     // place, channel: the right button on a clip
+    public event Action<ClipDrag>? ClipsDragged;    // clips let go somewhere else
+    public event Action<IReadOnlyList<(int Place, int Channel)>>? ClipsEmptied;     // the right button on a clip, or Delete
+    public event Action<int>? ClipsChosen;          // clips were chosen, or let go: how many there are now
+
+    /// <summary>Clips dragged: the one held first, how many places and channels they go, and whether they are copied (Alt).</summary>
+    public readonly record struct ClipDrag(IReadOnlyList<(int Place, int Channel)> Clips, int Places, int Channels, bool Copy);
 
     /// <summary>The places played round (both included), or none: the whole song.</summary>
     public (int From, int To)? Loop { get => _loop; set { if (_loop != value) { _loop = value; InvalidateVisual(); } } }
     public event Action<(int From, int To)?>? LoopChanged;      // a drag along the ruler, or the right button on it
     private (int From, int To)? _loop;
+    /// <summary>With a loop of one place: the rows of it played round (both included), or none: all of them.</summary>
+    public (int From, int To)? LoopRows { get; set; }
     private (int Place, double X)? _loopPress;  // the ruler pressed: a drag from there sets the loop
     private bool _loopDrawn;                    // … once the pointer has gone 6 pixels
 
@@ -67,6 +80,13 @@ public class ArrangeView : Control
     private (int Position, int Channel, Point At)? _press;     // a clip pressed: dragged once the pointer has gone 6 pixels
     private (int Position, int Channel)? _dragTo;              // … and the place and lane it is over then
     private bool _dragCopy;                     // Alt held: a copy
+
+    // The clips chosen; Cmd pressed on a clip or beside one, and the band drawn from there, in the lanes' own
+    // coordinates (pixels from the song's start and the first lane's top), and what was chosen before it (Shift)
+    private readonly HashSet<(int Place, int Channel)> _chosen = new();
+    private (Point At, (int Place, int Channel)? Clip)? _choose;
+    private (Point From, Point To)? _band;
+    private HashSet<(int Place, int Channel)>? _bandBefore;
     private static readonly Cursor MoveCursor = new(StandardCursorType.DragMove), CopyCursor = new(StandardCursorType.DragCopy);
 
     // The scroll bars are the view's own: one along the bottom when the song is wider than the view, one at the right when
@@ -119,6 +139,24 @@ public class ArrangeView : Control
     private Bar BarAt(Point p) =>
         BarAcross && p.Y >= Bounds.Height - BarT && p.X >= HeadW ? Bar.Across :
         BarDown && p.X >= Bounds.Width - BarT && p.Y >= RulerH ? Bar.Down : Bar.None;
+
+    // The clips chosen: one that plays nothing any more, or whose place is gone, is one no longer
+    private HashSet<(int Place, int Channel)> ChosenIn(TrackerSong song)
+    {
+        _chosen.RemoveWhere(c => c.Place >= song.Order.Count || c.Channel >= song.Channels || Clips.IsEmpty(song, c.Place, c.Channel));
+        return _chosen;
+    }
+
+    /// <summary>The clips chosen, the first place's first.</summary>
+    public (int Place, int Channel)[] ChosenClips => Song is { } song ? [.. ChosenIn(song).Order()] : [];
+
+    /// <summary>Clips chosen from outside (what they were made or moved to): these, and no others.</summary>
+    public void Choose(IEnumerable<(int Place, int Channel)> clips)
+    {
+        _chosen.Clear();
+        _chosen.UnionWith(clips);
+        InvalidateVisual();
+    }
 
     /// <summary>How far the view is scrolled, for a test: across in pixels and down.</summary>
     public (double X, double Y) Scrolled => (_scrollX, _scrollY);
@@ -183,6 +221,7 @@ public class ArrangeView : Control
             _rowW = Math.Clamp((FitW - 24) / Math.Max(1, starts[^1]), 1.5, 4);
         }
         ClampScroll(starts[^1], channels, laneH);
+        var chosen = ChosenIn(song);
 
         // The lanes, and on each its clips
         using (ctx.PushClip(new Rect(HeadW, RulerH, Math.Max(0, w - HeadW), Math.Max(0, h - RulerH))))
@@ -197,20 +236,29 @@ public class ArrangeView : Control
                 {
                     double x0 = HeadW + starts[pos] * _rowW - _scrollX, x1 = HeadW + starts[pos + 1] * _rowW - _scrollX;
                     if (x1 < HeadW || x0 > w) continue;
-                    DrawClip(ctx, song, pos, c, new Rect(x0 + 1, y + 2, Math.Max(1, x1 - x0 - 2), laneH - 4), muted, title, fgColor);
+                    var r = new Rect(x0 + 1, y + 2, Math.Max(1, x1 - x0 - 2), laneH - 4);
+                    DrawClip(ctx, song, pos, c, r, muted, title, fgColor);
+                    if (chosen.Contains((pos, c)))      // a clip chosen: lit, with an edge in the text's colour
+                        ctx.DrawRectangle(new SolidColorBrush(Color.FromArgb(60, 255, 255, 255)), new Pen(fg, 2), r, 3, 3);
                 }
             }
             if (_press is { } from && _dragTo is { } to)
             {
-                // A clip dragged: where it would land, in its own colour
-                double gx0 = HeadW + starts[to.Position] * _rowW - _scrollX, gx1 = HeadW + starts[to.Position + 1] * _rowW - _scrollX;
-                var ghost = new Rect(gx0 + 1, RulerH + to.Channel * laneH - _scrollY + 2, Math.Max(1, gx1 - gx0 - 2), laneH - 4);
-                ctx.DrawRectangle(new SolidColorBrush(PatternColor(song.PatternAt(from.Position, from.Channel), 110)), new Pen(title, 2, new DashStyle([3, 2], 0)), ghost, 3, 3);
+                // The clips dragged: where they would land, in their own colours
+                var (places, lanes) = Clips.Fit(song, Dragged(song, from), to.Position - from.Position, to.Channel - from.Channel);
+                foreach (var (place, lane) in Dragged(song, from))
+                {
+                    var (gx0, gx1) = Across(song, starts, place + places, starts[place + 1] - starts[place]);
+                    var ghost = new Rect(HeadW + gx0 - _scrollX + 1, RulerH + (lane + lanes) * laneH - _scrollY + 2, Math.Max(1, gx1 - gx0 - 2), laneH - 4);
+                    ctx.DrawRectangle(new SolidColorBrush(PatternColor(song.PatternAt(place, lane), 110)), new Pen(title, 2, new DashStyle([3, 2], 0)), ghost, 3, 3);
+                }
             }
-            if (_loop is { } round && round.From < song.Order.Count)
+            if (_band is { } band)                  // the band that chooses
+                ctx.DrawRectangle(faint, new Pen(title, 1, new DashStyle([3, 3], 0)),
+                    new Rect(new Point(HeadW + band.From.X - _scrollX, RulerH + band.From.Y - _scrollY), new Point(HeadW + band.To.X - _scrollX, RulerH + band.To.Y - _scrollY)));
+            if (LoopAcross(song, starts) is var (lx0, lx1))
             {
                 // The loop: what is outside it dimmed, its edges lines in the titles' colour
-                double lx0 = HeadW + starts[round.From] * _rowW - _scrollX, lx1 = HeadW + starts[Math.Min(round.To, song.Order.Count - 1) + 1] * _rowW - _scrollX;
                 var bgColor = bg is ISolidColorBrush solid ? solid.Color : Colors.Black;
                 var dim = new SolidColorBrush(Color.FromArgb(120, bgColor.R, bgColor.G, bgColor.B));
                 if (lx0 > HeadW) ctx.FillRectangle(dim, new Rect(HeadW, RulerH, lx0 - HeadW, h - RulerH));
@@ -245,10 +293,9 @@ public class ArrangeView : Control
                 if (room >= 20 || pos % 4 == 0 || pos == Position)
                     ctx.DrawText(Text(pos.ToString("D2", CultureInfo.InvariantCulture), pos == Position ? title : label, room >= 20 ? 11 : 9), new Point(x + 3, 3));
             }
-            if (_loop is { } played && played.From < song.Order.Count)
+            if (LoopAcross(song, starts) is var (lx0, lx1))
             {
                 // The loop on the ruler: a bar under its places' numbers, a hook at each end
-                double lx0 = HeadW + starts[played.From] * _rowW - _scrollX, lx1 = HeadW + starts[Math.Min(played.To, song.Order.Count - 1) + 1] * _rowW - _scrollX;
                 ctx.FillRectangle(title, new Rect(lx0, RulerH - 4, Math.Max(2, lx1 - lx0), 3));
                 ctx.FillRectangle(title, new Rect(lx0, RulerH - 9, 2, 8));
                 ctx.FillRectangle(title, new Rect(lx1 - 2, RulerH - 9, 2, 8));
@@ -273,8 +320,18 @@ public class ArrangeView : Control
         }
         if (_press != null && _dragTo is { } at)        // what letting go would do, said at the ruler's right
         {
-            string where = $"place {at.Position:D2}, channel {at.Channel + 1}";
-            var says = Text(_dragCopy ? $"a copy at {where}" : $"move to {where}  ·  Alt: a copy", title, 10);
+            string where = $"{(at.Position >= song.Order.Count ? "a new place" : "place")} {at.Position:D2}, channel {at.Channel + 1}";
+            int count = Dragged(song, _press.Value).Count;
+            string what = count > 1 ? $"{count} clips, this one " : "";
+            var says = Text(_dragCopy ? $"{(count > 1 ? $"copies of {what}" : "a copy ")}at {where}" : $"move {what}to {where}  ·  Alt: a copy", title, 10);
+            ctx.FillRectangle(panel, new Rect(w - says.Width - 12, 0, says.Width + 12, RulerH - 1));
+            ctx.DrawText(says, new Point(w - says.Width - 6, 4));
+        }
+
+        else if (_band != null || ChosenIn(song).Count > 0)     // how many are chosen
+        {
+            int count = ChosenIn(song).Count;
+            var says = Text(count == 0 ? "no clip chosen" : $"{(count == 1 ? "1 clip" : $"{count} clips")} chosen  ·  Esc: none", title, 10);
             ctx.FillRectangle(panel, new Rect(w - says.Width - 12, 0, says.Width + 12, RulerH - 1));
             ctx.DrawText(says, new Point(w - says.Width - 6, 4));
         }
@@ -392,9 +449,42 @@ public class ArrangeView : Control
         }
     }
 
+    // The clips that go when one is dragged: it alone, or if it is one of those chosen all of them
+    private List<(int Place, int Channel)> Dragged(TrackerSong song, (int Position, int Channel, Point At) held)
+    {
+        var clips = new List<(int Place, int Channel)> { (held.Position, held.Channel) };
+        if (ChosenIn(song).Contains(clips[0]))
+            foreach (var c in _chosen)
+                if (c != clips[0]) clips.Add(c);
+        return clips;
+    }
+
+    // Where a place is across the lanes, in pixels from the song's start: one past the last where it would be made, as
+    // long as the place it is made from
+    private (double From, double To) Across(TrackerSong song, int[] starts, int place, int rows)
+    {
+        int count = song.Order.Count;
+        if (place < count) return (starts[place] * _rowW, starts[place + 1] * _rowW);
+        int from = starts[count] + (place - count) * rows;
+        return (from * _rowW, (from + rows) * _rowW);
+    }
+
+    // The loop's edges across the view: its places', or the rows' of one place
+    private (double From, double To)? LoopAcross(TrackerSong song, int[] starts)
+    {
+        if (_loop is not { } loop || loop.From >= song.Order.Count) return null;
+        int from = starts[loop.From], to = starts[Math.Min(loop.To, song.Order.Count - 1) + 1];
+        if (LoopRows is { } rows && loop.From == loop.To) (from, to) = (Math.Min(from + rows.From, to), Math.Min(from + rows.To + 1, to));
+        return (HeadW + from * _rowW - _scrollX, HeadW + to * _rowW - _scrollX);
+    }
+
+    // The room after the song's end while clips are dragged: a new place's
+    private double DragRoom => _press is { } held && _dragTo != null && Song is { } song && held.Position < song.Order.Count
+        ? (Starts(song)[held.Position + 1] - Starts(song)[held.Position]) * _rowW : 0;
+
     private void ClampScroll(int rows, int channels, double laneH)
     {
-        _scrollX = Math.Clamp(_scrollX, 0, Math.Max(0, rows * _rowW + 24 - LanesW));
+        _scrollX = Math.Clamp(_scrollX, 0, Math.Max(0, rows * _rowW + 24 + DragRoom - LanesW));
         _scrollY = Math.Clamp(_scrollY, 0, Math.Max(0, channels * laneH - LanesH));
     }
 
@@ -485,10 +575,19 @@ public class ArrangeView : Control
             e.Handled = true;
             return;
         }
-        if (right)                                          // the right button on a clip: taken out
+        if (right)                                          // the right button on a clip: taken out (one chosen: all of them)
         {
-            if (clip) ClipEmptied?.Invoke(pos, channel);
+            if (clip) ClipsEmptied?.Invoke(ChosenIn(song).Contains((pos, channel)) ? ChosenClips : [(pos, channel)]);
             e.Handled = clip;
+            return;
+        }
+        if (p.Y >= RulerH && (e.KeyModifiers.HasFlag(KeyModifiers.Meta) || e.KeyModifiers.HasFlag(KeyModifiers.Control)))
+        {
+            // Cmd: clips are chosen. Let go where it was pressed it chooses the clip there, or lets it go; a drag draws a band
+            _choose = (p, clip ? (pos, channel) : null);
+            _bandBefore = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? new HashSet<(int, int)>(ChosenIn(song)) : null;
+            e.Pointer.Capture(this);
+            e.Handled = true;
             return;
         }
         if (p.Y < RulerH) channel = Channel;                // (the ruler: the cursor moved along the song)
@@ -496,6 +595,11 @@ public class ArrangeView : Control
         if (e.ClickCount >= 2 && p.Y >= RulerH) Opened?.Invoke(pos, channel);
         else
         {
+            if (p.Y >= RulerH && _chosen.Count > 0 && !(clip && ChosenIn(song).Contains((pos, channel))))
+            {
+                _chosen.Clear();                            // another clip, or none: those chosen are let go
+                ClipsChosen?.Invoke(0);
+            }
             Chosen?.Invoke(pos, channel, row);
             if (p.Y < RulerH)                               // the ruler: a drag from here sets the loop
             {
@@ -523,6 +627,7 @@ public class ArrangeView : Control
             if (!_loopDrawn && Math.Abs(p.X - ruler.X) < 6) return;
             _loopDrawn = true;
             int to = PlaceAt(song, Math.Clamp(p.X, HeadW, HeadW + Math.Max(1, LanesW) - 1)).Position;
+            LoopRows = null;
             Loop = (Math.Min(ruler.Place, to), Math.Max(ruler.Place, to));
             InvalidateVisual();
             return;
@@ -534,6 +639,15 @@ public class ArrangeView : Control
             else _scrollY = ScrollThumb.Scrolled(LanesH, LanesH, Channels * LaneH, p.Y - _barGrab - RulerH);
             ClampScroll(Starts(song)[^1], Channels, LaneH);
             InvalidateVisual();
+            return;
+        }
+        if (_choose is { } began)
+        {
+            if (_band == null && Math.Abs(p.X - began.At.X) + Math.Abs(p.Y - began.At.Y) < 6) return;
+            _dragAt = p;
+            _band ??= (Content(began.At), Content(began.At));
+            BandTo(song);
+            if (EdgeSpeed(p) != (0, 0)) _edge.Start(); else _edge.Stop();
             return;
         }
         if (_press is not { } press)
@@ -551,11 +665,35 @@ public class ArrangeView : Control
         if (dx != 0 || dy != 0) _edge.Start(); else _edge.Stop();
     }
 
+    // A point of the view in the lanes' own coordinates
+    private Point Content(Point p) => new(p.X - HeadW + _scrollX, p.Y - RulerH + _scrollY);
+
+    // The band goes to where the pointer is, and the clips it touches are the ones chosen
+    private void BandTo(TrackerSong song)
+    {
+        if (_band is not { } band) return;
+        var to = Content(new Point(Math.Clamp(_dragAt.X, HeadW, HeadW + LanesW), Math.Clamp(_dragAt.Y, RulerH, RulerH + LanesH)));
+        _band = (band.From, to);
+        double x0 = Math.Min(band.From.X, to.X), x1 = Math.Max(band.From.X, to.X), y0 = Math.Min(band.From.Y, to.Y), y1 = Math.Max(band.From.Y, to.Y);
+        _chosen.Clear();
+        if (_bandBefore != null) _chosen.UnionWith(_bandBefore);
+        var starts = Starts(song);
+        for (int pos = 0; pos < song.Order.Count; pos++)
+        {
+            if (starts[pos + 1] * _rowW <= x0 || starts[pos] * _rowW >= x1) continue;
+            for (int c = 0; c < Channels; c++)
+                if ((c + 1) * LaneH > y0 && c * LaneH < y1 && !Clips.IsEmpty(song, pos, c)) _chosen.Add((pos, c));
+        }
+        InvalidateVisual();
+    }
+
     // The place and the lane a clip dragged is over, from where the pointer is
     private void DragOver(TrackerSong song, bool retold = false)
     {
         int channel = Math.Clamp((int)Math.Floor((Math.Clamp(_dragAt.Y, RulerH, RulerH + LanesH - 1) - RulerH + _scrollY) / LaneH), 0, Channels - 1);
-        var to = (PlaceAt(song, Math.Clamp(_dragAt.X, HeadW, HeadW + LanesW - 1)).Position, channel);
+        double x = Math.Clamp(_dragAt.X, HeadW, HeadW + LanesW - 1);
+        // (past the song's last place: a new one after it)
+        var to = (RowAt(x) >= Starts(song)[^1] ? song.Order.Count : PlaceAt(song, x).Position, channel);
         if (_dragTo == to && !retold) return;
         _dragTo = to;
         Cursor = _dragCopy ? CopyCursor : MoveCursor;
@@ -567,22 +705,41 @@ public class ArrangeView : Control
     {
         static double Speed(double into) => Math.Clamp(into / EdgeW, 0.15, 2.5) * 16;
         double left = HeadW + EdgeW, right = HeadW + LanesW - EdgeW, top = RulerH + EdgeW / 2, bottom = RulerH + LanesH - EdgeW / 2;
-        double dx = BarAcross ? p.X < left ? -Speed(left - p.X) : p.X > right ? Speed(p.X - right) : 0 : 0;
+        double dx = BarAcross || DragRoom > 0 ? p.X < left ? -Speed(left - p.X) : p.X > right ? Speed(p.X - right) : 0 : 0;
         double dy = BarDown ? p.Y < top ? -Speed(top - p.Y) : p.Y > bottom ? Speed(p.Y - bottom) : 0 : 0;
         return (dx, dy);
     }
 
     private void EdgeScroll()
     {
-        if (_press == null || _dragTo == null || Song is not { } song) { _edge.Stop(); return; }
+        if ((_press == null || _dragTo == null) && _band == null || Song is not { } song) { _edge.Stop(); return; }
         var (dx, dy) = EdgeSpeed(_dragAt);
         double x = _scrollX, y = _scrollY;
         _scrollX += dx;
         _scrollY += dy;
         ClampScroll(Starts(song)[^1], Channels, LaneH);
         if (_scrollX == x && _scrollY == y) { _edge.Stop(); return; }      // (at the song's end, or its start)
-        DragOver(song);
+        if (_band != null) BandTo(song); else DragOver(song);
         InvalidateVisual();
+    }
+
+    /// <summary>A key that is the arrangement's own, with clips chosen: Esc (none of them), Delete (they are taken
+    /// out). False: it is not.</summary>
+    public bool OwnKey(Key key, KeyModifiers mods)
+    {
+        if (mods != KeyModifiers.None || ChosenClips is not { Length: > 0 } clips) return false;
+        switch (key)
+        {
+            case Key.Escape:
+                Choose([]);
+                ClipsChosen?.Invoke(0);
+                return true;
+            case Key.Delete:
+            case Key.Back:
+                ClipsEmptied?.Invoke(clips);
+                return true;
+        }
+        return false;
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -595,15 +752,30 @@ public class ArrangeView : Control
         bool looped = _loopPress != null && _loopDrawn;
         _loopPress = null;
         _loopDrawn = false;
+        var choose = _choose;
+        bool banded = _band != null;
+        var dragged = press is { } held && Song is { } now ? Dragged(now, held) : null;
         EndDrag();
         e.Pointer.Capture(null);
+        if (choose is { } at)
+        {
+            // Cmd let go: the band's clips are chosen; without a drag the clip pressed, or it is let go
+            if (!banded && at.Clip is { } one)
+            {
+                if (!_chosen.Remove(one)) _chosen.Add(one);
+            }
+            else if (!banded) _chosen.Clear();
+            ClipsChosen?.Invoke(ChosenClips.Length);
+            InvalidateVisual();
+            return;
+        }
         if (looped)
         {
             InvalidateVisual();
             LoopChanged?.Invoke(_loop);
         }
         if (press is { } from && to is { } t && (t.Position != from.Position || t.Channel != from.Channel))
-            ClipDragged?.Invoke(from.Position, from.Channel, t.Position, t.Channel, copy);
+            ClipsDragged?.Invoke(new ClipDrag(dragged!, t.Position - from.Position, t.Channel - from.Channel, copy));
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
@@ -624,6 +796,9 @@ public class ArrangeView : Control
     private void EndDrag()
     {
         _edge.Stop();
+        _choose = null;
+        _band = null;
+        _bandBefore = null;
         if (_press == null && _dragTo == null) return;
         _press = null;
         _dragTo = null;

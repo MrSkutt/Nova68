@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### The tracker: several clips at once, notes repeated and put in time
+
+- Several clips are chosen in the arrangement (Cmd and a drag, or a click) and dragged, copied and taken out as one; a clip dragged past the song's end makes a new place.
+- Cmd+D copies the clips or notes chosen to after themselves; *Edit: Quantise the Notes* (Cmd+U) puts notes on a grid of 2, 3, 4, 6 or 8 rows, and loses none.
+- A drag along the piano roll's ruler loops a beat or a bar inside a place.
+- Curves: Shift draws a straight line, and *Edit: Smooth the Curve Shown* rounds the steps.
+- Option and Up or Down turn the volume of the notes chosen; the piano roll scrolls under a band or a note held at its edge; *Edit: Remove the Patterns No Place Plays*.
+
+### NovaOS's tracker: Arrange and Effects
+
+- *Song: Arrange* (F9) shows the song as clips and the one chosen as a piano roll, as the editor's tracker does: clips are chosen, channels muted, and notes put in, moved, made longer and taken away with the mouse. Dragging clips, the curves and the loop are the editor's only so far.
+- *Song: Effects...* shows what every effect does, in a window beside the pattern.
+
 ### Folio: what Calamus had
 
 - **Shapes and lines:** *Frame → Shape* makes a rectangle one with rounded corners or an ellipse, *Line Style* its lines, or a line, dashed or dotted; Shift held makes a frame as high as it is wide.

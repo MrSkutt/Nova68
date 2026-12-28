@@ -1158,7 +1158,13 @@ public partial class TrackerWindow : Window
         }
         _lastUndoKey = key;
         _lastUndoTime = now;
-        _undo.Add(_song.ToJson());
+        KeepUndo(_song.ToJson());
+    }
+
+    // The song as it was before a change already made (one that may turn out to change nothing)
+    private void KeepUndo(string was)
+    {
+        _undo.Add(was);
         if (_undo.Count > MaxUndo) _undo.RemoveAt(0);
         _redo.Clear();
     }
@@ -1223,6 +1229,7 @@ public partial class TrackerWindow : Window
         if (PlaySongAt(_orderPos, 0, countIn))
             _playMode = PlayMode.Song;
         if (countIn) SetStatus("Count-in: a bar of the metronome, then the song");
+        else if (LoopNow is { } at && LoopRowsNow is { } rows) SetStatus($"Rows {rows.From:D2} to {rows.To:D2} of place {at.From:D2} played round (the loop).");
         else if (LoopNow is { } loop) SetStatus(loop.From == loop.To ? $"Place {loop.From:D2} played round (the loop)." : $"Places {loop.From:D2} to {loop.To:D2} played round (the loop).");
         KeepTypingFocus();
     }
@@ -1232,7 +1239,10 @@ public partial class TrackerWindow : Window
         ApplyMutes();
         var countIn = CountInNow();
         if (TryEngine(() => ChiptuneSynth.TrackPlayPattern(Heard, Pattern.PatternIndex, row, PositionToPlay, countIn)))
+        {
             _playMode = PlayMode.Pattern;
+            _playedRow = 0;
+        }
         if (countIn) SetStatus("Count-in: a bar of the metronome, then the pattern");
         KeepTypingFocus();
     }
@@ -1260,7 +1270,7 @@ public partial class TrackerWindow : Window
             return;
         }
 
-        int row = ChiptuneSynth.TrackRow;
+        int row = RowNow;
         bool follow = FollowCheck.IsChecked == true;
         if (_playMode == PlayMode.Song)
         {
@@ -1437,6 +1447,8 @@ public partial class TrackerWindow : Window
             case Key.L when cmd: ToggleLoop(); break;
             case Key.E when cmd: SplitPlace(); break;
             case Key.J when cmd: JoinPlaces(); break;
+            case Key.D when cmd: DuplicateChosen(); break;
+            case Key.U when cmd: QuantiseNotes(_grid); break;
             default: return;
         }
         e.Handled = true;
@@ -1811,6 +1823,8 @@ public partial class TrackerWindow : Window
         MenuLoop.InputGesture = new KeyGesture(Key.L, cmd);
         MenuSplitPlace.InputGesture = new KeyGesture(Key.E, cmd);
         MenuJoinPlaces.InputGesture = new KeyGesture(Key.J, cmd);
+        MenuDuplicate.InputGesture = new KeyGesture(Key.D, cmd);
+        MarkGrid();
 
         FillRecentMenu();
 
@@ -1887,13 +1901,16 @@ public partial class TrackerWindow : Window
             $"{c}+Z   undo      {c}+Shift+Z or {c}+Y   redo",
             $"{alt}+↑ / ↓   the channel plays another pattern at this place      {alt}+N   a pattern of its own",
             $"{c}+E   split the place at the cursor's row      {c}+J   join the place with the next",
-            $"{c}+L   loop: the place chosen played round by F5, and again: the whole song (the arrange page: drag along its ruler for several places)",
+            $"{c}+L   loop: the place chosen played round by F5, and again: the whole song (the arrange page: drag along its ruler for several places, along the piano roll's for a beat or a bar)",
             "",
             "F8   the arrange page: the song as clips, and the clip chosen as a piano roll. Its arrows: Left / Right a row, Up / Down a channel.",
             $"{c}+drag from an empty place   a band chooses notes (with Shift: more of them)      {c}+click   a note chosen or let go",
             $"{c}+A   all the clip's notes      Esc   none      Delete   the chosen notes away      {c}+C / X / V   copy, cut, put at the cursor's row",
             "With notes chosen the arrows move them: Left / Right a row (Shift: a beat), Up / Down a key (Shift: an octave).",
-            $"{alt}+wheel over a note   its volume (of all the chosen, over one of them)      {c}+wheel   nearer and further away",
+            $"{c}+D   the notes chosen copied to after themselves, again and again      {c}+U   the notes (none chosen: all) put on the grid chosen in Edit → Quantise",
+            $"{alt}+wheel over a note   its volume (of all the chosen, over one of them)      {alt}+↑ / ↓   the volume of the notes chosen",
+            $"{c}+drag over the clips   a band chooses clips: dragged together ({alt}: copied), Delete takes them out, {c}+D copies them to after themselves",
+            $"Shift in a curve's lane   a straight line from the value set last      {c}+wheel   nearer and further away",
             "",
             $"{c}+N   new      {c}+O   open      {c}+S   save      {c}+Shift+S   save as      {c}+W   close",
             "The number boxes: their arrows or the mouse wheel; type a number and Enter keeps it, Esc goes back.",

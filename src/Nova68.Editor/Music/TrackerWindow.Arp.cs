@@ -142,6 +142,7 @@ public partial class TrackerWindow
     // 0xy with it, and on each row it goes on
     private void ArpStepped(int note, int row, int param)
     {
+        if (row >= 0) row += _playedRow;                        // (a loop inside a place: the player counts from its first row)
         if (!_arpRecording || !Recording(row)) return;
         if (note >= 0) Pattern.WriteNote(row, _arpChannel, note, _arpVolume, advance: false, undo: _arpFirst);
         if (param >= 0) Pattern.WriteArpeggio(row, _arpChannel, param, undo: _arpFirst && note < 0);

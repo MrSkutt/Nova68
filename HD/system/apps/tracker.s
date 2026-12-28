@@ -14,7 +14,9 @@
 ; channel, Space turns editing on and off, Delete or Backspace clears; F1 and F2 the octave; Return
 ; plays the song (F5 is the machine's own), F6 the pattern, F7 from the cursor, Esc stops; F4 (or
 ; Follow) whether the cursor goes with the song as it plays, Edit on or off.
-; Its menu's 303 Line... and Drum Groove... open windows of their own (tracker_make.i).
+; F9 (its menu's Arrange) shows the song as clips and the one chosen as a piano roll (tracker_arrange.i).
+; Its menu's 303 Line... and Drum Groove... open windows of their own (tracker_make.i), Effects... one that says
+; what each effect does (tracker_fx.i).
 ; Cmd+Z, Shift+Cmd+Z undo and redo, Cmd+X, C, V and A the block, Cmd+Up and Down transpose (Shift:
 ; an octave), Cmd+I puts a row in, Cmd+Backspace takes one out (Shift: in every channel). Alt+S
 ; saves (Shift: as), Cmd+O opens.
@@ -106,6 +108,7 @@ KEY_F4          equ     $3D
 KEY_F6          equ     $3F
 KEY_F7          equ     $40
 KEY_F8          equ     $41
+KEY_F9          equ     $42
 KEY_I           equ     $0C
 KEY_HOME        equ     $4A
 KEY_PAGEUP      equ     $4B
@@ -181,6 +184,8 @@ M_NEWINST       equ     20
 M_FOLLOW        equ     21
 M_LINE          equ     22
 M_DRUMS         equ     23
+M_ARRANGE       equ     24
+M_FX            equ     25
 
 ; what the file sheet is for, and what comes after the question about changes
 S_OPEN          equ     1
@@ -203,11 +208,31 @@ ASK_NEW         equ     2
         dc.l    icon_pic                        ; its icon
         dc.l    menu                            ; its menu
         dc.l    keep                            ; what NovaOS keeps for it
-        dc.l    APPF_SIZE|APPF_FILLS|APPK_MUSIC            ; sized; all it shows its own
+        dc.l    APPF_SIZE|APPF_FILLS|APPF_RIGHT|APPK_MUSIC ; sized; all it shows its own; the right button
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  bsr     ticks
-        tst.l   d4                              ; in 303 Line or Drum Groove, windows of their own (tracker_make.i)
+        cmp.l   #EV_PRESS,d0                    ; the right button: the piano roll's only
+        bne.s   .drags
+        clr.w   righted
+        btst    #5,d3                           ; (MOD_RIGHT)
+        beq.s   .which
+        move.w  #1,righted
+        tst.l   d4
+        bne     none
+        move.w  fs_on,d5
+        or.w    asking,d5
+        bne     none
+        cmp.w   #VIEW_ARR,view
+        bne     none
+        bra.s   .which
+.drags: cmp.l   #EV_DRAG,d0
+        bne.s   .which
+        tst.w   righted
+        bne     none
+.which: cmp.l   #WIN_FX,d4                      ; in Effects, a window of its own (tracker_fx.i)
+        beq     fx_event
+        tst.l   d4                              ; in 303 Line or Drum Groove, theirs (tracker_make.i)
         bne     mk_event
         tst.w   fs_on                           ; the file sheet open: it first (files.s)
         bne     fs_event
@@ -735,9 +760,13 @@ draw:   move.w  d1,win_w
         rom     ROM_GFXCLIP
         bsr     draw_top
         bsr     draw_order
+        cmp.w   #VIEW_ARR,view
+        beq.s   .arr
         tst.w   view
         bne.s   .inst
         bsr     draw_pattern
+        bra.s   .status
+.arr:   bsr     draw_arr
         bra.s   .status
 .inst:  bsr     draw_inst
 .status:
@@ -1503,7 +1532,9 @@ press:  move.l  d1,d5
         cmp.l   #ORD_W,d5                       ; the order list: a position chosen
         bge.s   .right
         bra.s   .order
-.right: tst.w   view                            ; the instrument's page
+.right: cmp.w   #VIEW_ARR,view                  ; the clips and the piano roll
+        beq     arr_press
+        tst.w   view                            ; the instrument's page
         bne     inst_press
         cmp.l   #TOP_H+HEAD_H,d6                ; a channel's number: muted, or alone (Shift)
         blt     mute_press
@@ -1549,6 +1580,7 @@ drag:   tst.w   dragging
         beq     env_drag
         cmp.w   #3,dragging
         beq     sample_drag
+        bhi     arr_drag                        ; (4, 5: a note)
         move.l  d1,d5
         move.l  d2,d6
         bsr     grid_at
@@ -1611,7 +1643,9 @@ grid_at:
         rts
 
 ; The wheel: the cursor's row moved
-wheel:  move.l  d1,d0
+wheel:  cmp.w   #VIEW_ARR,view
+        beq     arr_wheel
+        move.l  d1,d0
         muls.w  #2,d0
         add.w   row,d0
         bpl.s   .top
@@ -1808,16 +1842,24 @@ key:    move.l  d3,d4
         move.l  d2,d0
         and.l   #$FFFF,d0
         clr.l   msg
-        move.w  d4,d1
+        cmp.w   #VIEW_ARR,view                  ; (no blocks there, no columns: its notes)
+        bne.s   .held
+        clr.w   sel_on
+        clr.w   col
+.held:  move.w  d4,d1
         and.w   #MOD_CMD|MOD_CTRL,d1
         bne     cmd_keys
         btst    #2,d4                           ; Alt: saving
         bne     alt_keys
         cmp.w   #KEY_F3,d0                      ; F3: the instrument's page, or the pattern again
         beq     toggle_view
-        tst.w   view
-        bne     inst_keys
-        cmp.w   #KEY_UP,d0
+        cmp.w   #KEY_F9,d0                      ; F9: the arrangement, or the pattern again
+        beq     toggle_arr
+        cmp.w   #1,view
+        beq     inst_keys
+        blo.s   .rows
+        bsr     arr_key                         ; (back if it is not one of its own)
+.rows:  cmp.w   #KEY_UP,d0
         bne.s   .down
         moveq   #-1,d1
         bra     move_rows
@@ -2160,6 +2202,11 @@ toggle_edit:
 
 ; Its menu's ticks as things are: Edit and Follow the Song ticked while they are on
 ticks:  and.w   #$FFFF-MENU_CHECKED,mi_edit
+        and.w   #$FFFF-MENU_CHECKED,mi_arr
+        cmp.w   #VIEW_ARR,view
+        bne.s   .noarr
+        or.w    #MENU_CHECKED,mi_arr
+.noarr:
         and.w   #$FFFF-MENU_CHECKED,mi_follow
         tst.w   edit
         beq.s   .follow
@@ -2281,6 +2328,8 @@ block:  move.w  row,d0
         rts
 
 select_all:
+        cmp.w   #VIEW_ARR,view                  ; (no block is shown there)
+        beq     none
         clr.w   sel_row
         clr.w   sel_chan
         bsr     cur_rows
@@ -2809,8 +2858,8 @@ tick:   tst.w   relive
         move.w  d0,playrow
         tst.w   follow
         beq     redraw
-        tst.w   view
-        bne     redraw
+        cmp.w   #1,view
+        beq     redraw
         cmp.w   #PL_PATTERN,playing             ; following: the cursor with it (a pattern's: shown)
         bne.s   .follow
         bsr     cur_pat
@@ -2954,6 +3003,8 @@ mute_press:
         bsr     channels
         cmp.w   d0,d1
         bhs     none
+; Channel D1 muted or heard again; with Shift (D4) alone
+mute_chan:
         moveq   #0,d2
         bset    d1,d2                           ; its bit
         btst    #0,d4
@@ -2994,7 +3045,11 @@ show_page:
 
 toggle_view:
         bsr     name_commit
-        eor.w   #1,view
+        cmp.w   #1,view
+        seq     d0
+        addq.b  #1,d0                           ; (from it the pattern, else it)
+        and.w   #1,d0
+        move.w  d0,view
         clr.w   iblock_for
         clr.w   sel_on
         bra     redraw
@@ -4939,6 +4994,10 @@ menu_chosen:
         beq     open_line
         cmp.w   #M_DRUMS,d1
         beq     open_drums
+        cmp.w   #M_ARRANGE,d1
+        beq     toggle_arr
+        cmp.w   #M_FX,d1
+        beq     open_fx
         bra     none
 
 ; ── The question about changes ──────────────────────────────────────────────
@@ -5064,6 +5123,8 @@ hex_at: movem.l d0-d1/a1,-(sp)
         movem.l (sp)+,d0-d1/a1
         rts
 
+        include "tracker_arrange.i"
+        include "tracker_fx.i"
         include "../files.s"
         include "tracker_make.i"
 
@@ -5273,6 +5334,10 @@ mi_follow:
         dc.l    txt_m_line
         dc.w    M_DRUMS
         dc.l    txt_m_drums
+mi_arr: dc.w    M_ARRANGE
+        dc.l    txt_m_arrange
+        dc.w    M_FX
+        dc.l    txt_m_fx
         dc.w    0
         dc.l    0
         dc.w    MENU_SUB                        ; (all of them in one menu are more than the screen has room for)
@@ -5399,6 +5464,8 @@ txt_m_playcur:  dc.b    "Play from the Cursor",9,"F7",0
 txt_m_stop:     dc.b    "Stop",9,"Esc",0
 txt_m_edit:     dc.b    "Edit",9,"Space",0
 txt_m_follow:   dc.b    "Follow the Song",9,"F4",0
+txt_m_arrange:  dc.b    "Arrange",9,"F9",0
+txt_m_fx:       dc.b    "Effects...",0
 txt_m_inspos:   dc.b    "Insert a Position",0
 txt_m_delpos:   dc.b    "Delete the Position",0
 txt_m_newpat:   dc.b    "New Pattern",0
@@ -5557,7 +5624,42 @@ playpos:    ds.w    1                           ; where it is heard
 playrow:    ds.w    1
 playpat:    ds.w    1                           ; the pattern playing (PL_PATTERN)
 relive:     ds.w    1                           ; changed while it plays: 1 a pattern's cells, 2 more
-view:       ds.w    1                           ; 1: the instrument's page
+view:       ds.w    1                           ; 1: the instrument's page, 2: the arrangement (VIEW_ARR)
+righted:    ds.w    1                           ; the right button was the one pressed
+ar_lanes:   ds.w    1                           ; the arrangement: lanes shown, the first one's channel …
+ar_top:     ds.w    1
+ar_places:  ds.w    1                           ; … positions shown, the first …
+ar_left:    ds.w    1
+ar_ry:      ds.w    1                           ; … the roll's y, its keys, its pattern's rows, a row's width …
+ar_keys:    ds.w    1
+ar_rows:    ds.w    1
+ar_rw:      ds.w    1
+rl_high:    ds.w    1                           ; … and the highest note shown
+rl_grab:    ds.w    1                           ; a note dragged: the row it was taken at …
+rl_kept:    ds.w    1                           ; … the pattern kept to be undone …
+rl_lifts:   ds.w    1                           ; … it was there before (rl_start to rl_to) …
+rl_start:   ds.w    1
+rl_to:      ds.w    1
+rl_from:    ds.w    1                           ; … its row, length, note, instrument and volume now
+rl_len:     ds.w    1
+rl_note:    ds.w    1
+rl_inst:    ds.w    1
+rl_vol:     ds.w    1
+ac_x:       ds.w    1                           ; a clip being drawn: where, its channel, rows and notes
+ac_y:       ds.w    1
+ac_chan:    ds.w    1
+ac_lane:    ds.w    1
+ac_rows:    ds.w    1
+ac_low:     ds.w    1
+ac_span:    ds.w    1
+fx_top:     ds.w    1                           ; the effects' window: its first line shown
+fx_w:       ds.w    1                           ; … its size, and the lines shown
+fx_h:       ds.w    1
+fx_lines_now: ds.w  1
+fx_grab:    ds.w    1                           ; where on its scroll bar's thumb it is held (−1 not)
+        even
+rl_for:     ds.l    1                           ; the clip the roll's keys were chosen for
+rl_was:     ds.l    256                         ; the clip's column as it was before the drag
 ip_sel:     ds.w    1                           ; its parameter chosen
 iblock_for: ds.w    1                           ; the instrument whose parameters iblock has (0 none)
 naming:     ds.w    1                           ; its name being typed

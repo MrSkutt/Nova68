@@ -4466,13 +4466,125 @@ public class NovaOSTests
             for (var k = 1; k <= 10 && (x, y) != (x2, y2); k++) { M.Input.MouseMove(left + x + (x2 - x) * k / 10, top + y + (y2 - y) * k / 10); Frames(2); }
             M.Input.MouseButton(0, false); Frames(5);
         }
+        public void RightClick(int x, int y)
+        {
+            var (top, left) = TrackerOrigin(M);
+            M.Input.MouseMove(left + x, top + y); Frames(4);
+            M.Input.MouseButton(1, true); Frames(3); M.Input.MouseButton(1, false); Frames(5);
+        }
         // Its menu: the item at that height on the screen
         public void Menu(int y)
         {
             M.Input.MouseMove(310, 9); Frames(5); M.Input.MouseButton(0, true); Frames(3); M.Input.MouseButton(0, false); Frames(8);
             M.Input.MouseMove(330, y); Frames(5); M.Input.MouseButton(0, true); Frames(3); M.Input.MouseButton(0, false); Frames(15);
         }
-        public const int Line = 214, Drums = 230;
+        public const int Line = 214, Drums = 230, Effects = 264;
+    }
+
+    // The Arrange page (F9): its clips at 79 + 40 a position, 61 + 11 a channel; its roll's rows 8 wide, its keys 6 high
+    [Fact]
+    public void The_trackers_Arrange_page_chooses_clips_and_puts_moves_stretches_and_takes_away_notes()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            var t = new TrackerApp(m);
+            const int F9 = 0x42, F3 = 0x3C, Cmd = 0xE3, Alt = 0xE2, Shift = 0xE1, Z = 0x1D, A = 0x04, Delete = 0x4C, Right = 0x4F, Down = 0x51;
+            t.Key(F9);
+            Assert.Equal((2, 4, 64, 8), (t.W("view"), t.W("ar_lanes"), t.W("ar_rows"), t.W("ar_rw")));
+            t.Click(79 + 10, 61 + 11 + 5);                                  // the clip of the second channel
+            Assert.Equal((0, 1), (t.W("pos"), t.W("chan")));
+            int X(int row) => 79 + row * 8 + 2;
+            int Y(int note) => t.W("ar_ry") + 11 + (t.W("rl_high") - note) * 6 + 3;
+            int Note(int row) => t.Cell(0, row, 1).Note;
+            string Notes() => string.Join(" ", Enumerable.Range(0, 64).Where(r => Note(r) != 0).Select(r => $"{r}:{Note(r)}"));
+
+            t.Click(X(8), Y(56));                                           // an empty place: a note of four rows
+            Assert.Equal("8:56 12:255", Notes());
+            Assert.Equal(1, t.Cell(0, 8, 1).Instrument);
+            t.Drag(X(20), Y(52), X(25), Y(52));                             // dragged on: as long as that
+            Assert.Equal("8:56 12:255 20:52 26:255", Notes());
+            t.Drag(X(8), Y(56), X(10), Y(60));                              // by its body: moved, with its length
+            Assert.Equal("10:60 14:255 20:52 26:255", Notes());
+            t.Drag(X(13) + 4, Y(60), X(16), Y(60));                         // by its end: longer
+            Assert.Equal("10:60 17:255 20:52 26:255", Notes());
+            t.Key(Cmd, Z);                                                  // each drag a step to undo
+            Assert.Equal("10:60 14:255 20:52 26:255", Notes());
+            t.Key(Cmd, Z);
+            Assert.Equal("8:56 12:255 20:52 26:255", Notes());
+            t.Drag(X(8), Y(56), X(18), Y(56));                              // over another's beginning: the pattern's one note at a time
+            Assert.Equal("18:56 22:255", Notes());
+            t.Key(Cmd, Z);
+            t.Drag(X(8), Y(56), X(20), Y(58));                              // and back again before it is let go
+            t.Key(Cmd, Z);
+            Assert.Equal("8:56 12:255 20:52 26:255", Notes());
+
+            t.Click(X(12), Y(56));                                          // right after another: that one ends where it did
+            Assert.Equal("8:56 12:56 16:255 20:52 26:255", Notes());
+            t.RightClick(X(13), Y(56));
+            Assert.Equal("8:56 12:255 20:52 26:255", Notes());
+            t.Key(Cmd, A);                                                  // no block is chosen here, so Delete is a note's
+            t.Click(X(22), t.W("ar_ry") + 5);                               // the ruler: the cursor's row, in the second note
+            Assert.Equal(22, t.W("row"));
+            t.Key(Delete);
+            Assert.Equal("8:56 12:255", Notes());
+            t.Key(Right);
+            t.Key(Shift, Right);
+            t.Key(Down);
+            Assert.Equal((25, 2, 0), (t.W("row"), t.W("chan"), t.W("sel_on")));
+            t.Key(F3);                                                      // the instrument's page, back from it, and from here
+            Assert.Equal(1, t.W("view"));
+            t.Key(F3);
+            Assert.Equal(0, t.W("view"));
+            t.RightClick(120, 100);                                         // the right button is the roll's only
+            Assert.Equal((25, 2), (t.W("row"), t.W("chan")));
+            t.Key(F9);
+            t.Key(F9);
+            Assert.Equal(0, t.W("view"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_trackers_Effects_are_the_editors_and_its_window_scrolls()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            var t = new TrackerApp(m);
+            t.Menu(TrackerApp.Effects);
+            Assert.Equal(560, t.W("fx_w"));
+            var lines = t.Symbol("FX_LINES");
+            var most = lines - t.W("fx_lines_now");
+            Assert.InRange(most, 1, lines);
+            t.Key(0x4D);                                                    // End, a page up, Home
+            Assert.Equal(most, t.W("fx_top"));
+            t.Key(0x4B);
+            Assert.Equal(most - t.W("fx_lines_now") + 1, t.W("fx_top"));
+            t.Key(0x4A);
+            Assert.Equal(0, t.W("fx_top"));
+            t.Drag(553, 20, 553, 299);                                      // the scroll bar's thumb, to the bottom
+            Assert.Equal(most, t.W("fx_top"));
+
+            // Its lines put together are the texts of Help: Effects in the editor's tracker
+            var heads = new List<string>();
+            var effects = new List<(string Code, string Does)>();
+            string Text(uint at) => t.Text(at >= t.At("fx_lines") && at < t.At("fx_lines") + 0x10000 ? at : at + t.At("fx_lines") - (uint)t.Symbol("fx_lines"));
+            for (uint i = 0, at = t.At("fx_lines"); i < lines; i++, at += 8)
+            {
+                var (code, text) = (m.Bus.Read32(at), m.Bus.Read32(at + 4));
+                if (text == 0) continue;
+                if (code == 0xFFFFFFFF) heads.Add(Text(text));
+                else if (code != 0) effects.Add((Text(code), Text(text)));
+                else effects[^1] = (effects[^1].Code, effects[^1].Does + " " + Text(text));
+            }
+            Assert.Equal(Nova68.Editor.Music.TrackerEffects.Groups.Select(g => g.Title), heads);
+            Assert.Equal(Nova68.Editor.Music.TrackerEffects.Groups.SelectMany(g => g.Rows)
+                .Select(r => (r.Code, r.Does.Replace('"', '\'').Replace(" · ", " times "))), effects);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     [Fact]

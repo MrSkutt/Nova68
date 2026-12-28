@@ -251,6 +251,71 @@ public static class ClipNotes
         }
         return at;
     }
+
+    /// <summary>The rows of a beat, as the views draw them and the metronome counts them.</summary>
+    public const int Beat = 4;
+
+    /// <summary>How many rows on a copy of notes goes that is put after them (<see cref="Duplicate"/>): as many whole
+    /// beats as they fill from the first's row on, so that the copy lies in the beat as they do. A note alone with a
+    /// length of its own: its length, so that the copy follows it. One that sounds to the clip's end counts a row.</summary>
+    public static int Stride(IReadOnlyList<RollNote> notes, Func<int, bool>? oneShot = null, int clipRows = int.MaxValue)
+    {
+        if (notes.Count == 0) return 0;
+        int Rows(RollNote n) => oneShot?.Invoke(n.Instrument) == true || (!n.Ended && n.Row + n.Length >= clipRows) ? 1 : Math.Max(1, n.Length);
+        if (notes.Count == 1 && notes[0].Ended && oneShot?.Invoke(notes[0].Instrument) != true) return Rows(notes[0]);
+        int first = notes[0].Row, end = first + 1;
+        foreach (var n in notes) end = Math.Max(end, n.Row + Rows(n));
+        return (end - first + Beat - 1) / Beat * Beat;
+    }
+
+    /// <summary>Notes copied to after themselves (<see cref="Stride"/> rows on), as <see cref="Paste"/> puts them. The
+    /// rows the copies start at: fewer than the notes where the clip ends before them, none if it has no room.</summary>
+    public static List<int> Duplicate(TrackerPattern p, int channel, IEnumerable<int> rows, Func<int, bool>? oneShot = null, int clipRows = int.MaxValue)
+    {
+        clipRows = Math.Min(clipRows, p.Rows);
+        var notes = Chosen(p, channel, rows).FindAll(n => n.Row < clipRows);
+        if (notes.Count == 0) return [];
+        int at = notes[0].Row + Stride(notes, oneShot, clipRows);
+        return at >= clipRows ? [] : Paste(p, channel, at, Copy(p, channel, notes.ConvertAll(n => n.Row), clipRows), oneShot, clipRows);
+    }
+
+    /// <summary>Notes quantised: each moved to the nearest row that is a multiple of <paramref name="grid"/> (half way:
+    /// the later), its instrument, volume and length with it. No note is lost by it: of several nearest to one row the
+    /// nearest of them goes there, and the others stay where they are, as does one whose row another note has, or is
+    /// past the first <paramref name="clipRows"/> rows. A note that sounded into the next one does so still. The rows
+    /// they start at then, how many went, and how many had to stay off the grid.</summary>
+    public static (List<int> Rows, int Moved, int Left) Quantise(TrackerPattern p, int channel, IEnumerable<int> rows, int grid,
+        Func<int, bool>? oneShot = null, int clipRows = int.MaxValue)
+    {
+        grid = Math.Max(1, grid);
+        clipRows = Math.Min(clipRows, p.Rows);
+        var notes = Chosen(p, channel, rows);
+        int Line(int row) => (row + grid / 2) / grid * grid;
+        var goes = new Dictionary<int, int>();                      // the row on the grid → the row of the note that goes there
+        int off = 0;
+        foreach (var n in notes)
+        {
+            int to = Line(n.Row);
+            if (to == n.Row) continue;
+            off++;
+            if (to >= clipRows || p[to, channel].Note >= 0) continue;
+            if (!goes.TryGetValue(to, out int other) || Math.Abs(n.Row - to) < Math.Abs(other - to)) goes[to] = n.Row;
+        }
+        var target = new Dictionary<int, int>();
+        foreach (var (to, from) in goes) target[from] = to;
+        var at = notes.ConvertAll(n => target.GetValueOrDefault(n.Row, n.Row));
+        if (target.Count == 0) return (at, 0, off);
+
+        var open = Of(p, channel).FindAll(n => !n.Ended).ConvertAll(n => target.GetValueOrDefault(n.Row, n.Row));
+        var moved = notes.FindAll(n => target.ContainsKey(n.Row));
+        for (int i = moved.Count - 1; i >= 0; i--) Erase(p, channel, moved[i].Row, oneShot?.Invoke(moved[i].Instrument) == true);
+        foreach (var n in moved)
+            p[target[n.Row], channel] = p[target[n.Row], channel].WithNote(n.Note, n.Instrument).WithVolume(n.Volume);
+        foreach (var n in moved)
+            if (n.Ended && oneShot?.Invoke(n.Instrument) != true) SetLength(p, channel, target[n.Row], n.Length);
+        foreach (int row in open) SetLength(p, channel, row, Open);
+        return (at, target.Count, off - target.Count);
+    }
 }
 
 /// <summary>What the DAW view's automation lane draws as a curve: a value a channel's column sets, row by row, with
@@ -393,6 +458,21 @@ public static class ClipAutomation
         return changed;
     }
 
+    /// <summary>A curve smoothed: where rows after each other each set a value, every value but the first and the last
+    /// of such a run is drawn half way to the middle of its neighbours. Rows that set nothing are left so. How many
+    /// values changed; done again, the curve is smoother.</summary>
+    public static int Smooth(TrackerPattern p, int channel, int rows, AutoKind kind)
+    {
+        var was = new int?[Math.Min(rows, p.Rows)];
+        for (int r = 0; r < was.Length; r++) was[r] = ValueOf(p[r, channel], kind);
+        int changed = 0;
+        for (int r = 1; r < was.Length - 1; r++)
+            if (was[r - 1] is { } before && was[r] is { } here && was[r + 1] is { } after && (before + 2 * here + after + 2) / 4 is var value && value != here
+                && Set(p, channel, r, kind, value))
+                changed++;
+        return changed;
+    }
+
     /// <summary>Whether a channel's column sets any value of a kind in its first rows.</summary>
     public static bool Has(TrackerPattern p, int channel, int rows, AutoKind kind)
     {
@@ -503,6 +583,143 @@ public static class Clips
         };
         for (int pos = from; pos <= to; pos++) part.ChannelOrder.Add(pos < song.ChannelOrder.Count ? song.ChannelOrder[pos] : null);
         return part;
+    }
+
+    /// <summary>How far clips can go together: the places and channels asked for, drawn in to what all of them have
+    /// room for. Places after the song's last are room (<see cref="Take"/> makes them), as many as an order list holds.</summary>
+    public static (int Places, int Channels) Fit(TrackerSong song, IReadOnlyCollection<(int Place, int Channel)> clips, int byPlaces, int byChannels)
+    {
+        foreach (var (place, channel) in clips)
+        {
+            byPlaces = Math.Clamp(byPlaces, -place, Math.Max(-place, MaxPlaces - 1 - place));
+            byChannels = Math.Clamp(byChannels, -channel, Math.Max(-channel, song.Channels - 1 - channel));
+        }
+        return (byPlaces, byChannels);
+    }
+
+    /// <summary>Clips taken together as many places and channels away (<see cref="Fit"/>), or copied there, each as
+    /// <see cref="Move"/> and <see cref="Copy"/> take one: they are lifted out first and then put, so one may land
+    /// where another was, and clips of the same pattern are so on another lane too. A place past the song's end is
+    /// made: an empty pattern as long as the place the clip comes from. Clips that play nothing are left out. Where
+    /// they are then; null, and the song as it was, if nothing would go anywhere or it has no room.</summary>
+    public static List<(int Place, int Channel)>? Take(TrackerSong song, IEnumerable<(int Place, int Channel)> clips, int byPlaces, int byChannels, bool copy)
+    {
+        var from = new List<(int Place, int Channel)>();
+        foreach (var clip in clips)
+            if (!IsEmpty(song, clip.Place, clip.Channel) && !from.Contains(clip)) from.Add(clip);
+        from.Sort();
+        (byPlaces, byChannels) = Fit(song, from, byPlaces, byChannels);
+        if (from.Count == 0 || (byPlaces == 0 && byChannels == 0)) return null;
+
+        int patterns = song.Patterns.Count;                         // (as it was: patterns are only added, and the lists changed)
+        var order = new List<int>(song.Order);
+        var own = song.ChannelOrder.ConvertAll(c => (int[]?)c?.Clone());
+        bool Made(TrackerPattern p)
+        {
+            if (song.Patterns.Count >= MaxPatterns) return false;
+            song.Patterns.Add(p);
+            return true;
+        }
+        bool All()
+        {
+            var plays = from.ConvertAll(c => (Pattern: song.PatternAt(c.Place, c.Channel), Own(song, c.Place).Rows));
+            int last = from[^1].Place + byPlaces, first = song.Order.Count;
+            for (int place = first; place <= last; place++)
+            {
+                int like = Math.Clamp(place - byPlaces, 0, first - 1);
+                if (!Made(new TrackerPattern(Own(song, like).Rows))) return false;
+                song.InsertPosition(place, song.Patterns.Count - 1);
+            }
+            if (!copy)
+                foreach (var (place, channel) in from)
+                    if (!Empty(song, place, channel)) return false;
+            var copies = new Dictionary<(int Pattern, int Channel, int Rows, int Has), int>();
+            for (int i = 0; i < from.Count; i++)
+            {
+                int place = from[i].Place + byPlaces, channel = from[i].Channel + byChannels, pattern = plays[i].Pattern;
+                if (byChannels != 0)
+                {
+                    var column = song.Patterns[pattern];
+                    var key = (pattern, channel, Rows: Own(song, place).Rows, Has: Math.Min(column.Rows, plays[i].Rows));
+                    if (!copies.TryGetValue(key, out pattern))
+                    {
+                        var made = new TrackerPattern(key.Rows);
+                        for (int r = 0; r < key.Rows && r < key.Has; r++) made[r, channel] = column[r, from[i].Channel];
+                        if (!Made(made)) return false;
+                        copies[key] = pattern = song.Patterns.Count - 1;
+                    }
+                }
+                song.SetPatternAt(place, channel, pattern);
+            }
+            return true;
+        }
+        if (All()) return from.ConvertAll(c => (c.Place + byPlaces, c.Channel + byChannels));
+        song.Patterns.RemoveRange(patterns, song.Patterns.Count - patterns);
+        song.Order.Clear();
+        song.Order.AddRange(order);
+        song.ChannelOrder.Clear();
+        song.ChannelOrder.AddRange(own);
+        return null;
+    }
+
+    /// <summary>Clips taken out together (<see cref="Empty"/> each). How many: fewer than there were where the song has
+    /// no room for the empty patterns.</summary>
+    public static int EmptyAll(TrackerSong song, IEnumerable<(int Place, int Channel)> clips)
+    {
+        int gone = 0;
+        foreach (var (place, channel) in clips)
+            if (!IsEmpty(song, place, channel) && Empty(song, place, channel)) gone++;
+        return gone;
+    }
+
+    /// <summary>Some rows of a place (both included) as a song of their own, to play round: one place, whose pattern is
+    /// those rows with every channel's column as the place plays it.</summary>
+    public static TrackerSong Rows(TrackerSong song, int place, int from, int to)
+    {
+        var whole = song.Composed(place);
+        from = Math.Clamp(from, 0, whole.Rows - 1);
+        to = Math.Clamp(to, from, whole.Rows - 1);
+        return new TrackerSong
+        {
+            Title = song.Title, Speed = song.Speed, Tempo = song.Tempo, Channels = song.Channels, Mode = song.Mode, Ym = song.Ym,
+            Instruments = song.Instruments, Patterns = [Part(whole, from, to - from + 1)], Order = [0],
+        };
+    }
+
+    /// <summary>The patterns no place of the order list plays, on any channel.</summary>
+    public static List<int> Unplayed(TrackerSong song)
+    {
+        var played = new HashSet<int>();
+        for (int pos = 0; pos < song.Order.Count; pos++)
+        {
+            played.Add(song.Order[pos]);                            // (a place's rows are its own pattern's, whatever its channels play)
+            for (int c = 0; c < TrackerSong.MaxChannels; c++) played.Add(song.PatternAt(pos, c));
+        }
+        var unplayed = new List<int>();
+        for (int i = 0; i < song.Patterns.Count; i++)
+            if (!played.Contains(i)) unplayed.Add(i);
+        return unplayed;
+    }
+
+    /// <summary>The patterns no place plays taken out of the song, those after them numbered anew, and the order list
+    /// with them: the song sounds as it did. How many went.</summary>
+    public static int RemoveUnplayed(TrackerSong song)
+    {
+        var unplayed = new HashSet<int>(Unplayed(song));
+        if (unplayed.Count == 0) return 0;
+        var number = new int[song.Patterns.Count];
+        var kept = new List<TrackerPattern>();
+        for (int i = 0; i < number.Length; i++)
+        {
+            number[i] = kept.Count;
+            if (!unplayed.Contains(i)) kept.Add(song.Patterns[i]);
+        }
+        int Now(int pattern) => pattern >= 0 && pattern < number.Length ? number[pattern] : pattern;
+        for (int pos = 0; pos < song.Order.Count; pos++) song.Order[pos] = Now(song.Order[pos]);
+        foreach (var own in song.ChannelOrder)
+            for (int c = 0; own != null && c < own.Length; c++) own[c] = Now(own[c]);
+        song.Patterns = kept;
+        return unplayed.Count;
     }
 
     // The first rows of a pattern, or those from a row on, as a pattern of their own

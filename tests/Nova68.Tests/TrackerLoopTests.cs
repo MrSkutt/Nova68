@@ -74,4 +74,30 @@ public class TrackerLoopTests
         Assert.Contains((0, 0), seen);                                  // then round: the loop's first place
         Assert.DoesNotContain(seen, at => at.Place > 1);
     }
+
+    [Fact]
+    public void Some_rows_of_a_place_are_played_round_and_a_change_to_them_is_heard()
+    {
+        using var e = new TrackerEngine(realtime: false);
+        var song = Song();
+        e.Play(Clips.Rows(song, 2, 1, 2), null, 0, 0, patternOnly: false);
+        List<(int Place, int Row)> Heard(int steps)
+        {
+            var seen = new List<(int Place, int Row)>();
+            for (var i = 0; i < steps; i++)
+            {
+                e.Step();
+                var at = e.Where();
+                if (at.Position >= 0 && (seen.Count == 0 || seen[^1] != at)) seen.Add(at);
+            }
+            return seen;
+        }
+        var rows = Heard(120);
+        Assert.Equal([(0, 0), (0, 1), (0, 0), (0, 1)], rows.Take(4));   // the two rows, counted from the first of them
+        Assert.DoesNotContain(rows, at => at.Place != 0 || at.Row > 1);
+        // The song changed while they play: the rows are given anew, and go on being those two
+        song.Patterns[2][1, 0] = TrackerCell.Parse("G-4 01");
+        e.Update(Clips.Rows(song, 2, 1, 2));
+        Assert.DoesNotContain(Heard(60), at => at.Place != 0 || at.Row > 1);
+    }
 }

@@ -106,7 +106,7 @@ mk_event:
         cmp.l   #EV_MENU,d0                     ; (the tracker's menu, and a file: its first window's)
         beq.s   .menu
         cmp.l   #EV_FILE,d0
-        bne     none
+        bne     mk_none
         bsr     file
         bra.s   mk_sheet
 .menu:  bsr     menu_chosen
@@ -126,6 +126,14 @@ mk_all: btst    #0,d0
         and.l   #$FFFFFFFF-APP_REDRAW,d0
         or.l    #APP_REDRAWALL,d0
 .done:  rts
+
+; Nothing to say, and: draw it again (the tracker's own are too far for a branch from here)
+mk_none:
+        moveq   #0,d0
+        rts
+mk_redraw:
+        moveq   #APP_REDRAW,d0
+        rts
 
 ; Window D7's own → A5, its block A4
 mk_ctx: lea     mctx,a5
@@ -170,20 +178,20 @@ mk_open:
         moveq   #0,d4
         rom     ROM_APPWINDOW
         tst.l   d0
-        bmi     none
+        bmi     mk_none
         bsr     mk_ctx
         tst.w   MX_OPEN(a5)
-        bne     none
+        bne     mk_none
         move.w  #1,MX_OPEN(a5)
         bsr     mk_begin
-        bra     redraw
+        bra     mk_redraw
 
 ; It closes: the pattern is as it is
 mk_close:
         clr.w   MX_OPEN(a5)
         clr.w   MX_TYPING(a5)
         bsr     mk_tries
-        bra     none
+        bra     mk_none
 
 ; What it begins with: what the pattern has, else what there was the last time it was open, else one by chance
 mk_begin:
@@ -456,7 +464,7 @@ mk_change:
         clr.l   MX_MSG(a5)
         bsr     mk_keep
         bsr     mk_state
-        bra     redraw
+        bra     mk_redraw
 
 mk_keep:
         movem.l d0-d2/a0-a1,-(sp)
@@ -500,14 +508,14 @@ mk_slot:
 
 mk_undo:
         tst.w   MX_AT(a5)
-        beq     none
+        beq     mk_none
         subq.w  #1,MX_AT(a5)
         bra.s   mk_back
 mk_redo:
         move.w  MX_AT(a5),d0
         addq.w  #1,d0
         cmp.w   MX_COUNT(a5),d0
-        bhs     none
+        bhs     mk_none
         move.w  d0,MX_AT(a5)
 ; As the change kept says, but where it is in the song and the 303's knobs as they are
 mk_back:
@@ -525,7 +533,7 @@ mk_back:
         move.w  #1,MX_HEARD(a5)
         bsr     mk_show_pick
         bsr     mk_state
-        bra     redraw
+        bra     mk_redraw
 
 mk_was: lea     MX_WAS(a5),a0
         move.l  a4,a1
@@ -690,7 +698,7 @@ mk_take:
         moveq   #0,d2
         move.w  d0,d2
         bsr     mk_do
-        bmi     none
+        bmi     mk_none
         clr.w   MX_TYPING(a5)
         bsr     mk_came
         bsr     mk_show_pick
@@ -713,9 +721,9 @@ mk_wheel:
         bls.s   .set
         move.w  d2,d0
 .set:   cmp.w   MX_TOP(a5),d0
-        beq     none
+        beq     mk_none
         move.w  d0,MX_TOP(a5)
-        bra     redraw
+        bra     mk_redraw
 
 ; Keep: it among one's own, under the name typed, or one of its own
 mk_keepit:
@@ -742,25 +750,25 @@ mk_keepit:
         moveq   #APP_REDRAW|APP_RELOAD,d0
         rts
 .not:   move.l  #txt_notkept,MX_MSG(a5)
-        bra     redraw
+        bra     mk_redraw
 
 ; Forget: the one of one's own chosen out of the list
 mk_forget:
         bsr     mk_pick
-        bmi     none
+        bmi     mk_none
         cmp.w   MX_READY(a5),d0
         blo.s   .ready
         moveq   #TMK_FORGET,d1
         moveq   #0,d2
         move.w  d0,d2
         bsr     mk_do
-        bmi     none
+        bmi     mk_none
         bsr     mk_names
         move.l  #txt_forgotten,MX_MSG(a5)
         moveq   #APP_REDRAW|APP_RELOAD,d0
         rts
 .ready: move.l  #txt_isready,MX_MSG(a5)
-        bra     redraw
+        bra     mk_redraw
 
 ; ── What the controls do (D0: a stepper's change; D4 the keys held) ─────────
 
@@ -803,7 +811,7 @@ mk_commit:
         move.w  d0,upos
         subq.w  #1,ucount
         move.l  #txt_takenby,MX_MSG(a5)
-        bra     redraw
+        bra     mk_redraw
 
 ; The next channel with room for it, or the one before
 mk_channel:
@@ -811,7 +819,7 @@ mk_channel:
         move.l  d0,d2
         moveq   #TMK_CHANNEL,d1
         bsr     mk_do
-        bmi     none
+        bmi     mk_none
         moveq   #0,d0
         bra     mk_change
 
@@ -871,9 +879,9 @@ ml_steps:
         bmi.s   .less
         addq.w  #2,d1
 .less:  subq.w  #1,d1
-        bmi     none
+        bmi     mk_none
         cmp.w   #3,d1
-        bhi     none
+        bhi     mk_none
         moveq   #0,d2
         move.w  (a0,d1.w*2),d2
         bra.s   mk_fit
@@ -883,7 +891,7 @@ md_steps:
         bmi.s   .set
         moveq   #32,d2
 .set:   cmp.w   TMB_LENGTH(a4),d2
-        beq     none
+        beq     mk_none
         bra.s   mk_fit
 
 ; A line a step earlier or later
@@ -899,7 +907,7 @@ mk_shift:
         moveq   #0,d1
         move.w  TMB_LENGTH(a4),d1
         subq.w  #1,d1
-        beq     none
+        beq     mk_none
         tst.l   d0
         bmi.s   .earlier
         move.l  (a0,d1.w*4),d2                  ; the last first
@@ -967,7 +975,7 @@ md_more:
         moveq   #99,d2
         moveq   #TMK_VOICE,d1
         bsr     mk_do
-        bmi     none
+        bmi     mk_none
         moveq   #0,d0
         bra     mk_change
 md_kit: move.l  d0,d2
@@ -1284,13 +1292,13 @@ mk_draw:
         moveq   #0,d4
         rom     ROM_GFXTEXT
         move.l  MX_MSG(a5),d3
-        beq     none
+        beq     mk_none
         move.l  d3,a0
         move.l  d0,d1
         add.l   #14,d1
         moveq   #C_ACCENT,d3
         rom     ROM_GFXTEXT
-        bra     none
+        bra     mk_none
 
 ; The cursor in the name typed, no further than its end → D5
 mk_cursor:
@@ -1658,7 +1666,7 @@ mk_press:
         divu.w  #ML_ROW,d0
         add.w   MX_TOP(a5),d0
         cmp.w   MX_NAMES(a5),d0
-        bhs     redraw
+        bhs     mk_redraw
         bra     mk_take
 .grid:  tst.w   TMB_KIND(a4)
         bne     md_press
@@ -1678,7 +1686,7 @@ mk_press:
         dbf     d0,.cp
 .typed: move.w  #1,MX_TYPING(a5)
         move.l  #$7FFF,MX_CUR(a5)
-        bra     redraw
+        bra     mk_redraw
 .cursor:
         move.l  d5,d2
         bsr     mk_cursor
@@ -1686,7 +1694,7 @@ mk_press:
         moveq   #ML_W+2,d3
         rom     ROM_GUIFIELDHIT
         move.l  d0,MX_CUR(a5)
-        bra     redraw
+        bra     mk_redraw
 
 .hit:   move.l  MC_ACT(a2),d0
         cmp.l   #mk_keepit,d0                   ; (the name typed is for Keep)
@@ -1716,7 +1724,7 @@ mk_press:
         add.l   d3,d1
         sub.l   d4,d1
         cmp.l   d1,d5
-        blt     redraw
+        blt     mk_redraw
         moveq   #1,d0
         bra.s   .step
 .less:  moveq   #-1,d0
@@ -1760,7 +1768,7 @@ mk_drag:
         move.l  d1,d5
         move.l  d2,d6
         move.w  mk_drags,d0
-        beq     none
+        beq     mk_none
         cmp.w   #DR_NOTE,d0
         beq     ml_drag
         cmp.w   #DR_FLAG,d0
@@ -1786,7 +1794,7 @@ mk_turned:
         move.w  mk_from,d1
         lea     TML_KNOBS(a4,d1.w*2),a0
         cmp.w   (a0),d0
-        beq     none
+        beq     mk_none
         move.w  d0,(a0)
 ; The 303 as the knobs have it now: the song's at once, if it has one
 ml_sound:
@@ -1799,9 +1807,9 @@ ml_sound:
         clr.w   iblock_for
         bsr     changed
 .own:   tst.w   relive
-        bne     redraw
+        bne     mk_redraw
         move.w  #3,relive
-        bra     redraw
+        bra     mk_redraw
 ml_wave:
         eor.w   #1,TML_WAVE(a4)
         bra.s   ml_sound
@@ -1830,13 +1838,13 @@ mk_step_at:
 ml_press:
         move.l  #LG_W,d3
         bsr     mk_step_at
-        bmi     redraw
+        bmi     mk_redraw
         move.w  d0,mk_from
         lea     TML_STEPS(a4),a2
         lea     (a2,d0.w*4),a2
         move.l  d6,d1
         sub.l   #MG_Y,d1
-        bmi     redraw
+        bmi     mk_redraw
         cmp.l   #LG_H+2,d1
         bge.s   .lights
         move.w  #DR_NOTE,mk_drags
@@ -1856,13 +1864,13 @@ ml_press:
         bra     mk_dragged
 .lights:
         cmp.l   #MH,d6
-        bge     redraw
+        bge     mk_redraw
         moveq   #TMS_ACCENT,d1
         cmp.l   #LAMP_S-2,d6
         blt.s   .which
         moveq   #TMS_SLIDE,d1
         cmp.l   #LAMP_S+10,d6
-        bge     redraw
+        bge     mk_redraw
 .which: move.w  #DR_FLAG,mk_drags
         move.w  d1,mk_bit
         bchg    d1,1(a2)
@@ -1918,16 +1926,16 @@ ml_note_at:
 ml_drag:
         move.l  #LG_W,d3
         bsr     mk_step_at
-        bmi     none
+        bmi     mk_none
         lea     TML_STEPS(a4),a2
         lea     (a2,d0.w*4),a2
         bsr     ml_note_at
         cmp.b   (a2),d2
         bne.s   .put
         cmp.w   mk_from,d0                      ; (where it was pressed: as the press left it)
-        beq     none
+        beq     mk_none
         btst    #TMS_ON,1(a2)
-        bne     none
+        bne     mk_none
 .put:   move.b  d2,(a2)
         bset    #TMS_ON,1(a2)
         move.w  #-1,mk_from
@@ -1936,7 +1944,7 @@ ml_drag:
 ml_flags:
         move.l  #LG_W,d3
         bsr     mk_step_at
-        bmi     none
+        bmi     mk_none
         lea     TML_STEPS(a4),a2
         lea     (a2,d0.w*4),a2
         move.w  mk_bit,d1
@@ -1944,7 +1952,7 @@ ml_flags:
         sne     d2
         and.w   #1,d2
         cmp.w   mk_val,d2
-        beq     none
+        beq     mk_none
         bchg    d1,1(a2)
         bra     mk_dragged
 
@@ -1952,16 +1960,16 @@ ml_flags:
 md_press:
         move.l  d6,d1
         sub.l   #MG_Y,d1
-        bmi     redraw
+        bmi     mk_redraw
         divu.w  #DG_ROW,d1
         cmp.w   TMG_ROWS(a4),d1
-        bhs     redraw
+        bhs     mk_redraw
         move.w  d1,mk_row
         mulu.w  #TMG_ROWSIZE,d1
         lea     TMG_ROW(a4),a3
         add.l   d1,a3
         cmp.l   #MR_X,d5
-        blt     redraw
+        blt     mk_redraw
         cmp.l   #MR_X+8,d5
         blt.s   .light
         cmp.l   #MG_X,d5
@@ -1970,7 +1978,7 @@ md_press:
         bge     .arrows
         move.l  #DG_W,d3
         bsr     mk_step_at
-        bmi     redraw
+        bmi     mk_redraw
         move.w  d0,mk_from
         move.w  d6,mk_y
         clr.w   mk_paints
@@ -2000,7 +2008,7 @@ md_press:
 .next:  bsr     mk_where
         moveq   #TMK_VOICE,d1
         bsr     mk_do
-        bmi     redraw
+        bmi     mk_redraw
         moveq   #0,d0
         bra     mk_change
 .arrows:
@@ -2009,7 +2017,7 @@ md_press:
         blt.s   .turn
         moveq   #1,d0
         cmp.l   #DG_ARROW+30,d5
-        bge     redraw
+        bge     mk_redraw
 .turn:  move.l  a3,a0
         bsr     md_turn
         moveq   #0,d0
@@ -2031,11 +2039,11 @@ md_drag:
         move.w  d0,mk_from
         move.w  mk_val,d1
         cmp.b   TMR_VOLUMES(a3,d0.w),d1
-        beq     none
+        beq     mk_none
         move.b  d1,TMR_VOLUMES(a3,d0.w)
         bra     mk_dragged
 .loud:  tst.w   mk_paints
-        bne     none
+        bne     mk_none
         moveq   #0,d1
         move.w  mk_y,d1
         sub.l   d6,d1                           ; (up: louder)
@@ -2043,7 +2051,7 @@ md_drag:
         bpl.s   .far
         neg.l   d0
 .far:   cmp.l   #3,d0
-        blt     none
+        blt     mk_none
         move.w  mk_base,d0
         ext.l   d0
         add.l   d0,d1
@@ -2055,7 +2063,7 @@ md_drag:
 .most:  moveq   #0,d0
         move.w  mk_from,d0
         cmp.b   TMR_VOLUMES(a3,d0.w),d1
-        beq     none
+        beq     mk_none
         move.b  d1,TMR_VOLUMES(a3,d0.w)
         move.w  d1,mk_val
         move.w  d1,mk_loud
@@ -2066,7 +2074,7 @@ md_drag:
 mk_key: tst.w   MX_TYPING(a5)
         bne     .typed
         tst.l   d1
-        bne     none
+        bne     mk_none
         move.l  d3,d4
         move.l  d2,d0
         and.l   #$FFFF,d0
@@ -2081,8 +2089,8 @@ mk_key: tst.w   MX_TYPING(a5)
 .y:     cmp.w   #KEY_Y,d0
         beq     mk_redo
         cmp.w   #KEY_O,d0
-        bne     none
-        bsr     open_sheet
+        bne     mk_none
+        bsr.l   open_sheet
         bra     mk_sheet
 .plain: btst    #2,d4
         beq.s   .noalt
@@ -2111,7 +2119,7 @@ mk_key: tst.w   MX_TYPING(a5)
         bpl.s   .top
         moveq   #0,d0
 .top:   cmp.w   MX_NAMES(a5),d0
-        bhs     none
+        bhs     mk_none
         bra     mk_take
 .f8:    cmp.w   #KEY_F8,d0
         bne.s   .f6
@@ -2132,10 +2140,10 @@ mk_key: tst.w   MX_TYPING(a5)
         beq     ml_slides
         cmp.w   #KEY_A,d0
         beq     ml_accents
-        bra     none
+        bra     mk_none
 .drums: cmp.w   #KEY_V,d0
         beq     md_vary
-        bra     none
+        bra     mk_none
 
 .typed: tst.l   d1                              ; the name typed: Return keeps it, Esc leaves it
         bne.s   .field
@@ -2144,16 +2152,16 @@ mk_key: tst.w   MX_TYPING(a5)
         cmp.w   #KEY_ESC,d2
         bne.s   .field
         clr.w   MX_TYPING(a5)
-        bra     redraw
+        bra     mk_redraw
 .field: lea     MX_FIELD(a5),a0
         moveq   #32,d4
         move.l  MX_CUR(a5),d5
         rom     ROM_GUIFIELDKEY
         tst.l   d0
-        bmi     none
+        bmi     mk_none
         and.l   #$FFFF,d0
         move.l  d0,MX_CUR(a5)
-        bra     redraw
+        bra     mk_redraw
 
         data
 

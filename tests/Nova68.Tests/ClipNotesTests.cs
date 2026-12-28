@@ -474,4 +474,161 @@ public class ClipNotesTests
         // the piano roll's keys: 24 of 96 seen, the thumb at least 24 pixels
         Assert.Equal(72, ScrollThumb.Scrolled(300, 24, 96, 225, 24));
     }
+
+    private static TrackerPattern Rows(int rows, params (int Row, string Cell)[] cells)
+    {
+        var p = new TrackerPattern(rows);
+        foreach (var (row, cell) in cells) p[row, 0] = TrackerCell.Parse(cell);
+        return p;
+    }
+
+    /// <summary>The column's cells that hold anything, with their rows.</summary>
+    private static string[] Set(TrackerPattern p) =>
+        [.. Enumerable.Range(0, p.Rows).Where(r => !p[r, 0].IsEmpty).Select(r => $"{r} {p[r, 0]}")];
+
+    [Fact]
+    public void Notes_duplicated_follow_themselves_in_whole_beats_and_a_note_alone_by_its_length()
+    {
+        // Three notes that fill five rows: the copies two beats on
+        var p = Rows(32, (1, "C-4 01"), (2, "==="), (3, "E-4 01 20 ..."), (5, "G-4 02"), (6, "==="));
+        Assert.Equal([9, 11, 13], ClipNotes.Duplicate(p, 0, [1, 3, 5]));
+        Assert.Equal(["1 C-4 01 .. ...", "2 === .. .. ...", "3 E-4 01 20 ...", "5 G-4 02 .. ...", "6 === .. .. ...",
+            "9 C-4 01 .. ...", "10 === .. .. ...", "11 E-4 01 20 ...", "13 G-4 02 .. ...", "14 === .. .. ..."], Set(p));
+        // A note alone of three rows: right after it. One that sounds to the end: a beat on, and it ends there
+        p = Rows(16, (2, "C-4 01"), (5, "==="));
+        Assert.Equal([5], ClipNotes.Duplicate(p, 0, [2]));
+        Assert.Equal(["2 C-4 01 .. ...", "5 C-4 01 .. ...", "8 === .. .. ..."], Set(p));
+        p = Rows(16, (4, "C-4 01"));
+        Assert.Equal([8], ClipNotes.Duplicate(p, 0, [4]));
+        Assert.Equal(["4 C-4 01 .. ...", "8 C-4 01 .. ..."], Set(p));
+        // A kit's hit: a beat on, nothing written of a length
+        Assert.Equal([12], ClipNotes.Duplicate(p, 0, [8], _ => true));
+        // The clip's end: those past it left out, and with no room for one nothing is changed
+        p = Rows(12, (4, "C-4 01"), (5, "D-4 01"), (6, "E-4 01"), (7, "==="));
+        Assert.Equal([8, 9], ClipNotes.Duplicate(p, 0, [4, 5, 6], clipRows: 10));
+        var was = Set(p);
+        Assert.Empty(ClipNotes.Duplicate(p, 0, [8, 9], clipRows: 10));
+        Assert.Equal(was, Set(p));
+    }
+
+    [Fact]
+    public void Notes_quantised_go_to_the_nearest_row_of_the_grid_with_their_lengths_and_none_is_lost()
+    {
+        // 3 → 4 with its two rows; 6 → 8 (half way: the later); 9 stays, the row it is nearest to is taken; 12 is on it
+        var p = Rows(16, (3, "C-4 01 20 ..."), (5, "==="), (6, "D-4 01"), (7, "==="), (9, "E-4 02"), (10, "==="), (12, "G-4 02"));
+        var (rows, moved, left) = ClipNotes.Quantise(p, 0, [3, 6, 9, 12], 4);
+        // (9 is a row from 8 and 6 two: it is 9 that goes there)
+        Assert.Equal([4, 6, 8, 12], rows);
+        Assert.Equal((2, 1), (moved, left));
+        Assert.Equal(["4 C-4 01 20 ...", "6 D-4 01 .. ...", "7 === .. .. ...", "8 E-4 02 .. ...", "9 === .. .. ...", "12 G-4 02 .. ..."], Set(p));
+        // Notes that sound into each other do so still, whichever way they go
+        p = Rows(16, (0, "C-4 01"), (5, "D-4 01"), (7, "E-4 01"));
+        Assert.Equal([0, 4, 8], ClipNotes.Quantise(p, 0, [0, 5, 7], 4).Rows);
+        Assert.Equal(["0 C-4 01 .. ...", "4 D-4 01 .. ...", "8 E-4 01 .. ..."], Set(p));
+        // Past the clip's end, and a row a note not chosen has: they stay
+        p = Rows(16, (4, "C-4 01"), (5, "D-4 01"), (15, "E-4 01"));
+        (rows, moved, left) = ClipNotes.Quantise(p, 0, [5, 15], 4);
+        Assert.Equal([5, 15], rows);
+        Assert.Equal((0, 2), (moved, left));
+        // Every row is on a grid of one
+        (_, moved, left) = ClipNotes.Quantise(p, 0, [4, 5, 15], 1);
+        Assert.Equal((0, 0), (moved, left));
+    }
+
+    [Fact]
+    public void A_curve_smoothed_has_its_steps_rounded_and_keeps_its_ends_and_the_rows_that_set_nothing()
+    {
+        var p = new TrackerPattern(12);
+        foreach (var (row, value) in new[] { (1, 0), (2, 0), (3, 200), (4, 200), (8, 100) }) ClipAutomation.Set(p, 0, row, AutoKind.Cutoff, value);
+        Assert.Equal(2, ClipAutomation.Smooth(p, 0, 12, AutoKind.Cutoff));
+        Assert.Equal([0, 50, 150, 200, 100], ClipAutomation.Points(p, 0, 12, AutoKind.Cutoff).Select(x => x.Value));
+        Assert.Equal([1, 2, 3, 4, 8], ClipAutomation.Points(p, 0, 12, AutoKind.Cutoff).Select(x => x.Row));
+        Assert.Equal(0, ClipAutomation.Smooth(p, 0, 12, AutoKind.Pan));
+    }
+
+    private static TrackerSong Lanes(int places, int rows = 16)
+    {
+        var song = new TrackerSong { Channels = 4 };
+        song.Patterns.Clear();
+        song.Order.Clear();
+        for (var i = 0; i < places; i++)
+        {
+            song.Patterns.Add(new TrackerPattern(rows));
+            song.Order.Add(i);
+        }
+        return song;
+    }
+
+    private static string At(TrackerSong song, int place, int channel) =>
+        song.Patterns[song.PatternAt(place, channel)][0, channel] is { IsEmpty: false } cell ? TrackerCell.NoteName(cell.Note) : "-";
+
+    [Fact]
+    public void Clips_are_taken_together_past_the_songs_end_and_onto_where_one_of_them_was()
+    {
+        var song = Lanes(3);
+        song.Patterns[0][0, 0] = TrackerCell.Parse("C-4 01");
+        song.Patterns[1][0, 0] = TrackerCell.Parse("D-4 01");
+        song.Patterns[1][0, 1] = TrackerCell.Parse("E-4 01");
+        // A place on: one lands where the other was, and the last place is as it was where none of them went
+        Assert.Equal([(1, 0), (2, 0), (2, 1)], Clips.Take(song, [(1, 1), (0, 0), (1, 0), (2, 3)], 1, 0, copy: false)!);
+        Assert.Equal(["-", "C-4", "D-4"], new[] { 0, 1, 2 }.Select(p => At(song, p, 0)));
+        Assert.Equal(["-", "-", "E-4"], new[] { 0, 1, 2 }.Select(p => At(song, p, 1)));
+        // Copied two places on: two new places, as long as those the clips come from
+        Assert.Equal([(3, 0), (4, 0)], Clips.Take(song, [(1, 0), (2, 0)], 2, 0, copy: true)!);
+        Assert.Equal(5, song.Order.Count);
+        Assert.Equal(["-", "C-4", "D-4", "C-4", "D-4"], Enumerable.Range(0, 5).Select(p => At(song, p, 0)));
+        Assert.Equal(song.PatternAt(1, 0), song.PatternAt(3, 0));      // (the same pattern on its own lane)
+        Assert.Equal(16, song.Patterns[song.Order[4]].Rows);
+        // To another lane, no further than they have room: clips of one pattern are of one there too
+        Assert.Equal([(1, 3), (3, 3)], Clips.Take(song, [(1, 0), (3, 0)], 0, 9, copy: true)!);
+        Assert.Equal(song.PatternAt(1, 3), song.PatternAt(3, 3));
+        Assert.Equal("C-4", At(song, 3, 3));
+        Assert.Null(Clips.Take(song, [(1, 0)], 0, 0, copy: false));     // nowhere
+        Assert.Null(Clips.Take(song, [(0, 2)], 1, 0, copy: false));     // nothing played there
+        Assert.Equal(2, Clips.EmptyAll(song, [(1, 3), (3, 3), (0, 3)]));
+        Assert.Equal(["-", "-"], [At(song, 1, 3), At(song, 3, 3)]);
+    }
+
+    [Fact]
+    public void Clips_that_have_no_room_leave_the_song_as_it_was()
+    {
+        var song = Lanes(2);
+        song.Patterns[1][0, 0] = TrackerCell.Parse("C-4 01");
+        song.Patterns[1][0, 1] = TrackerCell.Parse("D-4 01");
+        while (song.Patterns.Count < Clips.MaxPatterns - 1) song.Patterns.Add(new TrackerPattern(16) { [0, 0] = TrackerCell.Parse("G-4 01"), [0, 1] = TrackerCell.Parse("G-4 01") });
+        var was = song.ToJson();
+        Assert.Null(Clips.Take(song, [(1, 0), (1, 1)], 3, 1, copy: false));
+        Assert.Equal(was, song.ToJson());
+    }
+
+    [Fact]
+    public void Patterns_no_place_plays_are_taken_out_and_the_song_sounds_as_it_did()
+    {
+        var song = Lanes(5);
+        for (var i = 0; i < 5; i++) song.Patterns[i][0, 0] = TrackerCell.Empty.WithNote(60 + i, 1);
+        song.Order.Clear();
+        song.Order.AddRange([4, 1, 4]);
+        song.SetPatternAt(1, 2, 3);                                     // (a channel's own pattern is played too)
+        Assert.Equal([0, 2], Clips.Unplayed(song));
+        var was = Enumerable.Range(0, 3).Select(p => (At(song, p, 0), song.Composed(p)[0, 2].ToString())).ToArray();
+        Assert.Equal(2, Clips.RemoveUnplayed(song));
+        Assert.Equal([2, 0, 2], song.Order);
+        Assert.Equal(1, song.PatternAt(1, 2));
+        Assert.Equal(was, Enumerable.Range(0, 3).Select(p => (At(song, p, 0), song.Composed(p)[0, 2].ToString())));
+        Assert.Equal(0, Clips.RemoveUnplayed(song));
+    }
+
+    [Fact]
+    public void Some_rows_of_a_place_are_a_song_of_their_own_with_every_channel_as_the_place_plays_it()
+    {
+        var song = Lanes(2);
+        for (var r = 0; r < 16; r++) song.Patterns[1][r, 0] = TrackerCell.Empty.WithNote(40 + r, 1);
+        song.Patterns[0][5, 1] = TrackerCell.Parse("C-4 01");
+        song.SetPatternAt(1, 1, 0);
+        var part = Clips.Rows(song, 1, 4, 7);
+        Assert.Equal((1, 4), (part.Order.Count, part.Patterns[0].Rows));
+        Assert.Equal([44, 45, 46, 47], Enumerable.Range(0, 4).Select(r => part.Patterns[0][r, 0].Note));
+        Assert.Equal(60, part.Patterns[0][1, 1].Note);
+        Assert.Equal(1, Clips.Rows(song, 1, 15, 99).Patterns[0].Rows);
+    }
 }

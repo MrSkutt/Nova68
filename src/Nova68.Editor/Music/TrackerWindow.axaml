@@ -37,6 +37,21 @@
                           ToolTip.Tip="The place of the order list is two from the cursor's row on, for every channel: two patterns of their own. The song sounds as it did"/>
                 <MenuItem Header="_Join the Place with the Next" Name="MenuJoinPlaces" Click="JoinPlaces_OnClick"
                           ToolTip.Tip="The place and the one after it are one place: a pattern of its own with the rows of both"/>
+                <MenuItem Header="Remove the Patterns No Place _Plays" Click="RemoveUnplayed_OnClick"
+                          ToolTip.Tip="The patterns that are not in the order list, nor a channel's own at any place: the song sounds as it did"/>
+                <Separator/>
+                <MenuItem Header="_Duplicate the Notes or Clips Chosen" Name="MenuDuplicate" Click="Duplicate_OnClick"
+                          ToolTip.Tip="On the Arrange page: a copy of them after themselves"/>
+                <MenuItem Header="_Quantise the Notes" Name="MenuQuantise"
+                          ToolTip.Tip="On the Arrange page: the notes chosen, or all the clip's, on the nearest row of a grid">
+                    <MenuItem Header="To Every _2nd Row" Tag="2" ToggleType="Radio" GroupName="Grid" Click="Quantise_OnClick"/>
+                    <MenuItem Header="To Every _3rd Row" Tag="3" ToggleType="Radio" GroupName="Grid" Click="Quantise_OnClick"/>
+                    <MenuItem Header="To Every _4th Row (the Beats)" Tag="4" ToggleType="Radio" GroupName="Grid" Click="Quantise_OnClick"/>
+                    <MenuItem Header="To Every _6th Row" Tag="6" ToggleType="Radio" GroupName="Grid" Click="Quantise_OnClick"/>
+                    <MenuItem Header="To Every _8th Row" Tag="8" ToggleType="Radio" GroupName="Grid" Click="Quantise_OnClick"/>
+                </MenuItem>
+                <MenuItem Header="S_mooth the Curve Shown" Click="SmoothCurve_OnClick"
+                          ToolTip.Tip="On the Arrange page: the curve shown alone under the piano roll, its steps rounded"/>
             </MenuItem>
             <MenuItem Header="_Song">
                 <MenuItem Header="Play _song" InputGesture="F5" Click="PlaySong_OnClick"/>
