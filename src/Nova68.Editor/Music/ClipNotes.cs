@@ -210,6 +210,65 @@ public static class ClipAutomation
         return points;
     }
 
+    /// <summary>Whether a cell has room for a value of a kind: the volume always (its own column), another in the
+    /// effect that sets it already or in one of the two effect columns that is free.</summary>
+    public static bool Room(TrackerCell cell, AutoKind kind) =>
+        kind == AutoKind.Volume || cell.Effect == Effect(kind) || cell.Effect2 == Effect(kind) || cell.Effect == '\0' || cell.Effect2 == '\0';
+
+    /// <summary>A row is given a value of a kind (drawn in the DAW view's lane): in the effect of the cell's that sets
+    /// it already, else (the volume) in its volume column, else in the first of its two effect columns that is free.
+    /// False if both hold other effects: the row is left as it is.</summary>
+    public static bool Set(TrackerPattern p, int channel, int row, AutoKind kind, int value)
+    {
+        if (row < 0 || row >= p.Rows) return false;
+        value = Math.Clamp(value, 0, Max(kind));
+        var cell = p[row, channel];
+        char effect = Effect(kind);
+        if (cell.Effect == effect) cell = cell.WithEffect(effect, value);
+        else if (cell.Effect2 == effect) cell = cell.WithEffect2(effect, value);
+        else if (kind == AutoKind.Volume) cell = cell.WithVolume(value);
+        else if (cell.Effect == '\0') cell = cell.WithEffect(effect, value);
+        else if (cell.Effect2 == '\0') cell = cell.WithEffect2(effect, value);
+        else return false;
+        p[row, channel] = cell;
+        return true;
+    }
+
+    /// <summary>A row's value of a kind is taken away (its effect, and for the volume its volume column's too): the
+    /// value before it lasts on. False if the row set none.</summary>
+    public static bool Clear(TrackerPattern p, int channel, int row, AutoKind kind)
+    {
+        if (row < 0 || row >= p.Rows) return false;
+        var cell = p[row, channel];
+        if (ValueOf(cell, kind) is null) return false;
+        char effect = Effect(kind);
+        if (cell.Effect == effect) cell = cell.WithEffect('\0', 0);
+        if (cell.Effect2 == effect) cell = cell.WithEffect2('\0', 0);
+        if (kind == AutoKind.Volume) cell = cell.WithVolume(TrackerCell.NoVolume);
+        p[row, channel] = cell;
+        return true;
+    }
+
+    /// <summary>A line drawn from a row's value to another row's: every row from the first (not itself) to the last
+    /// is given its value on the line, or with no value (−1) loses its own. The rows that were changed.</summary>
+    public static int Draw(TrackerPattern p, int channel, AutoKind kind, int fromRow, int fromValue, int toRow, int toValue)
+    {
+        int changed = 0, step = toRow >= fromRow ? 1 : -1, span = Math.Abs(toRow - fromRow);
+        for (int i = span == 0 ? 0 : 1; i <= span; i++)
+        {
+            int row = fromRow + i * step;
+            if (row < 0 || row >= p.Rows) continue;
+            if (toValue < 0)
+            {
+                if (Clear(p, channel, row, kind)) changed++;
+                continue;
+            }
+            int value = span == 0 ? toValue : (int)Math.Round(fromValue + (toValue - fromValue) * (double)i / span);
+            if (ValueOf(p[row, channel], kind) != value && Set(p, channel, row, kind, value)) changed++;
+        }
+        return changed;
+    }
+
     /// <summary>Whether a channel's column sets any value of a kind in its first rows.</summary>
     public static bool Has(TrackerPattern p, int channel, int rows, AutoKind kind)
     {
@@ -218,4 +277,90 @@ public static class ClipAutomation
             if (ValueOf(p[r, channel], kind) is not null) return true;
         return false;
     }
+}
+
+/// <summary>
+/// The arrangement's clips taken to other places. What a channel plays at a place of the order list is a pattern's
+/// column (<see cref="TrackerSong.PatternAt"/>), so a clip put at another place on its own lane is that place
+/// playing the same pattern: as a pattern that comes again in the order list, one changed is both changed, and
+/// clips of one pattern have one colour. A clip put on another channel's lane is a new pattern with the column
+/// copied to that channel's. A place a clip is taken from plays nothing on its channel: the place's own pattern
+/// where that has nothing there, else a pattern whose empty column no other place plays (one there is, or a new
+/// one), so that what is written there later is that place's alone.
+/// </summary>
+public static class Clips
+{
+    /// <summary>The patterns a song's file holds.</summary>
+    public const int MaxPatterns = 256;
+
+    private static bool Is(TrackerSong song, int position, int channel) =>
+        position >= 0 && position < song.Order.Count && channel >= 0 && channel < TrackerSong.MaxChannels;
+
+    private static TrackerPattern Own(TrackerSong song, int position) =>
+        song.Patterns[Math.Clamp(song.Order[position], 0, song.Patterns.Count - 1)];
+
+    private static bool ColumnEmpty(TrackerPattern p, int channel, int rows)
+    {
+        for (int r = 0; r < rows && r < p.Rows; r++)
+            if (!p[r, channel].IsEmpty) return false;
+        return true;
+    }
+
+    /// <summary>Whether a channel plays nothing at a place: no cell of its column there holds anything.</summary>
+    public static bool IsEmpty(TrackerSong song, int position, int channel) =>
+        !Is(song, position, channel) || ColumnEmpty(song.Patterns[song.PatternAt(position, channel)], channel, Own(song, position).Rows);
+
+    /// <summary>Whether the song has room for the patterns a clip moved may need (two).</summary>
+    public static bool Room(TrackerSong song) => song.Patterns.Count + 2 <= MaxPatterns;
+
+    /// <summary>The channel plays nothing at a place. False if that takes a new pattern and the song has no room.</summary>
+    public static bool Empty(TrackerSong song, int position, int channel)
+    {
+        if (!Is(song, position, channel)) return false;
+        int own = song.Order[position];
+        if (ColumnEmpty(song.Patterns[own], channel, int.MaxValue))
+        {
+            song.SetPatternAt(position, channel, own);
+            return true;
+        }
+        for (int q = 0; q < song.Patterns.Count; q++)
+        {
+            if (!ColumnEmpty(song.Patterns[q], channel, int.MaxValue)) continue;
+            bool elsewhere = false;
+            for (int pos = 0; pos < song.Order.Count && !elsewhere; pos++) elsewhere = pos != position && song.PatternAt(pos, channel) == q;
+            if (elsewhere) continue;
+            song.SetPatternAt(position, channel, q);
+            return true;
+        }
+        if (song.Patterns.Count >= MaxPatterns) return false;
+        song.Patterns.Add(new TrackerPattern(song.Patterns[own].Rows));
+        song.SetPatternAt(position, channel, song.Patterns.Count - 1);
+        return true;
+    }
+
+    /// <summary>A place and channel play what another place and channel play: on the same channel the same pattern,
+    /// on another a new pattern with the column copied there (as many rows of it as the place has). False if it is
+    /// the same clip, or the song has no room for the pattern.</summary>
+    public static bool Copy(TrackerSong song, int from, int fromChannel, int to, int toChannel)
+    {
+        if (!Is(song, from, fromChannel) || !Is(song, to, toChannel) || (from == to && fromChannel == toChannel)) return false;
+        int source = song.PatternAt(from, fromChannel);
+        if (fromChannel == toChannel)
+        {
+            song.SetPatternAt(to, toChannel, source);
+            return true;
+        }
+        if (song.Patterns.Count >= MaxPatterns) return false;
+        var column = song.Patterns[source];
+        int rows = Own(song, to).Rows, has = Math.Min(column.Rows, Own(song, from).Rows);
+        var copy = new TrackerPattern(rows);
+        for (int r = 0; r < rows && r < has; r++) copy[r, toChannel] = column[r, fromChannel];
+        song.Patterns.Add(copy);
+        song.SetPatternAt(to, toChannel, song.Patterns.Count - 1);
+        return true;
+    }
+
+    /// <summary>A clip taken to another place or channel: copied there, and where it was the channel plays nothing.</summary>
+    public static bool Move(TrackerSong song, int from, int fromChannel, int to, int toChannel) =>
+        Room(song) && Copy(song, from, fromChannel, to, toChannel) && Empty(song, from, fromChannel);
 }

@@ -18,6 +18,12 @@ namespace Nova68.Editor.Music;
 // The corner's wave shows the clips' values instead of their notes (Curves): what each sets of the volume, the
 // cut-off, the resonance, the pulse's width and the place between the speakers, as curves in the piano roll's
 // colours (ClipAutomation), so a filter opened through a whole song is seen as one line across its clips.
+//
+// A clip is dragged to another place or another channel's lane (Clips): there the channel plays it, and where it
+// was the channel plays nothing; with Alt held it is a copy, and stays where it was too. Where it would land is
+// outlined as it is dragged, and the ruler's right says it. On its own lane the place plays the same pattern (one
+// colour: changed in one, changed in both), on another lane a pattern of its own with the column copied. The
+// right button on a clip takes it out. Each is one step for the window's Undo.
 public class ArrangeView : Control
 {
     public TrackerSong? Song { get; set; }
@@ -33,6 +39,8 @@ public class ArrangeView : Control
     public event Action<int, int, int>? Chosen;     // place, channel, row
     public event Action<int, int>? Opened;          // place, channel: a double-click
     public event Action<int, bool>? MuteToggled;    // channel, alone
+    public event Action<int, int, int, int, bool>? ClipDragged;    // from place and channel, to place and channel, a copy (Alt)
+    public event Action<int, int>? ClipEmptied;     // place, channel: the right button on a clip
 
     private const double HeadW = 44, RulerH = 20, MinLaneH = 16, MaxLaneH = 44;
     private const double CurvesX = 25;          // the corner: ALL before it, the wave from it on
@@ -41,6 +49,10 @@ public class ArrangeView : Control
     private double _rowW = 3;                   // pixels a row
     private double _scrollX, _scrollY;
     private bool _fitted;                       // the first time it is shown: as much of the song as is still read easily
+    private (int Position, int Channel, Point At)? _press;     // a clip pressed: dragged once the pointer has gone 6 pixels
+    private (int Position, int Channel)? _dragTo;              // … and the place and lane it is over then
+    private bool _dragCopy;                     // Alt held: a copy
+    private static readonly Cursor MoveCursor = new(StandardCursorType.DragMove), CopyCursor = new(StandardCursorType.DragCopy);
 
     private readonly Typeface _typeface = new("Menlo, Consolas, Courier New, " + Themes.JetBrainsMono);
     private readonly Dictionary<(string, IBrush, double), FormattedText> _textCache = new();
@@ -131,6 +143,13 @@ public class ArrangeView : Control
                     DrawClip(ctx, song, pos, c, new Rect(x0 + 1, y + 2, Math.Max(1, x1 - x0 - 2), laneH - 4), muted, title, fgColor);
                 }
             }
+            if (_press is { } from && _dragTo is { } to)
+            {
+                // A clip dragged: where it would land, in its own colour
+                double gx0 = HeadW + starts[to.Position] * _rowW - _scrollX, gx1 = HeadW + starts[to.Position + 1] * _rowW - _scrollX;
+                var ghost = new Rect(gx0 + 1, RulerH + to.Channel * laneH - _scrollY + 2, Math.Max(1, gx1 - gx0 - 2), laneH - 4);
+                ctx.DrawRectangle(new SolidColorBrush(PatternColor(song.PatternAt(from.Position, from.Channel), 110)), new Pen(title, 2, new DashStyle([3, 2], 0)), ghost, 3, 3);
+            }
             // Bars (16 rows), and the places' edges
             for (int pos = 0; pos < song.Order.Count; pos++)
             {
@@ -167,6 +186,14 @@ public class ArrangeView : Control
                 double px = HeadW + (starts[PlayPosition] + PlayRow) * _rowW - _scrollX;
                 ctx.DrawLine(new Pen(new SolidColorBrush(Color.FromRgb(60, 210, 100)), 2), new Point(px, 0), new Point(px, h));
             }
+        }
+
+        if (_press != null && _dragTo is { } at)        // what letting go would do, said at the ruler's right
+        {
+            string where = $"place {at.Position:D2}, channel {at.Channel + 1}";
+            var says = Text(_dragCopy ? $"a copy at {where}" : $"move to {where}  ·  Alt: a copy", title, 10);
+            ctx.FillRectangle(panel, new Rect(w - says.Width - 12, 0, says.Width + 12, RulerH - 1));
+            ctx.DrawText(says, new Point(w - says.Width - 6, 4));
         }
 
         // The channels' numbers, at the left of their lanes
@@ -317,8 +344,9 @@ public class ArrangeView : Control
         var point = e.GetCurrentPoint(this);
         int channel = (int)Math.Floor((p.Y - RulerH + _scrollY) / LaneH);
         // A channel's number: muted; with the right button (as on the pattern's headings) or Shift, heard alone
-        bool alone = point.Properties.IsRightButtonPressed || e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-        if (!point.Properties.IsLeftButtonPressed && !(point.Properties.IsRightButtonPressed && p.X < HeadW)) return;
+        bool right = point.Properties.IsRightButtonPressed;
+        bool alone = right || e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        if (!point.Properties.IsLeftButtonPressed && !right) return;
         if (p.X < HeadW)
         {
             if (p.Y >= RulerH && channel >= 0 && channel < Channels)
@@ -334,11 +362,69 @@ public class ArrangeView : Control
             return;
         }
         var (pos, row) = PlaceAt(song, p.X);
+        bool clip = p.Y >= RulerH && channel >= 0 && channel < Channels && RowAt(p.X) < Starts(song)[^1] && !Clips.IsEmpty(song, pos, channel);
+        if (right)                                          // the right button on a clip: taken out
+        {
+            if (clip) ClipEmptied?.Invoke(pos, channel);
+            e.Handled = clip;
+            return;
+        }
         if (p.Y < RulerH) channel = Channel;                // (the ruler: the cursor moved along the song)
         channel = Math.Clamp(channel, 0, Channels - 1);
         if (e.ClickCount >= 2 && p.Y >= RulerH) Opened?.Invoke(pos, channel);
-        else Chosen?.Invoke(pos, channel, row);
+        else
+        {
+            Chosen?.Invoke(pos, channel, row);
+            if (clip)                                       // … and it may be dragged from here
+            {
+                _press = (pos, channel, p);
+                e.Pointer.Capture(this);
+            }
+        }
         e.Handled = true;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (_press is not { } press || Song is not { } song) return;
+        var p = e.GetPosition(this);
+        if (_dragTo == null && Math.Abs(p.X - press.At.X) + Math.Abs(p.Y - press.At.Y) < 6) return;
+        int channel = Math.Clamp((int)Math.Floor((p.Y - RulerH + _scrollY) / LaneH), 0, Channels - 1);
+        var to = (PlaceAt(song, p.X).Position, channel);
+        bool copy = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+        if (_dragTo == to && copy == _dragCopy) return;
+        _dragTo = to;
+        _dragCopy = copy;
+        Cursor = copy ? CopyCursor : MoveCursor;
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        var press = _press;
+        var to = _dragTo;
+        bool copy = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+        EndDrag();
+        e.Pointer.Capture(null);
+        if (press is { } from && to is { } t && (t.Position != from.Position || t.Channel != from.Channel))
+            ClipDragged?.Invoke(from.Position, from.Channel, t.Position, t.Channel, copy);
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        EndDrag();
+    }
+
+    private void EndDrag()
+    {
+        if (_press == null && _dragTo == null) return;
+        _press = null;
+        _dragTo = null;
+        Cursor = Cursor.Default;
+        InvalidateVisual();
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)

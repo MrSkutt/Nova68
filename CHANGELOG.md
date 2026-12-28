@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### The tracker: clips dragged, curves drawn
+
+- **A clip is dragged** in the arrangement (ARRANGE, F8) to another place on its lane or to another channel's lane: the channel plays it there, and nothing where it was; with Alt held it is a copy. Where it would land is outlined, and the ruler's right says it. The right button on a clip takes it out. On its own lane the place plays the same pattern (one colour: a change to one is a change to both), on another lane a pattern of its own with the column copied. Each is one step for Undo, and no pattern is rubbed out.
+- **A curve is drawn** in the piano roll's lane (ARRANGE, F8): a click on a name at the lane's left (VOL, CUT, RES, PW, PAN) shows that curve alone, in a lane twice as tall, and there a press gives the row under the pointer the value at its height and a drag every row it passes, on a straight line from where the pointer was. The right button, or Alt, takes the rows' values away. A drag is one step for Undo.
+- The values are the pattern's own: a volume in the cell's volume column, the others as their effect (`Gxx`, `Hxx`, `Ixx`, `8xx`) in the cell's first free effect column. Rows with both effect columns taken by other effects are tinted red and left as they are, and the lane's right says what a press would set (`CUT 7F · row 12`).
+
 ## 0.16.0 (preview)
 
 An office, three printers, and a song seen as a studio shows it. NovaOS has an office of its own: Write, a word processor; Calc, a spreadsheet with a chart; Cards, a card file that prints lists, labels and letters; Base, a database asked as in SQL; Show, slides; and Folio, page layout as on the Atari ST, which opens a Calamus document whole and sets text in its fonts. Print asks first, in a sheet of NovaOS's, and prints on nine pins, on twenty-four or on a laser printer. The tracker shows a song as clips on lanes, with a piano roll and the curves of what the effects set, and starts without the editor. Basic speaks (`SAY`) and reads Aseprite's pictures, Tiled's maps and Calamus' vector pictures. And a packer, a link cable between two machines, input recordings, a program on a web page of its own, a raster in the profiler, a frozen floor in Wick and a radio in Dark Corners.

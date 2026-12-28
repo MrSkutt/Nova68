@@ -27,7 +27,14 @@ namespace Nova68.Editor.Music;
 // Under the notes lies the automation lane: the values the clip's column sets with its volume column and its
 // effects (ClipAutomation: the volume, the filter's cut-off and resonance, the pulse width, the place between
 // the speakers), each a curve in a colour of its own over the same rows; at its left their names, lit where
-// the clip has such values. A click on a name shows that one alone, again all of them.
+// the clip has such values. A click on a name shows that one alone, in a lane twice as tall, again all of them.
+// The one shown alone is drawn with the mouse: a press gives the row under it the value at the pointer's height
+// (the lane's top the largest, its bottom 0), a drag every row it passes, on a straight line between where the
+// pointer was and is, so a fast hand leaves no row out; the right button (or Alt) takes the rows' values away.
+// The values are the pattern's own: the volume in the cell's volume column, the others as the effect that sets
+// them (Gxx, Hxx, Ixx, 8xx) in a free effect column of the cell's two; a row with both taken by other effects
+// is left, and is seen beforehand: such rows are tinted red in the lane. What a press would set is said at the
+// lane's right, and marked on the row.
 public class PianoRollView : Control
 {
     public TrackerSong? Song { get; set; }
@@ -57,8 +64,11 @@ public class PianoRollView : Control
     private (int Pattern, int Channel) _shown = (-1, -1);
     private int _length = 4;                    // the length a new note gets: the last one set
 
-    private enum Drag { None, Move, Length, Key }
+    private enum Drag { None, Move, Length, Key, Draw, Wipe }
     private Drag _drag;
+    private int _drawRow, _drawValue;           // a curve drawn in the lane: the row last given a value, and the value (−1 taken away)
+    private Point? _lanePoint;                  // the pointer over the lane's rows
+    private static readonly Cursor DrawCursor = new(StandardCursorType.Cross);
     private int _dragRow, _dragGrab;            // the note dragged: its row, and how far into it it was taken
     private int _dragFrom;                      // … the row it had when the drag began …
     private TrackerCell[]? _dragColumn;         // … and the column as it was then: each move is made from it
@@ -120,7 +130,16 @@ public class PianoRollView : Control
     private double RowW(int rows) => _rowW ?? Math.Clamp((Bounds.Width - KeysW) / Math.Max(1, rows), MinRowW, MaxRowW);
 
     // The automation lane's height (none where the view is too low for it), and where the notes end above it
-    private double Lane => Bounds.Height >= 190 ? LaneH : 0;
+    // (twice as tall with one kind shown alone, which is drawn there: a pixel is then a smaller step)
+    private double Lane => Bounds.Height < 190 ? 0 : _only >= 0 && Bounds.Height >= 300 ? Math.Min(LaneH * 2, Math.Floor(Bounds.Height * 0.42)) : LaneH;
+    private double LegendTop => Bounds.Height - 4 - ClipAutomation.Kinds.Length * LegendRow;
+
+    // The value of a kind at a height in the lane: its top the largest, its bottom 0
+    private int LaneValue(double y, AutoKind kind)
+    {
+        double inTop = Bottom + 5, inH = Lane - 10;
+        return (int)Math.Round(Math.Clamp((inTop + inH - y) / inH, 0, 1) * ClipAutomation.Max(kind));
+    }
     private double Bottom => Bounds.Height - Lane;
     private int VisibleNotes => Math.Max(1, (int)((Bottom - RulerH) / NoteH));
 
@@ -313,7 +332,7 @@ public class PianoRollView : Control
         }
         ctx.FillRectangle(panel, new Rect(0, 0, KeysW, RulerH));
         ctx.DrawText(Text($"{Position:D2}·{Channel + 1:D2}", title, 10), new Point(4, 3));
-        if (lane > 0) DrawLane(ctx, clip.Pattern, clip.Rows, rowW, h, lane, Faint, panel, border, label);
+        if (lane > 0) DrawLane(ctx, clip.Pattern, clip.Rows, rowW, h, lane, Faint, panel, border, title);
         ctx.DrawLine(new Pen(border), new Point(KeysW, 0), new Point(KeysW, full));
         ctx.DrawLine(new Pen(border), new Point(0, RulerH), new Point(w, RulerH));
     }
@@ -322,7 +341,7 @@ public class PianoRollView : Control
     // values as a curve: level while a value lasts, a slope where the player glides to the next row's, a dot at
     // each row that sets one
     private void DrawLane(DrawingContext ctx, TrackerPattern pattern, int rows, double rowW, double top, double lane,
-        Func<byte, IBrush> faint, IBrush panel, IBrush border, IBrush label)
+        Func<byte, IBrush> faint, IBrush panel, IBrush border, IBrush title)
     {
         double w = Bounds.Width, x0 = KeysW;
         double X(int row) => KeysW + row * rowW - _scrollX;
@@ -364,6 +383,43 @@ public class PianoRollView : Control
                     if (rowW >= 6) ctx.FillRectangle(dot, new Rect(x - 1.5, y - 1.5, 3, 3));
                 }
             }
+            if (_only >= 0 && ClipAutomation.Kinds[_only] != AutoKind.Volume)
+            {
+                // The rows that have no room for the kind drawn: both effect columns another effect's
+                var closed = new SolidColorBrush(Color.FromArgb(46, 255, 70, 70));
+                for (int r = 0; r < rows; r++)
+                    if (!ClipAutomation.Room(pattern[r, Channel], ClipAutomation.Kinds[_only]) && X(r) + rowW >= x0 && X(r) <= w)
+                        ctx.FillRectangle(closed, new Rect(X(r), top, rowW, lane));
+            }
+            if (_only >= 0 && _lanePoint is { } on)
+            {
+                // The value a press would set, marked on its row
+                var kind = ClipAutomation.Kinds[_only];
+                int row = Math.Clamp(RowAt(on.X, rows), 0, rows - 1);
+                double y = inTop + inH - inH * LaneValue(on.Y, kind) / ClipAutomation.Max(kind);
+                ctx.DrawLine(new Pen(new SolidColorBrush(AutoColor(kind, 70)), 1), new Point(x0, y), new Point(w, y));
+                if (_drag != Drag.Wipe) ctx.DrawRectangle(null, new Pen(new SolidColorBrush(AutoColor(kind)), 1.5), new Rect(X(row) - 3, y - 3, 6, 6));
+            }
+        }
+        if (_lanePoint is { } at)                   // what a press would do, said at the lane's right
+        {
+            string says = "a name at the left: its curve is drawn here";
+            if (_only >= 0)
+            {
+                var kind = ClipAutomation.Kinds[_only];
+                int row = Math.Clamp(RowAt(at.X, rows), 0, rows - 1);
+                string where = $"{ClipAutomation.Name(kind)} {LaneValue(at.Y, kind):X2}  ·  row {row:D2}";
+                says = _drag switch
+                {
+                    Drag.Wipe => $"{ClipAutomation.Name(kind)}  ·  row {row:D2}: taken away",
+                    _ when !ClipAutomation.Room(pattern[row, Channel], kind) => $"{ClipAutomation.Name(kind)}  ·  row {row:D2}: both its effect columns are taken",
+                    Drag.Draw => where,
+                    _ => where + "  ·  drag: draw  ·  right button: take away",
+                };
+            }
+            var text = Text(says, title, 10);
+            ctx.FillRectangle(panel, new Rect(w - text.Width - 12, top + 1, text.Width + 12, 15));
+            ctx.DrawText(text, new Point(w - text.Width - 6, top + 2));
         }
         // Their names: lit where the clip sets such values, the one shown alone marked
         ctx.FillRectangle(panel, new Rect(0, top, KeysW, lane));
@@ -371,7 +427,7 @@ public class PianoRollView : Control
         {
             var kind = ClipAutomation.Kinds[k];
             bool has = ClipAutomation.Has(pattern, Channel, rows, kind);
-            double y = top + 4 + k * LegendRow;
+            double y = LegendTop + k * LegendRow;      // (from the bottom: a name stays where it is when the lane grows)
             if (_only == k) ctx.FillRectangle(faint(40), new Rect(2, y, KeysW - 4, LegendRow));
             ctx.FillRectangle(new SolidColorBrush(AutoColor(kind, (byte)(has ? 255 : 70))), new Rect(5, y + 4, 6, 4));
             ctx.DrawText(Text(ClipAutomation.Name(kind), has ? new SolidColorBrush(AutoColor(kind)) : faint(90), 9), new Point(15, y));
@@ -393,13 +449,32 @@ public class PianoRollView : Control
             if (p.X >= KeysW) Choose(RowAt(p.X, clip.Rows), clip.Rows);
             return;
         }
-        if (Lane > 0 && p.Y >= Bottom)              // the automation lane: a name shows it alone, a row is chosen
+        if (Lane > 0 && p.Y >= Bottom)              // the automation lane: a name shows it alone, and that one is drawn
         {
             e.Handled = true;
-            if (p.X >= KeysW) { Choose(RowAt(p.X, clip.Rows), clip.Rows); return; }
-            int k = (int)Math.Floor((p.Y - Bottom - 4) / LegendRow);
+            if (p.X >= KeysW)
+            {
+                int laneRow = RowAt(p.X, clip.Rows);
+                if (laneRow < 0 || laneRow >= clip.Rows) return;
+                Choose(laneRow, clip.Rows);
+                if (_only < 0) return;              // (all of them shown: the row is chosen, nothing drawn)
+                var kind = ClipAutomation.Kinds[_only];
+                bool wipe = props.IsRightButtonPressed || e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+                if (!wipe && !props.IsLeftButtonPressed) return;
+                _drag = wipe ? Drag.Wipe : Drag.Draw;
+                _dragChanged = false;
+                _drawRow = laneRow;
+                _lanePoint = p;
+                e.Pointer.Capture(this);
+                DrawTo(clip.Pattern, kind, laneRow, wipe ? -1 : LaneValue(p.Y, kind));
+                InvalidateVisual();
+                return;
+            }
+            int k = (int)Math.Floor((p.Y - LegendTop) / LegendRow);
             if (k < 0 || k >= ClipAutomation.Kinds.Length) return;
             _only = _only == k ? -1 : k;
+            _lanePoint = null;
+            Cursor = Cursor.Default;
             InvalidateVisual();
             return;
         }
@@ -472,6 +547,16 @@ public class PianoRollView : Control
             var over = p.X >= KeysW && p.Y >= RulerH && p.Y < Bottom ? Grab(clip.Pattern, clip.Rows, p) : null;
             bool length = over is { } o && !OneShot(o.Note.Instrument) && (o.End || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
             Hover(over is { } g ? (g.Note.Row, length) : null);
+            LaneHover(Lane > 0 && p.Y >= Bottom && p.X >= KeysW ? p : null);
+            return;
+        }
+        if (_drag is Drag.Draw or Drag.Wipe)        // a curve drawn in the lane: every row passed, on the line from the last
+        {
+            if (_only < 0) { _drag = Drag.None; return; }
+            var kind = ClipAutomation.Kinds[_only];
+            _lanePoint = new Point(Math.Max(KeysW, p.X), Math.Clamp(p.Y, Bottom, Bounds.Height));
+            DrawTo(clip.Pattern, kind, Math.Clamp(RowAt(p.X, clip.Rows), 0, clip.Rows - 1), _drag == Drag.Wipe ? -1 : LaneValue(p.Y, kind));
+            InvalidateVisual();
             return;
         }
         int note = Math.Clamp(NoteAt(p.Y), ClipNotes.LowestNote, ClipNotes.HighestNote);
@@ -510,6 +595,37 @@ public class PianoRollView : Control
         InvalidateVisual();
     }
 
+    // The lane's curve goes on to a row and a value (−1: the rows passed lose theirs). The first row of a drag
+    // that changes is where the song as it was is kept: a press that changes nothing leaves nothing to undo.
+    private void DrawTo(TrackerPattern pattern, AutoKind kind, int row, int value)
+    {
+        var was = _dragChanged ? null : ClipNotes.Column(pattern, Channel);
+        int changed = ClipAutomation.Draw(pattern, Channel, kind, _drawRow, _drawValue, row, value);
+        _drawRow = row;
+        _drawValue = value;
+        if (changed == 0) return;
+        if (was != null)
+        {
+            var now = ClipNotes.Column(pattern, Channel);
+            ClipNotes.Restore(pattern, Channel, was);
+            Change();
+            ClipNotes.Restore(pattern, Channel, now);
+        }
+        Edited?.Invoke();
+    }
+
+    // The pointer over the lane's rows, or not: with one kind shown alone it is a cross there, and what a press
+    // would set is shown
+    private void LaneHover(Point? at)
+    {
+        if (at == null && _lanePoint == null) return;
+        bool draws = at != null && _only >= 0;
+        if (draws) Cursor = DrawCursor;
+        else if (_lanePoint != null && _hover == null) Cursor = Cursor.Default;
+        _lanePoint = at;
+        InvalidateVisual();
+    }
+
     // The first change of a drag: the song as it was is kept, to go back to
     private void Change()
     {
@@ -521,6 +637,7 @@ public class PianoRollView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (_drag is Drag.Draw or Drag.Wipe) InvalidateVisual();
         _drag = Drag.None;
         _dragColumn = null;
         e.Pointer.Capture(null);
@@ -531,7 +648,11 @@ public class PianoRollView : Control
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
-        if (_drag == Drag.None) Hover(null);
+        if (_drag == Drag.None)
+        {
+            Hover(null);
+            LaneHover(null);
+        }
     }
 
     // The note under the pointer, and whether a press would give it its length: seen on it, and by the pointer

@@ -261,7 +261,7 @@ The editor writes both assembler and Basic (File → New Basic Program, and the 
 
 ![The editor](docs/images/editor.png)
 
-The tracker is a window of the editor's (Music → Tracker…), or starts alone: `dotnet run --project src/Nova68.Editor -- --tracker song.amostrk`. Its ARRANGE page (F8) shows the song as a studio program does: a lane for each channel with the song's patterns as clips, the clip chosen as a piano roll where notes are put, moved and made longer with the mouse, and under it the curves of what the clip sets of the volume, the filter, the pulse's width and the pan, as the player plays them.
+The tracker is a window of the editor's (Music → Tracker…), or starts alone: `dotnet run --project src/Nova68.Editor -- --tracker song.amostrk`, or from a package `app/Nova68 --tracker` (on macOS `open Nova68.app --args --tracker`). Its ARRANGE page (F8) shows the song as a studio program does: a lane for each channel with the song's patterns as clips, the clip chosen as a piano roll where notes are put, moved and made longer with the mouse, and under it the curves of what the clip sets of the volume, the filter, the pulse's width and the pan, as the player plays them.
 
 ![The tracker's ARRANGE page with Silver Box: the song as clips on nine lanes with the curves of their filters, and the 303's line as a piano roll over the curves of its cut-off and resonance](docs/images/arrange.png)
 

@@ -159,6 +159,146 @@ public class ClipNotesTests
     }
 
     [Fact]
+    public void A_value_drawn_is_the_cells_volume_column_or_an_effect_in_a_column_that_is_free()
+    {
+        var p = Column("C-4 01", "--- .. .. A04", "--- .. .. G10", "--- .. 20 C30", "---", "---");
+        p[5, 0] = TrackerCell.Parse("--- .. .. A04").WithEffect2('4', 0x82);
+        // The cut-off: a free first column, the second beside another effect, and the cell's own G again
+        Assert.True(ClipAutomation.Set(p, 0, 0, AutoKind.Cutoff, 0x40));
+        Assert.True(ClipAutomation.Set(p, 0, 1, AutoKind.Cutoff, 0x50));
+        Assert.True(ClipAutomation.Set(p, 0, 2, AutoKind.Cutoff, 0x60));
+        Assert.False(ClipAutomation.Set(p, 0, 5, AutoKind.Cutoff, 0x70));                 // both columns another effect's: left
+        Assert.False(ClipAutomation.Set(p, 0, 6, AutoKind.Cutoff, 0x70));                 // (no such row)
+        // The volume: the volume column, but where the cell has a C, which the player takes after it, that
+        Assert.True(ClipAutomation.Set(p, 0, 0, AutoKind.Volume, 0x18));
+        Assert.True(ClipAutomation.Set(p, 0, 3, AutoKind.Volume, 99));                    // (no more than 64)
+        Assert.True(ClipAutomation.Set(p, 0, 5, AutoKind.Volume, 0));                     // (a column of its own: always room)
+        Assert.Equal(["C-4 01 18 G40", "--- .. .. A04 G50", "--- .. .. G60", "--- .. 20 C40", "-", "--- .. 00 A04 482"], Cells(p));
+        Assert.Equal("0:64/1 1:80/2 2:96-6", Curve(p, AutoKind.Cutoff));                 // (a row after the other: a curve)
+
+        // Taken away: the effect, and for the volume the volume column with it; the note and the rest stay
+        Assert.True(ClipAutomation.Clear(p, 0, 1, AutoKind.Cutoff));
+        Assert.True(ClipAutomation.Clear(p, 0, 3, AutoKind.Volume));
+        Assert.True(ClipAutomation.Clear(p, 0, 0, AutoKind.Volume));
+        Assert.False(ClipAutomation.Clear(p, 0, 4, AutoKind.Cutoff));                     // (it set none)
+        Assert.False(ClipAutomation.Clear(p, 0, 5, AutoKind.Cutoff));
+        Assert.Equal(["C-4 01 .. G40", "--- .. .. A04", "--- .. .. G60", "-", "-", "--- .. 00 A04 482"], Cells(p));
+    }
+
+    [Fact]
+    public void A_line_drawn_gives_every_row_it_passes_its_value_on_the_line_and_one_wiped_takes_them_away()
+    {
+        var p = Column("C-4 01", "---", "---", "---", "---", "---", "---", "---", "---");
+        // The press: its row alone. The drag on: the rows after it, not the one it came from again
+        Assert.Equal(1, ClipAutomation.Draw(p, 0, AutoKind.Cutoff, 0, 0, 0, 0x10));
+        Assert.Equal(4, ClipAutomation.Draw(p, 0, AutoKind.Cutoff, 0, 0x10, 4, 0x50));
+        Assert.Equal("0:16/1 1:32/2 2:48/3 3:64/4 4:80-9", Curve(p, AutoKind.Cutoff));
+        // Back to the left, down: the rows between on the line, the row left as it is
+        Assert.Equal(2, ClipAutomation.Draw(p, 0, AutoKind.Cutoff, 4, 0x50, 2, 0x00));
+        Assert.Equal("0:16/1 1:32/2 2:0/3 3:40/4 4:80-9", Curve(p, AutoKind.Cutoff));
+        // The pointer up and down on one row: that row; where nothing changes, nothing is counted
+        Assert.Equal(1, ClipAutomation.Draw(p, 0, AutoKind.Cutoff, 2, 0x00, 2, 0xFF));
+        Assert.Equal(0, ClipAutomation.Draw(p, 0, AutoKind.Cutoff, 2, 0xFF, 2, 0xFF));
+        // Past the pattern's end: the rows there are
+        Assert.Equal(2, ClipAutomation.Draw(p, 0, AutoKind.Cutoff, 6, 0x80, 12, 0x20));
+        Assert.Equal("0:16/1 1:32/2 2:255/3 3:40/4 4:80-7 7:112/8 8:96-9", Curve(p, AutoKind.Cutoff));
+        // Wiped (no value): the press its row, the drag the rows passed
+        Assert.Equal(1, ClipAutomation.Draw(p, 0, AutoKind.Cutoff, 1, -1, 1, -1));
+        Assert.Equal(3, ClipAutomation.Draw(p, 0, AutoKind.Cutoff, 1, -1, 6, -1));       // (rows 2, 3 and 4 had one)
+        Assert.Equal("0:16-7 7:112/8 8:96-9", Curve(p, AutoKind.Cutoff));
+        Assert.Equal("C-4 01 .. G10", p[0, 0].ToString());                              // (the note is the note still)
+    }
+
+    /// <summary>A song of three places, a pattern of eight rows each, with a note of channel 1's in the first two.</summary>
+    private static TrackerSong ThreePlaces()
+    {
+        var song = new TrackerSong();
+        song.Patterns.Clear();
+        for (var i = 0; i < 3; i++) song.Patterns.Add(new TrackerPattern(8));
+        song.Order = [0, 1, 2];
+        song.Patterns[0][0, 0] = TrackerCell.Parse("C-4 01");
+        song.Patterns[0][4, 0] = TrackerCell.Parse("E-4 01 .. G40");
+        song.Patterns[1][0, 0] = TrackerCell.Parse("G-4 01");
+        return song;
+    }
+
+    private static string Plays(TrackerSong song, int channel) =>
+        string.Join(" ", Enumerable.Range(0, song.Order.Count).Select(pos => song.PatternAt(pos, channel)));
+
+    [Fact]
+    public void A_clip_copied_is_the_same_pattern_on_its_own_lane_and_a_pattern_of_its_own_on_another()
+    {
+        var song = ThreePlaces();
+        Assert.False(Clips.IsEmpty(song, 0, 0));
+        Assert.True(Clips.IsEmpty(song, 2, 0));
+        Assert.True(Clips.IsEmpty(song, 0, 1));
+        // Its own lane: the place plays the same pattern, the other channels there what they did
+        Assert.True(Clips.Copy(song, 0, 0, 2, 0));
+        Assert.Equal("0 1 0", Plays(song, 0));
+        Assert.Equal("0 1 2", Plays(song, 1));
+        Assert.Equal(3, song.Patterns.Count);
+        Assert.False(Clips.IsEmpty(song, 2, 0));
+        // Another lane: a new pattern, the column copied to that channel's
+        Assert.True(Clips.Copy(song, 0, 0, 1, 3));
+        Assert.Equal("0 3 2", Plays(song, 3));
+        Assert.Equal(4, song.Patterns.Count);
+        Assert.Equal("C-4 01 .. ...", song.Patterns[3][0, 3].ToString());
+        Assert.Equal("E-4 01 .. G40", song.Patterns[3][4, 3].ToString());
+        Assert.True(song.Patterns[3][0, 0].IsEmpty);                                    // (the column alone)
+        Assert.Equal("0 1 0", Plays(song, 0));                                         // … and the clip is where it was
+        // Onto itself: nothing; back onto the place's own pattern: the place has no pattern of the channel's own
+        Assert.False(Clips.Copy(song, 0, 0, 0, 0));
+        Assert.True(Clips.Copy(song, 1, 0, 2, 0));
+        Assert.True(Clips.Copy(song, 0, 0, 0, 0) is false && Clips.Copy(song, 2, 0, 2, 0) is false);
+        Assert.Equal("0 1 1", Plays(song, 0));
+    }
+
+    [Fact]
+    public void A_clip_moved_leaves_its_place_playing_nothing_in_a_column_that_is_that_places_alone()
+    {
+        var song = ThreePlaces();
+        song.Patterns[2][0, 0] = TrackerCell.Parse("A-4 02");                           // (every place has a clip of channel 1's)
+        // Moved along its lane: the place it lands on plays its pattern, and where it was a new, empty pattern
+        // (no pattern's column of channel 1's is empty and played nowhere)
+        Assert.True(Clips.Move(song, 0, 0, 1, 0));
+        Assert.Equal("3 0 2", Plays(song, 0));
+        Assert.Equal(4, song.Patterns.Count);
+        Assert.True(Clips.IsEmpty(song, 0, 0));
+        Assert.False(Clips.IsEmpty(song, 1, 0));
+        Assert.Equal("0 1 2", Plays(song, 1));                                         // (the other channels: as they were)
+        // Moved back: its place plays its own pattern again, and the place left the empty column nothing plays now
+        // (pattern 1's own column has its note still: it is not emptied, only not played there)
+        Assert.True(Clips.Move(song, 1, 0, 0, 0));
+        Assert.Equal("0 3 2", Plays(song, 0));
+        Assert.Equal(4, song.Patterns.Count);
+        Assert.Equal("G-4 01 .. ...", song.Patterns[1][0, 0].ToString());
+        // To another lane: a pattern of its own there, and its place empty in a column no other place plays
+        Assert.True(Clips.Move(song, 2, 0, 2, 5));
+        Assert.Equal("0 3 4", Plays(song, 0));                                         // (3 is place 1's; the new pattern's
+        Assert.Equal("0 1 4", Plays(song, 5));                                         // column of channel 1's is empty, and its own)
+        Assert.Equal(5, song.Patterns.Count);
+        Assert.Equal("A-4 02 .. ...", song.Patterns[4][0, 5].ToString());
+        Assert.True(Clips.IsEmpty(song, 2, 0));
+        // Taken out where the place's own pattern has nothing of the channel's: the place plays its own again
+        Assert.True(Clips.Empty(song, 2, 5));
+        Assert.Equal("0 1 2", Plays(song, 5));
+        Assert.True(Clips.IsEmpty(song, 2, 5));
+    }
+
+    [Fact]
+    public void A_song_with_all_its_patterns_has_no_room_for_a_clips_own()
+    {
+        var song = ThreePlaces();
+        while (song.Patterns.Count < Clips.MaxPatterns - 1) song.Patterns.Add(new TrackerPattern(8));
+        for (var q = 3; q < song.Patterns.Count; q++) song.Patterns[q][0, 0] = TrackerCell.Parse("C-4 01");
+        song.Patterns[2][0, 0] = TrackerCell.Parse("C-4 01");
+        Assert.False(Clips.Room(song));
+        Assert.False(Clips.Move(song, 0, 0, 1, 0));
+        Assert.Equal("0 1 2", Plays(song, 0));                                         // (nothing is half done)
+        Assert.True(Clips.Copy(song, 0, 0, 1, 0));                                     // (the same pattern: no new one)
+    }
+
+    [Fact]
     public void The_arrangements_places_start_where_the_patterns_before_them_end()
     {
         var song = new TrackerSong();

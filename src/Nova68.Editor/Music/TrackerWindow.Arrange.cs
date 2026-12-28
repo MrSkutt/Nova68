@@ -30,6 +30,35 @@ public partial class TrackerWindow
             ShowInstrumentPage(false);
         };
         Arrange.MuteToggled += (channel, alone) => Pattern.ToggleMute(channel, alone);
+        // A clip dragged to another place or channel (with Alt: a copy), or taken out with the right button
+        Arrange.ClipDragged += (from, fromChannel, to, toChannel, copy) =>
+        {
+            if (!Clips.Room(_song))
+            {
+                SetStatus($"The song has its {Clips.MaxPatterns} patterns: no room for the clip's.");
+                return;
+            }
+            PushUndo();
+            if (copy) Clips.Copy(_song, from, fromChannel, to, toChannel);
+            else Clips.Move(_song, from, fromChannel, to, toChannel);
+            int p = _song.PatternAt(to, toChannel);
+            string where = $"channel {toChannel + 1} at place {to:D2}";
+            ClipsChanged(to, toChannel,
+                fromChannel != toChannel ? $"{(copy ? "A copy" : "The clip")} on {where}: a pattern of its own ({p:D2})."
+                : copy ? $"Pattern {p:D2} on {where} too: the same pattern, so a change to one is a change to both (Alt+N: its own)."
+                : $"The clip moved to place {to:D2}; channel {fromChannel + 1} plays nothing at place {from:D2}.");
+        };
+        Arrange.ClipEmptied += (pos, channel) =>
+        {
+            if (!Clips.Room(_song))
+            {
+                SetStatus($"The song has its {Clips.MaxPatterns} patterns: no room for an empty one.");
+                return;
+            }
+            PushUndo();
+            Clips.Empty(_song, pos, channel);
+            ClipsChanged(pos, channel, $"Channel {channel + 1} plays nothing at place {pos:D2} (Undo gives the clip back).");
+        };
 
         Roll.NoteLabel = KitLabel;
         Roll.IsKit = i => i >= 1 && i <= _song.Instruments.Count && _song.Instruments[i - 1].IsKit;
@@ -73,6 +102,17 @@ public partial class TrackerWindow
         Pattern.HandKey(handed, down);
         if (handed.Handled) e.Handled = true;
         if (down && e.Handled) Pattern.SetCursor(Pattern.CursorRow, Pattern.CursorChannel, 0);     // (the note's column: the keys play)
+    }
+
+    // The arrangement's clips changed: the order list, the pattern and what plays follow, the cursor on the clip
+    private void ClipsChanged(int position, int channel, string status)
+    {
+        RefreshOrderList();
+        SelectOrder(position, keepRow: true);
+        Pattern.SetCursor(Pattern.CursorRow, channel, 0);
+        SongChanged();
+        SetStatus(status);
+        KeepTypingFocus();
     }
 
     // The Arrange page shows the song and the cursor as they are now
