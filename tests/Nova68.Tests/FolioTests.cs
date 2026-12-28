@@ -31,8 +31,13 @@ public class FolioTests
         MenuLink = (BarText, 120), MenuUnlink = (BarText, 137),
         MenuPageNumber = (BarText, 161), MenuPageRoman = (BarText, 178), MenuNewPage = (BarPage, 28), MenuWrap = (BarFrame, 69),
         MenuEvery = (BarFrame, 86), MenuTurnLeft = (BarFrame, 110), MenuTurnRight = (BarFrame, 127), MenuTurnQuarter = (BarFrame, 144),
-        MenuUpright = (BarFrame, 161), MenuArch = (BarText, 202), MenuBowl = (BarText, 219);
+        MenuUpright = (BarFrame, 161), MenuSoftHyphen = (BarText, 195), MenuArch = (BarText, 219), MenuBowl = (BarText, 236);
     private const int AlignCentre = 586;
+    private const int KeyA = 0x04, KeyG = 0x0A, KeyL = 0x0F;
+    // The Frame menu's own menus (Shape, Line Style, Align) and what is after them; an item of one of them is 640 across
+    private static readonly (int X, int Y) MenuShape = (BarFrame, 185), MenuLineStyle = (BarFrame, 202), MenuAlign = (BarFrame, 219);
+    private const int SubX = 640, ShapeRounded = 202, ShapeEllipse = 219, LinesDashed = 219, LinesDotted = 236, AlignLeft = 219, AlignTops = 277,
+        AlignBottoms = 311;
 
     /// <summary>A place on the page (tenths of a mm) on the screen, the page seen whole in the window at 1280 × 720:
     /// its left 421, top 66 in the window (its content at 65, 71), 11077 pixels a tenth of a mm (16.16).</summary>
@@ -103,6 +108,9 @@ public class FolioTests
         public void Type(string text) { foreach (var ch in text) { M.Input.Text(ch.ToString()); Frames(4); } Frames(6); }
         public void Menu((int X, int Y) item) { Click(item.X, 9); Frames(8); Click(item.X + 21, item.Y); Frames(15); }
         public void Place((int X, int Y) item, string name) { Menu(item); Type(name); Key(Return); Frames(60); }
+        /// <summary>An item of a menu's own menu chosen: the menu's item opens it to the right, the item is so far down.</summary>
+        public void Sub((int X, int Y) item, int down, int x = SubX) { Click(item.X, 9); Frames(8); Click(item.X + 21, item.Y); Frames(8); Click(x, down); Frames(15); }
+        public void ShiftClick(int x, int y) { M.Input.KeyDown(Shift); Frames(4); Click(x, y); M.Input.KeyUp(Shift); Frames(4); }
         public void SaveAs(string name) { Key(KeyS, Cmd, Shift); Frames(10); Type(name); Key(Return); Frames(30); }
         /// <summary>The bar's font pressed, and an item of the menu that opens at the pointer chosen (0 Serif, 1 Sans, then
         /// the fonts found in system/fonts; after them a line and Add Calamus Font: <paramref name="add"/>).</summary>
@@ -117,7 +125,7 @@ public class FolioTests
     /// frame's bold, 2 its italic, 3 both). Curve: its line along an arch (1) or a bowl (2).</summary>
     private sealed record Frame(int Kind, int Font, int Bold, int Align, int X, int Y, int W, int H, int Pt, string Text, byte[] Picture,
         int Page = 0, int Next = 0, int Cols = 1, int Wrap = 0, int Italic = 0, string Styles = "", int[]? Tabs = null, int Angle = 0, int Curve = 0,
-        string Looks = "")
+        string Looks = "", int Shape = 0, int Dash = 0, int Lock = 0, int Group = 0, string Pars = "", int Par0 = 0)
     {
         /// <summary>Which of its text's looks (0: the frame's own size and font; 1–7) each byte of its text is in.</summary>
         public string LookOf => string.Concat(Styles.Select(c => (char)('0' + ((c - '0') >> 5))));
@@ -142,22 +150,25 @@ public class FolioTests
     private const int Frames0 = 14 + 4 + 6 * 24;
 
     /// <summary>A frame's record in a saved page: so many bytes.</summary>
-    private const int Record = 80;
+    private const int Record = 128;
 
     private static List<Frame> Page(string path) => Read(path).Frames;
 
-    /// <summary>A .folio read: "FOLIO1", its version (5), its frames, pages and guides, the guides, its paper (which, lying
+    /// <summary>A .folio read: "FOLIO1", its version (7), its frames, pages and guides, the guides, its paper (which, lying
     /// or not, how fine it is printed) and the names of its six own fonts (24 bytes each), then its frames each
-    /// (a record of 80 bytes: after the first 32, a word kept for an angle, its tab stops: how many, and twelve words;
+    /// (a record of 128 bytes: after the first 32, a word kept for an angle, its tab stops: how many, and twelve words;
     /// after 64, its letters' seven looks, each a font's family + 1 and a size in points, 0 where the frame's own is
-    /// meant: Looks has those taken, as "family+1/points" with spaces between)
+    /// meant: Looks has those taken, as "family+1/points" with spaces between; after 80, a rectangle's shape, its
+    /// lines' dashes, its lock and its group; after 84, its paragraphs' eight formats, five bytes each: Pars has those
+    /// that are not all 0, as "which:flags/first line/left edge/lines/letters" (flags: 0–3 how its lines are set, + 4
+    /// hollow, + 8 shadowed; the rest signed), and at 124 the format of its first paragraph, Par0)
     /// with its text, its letters' styles if it has them (a byte for each of its text's) and its picture (each padded
     /// even).</summary>
     private static Doc Read(string path)
     {
         var b = File.ReadAllBytes(path);
         Assert.Equal("FOLIO1", Encoding.ASCII.GetString(b, 0, 6));
-        Assert.Equal(5, Be16(b, 6));
+        Assert.Equal(7, Be16(b, 6));
         var frames = new List<Frame>();
         var guides = Enumerable.Range(0, Be16(b, 12)).Select(i => Be16(b, 14 + 2 * i)).ToArray();
         var o = 14 + 2 * guides.Length;
@@ -178,7 +189,11 @@ public class FolioTests
             frames.Add(new Frame(b[r], b[r + 1], b[r + 2], b[r + 3], Be16(b, r + 4), Be16(b, r + 6), Be16(b, r + 8), Be16(b, r + 10), Be16(b, r + 12), text, pic,
                 b[r + 21], b[r + 22], b[r + 23], b[r + 28], b[r + 29], styles,
                 b[r + 34] == 0 ? null : [.. Enumerable.Range(0, b[r + 34]).Select(t => Be16(b, r + 36 + 2 * t))], Be16(b, r + 32), b[r + 31],
-                string.Join(" ", Enumerable.Range(0, 7).Where(k => b[r + 64 + 2 * k] != 0 || b[r + 65 + 2 * k] != 0).Select(k => $"{b[r + 64 + 2 * k]}/{b[r + 65 + 2 * k]}"))));
+                string.Join(" ", Enumerable.Range(0, 7).Where(k => b[r + 64 + 2 * k] != 0 || b[r + 65 + 2 * k] != 0).Select(k => $"{b[r + 64 + 2 * k]}/{b[r + 65 + 2 * k]}")),
+                b[r + 80], b[r + 81], b[r + 82], b[r + 83],
+                string.Join(" ", Enumerable.Range(0, 8).Where(k => b[(r + 84 + 5 * k)..(r + 89 + 5 * k)].Any(v => v != 0))
+                    .Select(k => $"{k}:{b[r + 84 + 5 * k] & 0x7F}/{(sbyte)b[r + 85 + 5 * k]}/{(sbyte)b[r + 86 + 5 * k]}/{(sbyte)b[r + 87 + 5 * k]}/{(sbyte)b[r + 88 + 5 * k]}")),
+                b[r + 124]));
             Assert.Equal(0, Be16(b, r + 78));
         }
         var pixels = new List<Pixels>();
@@ -331,7 +346,7 @@ public class FolioTests
             Assert.Equal("Gr\u00FCn and bold\n\tend", f[1].Text);               // (its tab kept, and its tab stops)
             // ("bold" is in the bold sans: bold, and its family a look of the text's, as its line's end is)
             Assert.Equal(("0000000000" + "1111" + "00000", "0000000000" + "1111" + "10000", "2/0"), (f[1].Plain, f[1].LookOf, f[1].Looks));
-            Assert.Equal([254, 508], f[1].Tabs);
+            Assert.Equal([254, 508, 0xC000 | 542], f[1].Tabs);                 // (the last for a decimal point)
             Assert.True(Nova68.Core.CvgFile.IsCvg(f[3].Picture));
             Assert.Equal((1018, 254, 0, 508), (f[4].X, f[4].Y, f[4].W, f[4].H));        // the group's line, upright
 
@@ -1839,6 +1854,590 @@ public class FolioTests
         finally { Directory.Delete(dir, true); }
     }
 
+    private static bool Dark(uint c) => ((c >> 16) & 255) < 90 && ((c >> 8) & 255) < 90 && (c & 255) < 90;
+
+    [Fact]
+    public void A_rectangle_is_made_an_ellipse_or_given_rounded_corners_and_lines_of_dashes_all_kept_in_the_file()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            var (ax, ay) = At(300, 300); var (bx, by) = At(1100, 800);
+            s.Click(ToolBox, BarY); s.Drag(ax, ay, bx, by); s.Frames(20);
+            s.SaveAs("box");
+            var box = Page(Path.Combine(dir, "box.folio")).Single();
+            Assert.Equal((3, 0, 0), (box.Kind, box.Shape, box.Dash));
+            var (x0, y0) = At(box.X, box.Y); var (x1, y1) = At(box.X + box.W, box.Y + box.H);
+            int mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+            var (ex, ey) = At(1900, 2700);
+            void Seen() { s.Click(ex, ey); s.Frames(10); }                  // (not chosen: no handles over its corners)
+            void Chosen() { s.Click(mx, my); s.Frames(10); }
+            Seen();
+            var ground = s.Pixel(mx, my);                                   // its ground: all of it, to its corners
+            Assert.NotEqual(0xFFFFFFu, ground);
+            Assert.Equal(ground, s.Pixel(x0 + 3, y0 + 3));
+            // The dark pixels of its top line, where it is thickest
+            int Top() => Enumerable.Range(y0 - 2, 5).Max(y => Enumerable.Range(x0, x1 - x0).Count(x => Dark(s.Pixel(x, y))));
+            var whole = Top();
+            Assert.True(whole >= (x1 - x0) * 9 / 10, $"{whole} of {x1 - x0}");
+
+            Chosen(); s.Sub(MenuShape, ShapeRounded); Seen();               // rounded: its very corner is the page's again
+            Assert.Equal(0xFFFFFFu, s.Pixel(x0 + 1, y0 + 1));
+            Assert.Equal(ground, s.Pixel(x0 + 8, y0 + 8));
+            Chosen(); s.Sub(MenuShape, ShapeEllipse); Seen();               // an ellipse: more of its corners is
+            Assert.Equal(0xFFFFFFu, s.Pixel(x0 + 8, y0 + 8));
+            Assert.Equal(0xFFFFFFu, s.Pixel(x1 - 9, y1 - 9));
+            Assert.Equal(ground, s.Pixel(mx, my));
+            Assert.Equal(ground, s.Pixel(x0 + 6, my));
+            Assert.True(Enumerable.Range(x0 - 1, 6).Any(x => Dark(s.Pixel(x, my))), "its line at its left");
+            s.SaveAs("round");
+            Assert.Equal(2, Page(Path.Combine(dir, "round.folio")).Single().Shape);
+
+            s.Key(KeyZ, Cmd); Seen();                                       // undone: rounded corners again
+            Assert.Equal(ground, s.Pixel(x0 + 8, y0 + 8));
+            Assert.Equal(0xFFFFFFu, s.Pixel(x0 + 1, y0 + 1));
+            s.Key(KeyZ, Cmd); Seen();                                       // … and a rectangle
+            Assert.Equal(ground, s.Pixel(x0 + 3, y0 + 3));
+            Chosen(); s.Sub(MenuLineStyle, LinesDashed); Seen();            // its lines of dashes: three, two between
+            var dashed = Top();
+            Assert.InRange(dashed, (x1 - x0) * 45 / 100, (x1 - x0) * 75 / 100);
+            Assert.Equal(ground, s.Pixel(x0 + 3, y0 + 3));
+            Chosen(); s.Sub(MenuLineStyle, LinesDotted); Seen();            // of dots: one, one between
+            Assert.InRange(Top(), (x1 - x0) * 35 / 100, (x1 - x0) * 65 / 100);
+            Chosen();
+            s.SaveAs("dots");
+            var dots = Page(Path.Combine(dir, "dots.folio")).Single();
+            Assert.Equal((0, 2), (dots.Shape, dots.Dash));
+
+            s.Key(KeyC, Cmd); s.Key(KeyV, Cmd); s.Frames(20);               // copied and pasted: dotted as it is
+            s.SaveAs("two");
+            Assert.Equal([2, 2], Page(Path.Combine(dir, "two.folio")).Select(f => f.Dash));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_line_is_dashed_along_its_length_and_a_rectangle_drawn_with_Shift_is_as_high_as_it_is_wide()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            var (ax, ay) = At(300, 400); var (bx, _) = At(1500, 400);
+            s.Click(ToolLine, BarY); s.Drag(ax, ay, bx, ay); s.Frames(20);
+            int Along() => Enumerable.Range(ay - 2, 5).Max(y => Enumerable.Range(ax - 2, bx - ax + 4).Count(x => Dark(s.Pixel(x, y))));
+            var whole = Along();
+            Assert.True(whole >= (bx - ax) * 9 / 10, $"{whole} of {bx - ax}");
+            s.Sub(MenuLineStyle, LinesDashed); s.Frames(20);
+            Assert.InRange(Along(), whole * 45 / 100, whole * 75 / 100);
+            s.Sub(MenuShape, ShapeEllipse); s.Frames(10);                   // (a line has no shape)
+            s.SaveAs("line");
+            var line = Page(Path.Combine(dir, "line.folio")).Single();
+            Assert.Equal((4, 0, 1), (line.Kind, line.Shape, line.Dash));
+
+            var (cx, cy) = At(400, 900); var (dx, dy) = At(1300, 1300);     // with Shift: a square (an ellipse of it a circle)
+            s.Click(ToolBox, BarY);
+            s.M.Input.KeyDown(Shift); s.Frames(4); s.Drag(cx, cy, dx, dy); s.M.Input.KeyUp(Shift); s.Frames(10);
+            s.SaveAs("square");
+            var square = Page(Path.Combine(dir, "square.folio"))[1];
+            Assert.Equal(3, square.Kind);
+            Assert.Equal(square.W, square.H);
+            Assert.InRange(square.H, 350, 450);                             // (as high as it was dragged, the shorter way)
+            Assert.InRange(square.X, 390, 410);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Frames_chosen_with_Shift_are_moved_as_one_aligned_made_a_group_locked_and_taken_away_together()
+    {
+        var dir = Drive();
+        File.WriteAllBytes(Path.Combine(dir, "three.folio"), Make(1, [],
+            new Frame(3, 0, 0, 0, 200, 200, 300, 200, 12, "", []),
+            new Frame(3, 0, 0, 0, 700, 400, 300, 200, 12, "", []),
+            new Frame(3, 0, 0, 0, 1200, 900, 300, 200, 12, "", [])));
+        try
+        {
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("three"); s.Key(Return); s.Frames(100);
+            List<Frame> Saved(string name) { s.SaveAs(name); return Page(Path.Combine(dir, name + ".folio")); }
+            var (ax, ay) = At(350, 300); var (bx, by) = At(850, 500);
+            s.Click(ax, ay); s.ShiftClick(bx, by);                          // the first, and with Shift the second too
+            var (tx, ty) = At(650, 500);
+            s.Drag(ax, ay, tx, ty); s.Frames(10);                           // one of them dragged: both go, as far
+            var f = Saved("moved");
+            Assert.InRange(f[0].X, 480, 520); Assert.InRange(f[0].Y, 380, 420);
+            Assert.Equal((f[0].X - 200, f[0].Y - 200), (f[1].X - 700, f[1].Y - 400));
+            Assert.Equal((1200, 900), (f[2].X, f[2].Y));
+
+            s.Sub(MenuAlign, AlignTops); s.Frames(10);                      // aligned: their tops at the higher one's
+            var a = Saved("tops");
+            Assert.Equal((f[0].Y, f[0].Y), (a[0].Y, a[1].Y));
+            Assert.Equal((f[0].X, f[1].X), (a[0].X, a[1].X));
+            s.Sub(MenuAlign, AlignLeft); s.Frames(10);                      // … their left edges at the left-most
+            a = Saved("left");
+            Assert.Equal((f[0].X, f[0].X), (a[0].X, a[1].X));
+            s.Key(KeyZ, Cmd); s.Frames(10);                                 // (undone: side by side again, the one chosen)
+
+            var (gx, gy) = At(f[1].X + 150, f[0].Y + 100);
+            var (hx, hy) = At(f[0].X + 150, f[0].Y + 100);
+            var (ex, ey) = At(1900, 2700);
+            s.Click(ex, ey); s.Click(hx, hy); s.ShiftClick(gx, gy);
+            s.Key(KeyG, Cmd); s.Frames(10);                                 // a group: one of them pressed, both are chosen
+            s.Click(ex, ey);
+            s.Click(gx, gy);
+            s.Key(Right); s.Key(Right); s.Frames(10);                       // … and moved by the arrows, both
+            var g = Saved("group");
+            Assert.Equal((f[0].X + 20, f[1].X + 20), (g[0].X, g[1].X));
+            Assert.True(g[0].Group != 0 && g[0].Group == g[1].Group, $"groups {g[0].Group}, {g[1].Group}");
+            Assert.Equal((0, 1200), (g[2].Group, g[2].X));
+
+            s.Key(KeyL, Cmd); s.Frames(10);                                 // locked: not moved by the arrows or the mouse,
+            s.Key(Right); s.Frames(10);                                     // not taken away
+            var (lx, ly) = At(g[1].X + 150, g[1].Y + 100);
+            s.Drag(lx, ly, lx + 60, ly + 60); s.Frames(10);
+            s.Key(Backspace); s.Frames(10);
+            var l = Saved("locked");
+            Assert.Equal(3, l.Count);
+            Assert.Equal((g[0].X, g[0].Y, g[1].X, g[1].Y), (l[0].X, l[0].Y, l[1].X, l[1].Y));
+            Assert.Equal((1, 1, 0), (l[0].Lock, l[1].Lock, l[2].Lock));
+
+            s.Click(lx, ly);
+            s.Key(KeyL, Cmd); s.Frames(10);                                 // free again: taken away, both of the group
+            s.Key(Backspace); s.Frames(10);
+            var d = Saved("gone");
+            Assert.Equal((1200, 900), (d.Single().X, d.Single().Y));
+            s.Key(KeyZ, Cmd); s.Frames(10);                                 // undone: three again
+            s.Key(Esc); s.Frames(4);
+            s.Key(KeyA, Cmd); s.Frames(10);                                 // Cmd+A: all the page's frames, moved as one
+            s.Key(Down); s.Frames(10);
+            var all = Saved("all");
+            Assert.Equal(3, all.Count);
+            Assert.Equal((g[0].Y + 10, g[1].Y + 10, 910), (all[0].Y, all[1].Y, all[2].Y));
+
+            s.Click(ex, ey);                                                // ungrouped: the one pressed alone is moved
+            s.Click(lx, ly + 6);
+            s.Key(KeyG, Cmd, Shift); s.Frames(10);
+            s.Click(ex, ey); s.Click(lx, ly + 6);
+            s.Key(Down); s.Frames(10);
+            var u = Saved("free");
+            Assert.Equal((0, 0), (u[0].Group, u[1].Group));
+            Assert.Equal((all[0].Y, all[1].Y + 10), (u[0].Y, u[1].Y));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_picture_frame_is_turned_about_its_middle_its_picture_with_it_kept_in_the_file()
+    {
+        var dir = Drive();
+        // 96 × 96: red on the left, blue on the right; its frame 25.4 mm square at 20, 20 mm
+        File.WriteAllBytes(Path.Combine(dir, "halves.png"), Png(96, 96, (x, y) => x < 48 ? 0xFFFF0000u : 0xFF0000FFu));
+        try
+        {
+            using var s = new Session(dir);
+            s.Place(MenuPlacePicture, "halves.png"); s.Frames(60);
+            var (mx, my) = At(200 + 127, 200 + 127);
+            Assert.Equal(0xFF0000u, s.Pixel(mx - 12, my));
+            Assert.Equal(0x0000FFu, s.Pixel(mx + 12, my));
+            s.Menu(MenuTurnQuarter); s.Frames(20);                          // a quarter to the left: its right side is up
+            Assert.Equal(0x0000FFu, s.Pixel(mx, my - 12));
+            Assert.Equal(0xFF0000u, s.Pixel(mx, my + 12));
+            Assert.Equal(0x0000FFu, s.Pixel(mx - 12, my - 12));
+            Assert.Equal(0xFF0000u, s.Pixel(mx + 12, my + 12));
+            s.Menu(MenuTurnRight); s.Menu(MenuTurnRight); s.Menu(MenuTurnRight); s.Frames(20);   // 45 degrees: blue up and to the right
+            Assert.Equal(0x0000FFu, s.Pixel(mx + 9, my - 9));
+            Assert.Equal(0xFF0000u, s.Pixel(mx - 9, my + 9));
+            s.SaveAs("turned");
+            var f = Page(Path.Combine(dir, "turned.folio")).Single();
+            Assert.Equal((2, 450), (f.Kind, f.Angle));
+            s.Click(mx, my);                                                // (pressed where it is seen: chosen still)
+            s.Menu(MenuUpright); s.Frames(20);
+            Assert.Equal(0xFF0000u, s.Pixel(mx - 12, my));
+            Assert.Equal(0x0000FFu, s.Pixel(mx + 12, my));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_turned_text_frame_far_down_the_list_of_frames_is_upright_while_it_is_typed_in()
+    {
+        var dir = Drive();
+        File.WriteAllBytes(Path.Combine(dir, "five.folio"), Make(1, [],
+            new Frame(3, 0, 0, 0, 100, 100, 200, 100, 12, "", []), new Frame(3, 0, 0, 0, 400, 100, 200, 100, 12, "", []),
+            new Frame(3, 0, 0, 0, 700, 100, 200, 100, 12, "", []), new Frame(3, 0, 0, 0, 1000, 100, 200, 100, 12, "", []),
+            new Frame(1, 1, 1, 0, 600, 1200, 900, 300, 36, "HHHHHH", [])));
+        try
+        {
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("five"); s.Key(Return); s.Frames(100);
+            // How wide and how high its letters' dark pixels reach on the page
+            (int W, int H) Reach()
+            {
+                var dark = new List<(int X, int Y)>();
+                for (var y = 200; y < 630; y++)
+                    for (var x = 490; x < 835; x++)
+                        if (Dark(s.Pixel(x, y))) dark.Add((x, y));
+                Assert.True(dark.Count > 50, $"{dark.Count} dark");
+                return (dark.Max(p => p.X) - dark.Min(p => p.X), dark.Max(p => p.Y) - dark.Min(p => p.Y));
+            }
+            var (mx, my) = At(1050, 1350);
+            var level = Reach();
+            Assert.True(level.W > 2 * level.H, $"{level}");
+            s.Click(mx, my); s.Menu(MenuTurnQuarter); s.Frames(20);         // the fifth frame, a quarter turned: up its side
+            var up = Reach();
+            Assert.True(up.H > 2 * up.W, $"{up}");
+            s.DoubleClick(mx, my); s.Frames(20);                            // typed in: upright, to be typed in
+            var typed = Reach();
+            Assert.True(typed.W > 2 * typed.H, $"{typed}");
+            s.Key(Esc); s.Frames(20);                                       // … and turned again
+            var after = Reach();
+            Assert.True(after.H > 2 * after.W, $"{after}");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static readonly (int X, int Y) MenuParagraph = (BarText, 260);
+    private const int ParaX = 540, ParaFirstIn = 260, ParaLinesApart = 352, ParaLettersApart = 393, ParaHollow = 417, ParaShadowed = 434, ParaPlain = 458;
+    private const int AlignRight = 634;
+
+    /// <summary>The lines of dark letters seen in a part of the screen: each its top, its bottom, its left and its right.</summary>
+    private static List<(int Top, int Bottom, int Left, int Right)> Bands(Session s, int x0, int y0, int x1, int y1)
+    {
+        var bands = new List<(int, int, int, int)>();
+        int top = -1, left = 0, right = 0;
+        for (var y = y0; y <= y1; y++)
+        {
+            int l = int.MaxValue, r = -1;
+            if (y < y1)
+                for (var x = x0; x < x1; x++)
+                    if (Dark(s.Pixel(x, y))) { l = Math.Min(l, x); r = Math.Max(r, x); }
+            if (r >= 0)
+            {
+                if (top < 0) { top = y; left = l; right = r; }
+                else { left = Math.Min(left, l); right = Math.Max(right, r); }
+            }
+            else if (top >= 0) { bands.Add((top, y - 1, left, right)); top = -1; }
+        }
+        return bands;
+    }
+
+    [Fact]
+    public void A_paragraph_is_set_its_own_way_indented_and_spaced_and_a_line_feed_gives_the_next_its_format()
+    {
+        const int Home = 0x4A, End = 0x4D, Up = 0x52, KeyA = 0x04, KeyB = 0x05, KeyZ = 0x1D;
+        var dir = Drive();
+        File.WriteAllBytes(Path.Combine(dir, "pars.folio"), Make(1, [], new Frame(1, 1, 0, 0, 200, 200, 1600, 1500, 24, "IIII\nIIII\nIIII", [])));
+        try
+        {
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("pars"); s.Key(Return); s.Frames(100);
+            var (fx, fy) = At(200, 200); var (fr, _) = At(1800, 200);
+            List<(int Top, int Bottom, int Left, int Right)> Seen() => Bands(s, fx - 4, fy - 4, fr + 8, fy + 200);
+            var was = Seen();
+            Assert.Equal(3, was.Count);
+            Assert.All(was, b => Assert.InRange(b.Left, fx, fx + 6));
+            s.DoubleClick(fx + 100, fy + 100); s.Frames(10);            // typed in: the first paragraph centred, it alone
+            s.Key(Home, Cmd);
+            s.Click(AlignCentre, BarY); s.Frames(10);
+            var now = Seen();
+            Assert.InRange(now[0].Left + now[0].Right, fx + fr - 8, fx + fr + 8);
+            Assert.Equal((was[1].Left, was[2].Left), (now[1].Left, now[2].Left));
+            s.Key(Down);                                                // the second: its first line 10 mm in, its lines half
+            for (var i = 0; i < 4; i++) s.Sub(MenuParagraph, ParaFirstIn, ParaX);     // as far apart again
+            for (var i = 0; i < 5; i++) s.Sub(MenuParagraph, ParaLinesApart, ParaX);
+            s.Frames(10);
+            now = Seen();
+            Assert.InRange(now[1].Left - was[1].Left, 15, 19);
+            Assert.InRange(now[2].Top - was[2].Top, 6, 11);
+            Assert.Equal(was[2].Left, now[2].Left);
+            s.Key(Down);                                                // the third: its letters a fifth of an em further apart
+            for (var i = 0; i < 10; i++) s.Sub(MenuParagraph, ParaLettersApart, ParaX);
+            s.Frames(10);
+            now = Seen();
+            Assert.InRange((now[2].Right - now[2].Left) - (was[2].Right - was[2].Left), 6, 12);
+            Assert.Equal(was[1].Right - was[1].Left, now[1].Right - now[1].Left);
+            s.SaveAs("set");
+            var f = Page(Path.Combine(dir, "set.folio")).Single();
+            Assert.Equal((0, 1, "1:1/0/0/0/0 2:0/20/0/50/0 3:0/0/0/0/20", "00002000030000"), (f.Align, f.Par0, f.Pars, f.Styles));
+
+            s.Key(Up); s.Key(End); s.Key(Return); s.Type("II"); s.Frames(10);   // a line feed typed in the second: the next as it
+            now = Seen();
+            Assert.Equal(4, now.Count);
+            Assert.InRange(now[2].Left - was[1].Left, 15, 19);
+            s.Key(KeyA, Cmd); s.Key(KeyB, Cmd); s.Frames(10);           // Bold for all its letters: a line feed is none of them
+            s.SaveAs("fed");
+            f = Page(Path.Combine(dir, "fed.folio")).Single();
+            Assert.Equal(("IIII\nIIII\nII\nIIII", "11112111121131111", "1:1/0/0/0/0 2:0/20/0/50/0 3:0/0/0/0/20"), (f.Text, f.Styles, f.Pars));
+
+            s.Key(Esc); s.Frames(10);                                   // the frame chosen, not typed in: all its paragraphs
+            s.Click(AlignRight, BarY); s.Frames(10);
+            now = Seen();
+            Assert.All(now, b => Assert.InRange(b.Right, fr - 12, fr));
+            s.SaveAs("right");
+            f = Page(Path.Combine(dir, "right.folio")).Single();
+            Assert.Equal((2, "1:2/0/0/0/0 2:2/20/0/50/0 3:2/0/0/0/20"), (f.Align, f.Pars));
+            s.Key(KeyZ, Cmd); s.Frames(10);                             // … and undone
+            now = Seen();
+            Assert.InRange(now[0].Left + now[0].Right, fx + fr - 8, fx + fr + 8);
+            Assert.InRange(now[3].Left, fx, fx + 6);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Letters_are_hollow_and_shadowed_as_their_paragraph_is_and_plain_again()
+    {
+        var dir = Drive();
+        File.WriteAllBytes(Path.Combine(dir, "hollow.folio"), Make(1, [], new Frame(1, 1, 1, 0, 200, 200, 1600, 600, 96, "HH", [])));
+        try
+        {
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("hollow"); s.Key(Return); s.Frames(100);
+            var (fx, fy) = At(200, 200); var (fr, fb) = At(1800, 800);
+            int Black() { var n = 0; for (var y = fy; y < fb; y++) for (var x = fx; x < fr; x++) if (Dark(s.Pixel(x, y))) n++; return n; }
+            void Seen() { s.Click(fr + 60, fb + 200); s.Frames(10); }   // (beside it: no handles over it)
+            void Chosen() { s.Click(fx + 20, fb - 10); s.Frames(10); }
+            Seen();
+            var whole = Black(); var inked = Ink(s, fx, fy, fr, fb);
+            Assert.InRange(whole, 800, 6000);
+            Chosen(); s.Sub(MenuParagraph, ParaHollow, ParaX); Seen();  // hollow: their edges alone
+            var hollow = Black(); var edges = Ink(s, fx, fy, fr, fb);
+            Assert.InRange(hollow, whole / 8, whole * 2 / 3);
+            Chosen(); s.Sub(MenuParagraph, ParaShadowed, ParaX); Seen();    // shadowed too: more of the page is inked, and
+            Assert.True(Ink(s, fx, fy, fr, fb) > edges * 5 / 4, $"{Ink(s, fx, fy, fr, fb)} of {edges}");   // their edges as they were
+            Assert.InRange(Black(), hollow * 3 / 4, hollow * 3 / 2);
+            Chosen(); s.SaveAs("looks");
+            var f = Page(Path.Combine(dir, "looks.folio")).Single();
+            Assert.Equal(("0:12/0/0/0/0", 0), (f.Pars, f.Par0));
+            s.Sub(MenuParagraph, ParaHollow, ParaX); Seen();            // whole again, shadowed still
+            Assert.InRange(Black(), whole * 9 / 10, whole * 11 / 10);
+            Chosen(); s.Sub(MenuParagraph, ParaPlain, ParaX); Seen();   // … and plain
+            Assert.Equal((whole, inked), (Black(), Ink(s, fx, fy, fr, fb)));
+            Chosen(); s.SaveAs("plain");
+            Assert.Equal("", Page(Path.Combine(dir, "plain.folio")).Single().Pars);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_line_feed_of_an_older_page_had_a_letters_style_and_names_no_format()
+    {
+        var dir = Drive();
+        File.WriteAllBytes(Path.Combine(dir, "old.folio"), Make(1, [], new Frame(1, 0, 0, 1, 200, 200, 1500, 600, 14, "ab\ncd", [], Styles: "11311")));
+        try
+        {
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("old"); s.Key(Return); s.Frames(100);
+            s.SaveAs("new");
+            var f = Page(Path.Combine(dir, "new.folio")).Single();
+            Assert.Equal((1, "11011", "", 0), (f.Align, f.Styles, f.Pars, f.Par0));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_tab_stop_double_clicked_is_one_text_is_centred_on_ends_at_or_has_its_decimal_point_at()
+    {
+        const int Tab = 0x2B, RulerY = 71 + 34 + 8;
+        var dir = Drive();
+        try
+        {
+            var (x0, y0) = At(200, 200); var (x1, y1) = At(1900, 900);
+            var stop = At(1100, 0).X;                                   // 90 mm from the frame's left
+            using var s = new Session(dir);
+            s.Click(SizeField, BarY); s.Type("48"); s.Key(Return);
+            s.Click(ToolText, BarY);
+            s.Drag(x0, y0, x1, y1);
+            s.Key(Tab); s.Type("I.III"); s.Frames(10);
+            s.Click(stop, RulerY); s.Frames(20);                        // a stop: what follows the tab starts at it
+            (int Left, int Right) Seen() { var b = Bands(s, x0, y0, x1, y0 + 40)[0]; return (b.Left, b.Right); }
+            var starts = Seen();
+            Assert.InRange(starts.Left, stop, stop + 4);
+            var wide = starts.Right - starts.Left;
+            Assert.InRange(wide, 25, 80);
+            s.DoubleClick(stop, RulerY); s.Frames(20);                  // double-clicked: centred on it
+            var centred = Seen();
+            Assert.InRange(centred.Left + centred.Right, 2 * stop - 6, 2 * stop + 6);
+            s.DoubleClick(stop, RulerY); s.Frames(20);                  // again: it ends at it
+            var ends = Seen();
+            Assert.InRange(ends.Right, stop - 5, stop);
+            Assert.InRange(ends.Right - ends.Left, wide - 1, wide + 1);
+            s.SaveAs("ends");
+            Assert.Equal([0x8000 + 900], Page(Path.Combine(dir, "ends.folio")).Single().Tabs);
+            s.DoubleClick(stop, RulerY); s.Frames(20);                  // again: its decimal point at it, the I before it
+            var point = Seen();                                         // left of it and the rest right
+            Assert.InRange(point.Left, ends.Left + wide / 2, stop - 3);
+            Assert.InRange(point.Right, stop + wide / 2, stop + wide);
+            s.Drag(stop, RulerY, At(1300, 0).X, RulerY); s.Frames(20);  // dragged: of the kind it was
+            Assert.Equal(point.Left + At(1300, 0).X - stop, Seen().Left);
+            s.SaveAs("point");
+            Assert.Equal([0xC000 + 1100], Page(Path.Combine(dir, "point.folio")).Single().Tabs);
+            s.DoubleClick(At(1300, 0).X, RulerY); s.Frames(20);         // … and once more: text starts at it again
+            Assert.InRange(Seen().Left, At(1300, 0).X, At(1300, 0).X + 4);
+            s.SaveAs("starts");
+            var f = Page(Path.Combine(dir, "starts.folio")).Single();
+            Assert.Equal(("\tI.III", 1100), (f.Text, f.Tabs!.Single()));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_soft_hyphen_is_seen_as_a_hyphen_where_its_line_is_broken_at_it_and_not_else()
+    {
+        var dir = Drive();
+        File.WriteAllBytes(Path.Combine(dir, "soft.folio"), Make(1, [],
+            new Frame(1, 1, 0, 0, 200, 200, 450, 400, 24, "WWWW\u00ADWWWW", []),
+            new Frame(1, 1, 0, 0, 200, 800, 900, 400, 24, "WWWW\u00ADWWWW", []),
+            new Frame(1, 1, 0, 0, 200, 1400, 450, 400, 24, "WWWWWWWW", [])));
+        try
+        {
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("soft"); s.Key(Return); s.Frames(100);
+            var (x0, y0) = At(200, 200); var (x1, y1) = At(1200, 600);
+            var narrow = Bands(s, x0, y0, x1, y1);                      // too narrow for the word: broken at the soft hyphen,
+            Assert.Equal(2, narrow.Count);                              // a hyphen after its first half
+            var half = narrow[1].Right - narrow[1].Left;
+            Assert.InRange(narrow[0].Right - narrow[0].Left, half + 3, half + 12);
+            var wide = Bands(s, x0, At(0, 800).Y, x1, At(0, 1200).Y);   // room for it all: nothing is seen of it
+            var whole = Assert.Single(wide);
+            Assert.InRange(whole.Right - whole.Left, 2 * half - 2, 2 * half + 4);
+            var none = Bands(s, x0, At(0, 1400).Y, x1, At(0, 1800).Y);  // no soft hyphen in it: broken where it is full, no
+            Assert.Equal(2, none.Count);                                // hyphen
+            Assert.True(none[0].Right - none[0].Left > narrow[0].Right - narrow[0].Left, $"{none[0]} {narrow[0]}");
+
+            s.Click(x1 + 200, y1 + 300); s.Frames(10);                  // (no frame chosen: the size of the next one)
+            s.Click(SizeField, BarY); s.Key(Backspace); s.Key(Backspace); s.Type("24"); s.Key(Return);
+            s.Click(ToolText, BarY);                                    // Text: Insert Soft Hyphen, while typing
+            var (nx, ny) = At(1300, 200); var (nx1, ny1) = At(1750, 600);
+            s.Drag(nx, ny, nx1, ny1);
+            s.Type("WWWW"); s.Menu(MenuSoftHyphen); s.Type("WWWW"); s.Key(Esc); s.Frames(10);
+            s.Click(nx1 + 60, ny1 + 300); s.Frames(10);
+            var typed = Bands(s, nx, ny, nx1 + 4, ny1);
+            Assert.Equal(2, typed.Count);
+            Assert.True(typed[0].Right - typed[0].Left > typed[1].Right - typed[1].Left + 2, $"{typed[0]} {typed[1]}");
+            s.SaveAs("typed");
+            Assert.Equal("WWWW\u00ADWWWW", Page(Path.Combine(dir, "typed.folio")).Last().Text);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void What_is_typed_in_Find_is_found_in_every_text_of_the_pages_and_replaced_one_at_a_time_or_all_at_once()
+    {
+        const int Tab = 0x2B, KeyF = 0x09, KeyZ = 0x1D, FootY = 664, FieldFind = 65 + 34 + 60, ButtonAll = 65 + 412 + 15, Message = 65 + 450;
+        var dir = Drive();
+        File.WriteAllBytes(Path.Combine(dir, "find.folio"), Make(2, [],
+            new Frame(1, 1, 0, 0, 200, 200, 900, 400, 18, "The quick brown fox jumps.", [], Styles: "00000000000000001110000000"),
+            new Frame(1, 1, 0, 0, 200, 800, 900, 400, 18, "A Fox is red. A FOX is quick.", []),
+            new Frame(1, 1, 0, 0, 200, 200, 900, 400, 18, "On page two the fox sleeps.", [], Page: 1)));
+        try
+        {
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("find"); s.Key(Return); s.Frames(100);
+            string[] Texts(string name) { s.SaveAs(name); return [.. Page(Path.Combine(dir, name + ".folio")).Select(f => f.Text)]; }
+            s.Key(KeyF, Cmd); s.Frames(10);                             // Cmd+F: the bar; what is typed is its Find's
+            s.Type("fox"); s.Key(Return); s.Frames(20);                 // Return: found in the first text, letters' case aside,
+            s.Key(Return); s.Frames(20);                                // and again: in the second
+            s.Key(Esc); s.Frames(10);                                   // the bar closed: what was found is chosen in its text,
+            s.Type("Wolf"); s.Frames(10);                               // so what is typed takes its place
+            Assert.Equal(["The quick brown fox jumps.", "A Wolf is red. A FOX is quick.", "On page two the fox sleeps."], Texts("typed"));
+
+            s.Menu((BarText, 284)); s.Frames(10);                       // Text: Find and Replace...: Find as it was
+            s.Key(Tab); s.Type("cat");                                  // Tab: Replace
+            s.Key(Return); s.Frames(20);                                // Return there: nothing of it chosen yet, the next found
+            s.Key(Return); s.Frames(20);                                // … and that one replaced, the next found: on page two
+            Assert.Equal(["The quick brown fox jumps.", "A Wolf is red. A cat is quick.", "On page two the fox sleeps."], Texts("one"));
+            s.Click(ButtonAll, FootY); s.Frames(20);                    // All: in every text, and how many is told
+            Assert.True(Ink(s, Message, FootY - 6, Message + 80, FootY + 6) > 0);
+            var all = Texts("all");
+            Assert.Equal(["The quick brown cat jumps.", "A Wolf is red. A cat is quick.", "On page two the cat sleeps."], all);
+            Assert.Equal("00000000000000001110000000", Page(Path.Combine(dir, "all.folio"))[0].Styles);   // (in the style of what it replaced)
+            s.Key(KeyZ, Cmd); s.Frames(20);                             // one step back: all of them
+            Assert.Equal(["The quick brown fox jumps.", "A Wolf is red. A cat is quick.", "On page two the fox sleeps."], Texts("back"));
+
+            s.Click(FieldFind, FootY); s.Frames(10);                    // nowhere: said so
+            s.Key(Backspace, Cmd); s.Type("zebra"); s.Frames(10);
+            Assert.Equal(0, Ink(s, Message, FootY - 6, Message + 80, FootY + 6));
+            s.Key(Return); s.Frames(20);
+            Assert.True(Ink(s, Message, FootY - 6, Message + 80, FootY + 6) > 0);
+            s.Key(Esc); s.Frames(10);
+            Assert.Equal(["The quick brown fox jumps.", "A Wolf is red. A cat is quick.", "On page two the fox sleeps."], Texts("end"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_1st_Word_document_of_the_Atari_STs_is_placed_its_paragraphs_whole_and_its_letters_styles_kept()
+    {
+        var dir = Drive();
+        // as 1st Word Plus writes it: the page's format and a ruler ($1F), then lines that end CR LF; a line within a
+        // paragraph ends in a soft space ($1E), a word broken at a soft hyphen ($19); ESC and a byte: the style
+        // from there ($80, bold 1, italic 4, underlined 8, raised 16, lowered 32); letters as the Atari ST has them
+        byte[] doc =
+        [
+            0x1F, .. "0660103030580"u8, 13, 10,
+            0x1F, .. "9[...."u8, 0x7F, .. "....]001"u8, 13, 10,
+            .. "A"u8, 0x1E, 0x1B, 0x81, .. "bold"u8, 0x1B, 0x80, 0x1E, .. "start"u8, 0x1E, 0x1C, 0x1C, .. "that"u8, 0x1E, 13, 10,
+            .. "goes"u8, 0x1E, .. "on"u8, 0x1E, .. "with"u8, 0x1E, .. "hy"u8, 0x19, 13, 10,
+            .. "phens."u8, 13, 10,
+            0x0C, 13, 10,
+            13, 10,
+            0x1D, 0x1D, .. "Sm"u8, 0x94, .. "rg"u8, 0x86, .. "s"u8, 0x1E, 0x1B, 0x84, .. "it"u8, 0x1B, 0x88, .. "un"u8, 0x1B, 0x90, .. "2"u8, 0x1B, 0xA0, .. "3"u8, 0x1B, 0x80, .. "."u8, 13, 10,
+        ];
+        File.WriteAllBytes(Path.Combine(dir, "letter.doc"), doc);
+        try
+        {
+            using var s = new Session(dir);
+            s.Place(MenuPlaceText, "letter.doc");
+            s.SaveAs("word");
+            var f = Assert.Single(Page(Path.Combine(dir, "word.folio")));
+            Assert.Equal("A bold start that goes on with hy\u00ADphens.\n\nSm\u00F6rg\u00E5s itun23.\n", f.Text);
+            //            A␣bold␣start␣that␣goes␣on␣with␣hy(­)phens.⏎⏎Smörgås␣itun23.   (a style a byte: ö, å and the soft hyphen two; a line feed none)
+            Assert.Equal("00111100000000000000000000000000000000000" + "00" + "0000000000" + "22" + "44" + "8" + "@" + "00", f.Styles);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Two_Pages_shows_the_page_with_the_one_it_lies_open_with_and_a_press_on_that_one_makes_it_the_page_shown()
+    {
+        var dir = Drive();
+        File.WriteAllBytes(Path.Combine(dir, "book.folio"), Make(3, [],
+            new Frame(1, 1, 0, 0, 200, 200, 900, 400, 18, "IIII", []),
+            new Frame(1, 1, 0, 0, 200, 200, 900, 400, 18, "IIII", [], Page: 1),
+            new Frame(1, 1, 0, 0, 200, 200, 900, 400, 18, "IIII", [], Page: 2)));
+        try
+        {
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("book"); s.Key(Return); s.Frames(100);
+            var (x0, y0) = At(0, 0); var (x1, y1) = At(2100, 2970);     // the page alone: in the view's middle
+            var wide = x1 - x0;
+            int Lines(int left) => Ink(s, left + (At(200, 0).X - x0), At(0, 200).Y, left + (At(1100, 0).X - x0), At(0, 320).Y);
+            bool Paper(int x) => s.Pixel(x, (y0 + y1) / 2) == 0xFFFFFF;
+            Assert.True(Lines(x0) > 0 && Paper(x0 + 20) && !Paper(x0 - 20) && !Paper(x1 + 20));
+            s.Menu((BarPage, 69)); s.Frames(20);                        // Page: Two Pages. The first is a right-hand page:
+            var left = x0 - wide / 2; var right = left + wide;          // alone, in the right half
+            Assert.True(Lines(right) > 0 && Paper(right + 20) && !Paper(left + 20), "the first page alone at the right");
+            s.Key(PageDown); s.Frames(20);                              // the second: at the left, the third beside it
+            Assert.True(Lines(left) > 0 && Lines(right) > 0 && Paper(left + 20) && Paper(right + 20), "the second and the third");
+            s.Click(ToolBox, BarY);                                     // a rectangle drawn on the one at the right: that
+            s.Drag(right + 100, y0 + 200, right + 200, y0 + 300);       // one is the page shown, and the rectangle is on it
+            s.Frames(20);
+            s.SaveAs("drawn");
+            var box = Page(Path.Combine(dir, "drawn.folio")).Last();
+            Assert.Equal((3, 2), (box.Kind, box.Page));
+            Assert.InRange(box.X, 100 * 65536 / 11077 - 12, 100 * 65536 / 11077 + 12);
+            s.Key(Esc); s.Frames(10);
+            s.Key(PageDown - 3); s.Frames(20);                          // (Page Up) the second again: still at the left
+            Assert.True(Lines(left) > 0 && Paper(left + 20) && Paper(right + 20));
+            s.Menu((BarPage, 69)); s.Frames(20);                        // … and one page again
+            Assert.True(Lines(x0) > 0 && Paper(x0 + 20) && !Paper(x0 - 20) && !Paper(x1 + 20));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     private static void CopyAll(string from, string to)
     {
         Directory.CreateDirectory(to);
@@ -2109,6 +2708,45 @@ public class FolioTests
             var (ex, ey) = At(1800, 2600);
             s.Click(ex, ey); s.Frames(10);
             Assert.NotEqual(0x3478F6u, s.Pixel(ListX + 25, Row12));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_Calamus_texts_paragraphs_keep_how_they_are_set_and_a_drawing_of_Outline_Arts_is_placed_as_its_paths()
+    {
+        var dir = Drive();
+        var c = new Cdk();
+        var text = c.Text(Cdk.Ruler(0), Cdk.Style(240, 0), "left"u8.ToArray(), [10], Cdk.Ruler(2), "right"u8.ToArray(), [10],
+            Cdk.Ruler(1), Cdk.Style(240, 0, 2), "hollow"u8.ToArray(), [10, 11]);
+        File.WriteAllBytes(Path.Combine(dir, "set.cdk"), c.File([c.Node(2, c.Place(0, 0, 1, 0), c.Frame(720, 720, 3600, 2160, text))], "TIME__50.CFN"));
+        var square = Cdk.Record(4, (0, 0, 16384, 16384), 100, 0, 0, 0, 0, 1, 8192, 0, 1, 8192, 16384, 1, 0, 16384, 1, 0, 0, 15);
+        byte[] ol = [.. "CALAMUSO_L"u8, .. Cdk.W(1000), .. Cdk.L(square.Length / 2), .. square];
+        File.WriteAllBytes(Path.Combine(dir, "half.ol"), ol);
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                s.Menu(MenuOpen); s.Type("set.cdk"); s.Key(Return); s.Frames(60);
+                var (x0, y0) = At(254, 254); var (x1, y1) = At(1524, 1016);
+                var bands = Bands(s, x0, y0, x1, y1);
+                Assert.True(bands.Count >= 2);
+                var middle = (x0 + x1) / 2;
+                Assert.True(bands[0].Right < middle && bands[1].Left > middle);     // the first at the left, the second at the right
+                s.SaveAs("set");
+            }
+            var f = Assert.Single(Page(Path.Combine(dir, "set.folio")));
+            Assert.Equal(("left\nright\nhollow", "1:2/0/0/0/0 2:5/0/0/0/0", 0, 0), (f.Text, f.Pars, f.Par0, f.Align));
+            Assert.Equal(("0000100000" + "2" + "000000"), f.Plain);
+
+            using (var s = new Session(dir))
+            {
+                s.Place(MenuPlacePicture, "half.ol"); s.Frames(20);     // a new picture frame: 75 x 60 mm on, 60 x 60 mm
+                var (bx, by) = At(900, 900); var (wx, wy) = At(1200, 900);
+                Assert.Equal((0x000000u, 0xFFFFFFu), (s.Pixel(bx, by), s.Pixel(wx, wy)));
+                s.SaveAs("half");
+            }
+            Assert.Equal(Nova68.Core.CvgFile.FromOl(ol), Assert.Single(Page(Path.Combine(dir, "half.folio"))).Picture);
         }
         finally { Directory.Delete(dir, true); }
     }

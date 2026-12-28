@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Folio: what Calamus had
+
+- **Shapes and lines:** *Frame → Shape* makes a rectangle one with rounded corners or an ellipse, *Line Style* its lines, or a line, dashed or dotted; Shift held makes a frame as high as it is wide.
+- **Several frames at once:** Shift and a click, or Cmd+A, choose more than one, to be moved and taken away together; *Align* puts them in line, *Group* (Cmd+G) keeps them together, *Lock* (Cmd+L) keeps a frame where it is. A picture frame is turned as a text frame is.
+- **Paragraphs of their own:** a paragraph has its own place (left, centred, right, justified), and in *Text → Paragraph* its first line's indent, its left edge, how far apart its lines and its letters are, and its letters hollow or shadowed.
+- **Tab stops of four kinds** (a double-click on one: text begins at it, is centred, ends, or has its decimal point there) and **soft hyphens**, seen only where a line is broken at them.
+- **Find and Replace** (Cmd+F) through every text of the page's pages, one at a time or all at once.
+- **Two Pages** (*Page*) shows a page with the one it lies open with.
+- **Place Text** takes a 1st Word document of the Atari ST's (`.doc`), and **Place Picture** a drawing of Outline Art's (`.ol`), as sharp at any size as a `.cvg`.
+- **A Calamus document** opened keeps letters underlined, raised and lowered, how each paragraph is set, hollow and shadowed paragraphs, and decimal tab stops.
+- A `.folio` is version 7 (a frame's record 128 bytes); older ones are read as before.
+- Fixed: a turned text frame, or one with its line along an arc, that was the fifth or later on the page was drawn turned while it was typed in.
+
+### GEM's and Calamus's pictures of pixels
+
+- A double-click in NovaOS shows GEM's pictures (`.img`, XIMG's colours too) and Calamus's own (`.crg`), and Folio, Paint and the sprite editor open them; HOST_PICREAD reads them, and Outline Art's drawings (`.ol`) as it does a `.cvg`.
+
 ### The tracker's instrument page: four things from the issues
 
 - **A knob double-clicked goes back to its default** (#3): the value a new instrument has, which its tip names; the envelope's faders the same. A double-click on the number under the knob lets you type a value, as a double-click anywhere on a knob did. A knob's tip says what it is for, what MIDI control turns it and where a double-click puts it, all three where there are three.

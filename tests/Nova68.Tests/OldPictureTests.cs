@@ -246,4 +246,89 @@ public class OldPictureTests
         Assert.Equal(0xFFu, p.Pixels[p.Height / 2 * p.Width + p.Width / 2] >> 24);  // its middle drawn
         Assert.NotEmpty(OldPictures.Png(p));
     }
+
+    [Fact]
+    public void A_GEM_picture_is_read_its_lines_runs_patterns_and_repeats_and_XIMGs_colours()
+    {
+        // 20 × 5, one plane: a line of runs (8 black, 8 white, 4 as they are), one given three times (a pattern
+        // of two bytes, then bytes as they are), and one of bytes as they are
+        byte[] img =
+        [
+            0, 1, 0, 8, 0, 1, 0, 2, 0, 85, 0, 85, 0, 20, 0, 5,
+            0x81, 0x01, 0x80, 1, 0xF0,
+            0, 0, 0xFF, 3, 0, 1, 0xAA, 0x55, 0x80, 1, 0x00,
+            0x80, 3, 0x0F, 0xF0, 0xA0,
+        ];
+        Assert.True(OldPictures.Known("duck.IMG"));
+        var p = OldPictures.Read(img, "duck.img");
+        Assert.Equal((20, 5, "GEM picture"), (p.Width, p.Height, p.Kind));
+        string Row(int y) => string.Concat(Enumerable.Range(0, 20).Select(x => p.Pixels[y * 20 + x] == 0 ? '#' : '.'));
+        Assert.Equal("########........####", Row(0));
+        Assert.Equal("#.#.#.#..#.#.#.#....", Row(1));
+        Assert.Equal((Row(1), Row(1)), (Row(2), Row(3)));
+        Assert.Equal("....########....#.#.", Row(4));
+
+        // two planes and XIMG's colours (thousandths): 4 × 1, the colours 0 to 3 from the left
+        byte[] ximg =
+        [
+            0, 1, 0, 23, 0, 2, 0, 1, 0, 85, 0, 85, 0, 4, 0, 1, .. "XIMG"u8, 0, 0,
+            0x03, 0xE8, 0x03, 0xE8, 0x03, 0xE8,   0x03, 0xE8, 0, 0, 0, 0,   0, 0, 0x03, 0xE8, 0, 0,   0, 0, 0, 0, 0x01, 0xF4,
+            0x80, 1, 0x50, 0x80, 1, 0x30,
+        ];
+        var q = OldPictures.Read(ximg, "four.img");
+        Assert.Equal([0xFFFFFFu, 0xFF0000u, 0x00FF00u, 0x00007Fu], q.Pixels);
+        Assert.Equal(new byte[] { 0, 1, 2, 3 }, q.Indices);
+        Assert.NotEmpty(OldPictures.Png(q));
+        Assert.Throws<InvalidDataException>(() => OldPictures.Read(img[..10], "cut.img"));
+    }
+
+    [Fact]
+    public void A_raster_picture_of_Calamus_is_read_its_runs_unpacked_into_lines_of_whole_bytes()
+    {
+        // 12 × 3: lines of two bytes, packed as one run of bytes: $81 v, v three times less… $80 + n: n + 1 times;
+        // n below $80: n + 1 bytes as they are. Here: FF FF | FF 00 | 0F F0
+        var data = new byte[] { 0x82, 0xFF, 0x02, 0x00, 0x0F, 0xF0 };
+        byte[] crg =
+        [
+            .. "CALAMUSCRG"u8, 0x03, 0xE8, 0, 2, 0, 0, 0, 0, 0, 0x80,
+            0, 0, 0, 12, 0, 0, 0, 3, 0, 0, 0, 2, 1, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, (byte)data.Length,
+            .. data,
+        ];
+        Assert.True(OldPictures.Known("camera.crg"));
+        var p = OldPictures.Read(crg, "camera.crg");
+        Assert.Equal((12, 3, "Calamus raster picture"), (p.Width, p.Height, p.Kind));
+        string Row(int y) => string.Concat(Enumerable.Range(0, 12).Select(x => p.Pixels[y * 12 + x] == 0 ? '#' : '.'));
+        Assert.Equal(("############", "########....", "....########"), (Row(0), Row(1), Row(2)));
+        Assert.NotEmpty(OldPictures.Png(p));
+        Assert.Throws<InvalidDataException>(() => OldPictures.Read(crg[..30], "cut.crg"));
+    }
+
+    [Theory]
+    [InlineData("t.img")]
+    [InlineData("t.crg")]
+    public void NovaOS_shows_a_GEM_picture_and_a_raster_picture_of_Calamus_by_a_double_click(string name)
+    {
+        // 64 x 40, all black: GEM's a line given 40 times, Calamus's 320 bytes in runs of 128, 128 and 64
+        byte[] file = name.EndsWith("img")
+            ? [0, 1, 0, 8, 0, 1, 0, 1, 0, 85, 0, 85, 0, 64, 0, 40, 0, 0, 0xFF, 40, 0x88]
+            : [.. "CALAMUSCRG"u8, 0x03, 0xE8, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 40, 0, 0, 0, 8, 1, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 6,
+                0xFF, 0xFF, 0xFF, 0xFF, 0xBF, 0xFF];
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" }) File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.WriteAllBytes(Path.Combine(dir, name), file);
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Reset();
+            for (var i = 0; i < 90; i++) m.RunFrame();
+            NovaOSTests.OpenSecondOf(m);
+            for (var i = 0; i < 30; i++) m.RunFrame();
+            var (top, left) = NovaOSTests.FrontOrigin(m);
+            Assert.Equal(0x000000u, m.Screen[(top + 50) * m.Video.ScreenWidth + left + 100] & 0xFFFFFF);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

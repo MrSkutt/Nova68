@@ -38,10 +38,12 @@ internal sealed class Cdk
         return Add([11, 1, 0, 0], L(0), Ref(0), W(angle), new byte[20], Ref(text), Ref(0), new byte[34]);
     }
 
-    /// <summary>A ruler: how its lines are set (0 to the left, 1 centred), its tab stops in the order they were made.</summary>
+    /// <summary>A ruler: how its lines are set (0 to the left, 1 centred, 2 to the right, 3 justified), its tab stops in
+    /// the order they were made (with $8000: a decimal point stands at it).</summary>
     public static byte[] Ruler(int set, params int[] stops) =>
         [12, .. W(21 + 2 * stops.Length), (byte)set, 0, 0, 0x14, .. new byte[12], .. W(stops.Length), .. stops.SelectMany(W)];
-    public static byte[] Style(int tenths, int font) => [8, 1, .. W(tenths), 0, (byte)font];
+    /// <summary>A style: its size, its font, and how its letters are (1 underlined, 2 hollow, 4 shadowed, 8 raised, 16 lowered).</summary>
+    public static byte[] Style(int tenths, int font, int look = 0) => [8, 1, .. W(tenths), (byte)look, (byte)font];
 
     public int Box(int width, int line, int fill) =>
         Add([16, 0, 0, 0], L(0), Ref(0), L(width), W(1), W(line), W(1), W(fill), W(1), W(0x1064), L(0), L(0x8E), L(0x8E), W(4), W(0));
@@ -117,7 +119,7 @@ internal sealed class Cdk
     }
 
     /// <summary>Two pages: on the first a text (centred; "Grün and bold" and, after a tab, "end", 24 points, "bold"
-    /// in the bold sans; tab stops at two inches and one, and one that is none) and a rectangle, on the second a picture (a ring: a square's line alone) and, in a group, an upright
+    /// in the bold sans; tab stops at two inches and one, and one for a decimal point) and a rectangle, on the second a picture (a ring: a square's line alone) and, in a group, an upright
     /// line; on both, from a master page, a line across; and a frame of a kind that is not read.</summary>
     public static byte[] Sample()
     {
@@ -143,19 +145,19 @@ public class CalamusDocumentTests
 {
     private static int Be16(byte[] b, int o) => (b[o] << 8) | b[o + 1];
 
-    /// <summary>A .folio's frames (version 5: after its head its paper, A4 upright, and no fonts of its own): each its
-    /// record of 80 bytes, its text, its letters' styles and its picture.</summary>
+    /// <summary>A .folio's frames (version 7: after its head its paper, A4 upright, and no fonts of its own): each its
+    /// record of 128 bytes, its text, its letters' styles and its picture.</summary>
     private static List<(byte[] Rec, string Text, byte[] Styles, byte[] Picture)> Frames(byte[] b)
     {
         Assert.Equal("FOLIO1", Encoding.ASCII.GetString(b, 0, 6));
-        Assert.Equal((5, 0), (Be16(b, 6), Be16(b, 12)));
+        Assert.Equal((7, 0), (Be16(b, 6), Be16(b, 12)));
         Assert.Equal(new byte[] { 0, 0, 2, 6 }, b[14..18]);
         Assert.All(b[18..(18 + 6 * 24)], v => Assert.Equal(0, v));
         var frames = new List<(byte[], string, byte[], byte[])>();
         var o = 18 + 6 * 24;
         for (var i = 0; i < Be16(b, 8); i++)
         {
-            var rec = b[o..(o + 80)]; o += 80;
+            var rec = b[o..(o + 128)]; o += 128;
             int len = Be16(rec, 14), plen = (Be16(rec, 16) << 16) | Be16(rec, 18);
             var text = Encoding.UTF8.GetString(b, o, len); o += len + (len & 1);
             byte[] styles = [];
@@ -185,13 +187,15 @@ public class CalamusDocumentTests
         // the text: 1/720 inch as tenths of a millimetre; centred, serif, 24 points; a wrapped line's end a space,
         // a paragraph's end a new line, a tab kept, the Atari's ü; "bold" bold and sans (the bold sans), letter by
         // letter: its family a look of the text's, the first (Sans: 2, the frame's size), and so the line's end
-        // after it; its tab stops the lowest first (an inch, two), the one beyond the frame left
+        // after it; its tab stops the lowest first (an inch, two, and the decimal point's: its two
+        // top bits set)
         Assert.Equal((1, 254, 508, 1270, 254, 0), Where(1));
         Assert.Equal("Grün and bold\n\tend", f[1].Text);
         Assert.Equal((0, 0, 1, 24, 0), (f[1].Rec[1], f[1].Rec[2], f[1].Rec[3], Be16(f[1].Rec, 12), f[1].Rec[29]));
         Assert.Equal(new[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x21, 0x21, 0x21, 0x21, 0x20, 0, 0, 0, 0 }, f[1].Styles.Select(s => (int)s));
         Assert.Equal(new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, f[1].Rec[64..80]);
-        Assert.Equal((0, 2, 254, 508, 0), (Be16(f[1].Rec, 32), f[1].Rec[34], Be16(f[1].Rec, 36), Be16(f[1].Rec, 38), Be16(f[1].Rec, 40)));
+        Assert.Equal((0, 3, 254, 508, 0xC000 | 542, 0), (Be16(f[1].Rec, 32), f[1].Rec[34], Be16(f[1].Rec, 36), Be16(f[1].Rec, 38), Be16(f[1].Rec, 40), Be16(f[1].Rec, 42)));
+        Assert.All(f[1].Rec[80..], v => Assert.Equal(0, v));                   // (one format, the frame's own)
         Assert.Equal(0, f[0].Rec[34]);
 
         // the rectangle: a black line two points wide, its ground the light grey (25 %)
@@ -338,5 +342,56 @@ public class CalamusDocumentTests
         Assert.Equal(0u, px[30 * 40 + 35] >> 24);
         Assert.Equal(0u, px[10 * 40 + 10] >> 24);
         Assert.Equal(0u, px[21 * 40 + 21] >> 24);
+    }
+
+    [Fact]
+    public void A_text_keeps_its_letters_underlined_raised_and_lowered_and_each_paragraph_how_it_is_set()
+    {
+        var c = new Cdk();
+        var text = c.Text(Cdk.Ruler(1), Cdk.Style(240, 0, 2), "Head"u8.ToArray(), [10],                        // centred, hollow
+            Cdk.Ruler(3), Cdk.Style(120, 0), "35"u8.ToArray(), Cdk.Style(120, 0, 8), "o"u8.ToArray(), Cdk.Style(120, 0, 1), "u"u8.ToArray(),
+            Cdk.Style(120, 0, 16), "2"u8.ToArray(), Cdk.Style(120, 0), "xxxx"u8.ToArray(), [10],               // justified
+            Cdk.Ruler(2), Cdk.Style(120, 0, 4), "sh"u8.ToArray(), [10],                                        // to the right, shadowed
+            Cdk.Ruler(3), Cdk.Style(120, 0), "same"u8.ToArray(), [10, 11]);                                    // as the second
+        var page = c.Node(2, c.Place(0, 0, 1, 0), c.Frame(720, 720, 3600, 2160, text));
+        var f = Assert.Single(Frames(CalamusDocument.Read(c.File([page], "TIME__50.CFN")).Folio));
+        Assert.Equal("Head\n35ou2xxxx\nsh\nsame", f.Text);
+        Assert.Equal((12, 1), (Be16(f.Rec, 12), f.Rec[3]));                     // (the frame's own: centred)
+        // the formats: the frame's hollow, then justified, then to the right and shadowed (bit 7: in use)
+        Assert.Equal(new byte[] { 4, 0, 0, 0, 0, 0x83, 0, 0, 0, 0, 0x80 | 8 | 2, 0, 0, 0, 0 }, f.Rec[84..99]);
+        Assert.All(f.Rec[99..], v => Assert.Equal(0, v));
+        // the letters': raised 8, underlined 4, lowered 16; a line feed's low bits the format after it
+        Assert.Equal(new[] { 1, 0, 0, 8, 4, 16, 0, 0, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0 }, f.Styles[4..].Select(v => v & 31));
+        Assert.All(f.Styles[..4], v => Assert.Equal(1 << 5, v));                // (24 points: a look of its own)
+    }
+
+    [Fact]
+    public void A_text_of_more_ways_to_set_a_paragraph_than_seven_has_the_rest_as_the_first()
+    {
+        var c = new Cdk();
+        var parts = new List<byte[]>();
+        for (var how = 0; how < 10; how++)                                      // (0-3 how it is set, + 2 or 4: hollow, shadowed)
+            parts.AddRange([Cdk.Ruler(how % 4), Cdk.Style(120, 0, how / 4 * 2), "ab"u8.ToArray(), [10]]);
+        var page = c.Node(2, c.Place(0, 0, 1, 0), c.Frame(720, 720, 3600, 2160, c.Text([.. parts, [11]])));
+        var f = Assert.Single(Frames(CalamusDocument.Read(c.File([page], "TIME__50.CFN")).Folio));
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7, 0, 0], Enumerable.Range(0, f.Text.Length).Where(i => f.Text[i] == '\n').Select(i => f.Styles[i] & 31));
+    }
+
+    [Fact]
+    public void A_drawing_of_Outline_Arts_is_read_as_a_Calamus_picture_and_what_an_effect_was_made_from_is_not_drawn()
+    {
+        var square = Cdk.Record(4, (0, 0, 16384, 16384), 100, 0, 0, 4096, 4096, 1, 12288, 4096, 1, 12288, 12288, 1, 4096, 12288, 1, 4096, 4096, 15);
+        var source = Cdk.Record(34, (0, 0, 16384, 16384), 100, 100, 0, 0, 0, 1, 16384, 0, 1, 16384, 16384, 1, 0, 16384, 15);
+        byte[] records = [.. source, .. square];
+        byte[] ol = [.. "CALAMUSO_L"u8, .. Cdk.W(1000), .. Cdk.L(records.Length / 2), .. records];
+        Assert.True(CvgFile.IsOl(ol));
+        var cvg = CvgFile.FromOl(ol);
+        Assert.True(CvgFile.IsCvg(cvg));
+        Assert.Equal((16384, 16384), CvgFile.Size(cvg));
+        Assert.Equal(records, cvg[22..]);
+        Assert.True(OldPictures.Known("logo.OL"));
+        var p = OldPictures.Read(ol, "logo.ol");
+        Assert.Equal((256, 256), (p.Width, p.Height));
+        Assert.Equal((0u, 0xFF000000u), (p.Pixels[20 * 256 + 20] >> 24, p.Pixels[128 * 256 + 128]));
     }
 }

@@ -420,7 +420,7 @@ public sealed class SpriteEditorWindow : Window
             .FirstOrDefault(p => System.IO.Path.GetExtension(p).ToLowerInvariant() is ".png" or ".n68i" or ".aseprite" or ".ase" or ".json" || Nova68.Core.OldPictures.Known(p));
 
     // The old computers' pictures the sprite editor opens, as NovaOS's Paint does (Nova68.Core.OldPictures)
-    private static readonly string[] OldPatterns = ["*.pi1", "*.pi2", "*.pi3", "*.pc1", "*.pc2", "*.pc3", "*.neo", "*.spu", "*.spc", "*.iff", "*.ilbm", "*.lbm"];
+    private static readonly string[] OldPatterns = ["*.pi1", "*.pi2", "*.pi3", "*.pc1", "*.pc2", "*.pc3", "*.neo", "*.spu", "*.spc", "*.iff", "*.ilbm", "*.lbm", "*.img", "*.crg", "*.ol"];
 
     private void Load(Func<SpriteSheet> load)
     {

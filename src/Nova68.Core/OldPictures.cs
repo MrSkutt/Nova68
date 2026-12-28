@@ -25,12 +25,13 @@ public sealed record CycleRange(int Low, int High, int Rate, bool Active, bool R
 /// Paint's ILBM of 1 to 8 planes, Extra Half-Brite, HAM6 and HAM8, 24 planes; PBM, Deluxe Paint's
 /// own on the PC; an animation's first picture: ANIM, Deluxe Paint ST's DPST). The ST's palette has 3 bits a colour (the STE's 4, its
 /// extra bit the lowest, kept first); a medium-resolution picture (640 × 200, its pixels twice as
-/// tall as wide) comes out with each line twice.
+/// tall as wide) comes out with each line twice. And the pictures of pixels Calamus took: GEM's
+/// (.IMG, of one plane or more, XIMG's palette if it has one) and its own (.CRG, black and white); and Outline Art's drawings (.OL), as a .CVG.
 /// </summary>
 public static class OldPictures
 {
     private static readonly string[] Extensions =
-        [".pi1", ".pi2", ".pi3", ".pc1", ".pc2", ".pc3", ".neo", ".spu", ".spc", ".iff", ".ilbm", ".lbm", ".cvg"];
+        [".pi1", ".pi2", ".pi3", ".pc1", ".pc2", ".pc3", ".neo", ".spu", ".spc", ".iff", ".ilbm", ".lbm", ".cvg", ".ol", ".img", ".crg"];
 
     /// <summary>A Calamus vector picture (a symbol) is drawn this many pixels on its longer side.</summary>
     public const int CvgSide = 256;
@@ -45,8 +46,11 @@ public static class OldPictures
         var ext = Path.GetExtension(name).ToLowerInvariant();
         if (b.Length >= 12 && Ascii(b, 0, 4) == "FORM") return Iff(b);
         if (CvgFile.IsCvg(b)) return Cvg(b);
+        if (CvgFile.IsOl(b)) return Cvg(CvgFile.FromOl(b));
+        if (b.Length >= 10 && Ascii(b, 0, 10) == "CALAMUSCRG") return Crg(b);
         return ext switch
         {
+            ".img" => GemImg(b),
             ".pi1" or ".pi2" or ".pi3" or ".pc1" or ".pc2" or ".pc3" => Degas(b),
             ".neo" => Neo(b),
             ".spu" => Spectrum(b.Length >= 51104 ? b : throw new InvalidDataException("a Spectrum 512 picture cut short"), b[32000..]),
@@ -163,6 +167,105 @@ public static class OldPictures
     }
 
     // The ST's screen: 16 pixels a group of as many words as planes (1, 2 or 4), each word a plane
+    // GEM's picture (.IMG): a head of words (its version, the head's words, the planes, a pattern's bytes, a pixel's
+    // width and height in microns, the picture's width and height in pixels), then line after line, each plane after
+    // the other, packed: 0 0 $FF n before a line, it is there n times; in a plane 0 n and a pattern, the pattern n
+    // times; $80 n and n bytes as they are; any other byte, its low seven bits so many bytes of 0 or (bit 7) of $FF.
+    // A set bit is ink: black in one plane; in more a colour's number, plane 0 its lowest bit (XIMG: "XIMG" and a
+    // word after the head, then each colour's red, green and blue in thousandths; else from white to black)
+    private static OldPicture GemImg(byte[] b)
+    {
+        if (b.Length < 16) throw new InvalidDataException("a GEM picture cut short");
+        int head = (b[2] << 8 | b[3]) * 2, planes = b[4] << 8 | b[5], pattern = b[6] << 8 | b[7], w = b[12] << 8 | b[13], h = b[14] << 8 | b[15];
+        if (head < 16 || head > b.Length || planes is < 1 or > 8 || pattern is < 1 or > 8 || w is < 1 or > 8192 || h is < 1 or > 8192)
+            throw new InvalidDataException("not a GEM picture");
+        var line = (w + 7) / 8;
+        var indices = new byte[w * h];
+        var row = new byte[planes * line];
+        int at = head, y = 0;
+        while (y < h && at < b.Length)
+        {
+            var times = 1;
+            if (at + 3 < b.Length && b[at] == 0 && b[at + 1] == 0 && b[at + 2] == 0xFF) { times = Math.Max(1, (int)b[at + 3]); at += 4; }
+            Array.Clear(row);
+            for (var p = 0; p < planes; p++)
+            {
+                var x = 0;
+                void Put(byte v) { if (x < line) row[p * line + x] = v; x++; }
+                while (x < line && at < b.Length)
+                {
+                    var c = b[at++];
+                    if (c == 0)
+                    {
+                        if (at + pattern >= b.Length) { at = b.Length; break; }
+                        var n = b[at++];
+                        for (var i = 0; i < n; i++) for (var k = 0; k < pattern; k++) Put(b[at + k]);
+                        at += pattern;
+                    }
+                    else if (c == 0x80)
+                    {
+                        if (at >= b.Length) break;
+                        var n = b[at++];
+                        for (var i = 0; i < n && at < b.Length; i++) Put(b[at++]);
+                    }
+                    else for (var i = c & 0x7F; i > 0; i--) Put((byte)((c & 0x80) != 0 ? 0xFF : 0));
+                }
+            }
+            for (; times > 0 && y < h; times--, y++)
+                for (var x = 0; x < w; x++)
+                {
+                    var c = 0;
+                    for (var p = 0; p < planes; p++) c |= (row[p * line + (x >> 3)] >> (7 - (x & 7)) & 1) << p;
+                    indices[y * w + x] = (byte)c;
+                }
+        }
+        var colours = 1 << planes;
+        var palette = new uint[colours];
+        var own = head >= 22 + 6 * colours && Ascii(b, 16, 4) == "XIMG";
+        for (var c = 0; c < colours; c++)
+        {
+            if (own)
+            {
+                uint Part(int k) => (uint)Math.Min(255, (b[22 + 6 * c + 2 * k] << 8 | b[23 + 6 * c + 2 * k]) * 255 / 1000);
+                palette[c] = Part(0) << 16 | Part(1) << 8 | Part(2);
+            }
+            else { var v = (uint)(255 - c * 255 / (colours - 1)); palette[c] = v << 16 | v << 8 | v; }
+        }
+        return new OldPicture(w, h, [.. indices.Select(c => palette[c])], "GEM picture") { Palette = palette, Indices = indices };
+    }
+
+    // Calamus's own picture of pixels (.CRG): "CALAMUSCRG", then at 20 its width and at 24 its height in pixels
+    // (longs), at 38 how many bytes follow, and from 42 its lines, each a bit a pixel (set: black), one after the
+    // other without a gap, packed: a byte of $80 or more, the next byte that many times less 127; any other byte,
+    // that many bytes and one more, as they are
+    private static OldPicture Crg(byte[] b)
+    {
+        if (b.Length < 42) throw new InvalidDataException("a Calamus picture cut short");
+        long w = Be32(b, 20), h = Be32(b, 24), n = Be32(b, 38);
+        if (w is < 1 or > 8192 || h is < 1 or > 8192) throw new InvalidDataException("a Calamus picture of no size");
+        var line = (int)(w + 7) / 8;
+        var bits = new byte[line * (int)h];
+        int o = 0, at = 42;
+        var end = (int)Math.Min(b.Length, 42 + n);
+        while (at < end && o < bits.Length)
+        {
+            var c = b[at++];
+            if (c >= 0x80)
+            {
+                if (at >= end) break;
+                var v = b[at++];
+                for (var i = c - 0x7F; i > 0 && o < bits.Length; i--) bits[o++] = v;
+            }
+            else for (var i = c + 1; i > 0 && at < end && o < bits.Length; i--) bits[o++] = b[at++];
+        }
+        var indices = new byte[(int)w * (int)h];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+                indices[y * (int)w + x] = (byte)(bits[y * line + (x >> 3)] >> (7 - (x & 7)) & 1);
+        uint[] palette = [0xFFFFFF, 0x000000];
+        return new OldPicture((int)w, (int)h, [.. indices.Select(c => palette[c])], "Calamus raster picture") { Palette = palette, Indices = indices };
+    }
+
     private static OldPicture StScreen(byte[] screen, int resolution, uint[] palette, string kind)
     {
         var (w, h, planes) = resolution switch { 0 => (320, 200, 4), 1 => (640, 200, 2), _ => (640, 400, 1) };

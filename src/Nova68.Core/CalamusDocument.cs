@@ -24,17 +24,23 @@ namespace Nova68.Core;
 ///   19  the fonts: at 8 how many, then a long and a word for each, then their files' names
 ///   20  a text: from 16 its letters in the Atari ST's set, with 13 where a line was wrapped, 10 a paragraph's end,
 ///       9 a tab, and among them 12 a ruler (a word: its bytes from the 12 on; the byte after, how it is set: 0 to
-///       the left, 1 centred; 19 bytes in, a word: its tab stops, then each, from the column's left, in the order
-///       they were made), 8 a style (1, a word: the size in tenths of a point, a byte, the font's number
-///       in the list), 7 with four bytes, and 11 at its end
+///       the left, 1 centred, 2 to the right, 3 justified; 19 bytes in, a word: its tab stops, then each, from the
+///       column's left, in the order they were made, its top bit set: the decimal point stands at it), 8 a style (1,
+///       a word: the size in tenths of a point, a byte: 1 underlined, 2 hollow, 4 shadowed, 8 raised, 16 lowered, and
+///       the font's number in the list), 7 with four bytes, and 11 at its end
 ///
-/// A text's tabs are kept, with its first ruler's stops (all as stops text begins at: what else a stop may be in
-/// Calamus is not read). A text frame's angle is kept; where its place lay off the page it is put on it, and its
+/// Of these the documents the format was read from have 0 and 1 of how a text is set, and 2 and 8 of the styles; the
+/// others follow the order Calamus's own buttons and help have them in.
+///
+/// A text's tabs are kept, with its first ruler's stops. How a paragraph is set, and whether most of its letters are
+/// hollow or shadowed, is a format of the text's (FR_PARS: a text has seven besides its first ruler's; a paragraph of
+/// yet another is as the first). A text frame's angle is kept; where its place lay off the page it is put on it, and its
 /// middle moved back when it is turned (FR_TX, FR_TY). A frame takes the size and the family most of its letters
 /// have; a letter of another size or family has it as a look of its own (FR_LOOKS: a text has seven, so the seven
 /// most letters have are kept, and a letter of yet another takes the nearest in size), and bold and italic are
-/// kept letter by letter, from the fonts' names. What Folio does not have is left: pictures of pixels and whatever
-/// other kinds a frame may hold. Pages are A4, as Folio's are.
+/// kept letter by letter, from the fonts' names, as are underlined, raised and lowered. What is not read is left:
+/// pictures of pixels and whatever other kinds a frame may hold, a ruler's margins and distances, and a text that goes
+/// on in another frame. Pages are taken as A4: every document the format was read from is.
 /// </summary>
 public static class CalamusDocument
 {
@@ -43,6 +49,8 @@ public static class CalamusDocument
     private const int Every = 255, EveryLeft = 254, EveryRight = 253;                   // (FR_PAGE) on every page, the even, the odd
     private const int KText = 1, KPicture = 2, KBox = 3, KLine = 4;
     private const int MaxTabs = 12;                                                     // (FR_TABS)
+    private const int MaxFormats = 8, FormatSize = 5;                                   // (FR_PARS: a text's paragraphs' formats, the first the frame's)
+    private const int Hollow = 4, Shadow = 8, FormatUsed = 0x80;                        // (PF_HOLLOW, PF_SHADOW, PF_USED; bits 0-1 how it is set)
     private const int MaxLooks = 7;                                                     // (FR_LOOKS: a text's sizes and fonts of letters' own)
 
     public static bool IsCdk(ReadOnlySpan<byte> file) => file.Length >= 36 && file[..12].SequenceEqual("DMC CALAMUS "u8);
@@ -51,7 +59,7 @@ public static class CalamusDocument
     /// too many).</summary>
     public sealed record Result(byte[] Folio, int Pages, int Frames, int Left);
 
-    /// <summary>The document as a .folio (version 5).</summary>
+    /// <summary>The document as a .folio (version 7).</summary>
     /// <exception cref="InvalidDataException">Not a Calamus document, or damaged.</exception>
     public static byte[] ToFolio(byte[] file) => Read(file).Folio;
 
@@ -117,7 +125,7 @@ public static class CalamusDocument
         var o = new List<byte>("FOLIO1"u8.ToArray());
         void Word(int v) { o.Add((byte)(v >> 8)); o.Add((byte)v); }
         void Even() { if ((o.Count & 1) != 0) o.Add(0); }
-        Word(5); Word(all.Count); Word(pages.Count); Word(0);           // (version 5: a frame's record is 80 bytes)
+        Word(7); Word(all.Count); Word(pages.Count); Word(0);           // (version 7: a frame's record is 128 bytes)
         o.AddRange([0, 0, 2, 6]); o.AddRange(new byte[6 * 24]);        // A4, upright, as fine as the printer has it; no fonts of its own
         foreach (var (page, f) in all)
         {
@@ -130,6 +138,8 @@ public static class CalamusDocument
             for (var i = 0; i < MaxTabs; i++) Word(i < f.Tabs.Length ? f.Tabs[i] : 0);
             Word(f.MoveX & 0xFFFF); Word(f.MoveY & 0xFFFF);             // turned, its middle is moved so
             o.AddRange(f.Looks); Word(0);                               // its letters' looks: each a family + 1 and a size, 0 the frame's
+            o.AddRange(new byte[4]);                                    // a rectangle, its lines whole, not locked, in no group
+            o.AddRange(f.Formats); o.AddRange(new byte[4]);             // its paragraphs' formats; the first paragraph has the frame's own
             o.AddRange(f.Text); Even();
             if (styled) { o.AddRange(f.Styles); Even(); }
             o.AddRange(f.Picture); Even();
@@ -141,7 +151,7 @@ public static class CalamusDocument
     {
         public int Font, Align, Pt = 12, Fill, Ink, LineWidth;
         public bool Bold, Italic;
-        public byte[] Text = [], Styles = [], Picture = [], Looks = new byte[2 * MaxLooks];
+        public byte[] Text = [], Styles = [], Picture = [], Looks = new byte[2 * MaxLooks], Formats = new byte[MaxFormats * FormatSize];
         public int[] Tabs = [];
         public int Angle, MoveX, MoveY;                         // tenths of a degree anticlockwise; turned, its middle moved so
     }
@@ -278,12 +288,13 @@ public static class CalamusDocument
 
     /// <summary>A text's letters as UTF-8, a wrapped line's end a space, a paragraph's a new line, its tabs kept
     /// with its first ruler's stops; the frame's size, family, weight and slant those most letters have, a letter's
-    /// own bold and italic where it differs, and its own size and family as a look of the text's (a style's bits 5
-    /// to 7: which of the seven).</summary>
+    /// own bold and italic where it differs, whether it is underlined, raised or lowered, and its own size and family
+    /// as a look of the text's (a style's bits 5 to 7: which of the seven); a line feed's bits 0 to 2 the format of the
+    /// paragraph after it.</summary>
     private static void Text(byte[] t, List<(bool Sans, bool Bold, bool Italic)> fonts, Frame f)
     {
-        var letters = new List<(char C, int Size, bool Sans, bool Bold, bool Italic)>();
-        int size = 120, align = -1;
+        var letters = new List<(char C, int Size, bool Sans, bool Bold, bool Italic, int Look, int Set)>();     // (Look: the style's byte)
+        int size = 120, align = -1, set = 0, look = 0;
         bool sans = false, bold = false, italic = false;
         for (var at = 16; at < t.Length;)
         {
@@ -292,12 +303,15 @@ public static class CalamusDocument
             {
                 var n = U16(t, at + 1);
                 if (n < 4 || at + n > t.Length) break;
+                set = t[at + 3] <= 3 ? t[at + 3] : 0;
                 if (align < 0)
                 {
-                    align = t[at + 3] <= 3 ? t[at + 3] : 0;
-                    if (n >= 21)                                // its tab stops: within the frame, the lowest first
-                        f.Tabs = [.. Enumerable.Range(0, Math.Min(U16(t, at + 19), (n - 21) / 2)).Select(i => Tenths(U16(t, at + 21 + 2 * i)))
-                            .Where(s => s > 0 && s < f.W).Distinct().Order().Take(MaxTabs)];
+                    align = set;
+                    if (n >= 21)                                // its tab stops: within the frame, the lowest first; a stop's
+                                                                // two top bits its kind (0 text begins at it, 3 its decimal point stands there)
+                        f.Tabs = [.. Enumerable.Range(0, Math.Min(U16(t, at + 19), (n - 21) / 2)).Select(i => U16(t, at + 21 + 2 * i))
+                            .Select(s => (At: Tenths(s & 0x7FFF), Kind: (s & 0x8000) != 0 ? 3 : 0))
+                            .Where(s => s.At > 0 && s.At < f.W).DistinctBy(s => s.At).OrderBy(s => s.At).Take(MaxTabs).Select(s => s.Kind << 14 | s.At)];
                 }
                 at += n;
             }
@@ -305,6 +319,7 @@ public static class CalamusDocument
             {
                 if (at + 6 > t.Length) break;
                 size = U16(t, at + 2);
+                look = t[at + 4];
                 (sans, bold, italic) = t[at + 5] < fonts.Count ? fonts[t[at + 5]] : (false, false, false);
                 at += 6;
             }
@@ -321,7 +336,7 @@ public static class CalamusDocument
                 else if (c < 128) ch = (char)c;
                 else if (Atari[c - 128] is var u && u != 0) ch = (char)u;
                 else ch = '?';
-                letters.Add((ch, size, sans, bold, italic));
+                letters.Add((ch, size, sans, bold, italic, look, set));
             }
         }
         while (letters.Count > 0 && letters[^1].C is '\n' or ' ' or '\t') letters.RemoveAt(letters.Count - 1);
@@ -351,16 +366,45 @@ public static class CalamusDocument
             if (looks.IndexOf(k) is >= 0 and var at) return at + 1;
             return Enumerable.Range(0, looks.Count + 1).MinBy(i => { var c = i == 0 ? own : looks[i - 1]; return (Math.Abs(c.Pt - k.Pt), c.Sans == k.Sans ? 0 : 1, i); });
         }
+        // The paragraphs' formats: the first's is the frame's own (0), each other that differs one of the seven after it
+        int FormatOf(int from)
+        {
+            var to = letters.FindIndex(from, l => l.C == '\n');
+            var its = letters[from..(to < 0 ? letters.Count : to)].Where(l => l.C is not (' ' or '\t')).ToList();
+            var how = from < letters.Count ? letters[from].Set : 0;
+            if (its.Count(l => (l.Look & 2) != 0) * 2 > its.Count) how |= Hollow;
+            if (its.Count(l => (l.Look & 4) != 0) * 2 > its.Count) how |= Shadow;
+            return how;
+        }
+        var formats = new List<int> { FormatOf(0) };
+        f.Align = formats[0] & 3;
+        f.Formats[0] = (byte)(formats[0] & (Hollow | Shadow));
         var text = new List<byte>();
         var styles = new List<byte>();
         Span<byte> utf = stackalloc byte[4];
-        foreach (var l in letters)
+        for (var k = 0; k < letters.Count; k++)
         {
+            var l = letters[k];
             var n = new Rune(l.C).EncodeToUtf8(utf);
             if (text.Count + n >= TextMax) break;
-            var look = (byte)(LookOf(l.Size, l.Sans) << 5);
-            var style = (byte)(look | (l.Bold != f.Bold ? 1 : 0) | (l.Italic != f.Italic ? 2 : 0));
-            for (var i = 0; i < n; i++) { text.Add(utf[i]); styles.Add(l.C is '\n' or '\t' ? look : style); }
+            var family = LookOf(l.Size, l.Sans) << 5;
+            var style = family;
+            if (l.C == '\n')
+            {
+                var how = FormatOf(k + 1);
+                var which = formats.IndexOf(how);
+                if (which < 0 && formats.Count < MaxFormats)
+                {
+                    which = formats.Count;
+                    formats.Add(how);
+                    f.Formats[which * FormatSize] = (byte)(FormatUsed | how);
+                }
+                style |= Math.Max(which, 0);
+            }
+            else if (l.C != '\t')
+                style |= (l.Bold != f.Bold ? 1 : 0) | (l.Italic != f.Italic ? 2 : 0) | ((l.Look & 1) != 0 ? 4 : 0)
+                    | ((l.Look & 8) != 0 ? 8 : (l.Look & 16) != 0 ? 16 : 0);
+            for (var i = 0; i < n; i++) { text.Add(utf[i]); styles.Add((byte)style); }
         }
         f.Text = [.. text];
         f.Styles = [.. styles];

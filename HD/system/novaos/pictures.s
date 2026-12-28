@@ -65,7 +65,7 @@ read_file:
         rts
 
 ; The picture A0 (a path) into A1, D1 bytes at most → D0 = its length, or an error: one of the
-; Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF) as a PNG the host makes of it
+; Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF, GEM, Calamus) as a PNG the host makes of it
 ; (HOST_PICREAD), any other as it is
 picture_load:
         move.l  a0,HOST+HOST_ARG0

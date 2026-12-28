@@ -18,6 +18,26 @@ public static class CvgFile
 
     public static bool IsCvg(ReadOnlySpan<byte> file) => file.Length >= Head && file[..10].SequenceEqual("CALAMUSCVG"u8);
 
+    /// <summary>Whether the bytes are a picture of Outline Art's (.ol), Calamus's drawing program.</summary>
+    public static bool IsOl(ReadOnlySpan<byte> file) => file.Length >= 16 && file[..10].SequenceEqual("CALAMUSO_L"u8);
+
+    /// <summary>A picture of Outline Art's as a .cvg: after its head ("CALAMUSO_L", the word 1000, a long: the words
+    /// after it) come records as a .cvg's, its paths drawn as they are; before those of an effect what they were made
+    /// from (kind 34: a text, a path), which is not drawn. It is square.</summary>
+    public static byte[] FromOl(ReadOnlySpan<byte> file)
+    {
+        if (!IsOl(file)) throw new InvalidDataException("not a picture of Outline Art's (.ol)");
+        var cvg = new byte[Head + file.Length - 16];
+        "CALAMUSCVG"u8.CopyTo(cvg);
+        BinaryPrimitives.WriteUInt16BigEndian(cvg.AsSpan(10), 1000);
+        BinaryPrimitives.WriteUInt16BigEndian(cvg.AsSpan(12), 3);
+        BinaryPrimitives.WriteUInt32BigEndian(cvg.AsSpan(14), (uint)(cvg.Length - 18));
+        BinaryPrimitives.WriteUInt16BigEndian(cvg.AsSpan(18), 16384);
+        BinaryPrimitives.WriteUInt16BigEndian(cvg.AsSpan(20), 16384);
+        file[16..].CopyTo(cvg.AsSpan(Head));
+        return cvg;
+    }
+
     /// <summary>The picture's width and height as it gives them (only their ratio counts).</summary>
     public static (int Width, int Height) Size(ReadOnlySpan<byte> file)
     {
