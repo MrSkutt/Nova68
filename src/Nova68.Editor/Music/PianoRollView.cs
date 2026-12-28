@@ -224,6 +224,22 @@ public class PianoRollView : Control
 
     private static string Notes(int count) => count == 1 ? "1 note" : $"{count} notes";
 
+    // What is said of the notes' own effects (NoteEffects) when some found no room where the notes went: how many they
+    // had, and where they are now. Nothing if all of them did.
+    private string LeftOut(int had, IEnumerable<int> rows)
+    {
+        if (Clip is not { } clip) return "";
+        int left = had - Effects(ClipNotes.Chosen(clip.Pattern, Channel, rows));
+        return left <= 0 ? "" : $" {left} of {(had == 1 ? "its" : "their")} effects had no room beside the row's own (Undo gives {(left == 1 ? "it" : "them")} back).";
+    }
+
+    private static int Effects(IEnumerable<RollNote> notes)
+    {
+        int count = 0;
+        foreach (var n in notes) count += n.Own.Count;
+        return count;
+    }
+
     // A point of the view in the notes' own coordinates: pixels from the first row, and from the highest key's top
     private Point Content(Point p) => new(p.X - KeysW + _scrollX, (ClipNotes.HighestNote - _topNote) * NoteH + p.Y - RulerH);
 
@@ -297,7 +313,7 @@ public class PianoRollView : Control
                     chosen.Clear();
                     chosen.UnionWith(put);
                     Edited?.Invoke();
-                    Said?.Invoke(put.Count == copy.Count ? $"{Notes(put.Count)} put at row {row:D2}, and chosen: a drag or the arrows move them (Esc: let them go)."
+                    Said?.Invoke(put.Count == copy.Count ? $"{Notes(put.Count)} put at row {row:D2}, and chosen: a drag or the arrows move them (Esc: let them go).{LeftOut(Effects(copy), put)}"
                         : $"{put.Count} of the {copy.Count} notes put at row {row:D2}: the others would start past the clip's end.");
                     InvalidateVisual();
                     return true;
@@ -346,6 +362,7 @@ public class PianoRollView : Control
         _chosen.Clear();
         _chosen.UnionWith(at);
         Edited?.Invoke();
+        if (LeftOut(Effects(notes), at) is { Length: > 0 } left) Said?.Invoke(left.TrimStart());
         InvalidateVisual();
     }
 
@@ -368,7 +385,7 @@ public class PianoRollView : Control
         chosen.UnionWith(put);
         Edited?.Invoke();
         if (put.Count > 0) Choose(put[0], clip.Rows);
-        Said?.Invoke(put.Count == notes.Count ? $"{Notes(put.Count)} copied to row {at:D2}, and chosen: {CmdKey}+D goes on from there."
+        Said?.Invoke(put.Count == notes.Count ? $"{Notes(put.Count)} copied to row {at:D2}, and chosen: {CmdKey}+D goes on from there.{LeftOut(Effects(notes), put)}"
             : $"{put.Count} of the {notes.Count} notes copied to row {at:D2}: the others would start past the clip's end.");
         InvalidateVisual();
     }
@@ -389,6 +406,7 @@ public class PianoRollView : Control
             return;
         }
         var was = ClipNotes.Column(clip.Pattern, Channel);
+        int effects = Effects(ClipNotes.Chosen(clip.Pattern, Channel, rows));
         var (at, moved, left) = ClipNotes.Quantise(clip.Pattern, Channel, rows, grid, OneShot, clip.Rows);
         string stay = left == 0 ? "" : $" {Notes(left)} {(left == 1 ? "stays" : "stay")} where {(left == 1 ? "it is" : "they are")}: the nearest row has a note, or is past the clip's end.";
         if (moved == 0)
@@ -406,7 +424,7 @@ public class PianoRollView : Control
             chosen.UnionWith(at);
         }
         Edited?.Invoke();
-        Said?.Invoke($"{Notes(moved)} moved to every {Nth(grid)} row.{stay}");
+        Said?.Invoke($"{Notes(moved)} moved to every {Nth(grid)} row.{stay}{LeftOut(effects, at)}");
         InvalidateVisual();
     }
 
@@ -1261,6 +1279,9 @@ public class PianoRollView : Control
             Said?.Invoke(_chosen.Count == 0 ? "No note chosen." : ChosenSays(_chosen.Count));
             if (_chosen.Count > 0) NotesChosen?.Invoke();
         }
+        if (_drag == Drag.Move && _dragChanged && _dragColumn is { } from && _dragFrom < from.Length
+            && LeftOut(_dragNotes is { } together ? Effects(together) : NoteEffects.Of(from[_dragFrom]).Count,
+                       _dragNotes != null ? _chosen : [_dragRow]) is { Length: > 0 } left) Said?.Invoke(left.TrimStart());
         if (_drag == Drag.Draw && _only >= 0 && Clip is { } drawn) _drawnLast = (drawn.Index, Channel, _only, _drawRow, _drawValue);
         var looped = _loopPress != null && _loopDrawn ? Loop : null;
         _loopPress = null;

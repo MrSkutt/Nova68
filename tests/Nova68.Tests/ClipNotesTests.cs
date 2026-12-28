@@ -386,6 +386,66 @@ public class ClipNotesTests
     }
 
     [Fact]
+    public void A_note_takes_the_effects_that_are_its_own_along_and_leaves_the_rows()
+    {
+        static string Cell(TrackerPattern p, int row) => p[row, 0].ToString();
+        static TrackerCell Two(string cell, char effect, int param) => TrackerCell.Parse(cell).WithEffect2(effect, param);
+        // The slide to it goes; the curve's value stays on its row, and the speed set there
+        var p = Column("---", "---", "---", "---", "---", "---", "---", "---");
+        p[0, 0] = Two("C-4 01 20 340", 'G', 0x54);
+        p[1, 0] = Two("E-4 01 .. X00", 'F', 0x04);
+        Assert.Equal(new NoteEffects('3', 0x40, '\0', 0), ClipNotes.Of(p, 0)[0].Own);
+        Assert.True(ClipNotes.Move(p, 0, 0, 4, 62));
+        Assert.Equal(("D-4 01 20 340", Two("--- .. .. ...", 'G', 0x54)), (Cell(p, 4), p[0, 0]));
+        Assert.Equal([5], ClipNotes.MoveAll(p, 0, [1], 4, 0));
+        Assert.Equal(("E-4 01 .. X00", Two("--- .. .. ...", 'F', 0x04)), (Cell(p, 5), p[1, 0]));
+
+        // Beside a curve: an accent in the column that is free; a slide has the first one, which alone plays it, and the curve moves over
+        p[2, 0] = TrackerCell.Parse("--- .. .. G60");
+        p[3, 0] = TrackerCell.Parse("--- .. .. G61");
+        ClipNotes.MoveAll(p, 0, [4, 5], -2, 0);
+        Assert.Equal((Two("D-4 01 20 340", 'G', 0x60), Two("E-4 01 .. G61", 'X', 0)), (p[2, 0], p[3, 0]));
+        // The note one lands on goes with its own; what a slide without a note had there gives way
+        p[6, 0] = TrackerCell.Parse("G-4 02 .. Z00");
+        p[7, 0] = TrackerCell.Parse("--- .. .. 104");
+        ClipNotes.MoveAll(p, 0, [2, 3], 4, 0);
+        Assert.Equal(["--- .. .. ... G60", "--- .. .. G61", "D-4 01 20 340", "E-4 01 .. X00"], new[] { 2, 3, 6, 7 }.Select(r => Cell(p, r)));
+        // A note with none of its own leaves the row's effects as they are
+        p[5, 0] = TrackerCell.Parse("--- .. .. 104");
+        p[4, 0] = TrackerCell.Parse("A-4 01");
+        Assert.True(ClipNotes.Move(p, 0, 4, 5, 69));
+        Assert.Equal("A-4 01 .. 104", Cell(p, 5));
+
+        // Both columns the row's: no room, and the row is as it was
+        p[0, 0] = Two("--- .. .. G54", 'H', 0x20);
+        ClipNotes.MoveAll(p, 0, [7], -7, 0);
+        Assert.Equal((Two("E-4 01 .. G54", 'H', 0x20), 0), (p[0, 0], ClipNotes.Of(p, 0)[0].Own.Count));
+        // … nor for a slide beside another effect that only the first column plays
+        Assert.Equal(TrackerCell.Parse("C-4 01 .. P01"), new NoteEffects('3', 0x40, '\0', 0).In(TrackerCell.Parse("--- .. .. P01")).WithNote(60, 1));
+    }
+
+    [Fact]
+    public void Notes_copied_repeated_put_in_time_and_taken_away_have_their_own_effects_with_them()
+    {
+        static string Row(TrackerPattern p, int row) => p[row, 0].ToString();
+        var p = Column([.. Enumerable.Repeat("---", 16)]);
+        p[0, 0] = TrackerCell.Parse("A-2 01 .. X00").WithEffect2('G', 0x54);
+        p[1, 0] = TrackerCell.Parse("C-3 01 .. Z00").WithEffect2('G', 0x55);
+        p[2, 0] = TrackerCell.Parse("A-2 01 .. X80").WithEffect2('Z', 0x20);
+        var copy = ClipNotes.Copy(p, 0, [0, 1, 2]);
+        ClipNotes.Duplicate(p, 0, [0, 1, 2]);
+        Assert.Equal(["A-2 01 .. X00", "C-3 01 .. Z00", "A-2 01 .. X80 Z20"], Enumerable.Range(4, 3).Select(r => Row(p, r)));
+        ClipNotes.Paste(p, 0, 8, copy);
+        Assert.Equal(["A-2 01 .. X00", "C-3 01 .. Z00", "A-2 01 .. X80 Z20"], Enumerable.Range(8, 3).Select(r => Row(p, r)));
+        Assert.Equal([5, 6], ClipNotes.Quantise(p, 0, [5, 6], 4).Rows);             // (the nearest rows of both have a note)
+        ClipNotes.EraseAll(p, 0, [4]);
+        Assert.Equal([4], ClipNotes.Quantise(p, 0, [5], 4).Rows);
+        Assert.Equal(("C-3 01 .. Z00", "-"), (Row(p, 4), p[5, 0].IsEmpty ? "-" : Row(p, 5)));
+        ClipNotes.EraseAll(p, 0, [0, 1, 2]);                            // (the curve is the clip's: it stays)
+        Assert.Equal([TrackerCell.Empty.WithEffect2('G', 0x54), TrackerCell.Empty.WithEffect2('G', 0x55), TrackerCell.Empty], Enumerable.Range(0, 3).Select(r => p[r, 0]));
+    }
+
+    [Fact]
     public void Notes_taken_away_together_leave_no_note_off_between_them_and_one_before_them_ends_where_it_did()
     {
         var p = Column("C-4 01", "---", "E-4 01", "---", "===", "G-4 01", "---", "---");

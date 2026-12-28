@@ -22,7 +22,7 @@ public sealed partial class TrackFiles
     public const int MakeTaken = -9, MakeBad = -6, MakeIo = -5;
 
     // The block, the same for both …
-    private const int MKind = 0, MPattern = 2, MChannel = 4, MOther = 6, MName = 8, MLength = 40, MInst = 42, MHomePattern = 44, MHomeChannel = 46;
+    private const int MKind = 0, MPattern = 2, MChannel = 4, MOther = 6, MName = 8, MLength = 40, MInst = 42, MHomePattern = 44, MHomeChannel = 46, MPlace = 600;
     // … a line's …
     private const int LRoot = 48, LScale = 50, LNotes = 52, LSlides = 54, LAccents = 56, LOctaves = 58, LWave = 60, LMask = 62, LKnobs = 64, LTexts = 84,
         LRootName = 192, LScaleName = 200, LSteps = 256, TextSize = 12;
@@ -284,7 +284,21 @@ public sealed partial class TrackFiles
     {
         if (block.Length < MakeSize) return;
         var (pattern, channel) = (S16(block, MPattern), S16(block, MChannel));
-        if (pattern < 0 || pattern >= song.Patterns.Count || !Fits(block, song.Patterns[pattern], song.Channels, song.Instruments, channel)) return;
+        if (pattern < 0 || pattern >= song.Patterns.Count) return;
+        // The position's, each channel from its own pattern there, or the pattern alone
+        var place = R16(block, MPlace) - 1;
+        if (place >= song.Order.Count || place >= 0 && song.Order[place] != pattern) place = -1;
+        var p = place < 0 ? song.Patterns[pattern] : song.Composed(place);
+        if (!Fits(block, p, song.Channels, song.Instruments, channel)) return;
+        void Put()
+        {
+            if (place < 0) return;
+            for (var c = 0; c < TrackerSong.MaxChannels; c++)
+            {
+                var into = song.Patterns[song.PatternAt(place, c)];
+                for (var r = 0; r < Math.Min(p.GetLength(0), into.GetLength(0)); r++) into[r, c] = p[r, c];
+            }
+        }
         if (R16(block, MKind) == 0)
         {
             var number = AcidNumber(song.Instruments, block);
@@ -296,7 +310,8 @@ public sealed partial class TrackFiles
             }
             Turn(block, song.Instruments[number - 1]);
             song.Channels = Math.Max(song.Channels, channel + 1);
-            Write(song.Patterns[pattern], block, number);
+            Write(p, block, number);
+            Put();
             return;
         }
         var name = TextAt(block.Slice(GKit, GKitSize));
@@ -309,7 +324,8 @@ public sealed partial class TrackFiles
         }
         song.Channels = Math.Max(song.Channels, channel + DrumGrooves.Lanes);
         if (R16(block, GTempo) != 0) song.Tempo = TempoOf(block, song.Speed);
-        Write(song.Patterns[pattern], block, at + 1, song.Instruments[at], song.Speed);
+        Write(p, block, at + 1, song.Instruments[at], song.Speed);
+        Put();
     }
 
     private static bool Named(TrackerInstrument i, string name) => Cut(i.Name, GKitSize) == name;
@@ -390,7 +406,7 @@ public sealed partial class TrackFiles
         var speed = Math.Clamp(R16(room, HSpeed), 1, 31);
         var number = R16(block, MPattern);
         if (number >= R16(room, HPatterns) || number >= MaxPatterns) return MakeBad;
-        var pattern = PatternOf(room, number);
+        var pattern = PatternOf(room, block);
         switch (op)
         {
             case MakeRead: return line ? ReadLine(block, pattern, channels, instruments) : ReadDrums(block, pattern, channels, instruments);
@@ -460,14 +476,27 @@ public sealed partial class TrackFiles
         }
     }
 
-    private static TrackerCell[,] PatternOf(ReadOnlySpan<byte> image, int number)
+    // The pattern a block is for, or, for a position (TMB_PLACE), each channel from its own pattern there
+    private static TrackerCell[,] PatternOf(ReadOnlySpan<byte> image, ReadOnlySpan<byte> block)
     {
-        var rows = Math.Clamp(R16(image, RowsAt + number * 2), 1, MaxRows);
+        var rows = Math.Clamp(R16(image, RowsAt + R16(block, MPattern) * 2), 1, MaxRows);
         var p = new TrackerCell[rows, Channels];
-        for (var r = 0; r < rows; r++)
         for (var c = 0; c < Channels; c++)
-            p[r, c] = CellOf(image.Slice(PatternsAt + number * PatternSize + r * RowSize + c * CellSize, CellSize));
+        {
+            var number = PatternFor(image, block, c);
+            var has = Math.Clamp(R16(image, RowsAt + number * 2), 1, MaxRows);
+            for (var r = 0; r < rows; r++)
+                p[r, c] = r < has ? CellOf(image.Slice(PatternsAt + number * PatternSize + r * RowSize + c * CellSize, CellSize)) : TrackerCell.Empty;
+        }
         return p;
+    }
+
+    private static int PatternFor(ReadOnlySpan<byte> image, ReadOnlySpan<byte> block, int channel)
+    {
+        var place = R16(block, MPlace) - 1;
+        if (place < 0 || place >= MaxPositions || (R16(image, HFlags) & FlagChannelOrder) == 0 || image.Length < Size) return R16(block, MPattern);
+        var own = R16(image, OwnAt + (place * Channels + channel) * 2) - 1;
+        return own >= 0 && own < Math.Min(R16(image, HPatterns), MaxPatterns) ? own : R16(block, MPattern);
     }
 
     private static TrackerInstrument? KitOf(List<TrackerInstrument> all, string name) => all.Find(i => i.Kit is not null && Named(i, name)) ?? Instrument(Library(name));
@@ -573,9 +602,12 @@ public sealed partial class TrackFiles
         var was = (TrackerCell[,])p.Clone();
         if (line) Write(p, block, at);
         else Write(p, block, at, all[at - 1], speed);
-        for (var r = 0; r < p.GetLength(0); r++)
         for (var c = 0; c < Channels; c++)
-            if (p[r, c] != was[r, c]) PutCell(room.Slice(PatternsAt + number * PatternSize + r * RowSize + c * CellSize, CellSize), p[r, c]);
+        {
+            var into = PatternFor(room, block, c);
+            for (var r = 0; r < Math.Min(p.GetLength(0), Math.Clamp(R16(room, RowsAt + into * 2), 1, MaxRows)); r++)
+                if (p[r, c] != was[r, c]) PutCell(room.Slice(PatternsAt + into * PatternSize + r * RowSize + c * CellSize, CellSize), p[r, c]);
+        }
         W16(room, HChannels, Math.Max(channels, channel + (line ? 1 : DrumGrooves.Lanes)));
         if (!line && R16(block, GTempo) != 0) W16(room, HTempo, TempoOf(block, speed));
         W16(block, MInst, at);

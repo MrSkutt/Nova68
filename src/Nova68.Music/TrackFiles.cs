@@ -12,8 +12,8 @@ namespace Nova68.Music;
 /// NovaOS's tracker's songs: an .amostrk as the image ("N68T") the tracker edits in the machine's
 /// memory, back to an .amostrk, and what the tracker asks to hear, as an .n68s. The image has every
 /// pattern at a place of its own (256 rows of 32 cells), so that the 68k code never moves memory;
-/// what the tracker does not edit (the instruments, a channel's own order …) rides along as JSON
-/// ("the rest") and goes back into the file as it was. A ProTracker or FastTracker 2 module (.mod,
+/// what the tracker does not edit (the instruments …) rides along as JSON ("the rest") and goes back
+/// into the file as it was. The channels' own patterns (TrackerSong.ChannelOrder) are a table at its end. A ProTracker or FastTracker 2 module (.mod,
 /// .xm) is read as the editor's tracker reads one: a new song, its samples kept here until it is
 /// saved, then written beside it as WAV files (Samples/module/…). See docs/manual/35-songs.md.
 /// </summary>
@@ -33,10 +33,13 @@ public sealed partial class TrackFiles : ITrackFiles
     // Where the parts are
     public const int TitleAt = 0x20, PathAt = 0x100, OrderAt = 0x200, RowsAt = 0x400, NamesAt = 0x600,
         PatternsAt = 0x2800, RestAt = PatternsAt + MaxPatterns * PatternSize;
-    public const int RestMax = 1024 * 1024;
+    public const int OwnSize = MaxPositions * Channels * 2, RestMax = 1024 * 1024 - OwnSize;
+    /// <summary>The channels' own patterns, a row of 32 for each position: the pattern + 1, 0 the position's
+    /// (only looked at with <see cref="FlagChannelOrder"/>), and the size of an image with them.</summary>
+    public const int OwnAt = RestAt + RestMax, Size = OwnAt + OwnSize;
 
     public const int FlagChannelOrder = 1, FlagYm = 2;
-    public const int PlaySong = 0, PlayPattern = 1, PlayNote = 2;
+    public const int PlaySong = 0, PlayPattern = 1, PlayNote = 2, PlayPlace = 3;
 
     private static readonly JsonSerializerOptions WriteOptions = new()
     {
@@ -59,7 +62,7 @@ public sealed partial class TrackFiles : ITrackFiles
     };
 
     // What the image holds itself; the rest of the file rides along
-    private static readonly string[] Own = ["Title", "Speed", "Tempo", "Channels", "Order", "Patterns"];
+    private static readonly string[] Own = ["Title", "Speed", "Tempo", "Channels", "Order", "Patterns", "ChannelOrder"];
 
     private readonly Dictionary<string, SampleFinder> _finders = new(StringComparer.Ordinal);
 
@@ -101,7 +104,7 @@ public sealed partial class TrackFiles : ITrackFiles
         var restBytes = Encoding.UTF8.GetBytes(rest.ToJsonString());
         if (restBytes.Length + 1 > RestMax) throw new FormatException("The song's instruments take too much room");
 
-        var image = new byte[RestAt + restBytes.Length + 1];
+        var image = new byte[song.HasChannelOrder ? Size : RestAt + restBytes.Length + 1];
         var span = image.AsSpan();
         BinaryPrimitives.WriteUInt32BigEndian(span, Magic);
         W16(span, HVersion, Version);
@@ -128,7 +131,35 @@ public sealed partial class TrackFiles : ITrackFiles
                 PutCell(span.Slice(PatternsAt + p * PatternSize + r * RowSize + c * CellSize, CellSize), pattern[r, c]);
         }
         restBytes.CopyTo(span[RestAt..]);
+        if (song.HasChannelOrder)
+            for (var p = 0; p < Math.Min(song.Order.Count, song.ChannelOrder.Count); p++)
+                if (song.ChannelOrder[p] is { } own)
+                    for (var c = 0; c < Math.Min(own.Length, Channels); c++)
+                        W16(span, OwnAt + (p * Channels + c) * 2, Math.Max(own[c], -1) + 1);
         return image;
+    }
+
+    // The channels' own patterns as the image has them, a position's row null where every channel plays its
+    // pattern (none after the last that is not); an image from before the table: what its rest has
+    private static List<int[]?> OwnPatterns(ReadOnlySpan<byte> image, JsonObject rest, int positions, int patterns, int channels)
+    {
+        var all = new List<int[]?>();
+        if ((R16(image, HFlags) & FlagChannelOrder) != 0 && image.Length >= Size)
+            for (var p = 0; p < positions; p++)
+            {
+                var own = new int[channels];
+                for (var c = 0; c < channels; c++) own[c] = R16(image, OwnAt + (p * Channels + c) * 2) - 1;
+                all.Add(own);
+            }
+        else
+            all.AddRange(Get(rest, "ChannelOrder")?.Deserialize<List<int[]?>>(ReadOptions) ?? []);
+        for (var p = 0; p < all.Count; p++)
+        {
+            all[p] = all[p]?.Select(o => o >= 0 && o < patterns ? o : -1).ToArray();
+            if (all[p]?.All(o => o < 0) == true) all[p] = null;
+        }
+        while (all.Count > 0 && (all[^1] is null || all.Count > positions)) all.RemoveAt(all.Count - 1);
+        return all;
     }
 
     // A module made a tracker song, as the editor's tracker reads one (ModImport, XmImport): its
@@ -173,11 +204,13 @@ public sealed partial class TrackFiles : ITrackFiles
     public int EffectCurve(ReadOnlySpan<byte> block, Span<byte> pixels, int w, int h, uint colours) => SoundBanks.Curve(block, pixels, w, h, colours);
     public string EffectInstrument(ReadOnlySpan<byte> image, int effect) => SoundBanks.InstrumentFile(image, effect);
 
-    public int Length(ReadOnlySpan<byte> header)
+    public int Length(ReadOnlySpan<byte> header) => LengthOf(header);
+
+    private static int LengthOf(ReadOnlySpan<byte> header)
     {
         if (header.Length < 24 || BinaryPrimitives.ReadUInt32BigEndian(header) != Magic) return 0;
         var rest = BinaryPrimitives.ReadInt32BigEndian(header[HRestLength..]);
-        return rest is > 0 and <= RestMax ? RestAt + rest : 0;
+        return rest is <= 0 or > RestMax ? 0 : (R16(header, HFlags) & FlagChannelOrder) != 0 ? Size : RestAt + rest;
     }
 
     // ── The image → an .amostrk ───────────────────────────────────────
@@ -200,7 +233,10 @@ public sealed partial class TrackFiles : ITrackFiles
         if (Take(rest, "Mode") is { } mode) root["Mode"] = mode;
         root["Instruments"] = Take(rest, "Instruments") ?? new JsonArray();
         root["Order"] = new JsonArray([.. order.Select(o => (JsonNode)o)]);
-        if (Take(rest, "ChannelOrder") is { } own) root["ChannelOrder"] = own;
+        var own = OwnPatterns(image, rest, order.Count, patterns.Count, channels);
+        Take(rest, "ChannelOrder");
+        if (own.Count > 0)
+            root["ChannelOrder"] = new JsonArray([.. own.Select(o => o is null ? null : (JsonNode)new JsonArray([.. o.Select(p => (JsonNode)p)]))]);
         if (Take(rest, "Ym") is { } ym) root["Ym"] = ym;
         var all = new JsonArray();
         foreach (var rows in patterns)
@@ -289,7 +325,7 @@ public sealed partial class TrackFiles : ITrackFiles
             Channels = Math.Clamp(R16(image, HChannels), 3, Channels),
             Order = order,
             Instruments = Get(rest, "Instruments")?.Deserialize<List<TrackerInstrument>>(ReadOptions) ?? [],
-            ChannelOrder = Get(rest, "ChannelOrder")?.Deserialize<List<int[]?>>(ReadOptions) ?? [],
+            ChannelOrder = OwnPatterns(image, rest, positions, count, Channels),
             IsYm = Get(rest, "Ym") is { } ym && ym.GetValueKind() != JsonValueKind.Null,
         };
         var noteAlone = R16(image, HPlay) == PlayNote;
@@ -303,7 +339,6 @@ public sealed partial class TrackFiles : ITrackFiles
                     : CellOf(image.Slice(PatternsAt + p * PatternSize + r * RowSize + c * CellSize, CellSize));
             song.Patterns.Add(pattern);
         }
-        song.ChannelOrder = [.. song.ChannelOrder.Select(o => o?.Select(p => p < song.Patterns.Count ? p : -1).ToArray())];
 
         if (!noteAlone)                                         // (what is tried in it: a 303's line, a drum groove)
         {
@@ -321,6 +356,12 @@ public sealed partial class TrackFiles : ITrackFiles
             case PlayPattern:                                   // the one, from a row, again and again
                 song.Order = [Math.Clamp(a, 0, song.Patterns.Count - 1)];
                 song.ChannelOrder = [];
+                start = (0, b);
+                break;
+            case PlayPlace:                                     // a position alone, each channel its own pattern there
+                a = Math.Clamp(a, 0, song.Order.Count - 1);
+                song.ChannelOrder = a < song.ChannelOrder.Count ? [song.ChannelOrder[a]] : [];
+                song.Order = [song.Order[a]];
                 start = (0, b);
                 break;
             case PlayNote:                                      // a note on the first channel, let go after 4 rows
@@ -772,7 +813,7 @@ public sealed partial class TrackFiles : ITrackFiles
         room.Slice(NamesAt, MaxInstruments * NameSize).Clear();
         for (var i = 0; i < count; i++)
             Text(room.Slice(NamesAt + i * NameSize, NameSize), (string?)Get(list[i] as JsonObject ?? [], "Name") ?? "");
-        return RestAt + bytes.Length + 1;
+        return LengthOf(room);
     }
 
     // A property set, by the name it has in any case, or this one

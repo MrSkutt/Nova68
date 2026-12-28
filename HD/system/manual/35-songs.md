@@ -160,11 +160,11 @@ NovaOS's tracker (*Apps → Tracker*, `HD/system/apps/tracker.s`) edits `.amostr
 | $0C | W | Positions in the order list, 1–256 |
 | $0E | W | Patterns, 1–256 |
 | $10 | W | Instruments (their names at $600) |
-| $12 | W | Flags: bit 0 the channels have orders of their own (played as the song has them; the tracker shows a position's own pattern), bit 1 a song for the YM chip (not played here) |
+| $12 | W | Flags: bit 0 channels have patterns of their own at some positions (the table at $10FE800; the image is its full $1102800 bytes long then), bit 1 a song for the YM chip (not played here) |
 | $14 | L | The JSON's length, with its 0 |
-| $18 | W | What TRACKSONG makes: 0 the song, 1 a pattern (looped), 2 a note |
-| $1A | W | The song from this position, the pattern, the note (MIDI, on the first channel, let go after four rows) |
-| $1C | W | … from this row, –, with this instrument |
+| $18 | W | What TRACKSONG makes: 0 the song, 1 a pattern (looped), 2 a note, 3 a position (looped: its pattern, with the channels' own there) |
+| $1A | W | The song from this position, the pattern, the note (MIDI, on the first channel, let go after four rows), the position |
+| $1C | W | … from this row, –, with this instrument, from this row |
 | $20 | 64 B | The title, UTF-8, ending with 0 |
 | $60 | L | A 303's line tried in the song (its block's address, 0 none): TRACKSONG has it in what is heard, though it is not in the image |
 | $64 | L | A drum groove tried, the same |
@@ -173,7 +173,8 @@ NovaOS's tracker (*Apps → Tracker*, `HD/system/apps/tracker.s`) edits `.amostr
 | $400 | 256 × W | Each pattern's rows, 1–256 |
 | $600 | 255 × 32 B | The instruments' names, UTF-8, ending with 0 |
 | $2800 | 256 × 64 KB | The patterns: each 256 rows of 32 cells, a cell as in an `.n68s` (8 bytes) |
-| $1002800 | – | The JSON of the rest, ending with 0 (at most 1 MB) |
+| $1002800 | – | The JSON of the rest, ending with 0 (at most 1008 KB) |
+| $10FE800 | 256 × 32 × W | For each position the pattern each channel plays there instead of the position's, + 1; 0: the position's. Only there, and only looked at, with bit 0 of the flags |
 
 ## Sounds the host decodes: MP3
 

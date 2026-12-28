@@ -292,6 +292,8 @@ mk_where:
         movem.l d0/a0,-(sp)
         bsr     cur_pat
         move.w  d0,TMB_PATTERN(a4)
+        move.w  pos,TMB_PLACE(a4)               ; (each channel's own there)
+        addq.w  #1,TMB_PLACE(a4)
         lea     mctx,a0
         cmp.l   a0,a5
         bne.s   .other
@@ -352,7 +354,7 @@ mk_tries:
 mk_look:
         movem.l d0-d7/a0-a5,-(sp)
         clr.w   mk_stale
-        bsr     cur_pat
+        bsr     mk_shown
         move.w  d0,mk_patt
         moveq   #WIN_DRUMS,d7
 .each:  bsr     mk_ctx
@@ -371,6 +373,14 @@ mk_look:
         movem.l (sp)+,d0-d7/a0-a5
         rts
 
+; What is shown → D0: the pattern, or, where channels have their own, the position (+ 256)
+mk_shown:
+        move.w  pos,d0
+        bsr     place_own
+        beq     main_of
+        add.w   #256,d0
+        rts
+
 ; Each frame, before the tracker's own. The step that plays is drawn in the windows by itself: all of them drawn again at each
 ; row takes longer than a frame
 mk_tick:
@@ -378,7 +388,7 @@ mk_tick:
         move.w  mctx+MX_OPEN,d0
         or.w    mctx+MX_SIZE+MX_OPEN,d0
         beq     tick
-        bsr     cur_pat
+        bsr     mk_shown
         cmp.w   mk_patt,d0
         bne.s   .look
         tst.w   mk_stale
@@ -1318,31 +1328,32 @@ mk_cursor:
 .ok:    movem.l (sp)+,d0/a1
         rts
 
-; The step that plays, if the pattern it is for does → D0, else −1
+; The step that plays, if what its channel has here does → D0, else −1
 mk_playing:
-        movem.l d1/a0,-(sp)
+        movem.l d1-d2/a0,-(sp)
         moveq   #-1,d0
         move.w  playrow,d1
         bmi.s   .done
         cmp.w   #PL_PATTERN,playing
-        beq.s   .pattern
+        beq.s   .which
         cmp.w   #PL_SONG,playing
         bne.s   .done
-        move.l  image,a0
-        lea     TRK_ORDER(a0),a0
-        move.w  playpos,d1
-        move.w  (a0,d1.w*2),d1
-        bra.s   .which
-.pattern:
-        move.w  playpat,d1
-.which: cmp.w   TMB_PATTERN(a4),d1
-        bne.s   .done
-        moveq   #0,d0
+.which: move.w  TMB_CHANNEL(a4),d1
+        move.w  playpos,d0
+        bsr     pat_of
+        move.w  d0,d2
+        move.w  pos,d0
+        bsr     pat_of
+        cmp.w   d0,d2
+        beq.s   .plays
+        moveq   #-1,d0
+        bra.s   .done
+.plays: moveq   #0,d0
         move.w  playrow,d0
         divu.w  TMB_LENGTH(a4),d0
         swap    d0
         ext.l   d0
-.done:  movem.l (sp)+,d1/a0
+.done:  movem.l (sp)+,d1-d2/a0
         rts
 
 ; Step D0's place, in steps D6 wide altogether → D1 its x, D3 its width
@@ -1805,7 +1816,7 @@ ml_sound:
         tst.l   d0
         ble.s   .own
         clr.w   iblock_for
-        bsr     changed
+        jsr     changed
 .own:   tst.w   relive
         bne     mk_redraw
         move.w  #3,relive

@@ -757,9 +757,9 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `TRK_NINST` | `16` | W  instruments (their names at TRK_NAMES) |
 | `TRK_FLAGS` | `18` | W  TRKF_… |
 | `TRK_RESTLEN` | `20` | L  the JSON's length (with its 0) |
-| `TRK_PLAY` | `24` | W  what HOST_TRACKSONG makes: TRK_PLAYSONG, …PATTERN or …NOTE |
-| `TRK_PLAYA` | `26` | W  the song from position …, the pattern …, the note … (MIDI) |
-| `TRK_PLAYB` | `28` | W  … and row …, … from row …, … with instrument |
+| `TRK_PLAY` | `24` | W  what HOST_TRACKSONG makes: TRK_PLAYSONG, …PATTERN, …NOTE or …PLACE |
+| `TRK_PLAYA` | `26` | W  the song from position …, the pattern …, the note … (MIDI), the position … |
+| `TRK_PLAYB` | `28` | W  … and row …, … from row …, … with instrument, … from row |
 | `TRK_PLAYFLAGS` | `30` | W  bit 0: in place, over the song in the buffer (playing), only if it |
 | `TRK_TITLE` | `$20` | 64 B: the song's title (UTF-8, ending with 0) |
 | `TRK_TRYLINE` | `$60` | L  a 303's line tried (TMB_…): heard in HOST_TRACKSONG's, though not in the image; 0 none |
@@ -770,16 +770,19 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `TRK_NAMES` | `$600` | 255 × 32 B: the instruments' names (UTF-8, ending with 0) |
 | `TRK_PAT` | `$2800` | 256 × TRK_PATSIZE: the patterns |
 | `TRK_REST` | `$1002800` | the rest, JSON, ending with 0 |
+| `TRK_OWN` | `$10FE800` | 256 × 32 × W: the pattern each channel has of its own at each position, |
 | `TRK_PATSIZE` | `$10000` | a pattern: 256 rows … |
 | `TRK_ROWSIZE` | `256` | … of 32 cells … |
 | `TRK_CELL` | `8` | … of 8 bytes: note (0 none, $FF let go, MIDI), instrument, |
-| `TRK_RESTMAX` | `$100000` |  |
-| `TRK_SIZE` | `(TRK_REST+TRK_RESTMAX)` | an image, at most |
-| `TRKF_OWNORDER` | `1` | its channels have orders of their own (played, not shown) |
+| `TRK_RESTMAX` | `$FC000` |  |
+| `TRK_OWNSIZE` | `$4000` | its table: a position's 32 channels are 64 bytes |
+| `TRK_SIZE` | `(TRK_OWN+TRK_OWNSIZE)` | an image, at most |
+| `TRKF_OWNORDER` | `1` | channels have patterns of their own (TRK_OWN); the image is TRK_SIZE then |
 | `TRKF_YM` | `2` | for the Atari's YM chip: not played here |
 | `TRK_PLAYSONG` | `0` |  |
 | `TRK_PLAYPATTERN` | `1` | looped |
 | `TRK_PLAYNOTE` | `2` | on the first channel, let go after 4 rows |
+| `TRK_PLAYPLACE` | `3` | a position's pattern looped, the channels' own there with it |
 | `TMB_KIND` | `0` | 0 a line, 1 a groove |
 | `TMB_PATTERN` | `2` | the pattern it is for |
 | `TMB_CHANNEL` | `4` | its channel from 0 (a groove's first of four) |
@@ -825,6 +828,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `TMR_SHIFTED` | `4` | how many steps later than it was made |
 | `TMR_CHOSEN` | `6` | 1: volumes by chance are for it too |
 | `TMR_VOLUMES` | `8` | 32 B: each step's volume, 0 (nothing) – 64 |
+| `TMB_PLACE` | `600` | (both) the position it is for + 1: each channel's own pattern there; 0: the pattern |
 | `TMB_SIZE` | `640` |  |
 | `TMK_LIST` | `0` | the names there are, 32 B each at the address (room for 128) → how many; |
 | `TMK_TAKE` | `1` | the one at a place in the list |

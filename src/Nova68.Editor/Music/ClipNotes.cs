@@ -5,7 +5,70 @@ namespace Nova68.Editor.Music;
 
 /// <summary>A note of a channel's column as a piano roll shows it: the row it starts at, the rows it sounds (to the
 /// next note, a note-off or the pattern's end), its pitch, instrument and volume, and whether a note-off (===) ends it.</summary>
-public readonly record struct RollNote(int Row, int Length, int Note, int Instrument, int Volume, bool Ended);
+public readonly record struct RollNote(int Row, int Length, int Note, int Instrument, int Volume, bool Ended)
+{
+    /// <summary>The effects of its first row that are its own: they go where it goes.</summary>
+    public NoteEffects Own { get; init; }
+}
+
+/// <summary>
+/// The effects on a note's first row that are the note's: the slide to it, its accent, its hold into the next, its
+/// arpeggio, volume or cut … What a row has of the song's (the speed, a jump, a marker), of the channel's settings and of
+/// the curves (the filter, the pulse width, the place) is the row's own, and stays when a note is moved from it.
+/// </summary>
+public readonly record struct NoteEffects(char First, int FirstParam, char Second, int SecondParam)
+{
+    public int Count => (First == '\0' ? 0 : 1) + (Second == '\0' ? 0 : 1);
+
+    /// <summary>Whether an effect is a note's, not its row's.</summary>
+    public static bool IsNotes(char effect, int param) => effect switch
+    {
+        '\0' or 'G' or 'H' or 'I' or '8' or 'P' or 'F' or 'B' or 'D' or 'S' or 'V' or 'W' => false,
+        'E' => (param >> 4) is not (0x0 or 0x3 or 0x4 or 0x6 or 0x7 or 0xE),
+        _ => true,
+    };
+
+    /// <summary>Whether an effect does its work on the row's ticks, or on how its note is struck: only a cell's first
+    /// effect does that.</summary>
+    private static bool FirstOnly(char effect, int param) => effect switch
+    {
+        '0' or '1' or '2' or '3' or '4' or '5' or '6' or '7' or 'A' or 'J' or 'P' or 'R' or 'T' or 'W' => true,
+        'K' => param != 0,
+        'E' => (param >> 4) is 0x9 or 0xD || param is > 0xC0 and <= 0xCF,
+        _ => false,
+    };
+
+    public static NoteEffects Of(TrackerCell cell)
+    {
+        bool first = IsNotes(cell.Effect, cell.Param), second = IsNotes(cell.Effect2, cell.Param2);
+        return new NoteEffects(first ? cell.Effect : '\0', first ? cell.Param : 0, second ? cell.Effect2 : '\0', second ? cell.Param2 : 0);
+    }
+
+    /// <summary>A cell without the effects that are its note's.</summary>
+    public static TrackerCell Without(TrackerCell cell)
+    {
+        if (IsNotes(cell.Effect, cell.Param)) cell = cell.WithEffect('\0', 0);
+        return IsNotes(cell.Effect2, cell.Param2) ? cell.WithEffect2('\0', 0) : cell;
+    }
+
+    /// <summary>A cell a note is put in with these: the effects of the note that was there go with that one, and those
+    /// of the row stay. Each goes in the first column that is free; one that only a cell's first effect does has the
+    /// row's move over for it. One there is no room for is left out.</summary>
+    public TrackerCell In(TrackerCell cell)
+    {
+        if (cell.Note >= 0 || Count > 0) cell = Without(cell);
+        if (First != '\0') cell = Put(cell, First, FirstParam);
+        return Second == '\0' ? cell : Put(cell, Second, SecondParam);
+    }
+
+    private static TrackerCell Put(TrackerCell cell, char effect, int param)
+    {
+        if (cell.Effect == '\0') return cell.WithEffect(effect, param);
+        if (cell.Effect2 != '\0') return cell;
+        if (!FirstOnly(effect, param)) return cell.WithEffect2(effect, param);
+        return FirstOnly(cell.Effect, cell.Param) ? cell : cell.WithEffect2(cell.Effect, cell.Param).WithEffect(effect, param);
+    }
+}
 
 /// <summary>
 /// A channel's column of a pattern read, and changed, as notes with lengths: what the tracker's DAW view (the
@@ -34,7 +97,7 @@ public static class ClipNotes
             if (start >= 0)
             {
                 var s = p[start, channel];
-                notes.Add(new RollNote(start, r - start, s.Note, s.Instrument, s.Volume, r < p.Rows && note == TrackerCell.NoteOff));
+                notes.Add(new RollNote(start, r - start, s.Note, s.Instrument, s.Volume, r < p.Rows && note == TrackerCell.NoteOff) { Own = NoteEffects.Of(s) });
             }
             start = note >= 0 ? r : -1;
         }
@@ -81,9 +144,9 @@ public static class ClipNotes
         if (end < next) p[end, channel] = p[end, channel].WithNote(TrackerCell.NoteOff, 0);
     }
 
-    /// <summary>The note at a row taken away, with the note-off that ended it. A note before it that sounded up to it
+    /// <summary>The note at a row taken away, with the note-off that ended it and the effects that are its own. A note before it that sounded up to it
     /// still ends there (a note-off in its place), so that nothing else is heard longer than it was. A hit
-    /// (<paramref name="oneShot"/>) is taken away alone: its cell's note, and nothing else.</summary>
+    /// (<paramref name="oneShot"/>) is taken away alone: no note-off with it.</summary>
     public static void Erase(TrackerPattern p, int channel, int row, bool oneShot = false)
     {
         if (row < 0 || row >= p.Rows || p[row, channel].Note < 0) return;
@@ -91,10 +154,14 @@ public static class ClipNotes
         int next = NextEvent(p, channel, row);
         if (!oneShot && next < p.Rows && p[next, channel].Note == TrackerCell.NoteOff)
             p[next, channel] = p[next, channel].WithNote(TrackerCell.NoNote, 0);
-        p[row, channel] = p[row, channel].WithNote(cut ? TrackerCell.NoteOff : TrackerCell.NoNote, 0).WithVolume(TrackerCell.NoVolume);
+        p[row, channel] = NoteEffects.Without(p[row, channel]).WithNote(cut ? TrackerCell.NoteOff : TrackerCell.NoNote, 0).WithVolume(TrackerCell.NoVolume);
     }
 
-    /// <summary>The note at a row moved to another row and pitch, its instrument, volume and length with it (false if
+    // A note put in a cell, whole: its instrument, its volume and its own effects with it
+    private static TrackerCell With(TrackerCell cell, int note, int instrument, int volume, NoteEffects own) =>
+        own.In(cell).WithNote(note, instrument).WithVolume(volume);
+
+    /// <summary>The note at a row moved to another row and pitch, its instrument, volume, length and own effects with it (false if
     /// there is none, or the row is outside the pattern). A note at the new row is replaced. A hit
     /// (<paramref name="oneShot"/>) has no length to take with it.</summary>
     public static bool Move(TrackerPattern p, int channel, int row, int toRow, int toNote, bool oneShot = false)
@@ -109,7 +176,7 @@ public static class ClipNotes
         }
         var was = At(p, channel, row)!.Value;
         Erase(p, channel, row, oneShot);
-        p[toRow, channel] = p[toRow, channel].WithNote(toNote, cell.Instrument).WithVolume(cell.Volume);
+        p[toRow, channel] = With(p[toRow, channel], toNote, cell.Instrument, cell.Volume, was.Own);
         if (!oneShot) SetLength(p, channel, toRow, was.Ended ? was.Length : Open);
         return true;
     }
@@ -154,7 +221,7 @@ public static class ClipNotes
     }
 
     /// <summary>Notes moved together, as many rows and semitones (drawn in to what they have room for in the first
-    /// <paramref name="clipRows"/> rows: <see cref="Fit"/>), each with its instrument, volume and length as
+    /// <paramref name="clipRows"/> rows: <see cref="Fit"/>), each with what is its own as
     /// <see cref="Move"/> takes one: they are taken out first and then put, so one may land where another was. A
     /// note of the column that was not among them is replaced where one lands. The rows they start at then.</summary>
     public static List<int> MoveAll(TrackerPattern p, int channel, IEnumerable<int> rows, int byRows, int byNotes,
@@ -175,7 +242,7 @@ public static class ClipNotes
         for (int i = notes.Count - 1; i >= 0; i--) Erase(p, channel, notes[i].Row, oneShot?.Invoke(notes[i].Instrument) == true);
         foreach (var n in notes)
         {
-            p[n.Row + byRows, channel] = p[n.Row + byRows, channel].WithNote(n.Note + byNotes, n.Instrument).WithVolume(n.Volume);
+            p[n.Row + byRows, channel] = With(p[n.Row + byRows, channel], n.Note + byNotes, n.Instrument, n.Volume, n.Own);
             at.Add(n.Row + byRows);
         }
         foreach (var n in notes)
@@ -241,7 +308,7 @@ public static class ClipNotes
         {
             int row = atRow + n.Row;
             if (row < 0 || row >= clipRows) continue;
-            p[row, channel] = p[row, channel].WithNote(Math.Clamp(n.Note, LowestNote, HighestNote), n.Instrument).WithVolume(n.Volume);
+            p[row, channel] = With(p[row, channel], Math.Clamp(n.Note, LowestNote, HighestNote), n.Instrument, n.Volume, n.Own);
             at.Add(row);
         }
         foreach (var n in notes)
@@ -280,7 +347,7 @@ public static class ClipNotes
     }
 
     /// <summary>Notes quantised: each moved to the nearest row that is a multiple of <paramref name="grid"/> (half way:
-    /// the later), its instrument, volume and length with it. No note is lost by it: of several nearest to one row the
+    /// the later), with what is its own. No note is lost by it: of several nearest to one row the
     /// nearest of them goes there, and the others stay where they are, as does one whose row another note has, or is
     /// past the first <paramref name="clipRows"/> rows. A note that sounded into the next one does so still. The rows
     /// they start at then, how many went, and how many had to stay off the grid.</summary>
@@ -310,7 +377,7 @@ public static class ClipNotes
         var moved = notes.FindAll(n => target.ContainsKey(n.Row));
         for (int i = moved.Count - 1; i >= 0; i--) Erase(p, channel, moved[i].Row, oneShot?.Invoke(moved[i].Instrument) == true);
         foreach (var n in moved)
-            p[target[n.Row], channel] = p[target[n.Row], channel].WithNote(n.Note, n.Instrument).WithVolume(n.Volume);
+            p[target[n.Row], channel] = With(p[target[n.Row], channel], n.Note, n.Instrument, n.Volume, n.Own);
         foreach (var n in moved)
             if (n.Ended && oneShot?.Invoke(n.Instrument) != true) SetLength(p, channel, target[n.Row], n.Length);
         foreach (int row in open) SetLength(p, channel, row, Open);

@@ -94,6 +94,40 @@ public class TrackMakeTests
     }
 
     [Fact]
+    public void For_a_position_a_line_goes_into_the_pattern_its_channel_has_of_its_own_there()
+    {
+        // A second pattern of 64 rows, which the first channel plays at the one position there is
+        W(_image, 14, 2);
+        W(_image, 0x400 + 2, 64);
+        for (var at = 0x2800 + 0x10000; at < 0x2800 + 0x20000; at += 8) _image[at + 2] = 0xFF;
+        W(_image, 18, TrackFiles.FlagChannelOrder);
+        W(_image, TrackFiles.OwnAt, 2);
+        W(_line, 600, 1);
+        Do(_line, TrackFiles.MakeRead);
+        Assert.Equal((0, 0), (W(_line, 2), W(_line, 4)));
+        Do(_line, TrackFiles.MakeRandom, 1234);
+        byte[] Place(byte[]? line)
+        {
+            W(_image, 24, TrackFiles.PlayPlace);
+            W(_image, 26, 0);
+            return _tracks.Compile(_image.AsSpan(0, _tracks.Length(_image)), null, line, null)!;
+        }
+        var tried = Place(_line);
+        Assert.NotEqual(Place(null), tried);
+        Assert.Equal(0, Do(_line, TrackFiles.MakeWrite));
+        Assert.Equal(1, Do(_line, TrackFiles.MakeIsIn));
+        Assert.Equal(tried, Place(null));                                           // written: the same is heard
+        var song = Saved();
+        Assert.Equal((0, 1), (song.PatternAt(0, 1), song.PatternAt(0, 0)));
+        Assert.All(Enumerable.Range(0, 64), r => Assert.Equal(TrackerCell.Empty, song.Patterns[0][r, 0]));
+        Assert.Contains(Enumerable.Range(0, 64), r => song.Patterns[1][r, 0].Note > 0);
+        // For the pattern alone it is not there
+        var alone = (byte[])_line.Clone();
+        W(alone, 600, 0);
+        Assert.Equal(0, Do(alone, TrackFiles.MakeIsIn));
+    }
+
+    [Fact]
     public void The_knobs_are_the_songs_303s_once_it_has_one()
     {
         Do(_line, TrackFiles.MakeRead);

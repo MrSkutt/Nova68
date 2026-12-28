@@ -1,7 +1,8 @@
 ; The tracker's Arrange page (F9, its menu's Arrange), part of tracker.s: the song as the editor's tracker shows it on its page of
 ; that name. Above, a lane for each channel with a clip for each position of the order list (what the channel plays there), below
 ; it the clip chosen as a piano roll: its rows across, the keys down the left, a note a bar from its row to where it ends. It is
-; the same song with the same cursor as the pattern page, so what is chosen or changed on one is so on the other.
+; the same song with the same cursor as the pattern page, so what is chosen or changed on one is so on the other. A clip is
+; dragged to another position or channel (with Alt a copy of it): there its channel has a pattern of its own then.
 
 AR_LX           equ     (ORD_W+1)               ; the channels' numbers and the piano's keys …
 AR_X            equ     (AR_LX+26)              ; … and right of them the clips and the rows
@@ -13,6 +14,7 @@ RL_KEY          equ     6                       ; a key
 VIEW_ARR        equ     2                       ; the page's number (view)
 DR_MOVE         equ     4                       ; a note dragged (dragging) …
 DR_LEN          equ     5                       ; … by its end
+DR_CLIP         equ     6                       ; a clip dragged
 C_DIM           equ     148                     ; the other channels' notes (the palette's cube: 2, 2, 2)
 C_BEATLINE      equ     112                     ; (1, 1, 1)
 C_BLACKKEY      equ     76                      ; black, in every look
@@ -27,10 +29,6 @@ toggle_arr:
         cmp.w   #VIEW_ARR,view
         beq.s   .back
         move.w  #VIEW_ARR,view
-        move.l  image,a0
-        btst    #0,TRK_FLAGS+1(a0)              ; (TRKF_OWNORDER)
-        beq     redraw
-        move.l  #txt_ownorder,msg
         bra     redraw
 .back:  clr.w   view
         bra     redraw
@@ -55,8 +53,11 @@ arr_layout:
         bls.s   .lanes
         move.w  d2,d1
 .lanes: move.w  d1,ar_lanes
-        move.w  chan,d0                         ; the cursor's among them
-        cmp.w   ar_top,d0
+        move.w  chan,d0                         ; the cursor's among them (or where a clip is dragged)
+        cmp.w   #DR_CLIP,dragging
+        bne.s   .lane
+        move.w  dc_lane,d0
+.lane:  cmp.w   ar_top,d0
         bhs.s   .below
         move.w  d0,ar_top
 .below: move.w  ar_top,d3
@@ -100,7 +101,10 @@ arr_layout:
 .places:
         move.w  d0,ar_places
         move.w  pos,d1
-        cmp.w   ar_left,d1
+        cmp.w   #DR_CLIP,dragging
+        bne.s   .place
+        move.w  dc_pos,d1
+.place: cmp.w   ar_left,d1
         bhs.s   .after
         move.w  d1,ar_left
 .after: move.w  ar_left,d2
@@ -110,9 +114,14 @@ arr_layout:
         sub.w   d0,d1
         addq.w  #1,d1
         move.w  d1,ar_left
-.posok: bsr     cur_rows                        ; a row's width: all of them fit
+.posok: bsr     chan_pat                        ; its rows: the clip's, no more than the position has
+        bsr     rows_of
         move.w  d0,ar_rows
-        divu.w  d0,d3
+        bsr     cur_rows
+        cmp.w   ar_rows,d0
+        bhs.s   .width
+        move.w  d0,ar_rows
+.width: divu.w  d0,d3                           ; a row's width: all of them fit
         and.l   #$FFFF,d3
         bne.s   .row1
         moveq   #1,d3
@@ -126,7 +135,7 @@ arr_layout:
 
 ; Another clip chosen: the keys shown are those of its notes (the octave chosen's when it has none)
 roll_fit:
-        bsr     cur_pat
+        bsr     chan_pat
         lsl.w   #5,d0
         or.w    chan,d0
         addq.w  #1,d0
@@ -350,12 +359,208 @@ arr_press:
         bmi.s   .chosen
         move.w  d1,chan
         btst    #4,d4                           ; a double-click: on the pattern page
-        beq.s   .chosen
+        beq.s   .take
         clr.w   view
+        bra.s   .chosen
+.take:  tst.w   edit                            ; dragged on from here: the clip, if it has anything
+        beq.s   .chosen
+        move.l  d0,d2
+        bsr     chan_pat
+        bsr     column_empty
+        beq.s   .chosen
+        move.w  d2,dc_from
+        move.w  d2,dc_pos
+        move.w  d1,dc_chan
+        move.w  d1,dc_lane
+        move.w  d4,d0                           ; (Alt: a copy)
+        and.w   #MOD_ALT,d0
+        move.w  d0,dc_copy
+        move.w  #2,dc_held
+        clr.w   dc_wait
+        move.w  #DR_CLIP,dragging
 .chosen:
         clr.w   sel_on
         bsr     tidy
         bra     redraw
+
+; Whether pattern D0 has nothing in channel D1 → Z set
+column_empty:
+        movem.l d0-d1/a1,-(sp)
+        bsr     pat_addr
+        and.w   #$1F,d1
+        lea     (a1,d1.w*8),a1
+        bsr     rows_of
+        subq.w  #1,d0
+.each:  cmp.l   #$0000FF00,(a1)
+        bne.s   .done
+        tst.l   4(a1)
+        bne.s   .done
+        lea     TRK_ROWSIZE(a1),a1
+        dbf     d0,.each
+        moveq   #0,d0
+.done:  movem.l (sp)+,d0-d1/a1
+        rts
+
+; A clip dragged (D1, D2 where the pointer is): the position and the channel it is over; past the edge, the page goes on
+clip_drag:
+        move.w  #2,dc_held
+        subq.w  #1,dc_wait
+        bpl.s   .waits
+        clr.w   dc_wait
+.waits: move.l  d1,d0
+        sub.l   #AR_X,d0
+        moveq   #AR_PLACE,d3
+        move.w  ar_places,d4
+        move.w  ar_left,d5
+        move.l  image,a0
+        move.w  TRK_NPOS(a0),d6
+        bsr.s   .over
+        move.w  d0,d7                           ; the position
+        move.l  d2,d0
+        sub.l   #TOP_H+AR_RULER,d0
+        moveq   #AR_LANE,d3
+        move.w  ar_lanes,d4
+        move.w  ar_top,d5
+        move.w  TRK_CHANNELS(a0),d6
+        bsr.s   .over
+        cmp.w   dc_pos,d7
+        bne.s   .moved
+        cmp.w   dc_lane,d0
+        beq     none
+.moved: move.w  d7,dc_pos
+        move.w  d0,dc_lane
+        clr.l   msg
+        cmp.w   dc_from,d7
+        bne.s   .goes
+        cmp.w   dc_chan,d0                      ; (back where it is)
+        beq     redraw
+.goes:  move.l  #txt_clip_moves,msg
+        tst.w   dc_copy
+        beq     redraw
+        move.l  #txt_clip_copies,msg
+        bra     redraw
+; D0 along a side of D4 shown, each D3 wide, the first one D5 of D6 there are → D0 which (one beside those shown now and then)
+.over:  tst.l   d0
+        bpl.s   .far
+        moveq   #-1,d0
+        bra.s   .edge
+.far:   divu.w  d3,d0
+        cmp.w   d4,d0
+        blo.s   .in
+        move.w  d4,d0
+.edge:  tst.w   dc_wait
+        beq.s   .on
+        tst.w   d0                              ; (not yet: the last one shown)
+        bmi.s   .first
+        subq.w  #1,d0
+        bra.s   .in
+.first: moveq   #0,d0
+        bra.s   .in
+.on:    move.w  #8,dc_wait
+.in:    add.w   d5,d0
+        bpl.s   .least
+        moveq   #0,d0
+.least: cmp.w   d6,d0
+        blo.s   .there
+        move.w  d6,d0
+        subq.w  #1,d0
+.there: rts
+
+; A key while it is held
+clip_key:
+        cmp.w   #KEY_ESC,d0
+        bne     none
+        clr.w   dragging
+        clr.l   msg
+        bra     redraw
+
+; Let go: it is taken there, or a copy of it. On its own channel it is the same pattern there (what is changed in one place is
+; so in the other), on another a new one with its notes
+clip_drop:
+        clr.w   dragging
+        clr.l   msg
+        move.w  dc_from,d0
+        move.w  dc_chan,d1
+        cmp.w   dc_pos,d0
+        bne.s   .goes
+        cmp.w   dc_lane,d1
+        beq     redraw
+.goes:  move.l  image,a3
+        cmp.w   #255,TRK_NPAT(a3)               ; (two patterns more at most)
+        blo.s   .room
+        move.l  #txt_clip_full,msg
+        bra     redraw
+.room:  move.w  d0,pos                          ; (the cursor may have gone with the song)
+        move.w  d1,chan
+        moveq   #0,d0
+        bsr     keep_order
+        bsr     chan_pat
+        move.l  d0,d7                           ; what it plays
+        moveq   #0,d1
+        move.w  dc_lane,d1
+        cmp.w   chan,d1
+        beq.s   .same
+        move.w  dc_pos,d0
+        bsr     main_of
+        bsr     rows_of
+        bsr     copy_column
+        move.l  d0,d7
+.same:  tst.w   dc_copy
+        bne.s   .put
+        bsr.s   clip_empty
+.put:   move.w  dc_pos,d0
+        move.w  dc_lane,d1
+        move.w  d0,pos
+        move.w  d1,chan
+        move.l  d7,d2
+        bsr     own_set
+        bsr     changed
+        bsr     restructured
+        bsr     tidy
+        bra     redraw
+
+; The cursor's channel plays nothing at the position: the position's pattern, if it has nothing for it, or one that no other
+; position plays there, or a new one (there is room for it)
+clip_empty:
+        movem.l d0-d3/d6-d7/a3,-(sp)
+        move.l  image,a3
+        moveq   #0,d1
+        move.w  chan,d1
+        bsr     cur_rows
+        move.w  d0,d3
+        bsr     cur_pat
+        move.l  d0,d6
+        bsr     column_empty
+        beq.s   .found
+        moveq   #0,d6
+.try:   move.l  d6,d0
+        bsr     column_empty
+        bne.s   .next
+        bsr     rows_of                         ; (as long as the position, or there would be no room to write)
+        cmp.w   d3,d0
+        blo.s   .next
+        moveq   #0,d7
+.where: cmp.w   pos,d7
+        beq.s   .here
+        move.l  d7,d0
+        bsr     pat_of
+        cmp.w   d6,d0
+        beq.s   .next
+.here:  addq.w  #1,d7
+        cmp.w   TRK_NPOS(a3),d7
+        blo.s   .where
+        bra.s   .found
+.next:  addq.w  #1,d6
+        cmp.w   TRK_NPAT(a3),d6
+        blo.s   .try
+        move.l  d3,d0
+        bsr     new_empty
+        move.l  d0,d6
+.found: move.w  pos,d0
+        move.l  d6,d2
+        bsr     own_set
+        movem.l (sp)+,d0-d3/d6-d7/a3
+        rts
 
 ; In the piano roll (D0 its y)
 roll_press:
@@ -526,6 +731,8 @@ roll_put:
 
 ; A note dragged (D1, D2 where the pointer is)
 arr_drag:
+        cmp.w   #DR_CLIP,dragging
+        beq     clip_drag
         move.l  d1,d5
         move.l  d2,d6
         bsr     col_base
@@ -666,6 +873,8 @@ arr_key:
         bsr     col_base
         moveq   #0,d0
         move.w  row,d0
+        cmp.w   ar_rows,d0
+        bhs     none
         bsr     note_at
         bmi     none
         bsr     roll_keep
@@ -822,7 +1031,30 @@ draw_clips:
         move.w  ac_lane,d5
         addq.w  #1,d5
         bra     .lane
-.done:  rts
+.done:  cmp.w   #DR_CLIP,dragging               ; where a clip dragged would go
+        bne.s   .nodrag
+        move.w  dc_pos,d7
+        move.w  dc_lane,d2
+        cmp.w   dc_from,d7
+        bne.s   .goes
+        cmp.w   dc_chan,d2
+        beq.s   .nodrag
+.goes:  sub.w   ar_left,d7
+        bsr.s   clip_x
+        sub.w   ar_top,d2
+        mulu.w  #AR_LANE,d2
+        add.l   #TOP_H+AR_RULER,d2
+        moveq   #AR_PLACE-1,d3
+        moveq   #AR_LANE-1,d4
+        moveq   #C_FX,d5
+        rom     ROM_GFXFRAME
+        addq.l  #1,d1
+        addq.l  #1,d2
+        subq.l  #2,d3
+        subq.l  #2,d4
+        rom     ROM_GFXFRAME
+.nodrag:
+        rts
 
 ; Position D6's (D7 of those shown) x → D1
 clip_x: moveq   #0,d1
@@ -836,21 +1068,26 @@ draw_clip:
         movem.l d0-d7/a0-a3,-(sp)
         bsr     clip_x
         move.w  d1,ac_x
-        lea     TRK_ORDER(a3),a0
-        move.w  d6,d0
-        add.w   d0,d0
-        move.w  (a0,d0.w),d0
-        and.l   #$FF,d0
-        move.l  d0,d4                           ; its pattern
+        move.l  d6,d0                           ; as many rows as the position has …
+        bsr     main_of
         bsr     rows_of
         move.w  d0,ac_rows
+        move.l  d6,d0                           ; … and what the channel plays there
+        move.w  ac_chan,d1
+        bsr     pat_of
+        move.l  d0,d4                           ; its pattern
+        bsr     rows_of
+        cmp.w   ac_rows,d0
+        bls.s   .has
+        move.w  ac_rows,d0
+.has:   move.w  d0,ac_has
         move.l  d4,d0
         bsr     pat_addr
         moveq   #0,d0
         move.w  ac_chan,d0
         lsl.l   #3,d0
         lea     (a1,d0.l),a2
-        move.w  ac_rows,d0
+        move.w  ac_has,d0
         bsr     note_range
         move.w  d1,ac_low
         move.w  d2,d3
@@ -877,8 +1114,8 @@ draw_clip:
         moveq   #0,d0                           ; each row
         moveq   #-1,d6                          ; the note sounding: from this row …
         moveq   #0,d7                           ; … this one
-.row:   cmp.w   ac_rows,d0
-        bhs.s   .ended
+.row:   cmp.w   ac_has,d0
+        bhs.s   .last
         move.b  (a2),d3
         beq.s   .next
         bsr.s   .note
@@ -891,7 +1128,8 @@ draw_clip:
 .next:  lea     TRK_ROWSIZE(a2),a2
         addq.w  #1,d0
         bra.s   .row
-.ended: bsr.s   .note
+.last:  move.w  ac_rows,d0                      ; (the last one sounds on)
+        bsr.s   .note
         move.w  ac_chan,d1                      ; the one chosen: a frame
         cmp.w   chan,d1
         bne.s   .done
@@ -1079,14 +1317,20 @@ draw_roll:
         rom     ROM_GFXTEXT
 .nonum: addq.w  #4,d7
         bra.s   .beat
-.beats: bsr     cur_pat                         ; the other channels' notes, dim behind
-        bsr     pat_addr
-        moveq   #0,d7
+.beats: moveq   #0,d7                           ; the other channels' notes, dim behind
 .other: bsr     channels
         cmp.w   d0,d7
         bhs.s   .own
         cmp.w   chan,d7
         beq.s   .skip
+        move.w  pos,d0                          ; (of the pattern each plays there)
+        move.w  d7,d1
+        bsr     pat_of
+        move.l  d0,d1
+        bsr     rows_of
+        move.w  d0,ac_has
+        move.l  d1,d0
+        bsr     pat_addr
         moveq   #0,d0
         move.w  d7,d0
         lsl.l   #3,d0
@@ -1096,7 +1340,8 @@ draw_roll:
 .skip:  addq.w  #1,d7
         bra.s   .other
 .own:   bsr     col_base                        ; and its own, in its clip's colour
-        bsr     cur_pat
+        move.w  ar_rows,ac_has
+        bsr     chan_pat
         and.w   #7,d0
         lea     clip_colours,a0
         moveq   #0,d5
@@ -1144,7 +1389,7 @@ key_y:  moveq   #0,d2
         add.l   #RL_RULER,d2
         rts
 
-; The notes of the column A2 in the roll, in colour D5
+; The notes of the column A2 (ac_has rows of it) in the roll, in colour D5
 draw_notes:
         movem.l d0-d7/a2,-(sp)
         moveq   #0,d0
@@ -1152,6 +1397,8 @@ draw_notes:
         moveq   #0,d7
 .row:   cmp.w   ar_rows,d0
         bhs.s   .ended
+        cmp.w   ac_has,d0
+        bhs.s   .next
         move.b  (a2),d3
         beq.s   .next
         bsr.s   .note
@@ -1200,6 +1447,10 @@ draw_notes:
 ; A clip's colour by its pattern (the palette's cube: the same in every look)
 clip_colours:
         dc.b    119,92,144,172,176,88,173,151
-txt_ownorder:
-        dc.b    "Channel orders are played, not shown here",0
+txt_clip_moves:
+        dc.b    "The clip goes here (Esc: not)",0
+txt_clip_copies:
+        dc.b    "A copy of the clip goes here (Esc: not)",0
+txt_clip_full:
+        dc.b    "The song has no room for more patterns",0
         even

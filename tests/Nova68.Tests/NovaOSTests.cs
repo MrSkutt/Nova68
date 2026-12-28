@@ -4547,6 +4547,218 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_tracker_shows_changes_and_undoes_the_pattern_a_channel_has_of_its_own_at_a_position()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Music", "neon.amostrk"), TrackFilesTests.OwnSong());
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            var t = new TrackerApp(m);
+            const int Cmd = 0xE3, Alt = 0xE2, Shift = 0xE1, O = 0x12, S = 0x16, N = 0x11, Return = 0x28, Up = 0x52, Down = 0x51, Tab = 0x2B, F6 = 0x3F, F9 = 0x42, Z = 0x1D, V = 0x19, Esc = 0x29;
+            t.Key(Cmd, O);
+            m.Input.Char('M'); t.Frames(4); t.Key(Return); t.Frames(10);
+            m.Input.Char('n'); t.Frames(4); t.Key(Return); t.Frames(20);
+            int Own(int position, int channel) => m.Bus.Read16(t.Image + 0x10FE800 + (uint)(position * 64 + channel * 2)) - 1;
+            int Word(int at) => m.Bus.Read16(t.Image + (uint)at);
+            Assert.Equal((3, 3, 2, 1), (Word(12), Word(14), Own(1, 2), Own(2, 1)));
+
+            // The second position: a note typed on its third channel goes into that one's own pattern, and is undone there
+            t.Click(20, 50 + 3 + 11 + 5);
+            t.Key(Tab); t.Key(Tab);
+            Assert.Equal((1, 2, 0), (t.W("pos"), t.W("chan"), t.W("row")));
+            t.Key(Z);
+            Assert.Equal((48, 0), (t.Cell(2, 0, 2).Note, t.Cell(1, 0, 2).Note));
+            // A block over all four channels: each cleared where it is, one step to undo, wherever the cursor is then
+            t.Key(Cmd, 0x04);
+            t.Key(0x4C);
+            Assert.Equal((0, 0, 0, 0), (t.Cell(1, 0, 0).Note, t.Cell(1, 2, 1).Note, t.Cell(2, 0, 2).Note, t.Cell(2, 6, 2).Note));
+            Assert.Equal((69, 60), (t.Cell(1, 4, 2).Note, t.Cell(0, 0, 0).Note));       // (the position's under it, and another's, are let be)
+            t.Click(20, 50 + 3 + 5);
+            t.Key(Cmd, Z);
+            Assert.Equal((65, 67, 48, 74), (t.Cell(1, 0, 0).Note, t.Cell(1, 2, 1).Note, t.Cell(2, 0, 2).Note, t.Cell(2, 6, 2).Note));
+            Assert.Equal(1, t.W("pos"));
+            t.Key(Shift, Cmd, Z);
+            Assert.Equal((0, 0), (t.Cell(1, 0, 0).Note, t.Cell(2, 6, 2).Note));
+            t.Key(Cmd, Z);
+            t.Key(Cmd, Z);
+            Assert.Equal((65, 0, 72), (t.Cell(1, 0, 0).Note, t.Cell(2, 0, 2).Note, t.Cell(2, 2, 2).Note));
+            // After its own pattern's last row there is nothing to put a note in
+            while (t.W("row") < 12) t.Key(Down);
+            while (t.W("chan") != 2) t.Key(Tab);
+            t.Key(V);
+            Assert.Equal((0, 0), (t.Cell(2, 12, 2).Note, t.Cell(1, 12, 2).Note));
+
+            // The clip is its own pattern's, as long as that is, and so is the piano roll
+            t.Key(F9);
+            Assert.Equal((2, 8), (t.W("view"), t.W("ar_rows")));
+            Assert.InRange(t.W("rl_high"), 74, 119);
+            t.Click(79 + 3 * t.W("ar_rw") + 2, t.W("ar_ry") + 11 + (t.W("rl_high") - 67) * 6 + 3);
+            Assert.Equal((67, 0), (t.Cell(2, 3, 2).Note, t.Cell(1, 3, 2).Note));
+            t.Key(Cmd, Z);
+            Assert.Equal(0, t.Cell(2, 3, 2).Note);
+            t.Key(F9);
+
+            // Put in, a position has the channels' own of the one before it; taken out, the rest move up with theirs
+            t.Click(20, 50 + 3 + 5);
+            int ctl = 0;
+            void Press(int id)                                                      // (one of its controls, by its number)
+            {
+                for (var at = t.At("ctls"); (short)m.Bus.Read16(at) >= 0; at += 12)
+                    if (m.Bus.Read16(at + 10) == id) { ctl++; t.Click(m.Bus.Read16(at + 2) + m.Bus.Read16(at + 6) / 2, m.Bus.Read16(at + 4) + m.Bus.Read16(at + 8) / 2); }
+            }
+            t.Click(20, 50 + 3 + 11 + 5);
+            Press(t.Symbol("ID_INSPOS"));
+            Assert.Equal((1, 4, 2, 2, 2, 1), (ctl, Word(12), t.W("pos"), Own(1, 2), Own(2, 2), Own(3, 1)));
+            Assert.Equal(-1, Own(2, 1));
+            t.Click(20, 50 + 3 + 5);
+            Press(t.Symbol("ID_DELPOS"));
+            Assert.Equal((3, 2, 2, 1, -1), (Word(12), Own(0, 2), Own(1, 2), Own(2, 1), Own(3, 1)));
+
+            // One of its own (Alt+N): a copy of what it plays; then the ones beside it, the position's own again
+            t.Click(20, 50 + 3 + 22 + 5);
+            Assert.Equal((2, 2), (t.W("pos"), t.W("chan")));
+            t.Key(Alt, N);
+            Assert.Equal((4, 3, 16), (Word(14), Own(2, 2), Word(0x400 + 6)));
+            Assert.Equal((64, 0), (t.Cell(3, 4, 2).Note, t.Cell(3, 0, 0).Note));
+            t.Key(Alt, Down);
+            Assert.Equal(2, Own(2, 2));
+            t.Key(Alt, Down); t.Key(Alt, Down);
+            Assert.Equal((-1, 1), (Own(2, 2), Own(2, 1)));
+            t.Key(Alt, Down);
+            Assert.Equal(-1, Own(2, 2));
+            t.Key(Alt, Up);
+            Assert.Equal(1, Own(2, 2));
+
+            // Alone (F6) it is the position that is heard, with the channels' own; what is typed is heard without its starting again
+            t.Key(F6);
+            t.Frames(20);
+            Assert.Equal((2, 2, 3), (t.W("playing"), t.W("playpat"), Word(24)));
+            Assert.Equal(2, t.W("pos"));
+            var heard = m.Bus.Read32(t.At("song"));
+            var cells = heard + m.Bus.Read32(heard + m.Bus.Read32(heard + 0x18)) + 2;           // (its one pattern: the channels' put together)
+            var wide = (uint)m.Bus.Read16(heard + 6) * 8;
+            Assert.Equal((60, 67, 69), (m.Bus.Read8(cells), m.Bus.Read8(cells + 2 * wide + 8), m.Bus.Read8(cells + 4 * wide + 16)));
+            const int F4 = 0x3D;
+            t.Key(F4);                                                      // (the cursor let go of)
+            while (t.W("row") != 9) t.Key(Down);
+            t.Key(V);
+            Assert.Equal((53, 0), (t.Cell(1, 9, 2).Note, t.Cell(0, 9, 2).Note));
+            Assert.Equal((53, 2, 0), (m.Bus.Read8(cells + 9 * wide + 16), t.W("playing"), t.W("relive")));
+            Assert.Equal(1, Word(30) + 1);                                  // (asked for in place, and that said no more)
+            t.Key(Cmd, Z);
+            Assert.Equal(0, m.Bus.Read8(cells + 9 * wide + 16));
+            t.Key(F4);
+            t.Key(Esc);
+
+            t.Key(Alt, S);
+            t.Frames(10);
+            var song = Nova68.Music.TrackerSong.Load(Path.Combine(dir, "Music", "neon.amostrk"));
+            Assert.Equal([1, 1, 0], song.Order);
+            Assert.Equal([[-1, -1, 2, -1], [-1, -1, 2, -1], [-1, 1, 1, -1]], song.ChannelOrder);
+            Assert.Equal(4, song.Patterns.Count);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_trackers_clips_are_dragged_copied_and_put_back_and_the_order_lists_changes_undone()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Music", "neon.amostrk"), TrackFilesTests.OwnSong());
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            var t = new TrackerApp(m);
+            const int Cmd = 0xE3, Alt = 0xE2, Shift = 0xE1, O = 0x12, N = 0x11, Z = 0x1D, Return = 0x28, Up = 0x52, F9 = 0x42, Esc = 0x29;
+            t.Key(Cmd, O);
+            m.Input.Char('M'); t.Frames(4); t.Key(Return); t.Frames(10);
+            m.Input.Char('n'); t.Frames(4); t.Key(Return); t.Frames(20);
+            t.Key(F9);
+            int Word(int at) => m.Bus.Read16(t.Image + (uint)at);
+            int Plays(int position, int channel) => m.Bus.Read16(t.Image + 0x10FE800 + (uint)(position * 64 + channel * 2)) is var own and not 0 ? own - 1 : Word(0x200 + position * 2);
+            string Notes(int position, int channel) => string.Join(" ", Enumerable.Range(0, Word(0x400 + Plays(position, channel) * 2))
+                .Where(r => t.Cell(Plays(position, channel), r, channel).Note != 0).Select(r => $"{r}:{t.Cell(Plays(position, channel), r, channel).Note}"));
+            string[] Song() => [.. Enumerable.Range(0, Word(12)).Select(p => string.Join(" | ", Enumerable.Range(0, 4).Select(c => Notes(p, c))))];
+            (int, int) Clip(int position, int channel) => (79 + position * 40 + 12, 61 + channel * 11 + 5);
+            void Take(int p, int c, int p2, int c2) { var ((x, y), (x2, y2)) = (Clip(p, c), Clip(p2, c2)); t.Drag(x, y, x2, y2); t.Frames(4); }
+            string[] first = ["0:60 | 0:62 | 4:64 | ", "0:65 | 2:67 | 2:72 6:74 | ", "0:60 | 2:67 | 4:64 | "];
+            Assert.Equal(first, Song());
+
+            // To another position: its pattern goes there, and where it was there is nothing, though the pattern has it still
+            Take(0, 0, 1, 0);
+            Assert.Equal((1, 0, 0), (t.W("pos"), t.W("chan"), t.W("dragging")));
+            Assert.Equal([" | 0:62 | 4:64 | ", "0:60 | 2:67 | 2:72 6:74 | ", "0:60 | 2:67 | 4:64 | "], Song());
+            Assert.Equal(0, Plays(1, 0));
+            // An empty one is not taken anywhere, and one let go where it was, or not wanted after all, stays
+            Take(0, 3, 1, 3);
+            var (x0, y0) = Clip(2, 2);
+            var (top, left) = TrackerOrigin(m);
+            m.Input.MouseMove(left + x0, top + y0); t.Frames(3); m.Input.MouseButton(0, true); t.Frames(3);
+            m.Input.MouseMove(left + x0 - 80, top + y0); t.Frames(4);
+            Assert.Equal((6, 2, 0), (t.W("dragging"), t.W("dc_from"), t.W("dc_pos")));
+            t.Key(Esc);
+            m.Input.MouseButton(0, false); t.Frames(6);
+            Assert.Equal((0, 2), (t.W("dragging"), t.W("pos")));
+            Assert.Equal([" | 0:62 | 4:64 | ", "0:60 | 2:67 | 2:72 6:74 | ", "0:60 | 2:67 | 4:64 | "], Song());
+            t.Key(Cmd, Z);
+            Assert.Equal(first, Song());
+            Assert.Equal((3, 0), (Word(14), t.W("pos")));
+            t.Key(Shift, Cmd, Z);
+            Assert.Equal(" | 0:62 | 4:64 | ", Song()[0]);
+            t.Key(Cmd, Z);
+
+            // To another channel: a new pattern with its notes, as long as the position; a copy with Alt, which leaves it where it was
+            Take(1, 2, 2, 3);
+            Assert.Equal(["0:60 | 0:62 | 4:64 | ", "0:65 | 2:67 |  | ", "0:60 | 2:67 | 4:64 | 2:72 6:74"], Song());
+            Assert.Equal(16, Word(0x400 + Plays(2, 3) * 2));
+            Assert.Equal(16, Word(0x400 + Plays(1, 2) * 2));                // (what is empty is as long too: there is room to write)
+            t.Key(Cmd, Z);
+            Assert.Equal(first, Song());
+            m.Input.KeyDown(Alt);
+            Take(0, 1, 2, 1);
+            m.Input.KeyUp(Alt); t.Frames(3);
+            Assert.Equal(["0:60 | 0:62 | 4:64 | ", "0:65 | 2:67 | 2:72 6:74 | ", "0:60 | 0:62 | 4:64 | "], Song());
+            Assert.Equal(0, m.Bus.Read16(t.Image + 0x10FE800 + 2 * 64 + 2));    // (the position's own pattern again)
+            t.Key(Cmd, Z);
+            Assert.Equal(first, Song());
+            t.Key(F9);
+
+            // The order list's changes too: a position in, one out, a new pattern, another; stepped on, it is one step
+            void Press(int id, bool more = true)
+            {
+                for (var at = t.At("ctls"); (short)m.Bus.Read16(at) >= 0; at += 12)
+                    if (m.Bus.Read16(at + 10) == id)
+                        t.Click(m.Bus.Read16(at + 2) + (m.Bus.Read16(at) == 1 ? more ? m.Bus.Read16(at + 6) - 6 : 6 : m.Bus.Read16(at + 6) / 2), m.Bus.Read16(at + 4) + m.Bus.Read16(at + 8) / 2);
+            }
+            t.Click(20, 50 + 3 + 11 + 5);
+            Press(t.Symbol("ID_INSPOS"));
+            Assert.Equal(4, Word(12));
+            Press(t.Symbol("ID_NEWPAT"));
+            Assert.Equal((4, 3), (Word(14), Word(0x200 + 4)));
+            Press(t.Symbol("ID_PAT"), more: false); Press(t.Symbol("ID_PAT"), more: false);
+            Assert.Equal(1, Word(0x200 + 4));
+            t.Click(20, 50 + 3 + 5);
+            Press(t.Symbol("ID_DELPOS"));
+            Assert.Equal(3, Word(12));
+            t.Key(Alt, N);
+            t.Key(Alt, Up);
+            Assert.Equal(5, Word(14));
+            for (var left_ = 0; left_ < 2; left_++) t.Key(Cmd, Z);
+            Assert.Equal((4, 0), (Word(12), t.W("pos")));
+            t.Key(Cmd, Z);
+            Assert.Equal((3, 2), (Word(0x200 + 4), t.W("pos")));
+            t.Key(Cmd, Z);
+            t.Key(Cmd, Z);
+            Assert.Equal((3, 3, 0), (Word(12), Word(14), t.W("ucount")));
+            Assert.Equal(first, Song());
+            for (var again = 0; again < 5; again++) t.Key(Shift, Cmd, Z);
+            Assert.Equal((3, 5, 0), (Word(12), Word(14), t.W("rcount")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void The_trackers_Effects_are_the_editors_and_its_window_scrolls()
     {
         var dir = TrackerDrive();

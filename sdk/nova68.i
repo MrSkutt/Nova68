@@ -396,9 +396,9 @@ TRK_NPAT        equ     14              ; W  patterns, 1–256
 TRK_NINST       equ     16              ; W  instruments (their names at TRK_NAMES)
 TRK_FLAGS       equ     18              ; W  TRKF_…
 TRK_RESTLEN     equ     20              ; L  the JSON's length (with its 0)
-TRK_PLAY        equ     24              ; W  what HOST_TRACKSONG makes: TRK_PLAYSONG, …PATTERN or …NOTE
-TRK_PLAYA       equ     26              ; W  the song from position …, the pattern …, the note … (MIDI)
-TRK_PLAYB       equ     28              ; W  … and row …, … from row …, … with instrument
+TRK_PLAY        equ     24              ; W  what HOST_TRACKSONG makes: TRK_PLAYSONG, …PATTERN, …NOTE or …PLACE
+TRK_PLAYA       equ     26              ; W  the song from position …, the pattern …, the note … (MIDI), the position …
+TRK_PLAYB       equ     28              ; W  … and row …, … from row …, … with instrument, … from row
 TRK_PLAYFLAGS   equ     30              ; W  bit 0: in place, over the song in the buffer (playing), only if it
                                         ;   is laid out the same (else ERR_NOT_SAME): what was changed heard
                                         ;   without starting again
@@ -411,17 +411,21 @@ TRK_ROWS        equ     $400            ; 256 × W: each pattern's rows, 1–256
 TRK_NAMES       equ     $600            ; 255 × 32 B: the instruments' names (UTF-8, ending with 0)
 TRK_PAT         equ     $2800           ; 256 × TRK_PATSIZE: the patterns
 TRK_REST        equ     $1002800        ; the rest, JSON, ending with 0
+TRK_OWN         equ     $10FE800        ; 256 × 32 × W: the pattern each channel has of its own at each position,
+                                        ;   + 1 (0: the position's); only looked at with TRKF_OWNORDER
 TRK_PATSIZE     equ     $10000          ; a pattern: 256 rows …
 TRK_ROWSIZE     equ     256             ; … of 32 cells …
 TRK_CELL        equ     8               ; … of 8 bytes: note (0 none, $FF let go, MIDI), instrument,
                                         ;   volume ($FF none, 0–64), effect, its value, effect 2, its value, 0
-TRK_RESTMAX     equ     $100000
-TRK_SIZE        equ     (TRK_REST+TRK_RESTMAX)  ; an image, at most
-TRKF_OWNORDER   equ     1               ; its channels have orders of their own (played, not shown)
+TRK_RESTMAX     equ     $FC000
+TRK_OWNSIZE     equ     $4000           ; its table: a position's 32 channels are 64 bytes
+TRK_SIZE        equ     (TRK_OWN+TRK_OWNSIZE)   ; an image, at most
+TRKF_OWNORDER   equ     1               ; channels have patterns of their own (TRK_OWN); the image is TRK_SIZE then
 TRKF_YM         equ     2               ; for the Atari's YM chip: not played here
 TRK_PLAYSONG    equ     0
 TRK_PLAYPATTERN equ     1               ; looped
 TRK_PLAYNOTE    equ     2               ; on the first channel, let go after 4 rows
+TRK_PLAYPLACE   equ     3               ; a position's pattern looped, the channels' own there with it
 
 ; A 303's line or a drum groove of NovaOS's tracker (HOST_TRACKMAKE), all words but the texts. Heard with the song though it is
 ; not in the image while its block's address is in TRK_TRYLINE or TRK_TRYDRUMS (HOST_TRACKSONG)
@@ -472,6 +476,7 @@ TMR_VOICE       equ     0               ; 4 B: the kit's sound ("BD")
 TMR_SHIFTED     equ     4               ; how many steps later than it was made
 TMR_CHOSEN      equ     6               ; 1: volumes by chance are for it too
 TMR_VOLUMES     equ     8               ; 32 B: each step's volume, 0 (nothing) – 64
+TMB_PLACE       equ     600             ; (both) the position it is for + 1: each channel's own pattern there; 0: the pattern
 TMB_SIZE        equ     640
 ; What to do (HOST_TRACKMAKE's ARG2) and its value (ARG3)
 TMK_LIST        equ     0               ; the names there are, 32 B each at the address (room for 128) → how many;

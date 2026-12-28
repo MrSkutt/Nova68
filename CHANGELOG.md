@@ -8,11 +8,14 @@
 - Cmd+D copies the clips or notes chosen to after themselves; *Edit: Quantise the Notes* (Cmd+U) puts notes on a grid of 2, 3, 4, 6 or 8 rows, and loses none.
 - A drag along the piano roll's ruler loops a beat or a bar inside a place.
 - Curves: Shift draws a straight line, and *Edit: Smooth the Curve Shown* rounds the steps.
+- A note moved, copied, repeated or put in time takes the effects that are its own along (a slide to it, an accent, a hold); the row's curves and the song's effects stay.
 - Option and Up or Down turn the volume of the notes chosen; the piano roll scrolls under a band or a note held at its edge; *Edit: Remove the Patterns No Place Plays*.
 
 ### NovaOS's tracker: Arrange and Effects
 
-- *Song: Arrange* (F9) shows the song as clips and the one chosen as a piano roll, as the editor's tracker does: clips are chosen, channels muted, and notes put in, moved, made longer and taken away with the mouse. Dragging clips, the curves and the loop are the editor's only so far.
+- *Song: Arrange* (F9) shows the song as clips and the one chosen as a piano roll, as the editor's tracker does: clips are chosen, channels muted, and notes put in, moved, made longer and taken away with the mouse. The curves and the loop are the editor's only so far.
+- Clips are dragged to another position or channel (Alt: a copy), and a song arranged in the editor is shown as it is played: the pattern page and the clips show each channel's own pattern (`P09` beside its number, a `+` in the order list), and what is typed goes into it. Alt+Up, Alt+Down and Alt+N choose and make one, as in the editor.
+- Undo takes back changes to the order list too. A position put in or taken out takes the channels' own patterns with it: before, they stayed at their old positions.
 - *Song: Effects...* shows what every effect does, in a window beside the pattern.
 
 ### Folio: what Calamus had

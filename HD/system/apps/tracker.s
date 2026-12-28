@@ -14,6 +14,8 @@
 ; channel, Space turns editing on and off, Delete or Backspace clears; F1 and F2 the octave; Return
 ; plays the song (F5 is the machine's own), F6 the pattern, F7 from the cursor, Esc stops; F4 (or
 ; Follow) whether the cursor goes with the song as it plays, Edit on or off.
+; A channel can have a pattern of its own at a position (its number is said over it): Alt+N gives it one, a copy of what
+; it plays there, Alt+Up and Alt+Down have it play another.
 ; F9 (its menu's Arrange) shows the song as clips and the one chosen as a piano roll (tracker_arrange.i).
 ; Its menu's 303 Line... and Drum Groove... open windows of their own (tracker_make.i), Effects... one that says
 ; what each effect does (tracker_fx.i).
@@ -30,7 +32,9 @@ H               equ     300
 PATH            equ     192
 SONG_MAX        equ     $800000                 ; what is heard, as an .n68s
 UNDO_N          equ     24                      ; edits kept to be undone
-UNDO_SLOT       equ     (TRK_PATSIZE+16)        ; each: the pattern's number and rows, its cells
+UNDO_HEAD       equ     80                      ; each: the position's pattern and its rows, each channel's pattern …
+UNDO_SLOT       equ     (UNDO_HEAD+TRK_PATSIZE) ; … and their cells; or −1 and the order list as it was, how many positions
+                                                ;   and patterns, the cursor's position, and the channels' own patterns
 LINE_H          equ     11
 MONO_W          equ     6
 TOP_H           equ     50                      ; the controls
@@ -186,6 +190,7 @@ M_LINE          equ     22
 M_DRUMS         equ     23
 M_ARRANGE       equ     24
 M_FX            equ     25
+M_OWN           equ     26
 
 ; what the file sheet is for, and what comes after the question about changes
 S_OPEN          equ     1
@@ -341,6 +346,7 @@ read_song:
         clr.w   upos
         clr.l   msg
         clr.w   iblock_for
+        bsr     own_clear
         bsr     tidy
         bsr     mk_newsong
         moveq   #0,d0
@@ -648,14 +654,76 @@ img:    move.l  image,a0
 
 ; The pattern at the position → D0
 cur_pat:
+        move.w  pos,d0
+; The pattern at position D0 → D0
+main_of:
         move.l  a0,-(sp)
         move.l  image,a0
         lea     TRK_ORDER(a0),a0
-        moveq   #0,d0
-        move.w  pos,d0
+        and.l   #$FF,d0
         add.w   d0,d0
         move.w  (a0,d0.w),d0
         move.l  (sp)+,a0
+        rts
+
+; What the cursor's channel plays at the position: its own pattern there, or the position's → D0
+chan_pat:
+        move.l  d1,-(sp)
+        move.w  pos,d0
+        move.w  chan,d1
+        bsr.s   pat_of
+        move.l  (sp)+,d1
+        rts
+; What channel D1 plays at position D0 → D0
+pat_of: movem.l d1/a0,-(sp)
+        move.l  image,a0
+        btst    #0,TRK_FLAGS+1(a0)              ; (TRKF_OWNORDER)
+        beq.s   .main
+        bsr.s   own_at
+        move.w  (a0),d1
+        beq.s   .main
+        moveq   #0,d0
+        move.w  d1,d0
+        subq.w  #1,d0
+        bra.s   .done
+.main:  bsr.s   main_of
+.done:  movem.l (sp)+,d1/a0
+        rts
+
+; Where channel D1's own pattern at position D0 is kept (+ 1, 0 none) → A0
+own_at: movem.l d0-d1,-(sp)
+        move.l  image,a0
+        add.l   #TRK_OWN,a0
+        and.l   #$FF,d0
+        lsl.l   #6,d0
+        add.l   d0,a0
+        and.l   #$1F,d1
+        add.l   d1,d1
+        add.l   d1,a0
+        movem.l (sp)+,d0-d1
+        rts
+
+; Whether a channel plays another pattern than position D0's there → Z set if none does
+place_own:
+        movem.l d0-d3/a0,-(sp)
+        move.l  image,a0
+        moveq   #0,d3
+        btst    #0,TRK_FLAGS+1(a0)
+        beq.s   .done
+        move.w  TRK_CHANNELS(a0),d2
+        subq.w  #1,d2
+        moveq   #0,d1
+        bsr.s   own_at
+        bsr     main_of
+.each:  move.w  (a0)+,d1
+        beq.s   .next
+        subq.w  #1,d1
+        cmp.w   d0,d1
+        beq.s   .next
+        moveq   #1,d3
+.next:  dbf     d2,.each
+.done:  tst.l   d3
+        movem.l (sp)+,d0-d3/a0
         rts
 
 ; Pattern D0's rows → D0
@@ -685,20 +753,30 @@ pat_addr:
         move.l  (sp)+,d0
         rts
 
-; The cell at row D0, channel D1 of the pattern at the position → A1
+; The cell at row D0, channel D1 at the position → A1: of its own pattern there, if it has one (after that one's
+; last row an empty cell of no pattern's)
 cell_at:
-        movem.l d0-d2,-(sp)
+        movem.l d0-d3,-(sp)
+        and.l   #$FF,d0
         move.l  d0,d2
-        bsr     cur_pat
+        move.w  pos,d0
+        bsr     pat_of
+        move.l  d0,d3
+        bsr     rows_of
+        cmp.w   d0,d2
+        bhs.s   .none
+        move.l  d3,d0
         bsr     pat_addr
-        and.l   #$FF,d2
         lsl.l   #8,d2
         add.l   d2,a1
         and.l   #$1F,d1
         lsl.l   #3,d1
         add.l   d1,a1
-        movem.l (sp)+,d0-d2
+.done:  movem.l (sp)+,d0-d3
         rts
+.none:  lea     no_cell,a1
+        bsr     empty_cell
+        bra.s   .done
 
 ; The song's channels → D0
 channels:
@@ -1039,10 +1117,11 @@ draw_order:
         moveq   #3,d1
         bsr     decimal
         move.b  #' ',(a1)+
-        lea     TRK_ORDER(a3),a0
         move.l  d7,d0
-        add.w   d0,d0
-        move.w  (a0,d0.w),d0
+        bsr     place_own                       ; (a channel has a pattern of its own there: a +)
+        beq.s   .same
+        move.b  #'+',-1(a1)
+.same:  bsr     main_of
         moveq   #3,d1
         bsr     decimal
         clr.b   (a1)
@@ -1083,7 +1162,7 @@ draw_pattern:
 .head:  move.w  left_ch,d0
         add.w   d7,d0
         cmp.w   d6,d0
-        bhs.s   .rows
+        bhs     .rows
         cmp.w   shown_chans,d7
         bhs.s   .rows
         addq.w  #1,d0
@@ -1101,13 +1180,30 @@ draw_pattern:
         bsr     append
         clr.b   (a1)
         moveq   #C_RED,d3
-.heard: lea     lbl_buf,a0
+.heard: move.w  d2,d1                           ; its own pattern here: which
+        move.w  pos,d0
+        bsr     pat_of
+        move.l  d0,d2
+        bsr     cur_pat
+        cmp.w   d0,d2
+        beq.s   .placed
+        move.b  #' ',(a1)+
+        move.b  #'P',(a1)+
+        move.l  d2,d0
+        moveq   #2,d1
+        bsr     decimal
+        clr.b   (a1)
+        cmp.b   #C_RED,d3
+        beq.s   .placed
+        moveq   #C_SILVER,d3
+.placed:
+        lea     lbl_buf,a0
         bsr     chan_x                          ; → D1
         moveq   #TOP_H+3,d2
         moveq   #STYLE_FIXED,d4
         rom     ROM_GFXTEXT
         addq.w  #1,d7
-        bra.s   .head
+        bra     .head
 .rows:  bsr     cur_rows
         move.w  d0,d5                           ; its rows
         moveq   #0,d7                           ; each row shown
@@ -1271,8 +1367,7 @@ play_here:
         beq.s   .done
         cmp.w   #PL_PATTERN,playing
         bne.s   .song
-        bsr     cur_pat
-        cmp.w   playpat,d0
+        bsr.s   same_here
         bne.s   .no
         bra.s   .row
 .song:  move.w  playpos,d0
@@ -1284,6 +1379,24 @@ play_here:
         beq.s   .done
 .no:    moveq   #1,d0
 .done:  rts
+
+; The position that plays alone (PL_PATTERN) is the one shown, or plays the same → Z set
+same_here:
+        movem.l d0-d1,-(sp)
+        move.w  playpat,d0
+        cmp.w   pos,d0
+        beq.s   .done
+        bsr     place_own
+        bne.s   .done
+        bsr     main_of
+        move.w  d0,d1
+        move.w  pos,d0
+        bsr     place_own
+        bne.s   .done
+        bsr     main_of
+        cmp.w   d0,d1
+.done:  movem.l (sp)+,d0-d1
+        rts
 
 ; The cell A1 at D1, D2: "C-4 01 40 A04", what is empty dim
 draw_cell:
@@ -1414,6 +1527,20 @@ draw_status:
         move.w  chan,d0
         addq.w  #1,d0
         bsr     decimal
+        bsr     cur_pat                         ; ", pattern 07 of its own"
+        move.l  d0,d2
+        bsr     chan_pat
+        cmp.w   d0,d2
+        beq.s   .said
+        lea     txt_s_plays,a0
+        bsr     append
+        moveq   #2,d1
+        bsr     decimal
+        lea     txt_s_own,a0
+        bsr     append
+.said:  moveq   #0,d2                           ; (its y again)
+        move.w  win_h,d2
+        sub.w   #STATUS_H-4,d2
         clr.b   (a1)
         lea     lbl_buf,a0
         moveq   #60,d1
@@ -1580,7 +1707,7 @@ drag:   tst.w   dragging
         beq     env_drag
         cmp.w   #3,dragging
         beq     sample_drag
-        bhi     arr_drag                        ; (4, 5: a note)
+        bhi     arr_drag                        ; (4, 5: a note, 6 a clip)
         move.l  d1,d5
         move.l  d2,d6
         bsr     grid_at
@@ -1774,11 +1901,16 @@ control:
         moveq   #1,d1
         moveq   #0,d2
         move.w  TRK_NINST(a0),d2
-        bne.s   .own
+        bne     .own
         moveq   #1,d2
         bra.s   .own
 .pat:   cmp.w   #ID_PAT,d1
         bne.s   .rows
+        move.l  d0,-(sp)
+        move.w  pos,d0
+        add.w   #$1000,d0
+        bsr     keep_order
+        move.l  (sp)+,d0
         lea     TRK_ORDER(a0),a1
         moveq   #0,d1
         move.w  pos,d1
@@ -1841,6 +1973,8 @@ key:    move.l  d3,d4
         bne     none
         move.l  d2,d0
         and.l   #$FFFF,d0
+        cmp.w   #DR_CLIP,dragging               ; (a clip held: Esc lets it be)
+        beq     clip_key
         clr.l   msg
         cmp.w   #VIEW_ARR,view                  ; (no blocks there, no columns: its notes)
         bne.s   .held
@@ -2294,7 +2428,17 @@ cmd_keys:
 
 ; With Alt: Alt+S saves, Shift+Alt+S as
 alt_keys:
-        cmp.w   #KEY_S,d0
+        cmp.w   #1,view
+        beq.s   .save
+        moveq   #1,d5                           ; the channel's own pattern at the position
+        cmp.w   #KEY_UP,d0
+        beq     own_step
+        moveq   #-1,d5
+        cmp.w   #KEY_DOWN,d0
+        beq     own_step
+        cmp.w   #KEY_N,d0
+        beq     own_new
+.save:  cmp.w   #KEY_S,d0
         bne     none
         btst    #0,d4
         bne     save_as
@@ -2544,6 +2688,8 @@ ins_pos:
         move.w  TRK_NPOS(a0),d1
         cmp.w   #256,d1
         bhs     none
+        moveq   #0,d0
+        bsr     keep_order
         lea     TRK_ORDER(a0),a1
         move.w  d1,d0                           ; from the last down
 .move:  cmp.w   pos,d0
@@ -2553,7 +2699,25 @@ ins_pos:
         move.w  -2(a1,d2.w),(a1,d2.w)
         subq.w  #1,d0
         bra.s   .move
-.put:   addq.w  #1,TRK_NPOS(a0)
+.put:   add.l   #TRK_OWN,a0                     ; the channels' own patterns go with them, and it has the same
+        move.l  d1,d0
+        sub.w   pos,d0
+        lsl.w   #4,d0                           ; (a position's: 16 longs)
+        and.l   #$FFFF,d1
+        lsl.l   #6,d1
+        add.l   d1,a0
+        lea     64(a0),a1
+        subq.w  #1,d0
+.own:   move.l  -(a0),-(a1)
+        dbf     d0,.own
+        move.l  image,a0
+        addq.w  #1,TRK_NPOS(a0)
+        move.w  pos,d0
+        cmp.w   playpos,d0                      ; (what plays after it is a position on)
+        bhs.s   .playing
+        addq.w  #1,playpos
+        addq.w  #1,playpat
+.playing:
         addq.w  #1,pos
         bsr     changed
         bsr     restructured
@@ -2566,6 +2730,8 @@ del_pos:
         move.w  TRK_NPOS(a0),d1
         cmp.w   #1,d1
         bls     none
+        moveq   #0,d0
+        bsr     keep_order
         lea     TRK_ORDER(a0),a1
         move.w  pos,d0
 .move:  addq.w  #1,d0
@@ -2575,7 +2741,30 @@ del_pos:
         add.w   d2,d2
         move.w  (a1,d2.w),-2(a1,d2.w)
         bra.s   .move
-.done:  subq.w  #1,TRK_NPOS(a0)
+.done:  add.l   #TRK_OWN,a0                     ; the channels' own patterns with them, the last's none
+        moveq   #0,d0
+        move.w  pos,d0
+        sub.w   d0,d1
+        lsl.l   #6,d0
+        add.l   d0,a0
+        lea     64(a0),a1
+        lsl.w   #4,d1
+        sub.w   #17,d1
+        bmi.s   .last
+.own:   move.l  (a1)+,(a0)+
+        dbf     d1,.own
+.last:  moveq   #15,d1
+.none:  clr.l   (a0)+
+        dbf     d1,.none
+        move.l  image,a0
+        subq.w  #1,TRK_NPOS(a0)
+        bsr     own_flag
+        move.w  pos,d0
+        cmp.w   playpos,d0                      ; (what plays after it is a position back)
+        bhs.s   .playing
+        subq.w  #1,playpos
+        subq.w  #1,playpat
+.playing:
         bsr     changed
         bsr     restructured
         bsr     tidy
@@ -2593,6 +2782,8 @@ make_pat:
         move.w  TRK_NPAT(a0),d6
         cmp.w   #256,d6
         bhs     none
+        moveq   #0,d0
+        bsr     keep_order
         bsr     cur_pat
         move.l  d0,d5                           ; the one there
         move.l  d6,d0
@@ -2629,26 +2820,227 @@ make_pat:
         bsr     tidy
         bra     redraw
 
+; The cursor's channel alone plays another pattern at the position: the next (D5 = 1), the one before (−1)
+own_step:
+        bsr     chan_pat
+        add.w   d5,d0
+        bmi     none
+        move.l  image,a0
+        cmp.w   TRK_NPAT(a0),d0
+        bhs     none
+        move.l  d0,-(sp)
+        move.w  pos,d0                          ; (stepped on there: one step to undo)
+        lsl.w   #5,d0
+        or.w    chan,d0
+        add.w   #$2000,d0
+        bsr     keep_order
+        move.l  (sp)+,d0
+own_chosen:
+        bsr     own_put
+        clr.w   sel_on
+        bsr     changed
+        bsr     restructured
+        bra     redraw
+
+; It gets a new pattern, a copy of what it plays there (as many rows as the position has)
+own_new:
+        move.l  image,a0
+        cmp.w   #256,TRK_NPAT(a0)
+        bhs     none
+        moveq   #0,d0
+        bsr     keep_order
+        bsr     cur_rows
+        moveq   #0,d1
+        move.w  chan,d1
+        bsr.s   copy_column
+        bra.s   own_chosen
+
+; A new pattern of D0 rows with what the cursor's channel plays at the position in its channel D1 → D0 its number
+; (there is room for it)
+copy_column:
+        movem.l d1-d3/a0-a2,-(sp)
+        move.l  d0,d3
+        bsr.s   new_empty
+        move.l  d0,d2                           ; its number
+        bsr     pat_addr
+        lea     (a1,d1.w*8),a2
+        bsr     cur_rows                        ; (as many of them as the position has)
+        cmp.w   d0,d3
+        bls.s   .rows
+        move.w  d0,d3
+.rows:  moveq   #0,d0
+        moveq   #0,d1
+        move.w  chan,d1
+.row:   bsr     cell_at
+        move.l  (a1),(a2)
+        move.l  4(a1),4(a2)
+        lea     TRK_ROWSIZE(a2),a2
+        addq.w  #1,d0
+        cmp.w   d3,d0
+        blo.s   .row
+        move.l  d2,d0
+        movem.l (sp)+,d1-d3/a0-a2
+        rts
+
+; A new pattern of D0 rows, empty, played nowhere yet → D0 its number (there is room for it)
+new_empty:
+        movem.l d1-d2/a0-a1,-(sp)
+        move.l  image,a0
+        moveq   #0,d2
+        move.w  TRK_NPAT(a0),d2
+        addq.w  #1,TRK_NPAT(a0)
+        lea     TRK_ROWS(a0),a1
+        move.w  d0,(a1,d2.w*2)
+        move.l  d2,d0
+        bsr     pat_addr
+        move.w  #(TRK_PATSIZE/8)-1,d1
+.empty: bsr     empty_cell
+        addq.l  #8,a1
+        dbf     d1,.empty
+        movem.l (sp)+,d1-d2/a0-a1
+        rts
+
+; The cursor's channel plays pattern D0 at the position (the position's: none of its own)
+own_put:
+        movem.l d0-d2,-(sp)
+        move.l  d0,d2
+        move.w  pos,d0
+        move.w  chan,d1
+        bsr.s   own_set
+        movem.l (sp)+,d0-d2
+        rts
+; Channel D1 plays pattern D2 at position D0
+own_set:
+        movem.l d0-d3/a0,-(sp)
+        move.l  d0,d3
+        bsr     main_of
+        cmp.w   d0,d2
+        bne.s   .own
+        moveq   #-1,d2
+.own:   addq.w  #1,d2
+        move.l  d3,d0
+        bsr     own_at
+        move.w  d2,(a0)
+        bsr.s   own_flag
+        movem.l (sp)+,d0-d3/a0
+        rts
+
+; Whether any channel has a pattern of its own (TRKF_OWNORDER) seen to
+own_flag:
+        movem.l d0-d1/a0-a1,-(sp)
+        move.l  image,a1
+        move.l  a1,a0
+        add.l   #TRK_OWN,a0
+        bclr    #0,TRK_FLAGS+1(a1)
+        move.w  #(TRK_OWNSIZE/4)-1,d0
+        moveq   #0,d1
+.each:  or.l    (a0)+,d1
+        dbf     d0,.each
+        tst.l   d1
+        beq.s   .done
+        bset    #0,TRK_FLAGS+1(a1)
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; A song read that has none: the table is given only with one that has
+own_clear:
+        movem.l d0/a0,-(sp)
+        move.l  image,a0
+        btst    #0,TRK_FLAGS+1(a0)
+        bne.s   .done
+        add.l   #TRK_OWN,a0
+        move.w  #(TRK_OWNSIZE/4)-1,d0
+.each:  clr.l   (a0)+
+        dbf     d0,.each
+.done:  movem.l (sp)+,d0/a0
+        rts
+
 ; ── Undone ──────────────────────────────────────────────────────────────────
 
-; Pattern D0 kept as it is, to be undone (redone no more)
-keep_undo:
-        movem.l d0-d1/a0-a2,-(sp)
+; The place upos of the edits kept → A2
+undo_slot:
+        move.l  d1,-(sp)
         moveq   #0,d1
         move.w  upos,d1
         mulu.l  #UNDO_SLOT,d1
         move.l  undo,a2
         add.l   d1,a2
+        move.l  (sp)+,d1
+        rts
+
+; Channel D1's column of the slot A2: in the song → A0, in the slot → A1
+undo_column:
+        movem.l d0-d1,-(sp)
+        moveq   #0,d0
+        move.w  4(a2,d1.w*2),d0
+        bsr     pat_addr
+        lsl.l   #3,d1
+        lea     (a1,d1.l),a0
+        lea     UNDO_HEAD(a2,d1.l),a1
+        movem.l (sp)+,d0-d1
+        rts
+
+; What the position shows kept as it is, to be undone (redone no more): each channel's column of the pattern it plays there
+keep_undo:
+        movem.l d0-d2/a0-a2,-(sp)
+        bsr.s   undo_slot
+        bsr     cur_pat
         move.w  d0,(a2)
-        move.l  d0,-(sp)
         bsr     rows_of
         move.w  d0,2(a2)
-        move.l  (sp)+,d0
-        bsr     pat_addr
-        lea     16(a2),a2
-        move.w  #(TRK_PATSIZE/4)-1,d1
-.cp:    move.l  (a1)+,(a2)+
-        dbf     d1,.cp
+        moveq   #0,d1
+.chan:  move.w  pos,d0
+        bsr     pat_of
+        move.w  d0,4(a2,d1.w*2)
+        bsr.s   undo_column
+        move.w  #255,d2
+.cp:    move.l  (a0),(a1)
+        move.l  4(a0),4(a1)
+        lea     TRK_ROWSIZE(a0),a0
+        lea     TRK_ROWSIZE(a1),a1
+        dbf     d2,.cp
+        addq.w  #1,d1
+        cmp.w   #TRK_ROWSIZE/8,d1
+        blo.s   .chan
+        bsr.s   undo_kept
+        movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; The order list, the channels' own patterns and how many patterns there are kept as they are, to be undone. D0: what is
+; stepped (once more, and it is the same step to undo), or 0
+keep_order:
+        movem.l d0-d1/a0-a2,-(sp)
+        tst.w   d0
+        beq.s   .keep
+        cmp.w   last_order,d0
+        bne.s   .keep
+        tst.w   rcount
+        bne.s   .keep
+        tst.w   ucount
+        bne.s   .done
+.keep:  bsr     undo_slot
+        move.l  image,a0
+        move.w  #-1,(a2)
+        move.w  TRK_NPOS(a0),2(a2)
+        move.w  TRK_NPAT(a0),4(a2)
+        move.w  pos,6(a2)
+        lea     UNDO_HEAD(a2),a1
+        lea     TRK_ORDER(a0),a2
+        moveq   #(512/4)-1,d1
+.order: move.l  (a2)+,(a1)+
+        dbf     d1,.order
+        add.l   #TRK_OWN,a0
+        move.w  #(TRK_OWNSIZE/4)-1,d1
+.own:   move.l  (a0)+,(a1)+
+        dbf     d1,.own
+        move.w  d0,d1
+        bsr.s   undo_kept
+        move.w  d1,last_order
+.done:  movem.l (sp)+,d0-d1/a0-a2
+        rts
+
+; The slot at upos is kept: the next one's place
+undo_kept:
         move.w  upos,d0
         addq.w  #1,d0
         cmp.w   #UNDO_N,d0
@@ -2660,12 +3052,11 @@ keep_undo:
         addq.w  #1,ucount
 .full:  clr.w   rcount
         clr.l   last_cell
+        clr.w   last_order
         tst.w   relive                          ; (heard while it plays)
         bne.s   .heard
         move.w  #1,relive
-.heard:
-        movem.l (sp)+,d0-d1/a0-a2
-        rts
+.heard: rts
 
 undo_edit:
         tst.w   ucount
@@ -2692,21 +3083,22 @@ redo:   tst.w   rcount
         subq.w  #1,rcount
         addq.w  #1,ucount
 undone: clr.l   last_cell
+        clr.w   last_order
         clr.w   sel_on
         bsr     changed
+        tst.w   relive
+        bne.s   .heard
         move.w  #1,relive                       ; (its rows the same: its cells heard)
-        bsr     tidy
+.heard: bsr     tidy
         bra     redraw
 
-; The kept pattern at upos and the song's swapped (what it was ↔ what it is); shown
+; What is kept at upos and the song's swapped (what it was ↔ what it is); shown
 swap_undo:
-        moveq   #0,d1
-        move.w  upos,d1
-        mulu.l  #UNDO_SLOT,d1
-        move.l  undo,a2
-        add.l   d1,a2
+        bsr     undo_slot
+        cmp.w   #-1,(a2)
+        beq     swap_order
         moveq   #0,d0
-        move.w  (a2),d0                         ; its pattern
+        move.w  (a2),d0                         ; the position's pattern: its rows
         move.l  image,a0
         lea     TRK_ROWS(a0),a1
         add.l   d0,a1
@@ -2714,27 +3106,87 @@ swap_undo:
         move.w  (a1),d1
         move.w  2(a2),(a1)
         move.w  d1,2(a2)
-        bsr     pat_addr
-        lea     16(a2),a2
-        move.w  #(TRK_PATSIZE/4)-1,d1
+        moveq   #0,d1                           ; each channel's column
+.chan:  bsr     undo_column
+        move.w  #255,d0
 .sw:    move.l  (a1),d2
-        move.l  (a2),(a1)+
-        move.l  d2,(a2)+
-        dbf     d1,.sw
-        move.l  d0,d1                           ; shown: at a position that plays it
-        bsr     cur_pat
-        cmp.w   d0,d1
+        move.l  (a0),(a1)
+        move.l  d2,(a0)
+        move.l  4(a1),d2
+        move.l  4(a0),4(a1)
+        move.l  d2,4(a0)
+        lea     TRK_ROWSIZE(a0),a0
+        lea     TRK_ROWSIZE(a1),a1
+        dbf     d0,.sw
+        addq.w  #1,d1
+        cmp.w   #TRK_ROWSIZE/8,d1
+        blo.s   .chan
+        move.l  image,a0                        ; shown: at a position where the channels play these …
+        move.w  pos,d2
+        bsr.s   .plays
         beq.s   .done
-        lea     TRK_ORDER(a0),a1
         moveq   #0,d2
-.find:  cmp.w   TRK_NPOS(a0),d2
-        bhs.s   .done
-        cmp.w   (a1)+,d1
+.find:  bsr.s   .plays
         beq.s   .there
         addq.w  #1,d2
-        bra.s   .find
+        cmp.w   TRK_NPOS(a0),d2
+        blo.s   .find
+        bsr     cur_pat                         ; … or (their own are others now) at one of the pattern's
+        cmp.w   (a2),d0
+        beq.s   .done
+        moveq   #0,d2
+.main:  move.l  d2,d0
+        bsr     main_of
+        cmp.w   (a2),d0
+        beq.s   .there
+        addq.w  #1,d2
+        cmp.w   TRK_NPOS(a0),d2
+        blo.s   .main
+        rts
 .there: move.w  d2,pos
 .done:  rts
+; Whether position D2 has the patterns of the slot A2 → Z set
+.plays: move.l  d2,d0
+        bsr     main_of
+        cmp.w   (a2),d0
+        bne.s   .not
+        moveq   #0,d1
+.each:  move.l  d2,d0
+        bsr     pat_of
+        cmp.w   4(a2,d1.w*2),d0
+        bne.s   .not
+        addq.w  #1,d1
+        cmp.w   #TRK_ROWSIZE/8,d1
+        blo.s   .each
+        moveq   #0,d0
+.not:   rts
+; The slot A2 is an order list's
+swap_order:
+        move.l  image,a0
+        move.w  TRK_NPOS(a0),d0
+        move.w  2(a2),TRK_NPOS(a0)
+        move.w  d0,2(a2)
+        move.w  TRK_NPAT(a0),d0
+        move.w  4(a2),TRK_NPAT(a0)
+        move.w  d0,4(a2)
+        move.w  pos,d0
+        move.w  6(a2),pos
+        move.w  d0,6(a2)
+        lea     UNDO_HEAD(a2),a1
+        lea     TRK_ORDER(a0),a2
+        moveq   #(512/4)-1,d1
+        bsr.s   .swap
+        move.l  a0,a2
+        add.l   #TRK_OWN,a2
+        move.w  #(TRK_OWNSIZE/4)-1,d1
+        bsr.s   .swap
+        bsr     own_flag
+        bra     restructured
+.swap:  move.l  (a2),d0
+        move.l  (a1),(a2)+
+        move.l  d0,(a1)+
+        dbf     d1,.swap
+        rts
 
 ; ── Heard ───────────────────────────────────────────────────────────────────
 
@@ -2753,10 +3205,10 @@ play_cursor:
         move.w  row,d2
         moveq   #PL_SONG,d3
         bra.s   play
-play_pattern:
-        bsr     cur_pat
-        move.l  d0,d1
-        moveq   #TRK_PLAYPATTERN,d0
+play_pattern:                                   ; (the position's alone, the channels' own there with it)
+        moveq   #0,d1
+        move.w  pos,d1
+        moveq   #TRK_PLAYPLACE,d0
         moveq   #0,d2
         moveq   #PL_PATTERN,d3
 
@@ -2793,7 +3245,7 @@ start:  movem.l d0-d3/a0,-(sp)
         bne.s   .cannot
         movem.l (sp),d0-d3
         move.w  d3,playing
-        move.w  d1,playpos                      ; (the song's: its position; a pattern's: which)
+        move.w  d1,playpos
         move.w  d1,playpat
         move.w  #-1,playrow
         clr.w   relive
@@ -2835,7 +3287,11 @@ stop:   tst.w   playing
 .done:  rts
 
 ; Each frame: what was changed heard, where the song is; the cursor follows it while following
-tick:   tst.w   relive
+tick:   cmp.w   #DR_CLIP,dragging               ; a clip dragged: let go when it is dragged no more
+        bne.s   .live
+        subq.w  #1,dc_held
+        beq     clip_drop
+.live:  tst.w   relive
         beq.s   .where
         bsr     live
 .where: tst.w   playing
@@ -2846,7 +3302,7 @@ tick:   tst.w   relive
         cmp.w   #PL_NOTE,playing
         beq     none
         move.l  d0,d1
-        swap    d1                              ; the position heard (a pattern's: the one it is)
+        swap    d1                              ; the position heard (one alone: which it is)
         cmp.w   #PL_PATTERN,playing
         bne.s   .row
         move.w  playpat,d1
@@ -2862,8 +3318,7 @@ tick:   tst.w   relive
         beq     redraw
         cmp.w   #PL_PATTERN,playing             ; following: the cursor with it (a pattern's: shown)
         bne.s   .follow
-        bsr     cur_pat
-        cmp.w   playpat,d0
+        bsr     same_here
         bne     redraw
         move.w  playrow,row
         bsr     clamp_row
@@ -2885,7 +3340,7 @@ tick:   tst.w   relive
 
 ; What was changed heard while the song or a pattern plays: the pattern's cells put into the song
 ; playing (relive 1); the song made again over it, as it plays on (3: an instrument changed, heard
-; from its next note), or (2: its rows, the order, the speed … changed, or not laid out the same)
+; from its next note; 1 too when channels have patterns of their own, which it has put together), or (2: its rows, the order, the speed … changed, or not laid out the same)
 ; from the row after the one heard
 live:   movem.l d0-d3/a0,-(sp)
         move.w  relive,d3
@@ -2896,12 +3351,12 @@ live:   movem.l d0-d3/a0,-(sp)
         bne     .done
 .on:    cmp.w   #3,d3
         bne.s   .cells
-        move.l  image,a0                        ; made again in place
+.place: move.l  image,a0                        ; made again in place
         moveq   #TRK_PLAYSONG,d0
         move.w  playpos,d1
         cmp.w   #PL_PATTERN,playing
         bne.s   .what
-        moveq   #TRK_PLAYPATTERN,d0
+        moveq   #TRK_PLAYPLACE,d0
         move.w  playpat,d1
 .what:  move.w  d0,TRK_PLAY(a0)
         move.w  d1,TRK_PLAYA(a0)
@@ -2918,8 +3373,8 @@ live:   movem.l d0-d3/a0,-(sp)
 .cells: cmp.w   #1,d3
         bne.s   .again
         move.l  image,a0
-        btst    #0,TRK_FLAGS+1(a0)              ; (channels with orders of their own: made again)
-        bne.s   .again
+        btst    #0,TRK_FLAGS+1(a0)
+        bne.s   .place
         bsr     cur_pat
         bsr     patch_pattern
         beq.s   .done
@@ -2934,7 +3389,7 @@ live:   movem.l d0-d3/a0,-(sp)
         moveq   #PL_SONG,d3
         bra.s   .start
 .pattern:
-        moveq   #TRK_PLAYPATTERN,d0
+        moveq   #TRK_PLAYPLACE,d0
         moveq   #0,d1
         move.w  playpat,d1
         moveq   #PL_PATTERN,d3
@@ -4998,6 +5453,8 @@ menu_chosen:
         beq     toggle_arr
         cmp.w   #M_FX,d1
         beq     open_fx
+        cmp.w   #M_OWN,d1
+        beq     own_new
         bra     none
 
 ; ── The question about changes ──────────────────────────────────────────────
@@ -5357,6 +5814,8 @@ menu_pos:
         dc.l    txt_m_newpat
         dc.w    M_CLONE
         dc.l    txt_m_clone
+        dc.w    M_OWN
+        dc.l    txt_m_own
         dc.w    -1
 menu_rows:
         dc.l    txt_m_rows
@@ -5431,6 +5890,8 @@ txt_s_pos:      dc.b    "Position ",0
 txt_s_of:       dc.b    " of ",0
 txt_s_row:      dc.b    "   Row ",0
 txt_s_chan:     dc.b    "   Channel ",0
+txt_s_plays:    dc.b    ", pattern ",0
+txt_s_own:      dc.b    " of its own",0
 txt_l_speed:    dc.b    "Speed ",0
 txt_l_tempo:    dc.b    "Tempo ",0
 txt_l_octave:   dc.b    "Oct ",0
@@ -5470,6 +5931,7 @@ txt_m_inspos:   dc.b    "Insert a Position",0
 txt_m_delpos:   dc.b    "Delete the Position",0
 txt_m_newpat:   dc.b    "New Pattern",0
 txt_m_clone:    dc.b    "Copy the Pattern as New",0
+txt_m_own:      dc.b    "One of the Channel's Own",9,"Alt+N",0
 txt_m_up:       dc.b    "Transpose Up",9,"Cmd+Up",0
 txt_m_down:     dc.b    "Transpose Down",9,"Cmd+Down",0
 txt_m_insrow:   dc.b    "Insert a Row",9,"Cmd+I",0
@@ -5590,7 +6052,16 @@ song:       ds.l    1                           ; … what is heard …
 undo:       ds.l    1                           ; … the edits kept …
 clip:       ds.l    1                           ; … and the clipboard
 msg:        ds.l    1                           ; a message in the status line, or 0
+no_cell:    ds.l    2                           ; the cell of a row its channel's own pattern has not
 last_cell:  ds.l    1                           ; the cell edited last (its typing undone at once)
+last_order: ds.w    1                           ; what of the order list was stepped last (the same)
+dc_from:    ds.w    1                           ; a clip dragged: the position and the channel it is at …
+dc_chan:    ds.w    1
+dc_pos:     ds.w    1                           ; … those it would go to …
+dc_lane:    ds.w    1
+dc_copy:    ds.w    1                           ; … a copy of it …
+dc_held:    ds.w    1                           ; … the frames until it is let go, …
+dc_wait:    ds.w    1                           ; … and until the page is scrolled on
 mute:       ds.l    1                           ; the channels not heard (bit n: channel n)
 win_w:      ds.w    1
 win_h:      ds.w    1
@@ -5622,7 +6093,7 @@ rcount:     ds.w    1                           ; … and redone
 playing:    ds.w    1                           ; PL_…, 0 nothing
 playpos:    ds.w    1                           ; where it is heard
 playrow:    ds.w    1
-playpat:    ds.w    1                           ; the pattern playing (PL_PATTERN)
+playpat:    ds.w    1                           ; the position playing alone (PL_PATTERN)
 relive:     ds.w    1                           ; changed while it plays: 1 a pattern's cells, 2 more
 view:       ds.w    1                           ; 1: the instrument's page, 2: the arrangement (VIEW_ARR)
 righted:    ds.w    1                           ; the right button was the one pressed
@@ -5650,6 +6121,7 @@ ac_y:       ds.w    1
 ac_chan:    ds.w    1
 ac_lane:    ds.w    1
 ac_rows:    ds.w    1
+ac_has:     ds.w    1                           ; (… and as many of them as its own pattern has)
 ac_low:     ds.w    1
 ac_span:    ds.w    1
 fx_top:     ds.w    1                           ; the effects' window: its first line shown

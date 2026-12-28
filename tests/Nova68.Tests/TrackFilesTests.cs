@@ -143,6 +143,65 @@ public class TrackFilesTests
         finally { File.Delete(file); File.Delete(Path.ChangeExtension(file, ".n68s")); }
     }
 
+    // Three positions of patterns 0, 1, 0; at the second the third channel plays pattern 2 (half as long), at the third the second one plays 1
+    internal static string OwnSong()
+    {
+        static string Rows(int rows, params (int Row, int Channel, string Cell)[] cells) => "[" + string.Join(",", Enumerable.Range(0, rows).Select(r =>
+            "\"" + string.Join("|", Enumerable.Range(0, 4).Select(c => cells.FirstOrDefault(x => x.Row == r && x.Channel == c).Cell ?? "--- .. .. ...")) + "\"")) + "]";
+        return "{\"Format\":\"AmosTracker\",\"Version\":1,\"Title\":\"Own\",\"Speed\":6,\"Tempo\":125,\"Channels\":4,"
+            + "\"Instruments\":[{\"Name\":\"Lead\",\"Wave\":\"Pulse\"}],\"Order\":[0,1,0],\"ChannelOrder\":[null,[-1,-1,2,-1],[-1,1,-1,-1]],\"Patterns\":["
+            + Rows(16, (0, 0, "C-4 01 .. ..."), (0, 1, "D-4 01 .. ..."), (4, 2, "E-4 01 .. ...")) + ","
+            + Rows(16, (0, 0, "F-4 01 .. ..."), (2, 1, "G-4 01 .. ..."), (4, 2, "A-4 01 .. ...")) + ","
+            + Rows(8, (2, 2, "C-5 01 .. ..."), (6, 2, "D-5 01 .. ...")) + "]}";
+    }
+
+    [Fact]
+    public void The_channels_own_patterns_are_a_table_in_the_image_and_go_back_into_the_file_as_it_has_them()
+    {
+        var (file, saved) = (Temp(), Temp());
+        try
+        {
+            File.WriteAllText(file, OwnSong());
+            var tracks = new TrackFiles();
+            var image = tracks.Read(file, "/x.amostrk")!;
+            Assert.Equal((0x1102800, TrackFiles.Size, TrackFiles.Size), (TrackFiles.Size, image.Length, tracks.Length(image)));
+            int R16(int at) => BinaryPrimitives.ReadUInt16BigEndian(image.AsSpan(at));
+            void W16(int at, int value) => BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(at), (ushort)value);
+            static int Own(int position, int channel) => TrackFiles.OwnAt + (position * 32 + channel) * 2;
+            Assert.Equal(TrackFiles.FlagChannelOrder, R16(TrackFiles.HFlags));
+            Assert.Equal((0, 3, 2, 0), (R16(Own(1, 1)), R16(Own(1, 2)), R16(Own(2, 1)), R16(Own(2, 2))));
+            Assert.Equal(SongFiles.ToN68s(file), tracks.Compile(image, null));       // (heard as the song is)
+            tracks.Write(image, saved);
+            Assert.Equal(TrackerSong.Load(file).ChannelOrder, TrackerSong.Load(saved).ChannelOrder);
+
+            // Changed in the table, one of them to a pattern there is not: that one is the position's
+            W16(Own(0, 3), 2);
+            W16(Own(2, 1), 0);
+            W16(Own(2, 0), 200);
+            tracks.Write(image, saved);
+            Assert.Equal([[-1, -1, -1, 1], [-1, -1, 2, -1]], TrackerSong.Load(saved).ChannelOrder);
+
+            // A position alone: the pattern with the channels' own there, not only the pattern
+            W16(TrackFiles.HPlay, TrackFiles.PlayPlace);
+            W16(TrackFiles.HPlayA, 1);
+            var alone = TrackerSong.Load(saved);
+            alone.Order = [1];
+            alone.ChannelOrder = [[-1, -1, 2, -1]];
+            var place = tracks.Compile(image, null)!;
+            var asked = SongWriter.Write(alone, _ => null!);
+            Assert.Equal(asked, place);
+            W16(TrackFiles.HPlay, TrackFiles.PlayPattern);
+            Assert.NotEqual(asked, tracks.Compile(image, null));
+
+            // None left, and the flag with them: the file has none
+            W16(TrackFiles.HFlags, 0);
+            Assert.True(tracks.Length(image) < TrackFiles.OwnAt);
+            tracks.Write(image, saved);
+            Assert.DoesNotContain("ChannelOrder", File.ReadAllText(saved));
+        }
+        finally { File.Delete(file); File.Delete(saved); File.Delete(Path.ChangeExtension(saved, ".n68s")); }
+    }
+
     [Fact]
     public void A_new_song_takes_another_songs_instruments_and_one_is_changed_where_it_was_changed()
     {
