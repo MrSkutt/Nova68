@@ -44,6 +44,8 @@
                 <MenuItem Header="Play from the _row" InputGesture="F7" Click="MenuPlayFromRow_OnClick"/>
                 <MenuItem Header="S_top" InputGesture="Escape" Click="Stop_OnClick"/>
                 <MenuItem Header="P_anic (all sound off)" Click="Panic_OnClick"/>
+                <MenuItem Header="_Loop the Place Chosen" Name="MenuLoop" ToggleType="CheckBox" Click="MenuLoop_OnClick"
+                          ToolTip.Tip="Play song (F5) plays the place the cursor is in round and round; again: the whole song. On the arrange page a drag along the ruler loops several places"/>
                 <Separator/>
                 <MenuItem Header="_Metronome" Name="MenuMetronome" ToggleType="CheckBox" Click="MenuMetronome_OnClick"
                           ToolTip.Tip="A sound on every beat while the song plays (4 rows; the first of a bar of 16 its own), never part of the song"/>

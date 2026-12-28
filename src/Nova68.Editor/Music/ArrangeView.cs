@@ -26,6 +26,9 @@ namespace Nova68.Editor.Music;
 // colour: changed in one, changed in both), on another lane a pattern of its own with the column copied. The
 // right button on a clip takes it out. Each is one step for the window's Undo.
 //
+// A drag along the ruler sets the loop: the places from where it began to where it is let go are the ones played
+// round (Loop), marked on the ruler, and what is outside them is dimmed; the right button on the ruler ends it.
+//
 // A song wider than the view has a scroll bar along the bottom, lanes taller than it one at the right: the view's
 // own, a thumb to drag and a press beside it for a view's width that way. A clip dragged near an edge of the lanes
 // (or past it) scrolls the view under it, faster the further out, so it is taken to a place that was not in view.
@@ -46,6 +49,13 @@ public class ArrangeView : Control
     public event Action<int, bool>? MuteToggled;    // channel, alone
     public event Action<int, int, int, int, bool>? ClipDragged;    // from place and channel, to place and channel, a copy (Alt)
     public event Action<int, int>? ClipEmptied;     // place, channel: the right button on a clip
+
+    /// <summary>The places played round (both included), or none: the whole song.</summary>
+    public (int From, int To)? Loop { get => _loop; set { if (_loop != value) { _loop = value; InvalidateVisual(); } } }
+    public event Action<(int From, int To)?>? LoopChanged;      // a drag along the ruler, or the right button on it
+    private (int From, int To)? _loop;
+    private (int Place, double X)? _loopPress;  // the ruler pressed: a drag from there sets the loop
+    private bool _loopDrawn;                    // … once the pointer has gone 6 pixels
 
     private const double HeadW = 44, RulerH = 20, MinLaneH = 16, MaxLaneH = 44;
     private const double CurvesX = 25;          // the corner: ALL before it, the wave from it on
@@ -197,6 +207,18 @@ public class ArrangeView : Control
                 var ghost = new Rect(gx0 + 1, RulerH + to.Channel * laneH - _scrollY + 2, Math.Max(1, gx1 - gx0 - 2), laneH - 4);
                 ctx.DrawRectangle(new SolidColorBrush(PatternColor(song.PatternAt(from.Position, from.Channel), 110)), new Pen(title, 2, new DashStyle([3, 2], 0)), ghost, 3, 3);
             }
+            if (_loop is { } round && round.From < song.Order.Count)
+            {
+                // The loop: what is outside it dimmed, its edges lines in the titles' colour
+                double lx0 = HeadW + starts[round.From] * _rowW - _scrollX, lx1 = HeadW + starts[Math.Min(round.To, song.Order.Count - 1) + 1] * _rowW - _scrollX;
+                var bgColor = bg is ISolidColorBrush solid ? solid.Color : Colors.Black;
+                var dim = new SolidColorBrush(Color.FromArgb(120, bgColor.R, bgColor.G, bgColor.B));
+                if (lx0 > HeadW) ctx.FillRectangle(dim, new Rect(HeadW, RulerH, lx0 - HeadW, h - RulerH));
+                if (lx1 < w) ctx.FillRectangle(dim, new Rect(Math.Max(HeadW, lx1), RulerH, w - Math.Max(HeadW, lx1), h - RulerH));
+                var edge = new Pen(title, 1.5);
+                ctx.DrawLine(edge, new Point(lx0, RulerH), new Point(lx0, h));
+                ctx.DrawLine(edge, new Point(lx1, RulerH), new Point(lx1, h));
+            }
             // Bars (16 rows), and the places' edges
             for (int pos = 0; pos < song.Order.Count; pos++)
             {
@@ -223,6 +245,14 @@ public class ArrangeView : Control
                 if (room >= 20 || pos % 4 == 0 || pos == Position)
                     ctx.DrawText(Text(pos.ToString("D2", CultureInfo.InvariantCulture), pos == Position ? title : label, room >= 20 ? 11 : 9), new Point(x + 3, 3));
             }
+            if (_loop is { } played && played.From < song.Order.Count)
+            {
+                // The loop on the ruler: a bar under its places' numbers, a hook at each end
+                double lx0 = HeadW + starts[played.From] * _rowW - _scrollX, lx1 = HeadW + starts[Math.Min(played.To, song.Order.Count - 1) + 1] * _rowW - _scrollX;
+                ctx.FillRectangle(title, new Rect(lx0, RulerH - 4, Math.Max(2, lx1 - lx0), 3));
+                ctx.FillRectangle(title, new Rect(lx0, RulerH - 9, 2, 8));
+                ctx.FillRectangle(title, new Rect(lx1 - 2, RulerH - 9, 2, 8));
+            }
             if (Position >= 0 && Position < song.Order.Count)
             {
                 double cx = HeadW + (starts[Position] + Math.Max(0, CursorRow)) * _rowW - _scrollX;
@@ -235,6 +265,12 @@ public class ArrangeView : Control
             }
         }
 
+        if (_loopPress != null && _loopDrawn && _loop is { } set)       // the loop as it is drawn, said at the ruler's right
+        {
+            var says = Text(set.From == set.To ? $"loop: place {set.From:D2}" : $"loop: places {set.From:D2} – {set.To:D2}", title, 10);
+            ctx.FillRectangle(panel, new Rect(w - says.Width - 12, 0, says.Width + 12, RulerH - 1));
+            ctx.DrawText(says, new Point(w - says.Width - 6, 4));
+        }
         if (_press != null && _dragTo is { } at)        // what letting go would do, said at the ruler's right
         {
             string where = $"place {at.Position:D2}, channel {at.Channel + 1}";
@@ -439,6 +475,16 @@ public class ArrangeView : Control
         }
         var (pos, row) = PlaceAt(song, p.X);
         bool clip = p.Y >= RulerH && channel >= 0 && channel < Channels && RowAt(p.X) < Starts(song)[^1] && !Clips.IsEmpty(song, pos, channel);
+        if (right && p.Y < RulerH)                          // the right button on the ruler: the loop ended
+        {
+            if (_loop != null)
+            {
+                Loop = null;
+                LoopChanged?.Invoke(null);
+            }
+            e.Handled = true;
+            return;
+        }
         if (right)                                          // the right button on a clip: taken out
         {
             if (clip) ClipEmptied?.Invoke(pos, channel);
@@ -451,6 +497,12 @@ public class ArrangeView : Control
         else
         {
             Chosen?.Invoke(pos, channel, row);
+            if (p.Y < RulerH)                               // the ruler: a drag from here sets the loop
+            {
+                _loopPress = (pos, p.X);
+                _loopDrawn = false;
+                e.Pointer.Capture(this);
+            }
             if (clip)                                       // … and it may be dragged from here
             {
                 _press = (pos, channel, p);
@@ -465,6 +517,16 @@ public class ArrangeView : Control
         base.OnPointerMoved(e);
         if (Song is not { } song) return;
         var p = e.GetPosition(this);
+        if (_loopPress is { } ruler)
+        {
+            // A drag along the ruler: the places from where it began to here are the loop
+            if (!_loopDrawn && Math.Abs(p.X - ruler.X) < 6) return;
+            _loopDrawn = true;
+            int to = PlaceAt(song, Math.Clamp(p.X, HeadW, HeadW + Math.Max(1, LanesW) - 1)).Position;
+            Loop = (Math.Min(ruler.Place, to), Math.Max(ruler.Place, to));
+            InvalidateVisual();
+            return;
+        }
         if (_bar != Bar.None)
         {
             // The thumb follows the pointer, and the view the thumb
@@ -530,8 +592,16 @@ public class ArrangeView : Control
         var to = _dragTo;
         bool copy = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
         if (_bar != Bar.None) { _bar = Bar.None; InvalidateVisual(); }
+        bool looped = _loopPress != null && _loopDrawn;
+        _loopPress = null;
+        _loopDrawn = false;
         EndDrag();
         e.Pointer.Capture(null);
+        if (looped)
+        {
+            InvalidateVisual();
+            LoopChanged?.Invoke(_loop);
+        }
         if (press is { } from && to is { } t && (t.Position != from.Position || t.Channel != from.Channel))
             ClipDragged?.Invoke(from.Position, from.Channel, t.Position, t.Channel, copy);
     }
@@ -546,6 +616,8 @@ public class ArrangeView : Control
     {
         base.OnPointerCaptureLost(e);
         if (_bar != Bar.None) { _bar = Bar.None; InvalidateVisual(); }
+        _loopPress = null;
+        _loopDrawn = false;
         EndDrag();
     }
 

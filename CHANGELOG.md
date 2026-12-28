@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The tracker: a loop
+
+- **Some places are played round:** a drag along the arrangement's ruler (ARRANGE, F8) marks the places from where it began to where it is let go, and PLAY SONG (F5) plays those round and round; the loop has a bar on the ruler and the rest of the song is dimmed. The right button on the ruler ends it, and *Song → Loop the Place Chosen* (Cmd+L) loops the place the cursor is in, on the pattern page too.
+
 ### The tracker: several notes at once, a note's volume, places split and joined
 
 - **Several notes are chosen** in the piano roll (ARRANGE, F8) and handled as one: Cmd and a drag from an empty place draws a band round them (with Shift: added to those chosen), Cmd and a click chooses a note or lets it go, Cmd+A chooses all the clip's, Esc none. A chosen note dragged takes the others with it, by its end they all grow or shrink, the right button or Delete takes them away, and the arrows move them a row or a key (with Shift a beat or an octave).

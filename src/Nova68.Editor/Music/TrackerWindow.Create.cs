@@ -232,7 +232,7 @@ public partial class TrackerWindow
     // It goes on playing, as the song is now
     private void Replay()
     {
-        if (_playMode == PlayMode.Song) TryEngine(() => ChiptuneSynth.TrackUpdate(Heard));
+        if (_playMode == PlayMode.Song) TryEngine(() => ChiptuneSynth.TrackUpdate(HeardSong));
         else if (_playMode == PlayMode.Pattern) TryEngine(() => ChiptuneSynth.TrackUpdate(Heard, Pattern.PatternIndex, PositionToPlay));
     }
 

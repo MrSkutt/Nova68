@@ -488,6 +488,23 @@ public static class Clips
     public static bool Move(TrackerSong song, int from, int fromChannel, int to, int toChannel) =>
         Room(song) && Copy(song, from, fromChannel, to, toChannel) && Empty(song, from, fromChannel);
 
+    /// <summary>The places from one to another of a song (both included) as a song of their own, to play round: the
+    /// song's own patterns and instruments, its order list and the channels' own orders cut to those places. Places
+    /// outside the song are left out; none in it: the whole song.</summary>
+    public static TrackerSong Places(TrackerSong song, int from, int to)
+    {
+        from = Math.Max(0, from);
+        to = Math.Min(to, song.Order.Count - 1);
+        if (from > to) (from, to) = (0, song.Order.Count - 1);
+        var part = new TrackerSong
+        {
+            Title = song.Title, Speed = song.Speed, Tempo = song.Tempo, Channels = song.Channels, Mode = song.Mode, Ym = song.Ym,
+            Instruments = song.Instruments, Patterns = song.Patterns, Order = song.Order.GetRange(from, to - from + 1),
+        };
+        for (int pos = from; pos <= to; pos++) part.ChannelOrder.Add(pos < song.ChannelOrder.Count ? song.ChannelOrder[pos] : null);
+        return part;
+    }
+
     // The first rows of a pattern, or those from a row on, as a pattern of their own
     private static TrackerPattern Part(TrackerPattern p, int from, int rows)
     {

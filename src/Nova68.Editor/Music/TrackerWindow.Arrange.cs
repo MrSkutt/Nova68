@@ -20,7 +20,7 @@ public partial class TrackerWindow
             if (moved) SelectOrder(pos);
             Pattern.SetCursor(Math.Min(row, _song.Patterns[Pattern.PatternIndex].Rows - 1), channel, 0);
             // While the song plays, a click on another place goes on playing from there
-            if (moved && _playMode == PlayMode.Song) TryEngine(() => ChiptuneSynth.TrackPlay(Heard, _orderPos, Pattern.CursorRow, loop: true));
+            if (moved && _playMode == PlayMode.Song) PlaySongAt(_orderPos, Pattern.CursorRow);
             KeepTypingFocus();
         };
         Arrange.Opened += (pos, channel) =>
@@ -30,6 +30,7 @@ public partial class TrackerWindow
             ShowInstrumentPage(false);
         };
         Arrange.MuteToggled += (channel, alone) => Pattern.ToggleMute(channel, alone);
+        Arrange.LoopChanged += SetLoop;
         // A clip dragged to another place or channel (with Alt: a copy), or taken out with the right button
         Arrange.ClipDragged += (from, fromChannel, to, toChannel, copy) =>
         {
@@ -112,6 +113,62 @@ public partial class TrackerWindow
         if (down && e.Handled) Pattern.SetCursor(Pattern.CursorRow, Pattern.CursorChannel, 0);     // (the note's column: the keys play)
     }
 
+    // ── The loop: some places of the order list played round ─────────────────────────────────────────────
+    //
+    // A drag along the arrangement's ruler sets it (or Song → Loop the Place Chosen, Cmd+L: the place the cursor is
+    // in, and again: none). PLAY SONG then plays those places round: the player is given them as a song of their own
+    // (Clips.Places), so the places it tells of are counted from the loop's first (_playedFrom). A place put into the
+    // order list or taken out of it ends the loop: its places would be others.
+
+    private (int From, int To)? _loop;
+    private int _loopPlaces;                    // the order list's length when the loop was set
+    private int _playedFrom;                    // the place the song playing counts its places from
+
+    private (int From, int To)? LoopNow
+    {
+        get
+        {
+            if (_loop is { } loop && (_loopPlaces != _song.Order.Count || loop.From >= _song.Order.Count)) _loop = null;
+            return _loop;
+        }
+    }
+
+    // The song as PLAY SONG plays it: the loop's places alone, if there is a loop
+    private TrackerSong HeardSong => LoopNow is { } loop ? Clips.Places(Heard, loop.From, loop.To) : Heard;
+
+    // The place of the order list that plays (−1 until the player has started)
+    private int PlayingPlace => ChiptuneSynth.TrackPosition is var place && place >= 0 ? place + _playedFrom : -1;
+
+    // The song played from a place and a row: with a loop, from its first place if that place is outside it
+    private bool PlaySongAt(int place, int row, bool countIn = false)
+    {
+        var loop = LoopNow;
+        if (loop is { } l && (place < l.From || place > l.To)) (place, row) = (l.From, 0);
+        int from = loop?.From ?? 0;
+        if (!TryEngine(() => ChiptuneSynth.TrackPlay(HeardSong, place - from, row, loop: true, countIn))) return false;
+        _playedFrom = from;
+        return true;
+    }
+
+    private void SetLoop((int From, int To)? loop)
+    {
+        int playing = _playMode == PlayMode.Song ? PlayingPlace : -1;
+        _loop = loop is { } l ? (Math.Clamp(l.From, 0, _song.Order.Count - 1), Math.Clamp(l.To, 0, _song.Order.Count - 1)) : null;
+        _loopPlaces = _song.Order.Count;
+        MenuLoop.IsChecked = _loop != null;
+        RefreshArrange();
+        // While the song plays it goes on in the loop (from where it is, if that is inside it), or in the whole song
+        if (_playMode == PlayMode.Song) PlaySongAt(playing >= 0 ? playing : _orderPos, playing >= 0 ? Math.Max(0, ChiptuneSynth.TrackRow) : 0);
+        SetStatus(_loop is not { } set ? "No loop: PLAY SONG plays the whole song."
+            : (set.From == set.To ? $"Loop: place {set.From:D2} is" : $"Loop: places {set.From:D2} to {set.To:D2} are")
+              + " played round by PLAY SONG (F5). The right button on the arrangement's ruler ends it.");
+        KeepTypingFocus();
+    }
+
+    // Song → Loop the Place Chosen (Cmd+L): the place the cursor is in played round, or with a loop set: none
+    private void ToggleLoop() => SetLoop(LoopNow == null ? (_orderPos, _orderPos) : null);
+    private void MenuLoop_OnClick(object? sender, RoutedEventArgs e) => ToggleLoop();
+
     // Edit → Split the Place (Cmd+E): the place of the order list is two from the cursor's row on, for every
     // channel; the cursor is then on the second part's first row, where it was in the song
     private void SplitPlace()
@@ -187,6 +244,7 @@ public partial class TrackerWindow
         Arrange.Position = Roll.Position = _orderPos;
         Arrange.Channel = Roll.Channel = Pattern.CursorChannel;
         Arrange.CursorRow = Roll.CursorRow = Pattern.CursorRow;
+        Arrange.Loop = LoopNow;
         Roll.Instrument = Pattern.Instrument;
         Roll.EditMode = Pattern.EditMode;
         Arrange.InvalidateVisual();
@@ -198,7 +256,7 @@ public partial class TrackerWindow
     {
         if (!ArrangePage.IsVisible) return;
         bool playing = _playMode != PlayMode.None;
-        int pos = _playMode == PlayMode.Song ? ChiptuneSynth.TrackPosition : _orderPos;
+        int pos = _playMode == PlayMode.Song ? PlayingPlace : _orderPos;
         int row = playing ? ChiptuneSynth.TrackRow : -1;
         Arrange.PlayPosition = playing ? pos : -1;
         Arrange.PlayRow = row;

@@ -82,7 +82,7 @@ public partial class TrackerWindow : Window
             if (_loading || OrderList.SelectedIndex < 0) return;
             SelectOrder(OrderList.SelectedIndex);
             // While the song plays, a click on a position goes on playing from there
-            if (_playMode == PlayMode.Song) TryEngine(() => ChiptuneSynth.TrackPlay(Heard, _orderPos, 0, loop: true));
+            if (_playMode == PlayMode.Song) PlaySongAt(_orderPos, 0);
             KeepTypingFocus();
         };
         InstrumentList.SelectionChanged += (_, _) =>
@@ -258,6 +258,7 @@ public partial class TrackerWindow : Window
             Pattern.ChannelsChanged();
             if (!keepPositions)
             {
+                _loop = null;                       // (another song: its places are not this loop's)
                 _orderPos = 0;
                 Pattern.Instrument = _song.Instruments.Count > 0 ? 1 : 0;
             }
@@ -284,6 +285,7 @@ public partial class TrackerWindow : Window
             $"{i:D2}  pattern {p:D2}{(Enumerable.Range(0, _song.Channels).Any(c => _song.PatternAt(i, c) != p) ? " +" : "")}").ToList();
         OrderList.SelectedIndex = _orderPos;
         _loading = was;
+        MenuLoop.IsChecked = LoopNow != null;       // (a place put in or taken out ends the loop)
     }
 
     private void RefreshInstrumentList()
@@ -1166,7 +1168,7 @@ public partial class TrackerWindow : Window
         UpdateTitle();
         Pattern.InvalidateVisual();
         RefreshArrange();
-        if (_playMode == PlayMode.Song) TryEngine(() => ChiptuneSynth.TrackUpdate(Heard));
+        if (_playMode == PlayMode.Song) TryEngine(() => ChiptuneSynth.TrackUpdate(HeardSong));
         else if (_playMode == PlayMode.Pattern) TryEngine(() => ChiptuneSynth.TrackUpdate(Heard, Pattern.PatternIndex, PositionToPlay));
     }
 
@@ -1199,9 +1201,10 @@ public partial class TrackerWindow : Window
     {
         ApplyMutes();
         var countIn = CountInNow();
-        if (TryEngine(() => ChiptuneSynth.TrackPlay(Heard, _orderPos, 0, loop: true, countIn)))
+        if (PlaySongAt(_orderPos, 0, countIn))
             _playMode = PlayMode.Song;
         if (countIn) SetStatus("Count-in: a bar of the metronome, then the song");
+        else if (LoopNow is { } loop) SetStatus(loop.From == loop.To ? $"Place {loop.From:D2} played round (the loop)." : $"Places {loop.From:D2} to {loop.To:D2} played round (the loop).");
         KeepTypingFocus();
     }
 
@@ -1242,7 +1245,7 @@ public partial class TrackerWindow : Window
         bool follow = FollowCheck.IsChecked == true;
         if (_playMode == PlayMode.Song)
         {
-            int pos = ChiptuneSynth.TrackPosition;                  // (−1 until the player has started)
+            int pos = PlayingPlace;                                 // (−1 until the player has started)
             if (follow && pos >= 0 && pos != _orderPos && pos < _song.Order.Count) SelectOrder(pos);
             bool showing = pos >= 0 && pos < _song.Order.Count && _song.Order[pos] == Pattern.PatternIndex;
             Pattern.PlayRow = showing ? row : -1;
@@ -1412,6 +1415,7 @@ public partial class TrackerWindow : Window
             case Key.O when cmd: Load_OnClick(this, e); break;
             case Key.W when cmd: Close(); break;
             case Key.Z when cmd: if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) Redo(); else Undo(); break;
+            case Key.L when cmd: ToggleLoop(); break;
             case Key.E when cmd: SplitPlace(); break;
             case Key.J when cmd: JoinPlaces(); break;
             default: return;
@@ -1785,6 +1789,7 @@ public partial class TrackerWindow : Window
         MenuClose.InputGesture = new KeyGesture(Key.W, cmd);
         MenuUndo.InputGesture = new KeyGesture(Key.Z, cmd);
         MenuRedo.InputGesture = new KeyGesture(Key.Z, cmd | KeyModifiers.Shift);
+        MenuLoop.InputGesture = new KeyGesture(Key.L, cmd);
         MenuSplitPlace.InputGesture = new KeyGesture(Key.E, cmd);
         MenuJoinPlaces.InputGesture = new KeyGesture(Key.J, cmd);
 
@@ -1863,6 +1868,7 @@ public partial class TrackerWindow : Window
             $"{c}+Z   undo      {c}+Shift+Z or {c}+Y   redo",
             $"{alt}+↑ / ↓   the channel plays another pattern at this place      {alt}+N   a pattern of its own",
             $"{c}+E   split the place at the cursor's row      {c}+J   join the place with the next",
+            $"{c}+L   loop: the place chosen played round by F5, and again: the whole song (the arrange page: drag along its ruler for several places)",
             "",
             "F8   the arrange page: the song as clips, and the clip chosen as a piano roll. Its arrows: Left / Right a row, Up / Down a channel.",
             $"{c}+drag from an empty place   a band chooses notes (with Shift: more of them)      {c}+click   a note chosen or let go",
