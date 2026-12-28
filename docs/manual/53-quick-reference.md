@@ -305,6 +305,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `INP_MOUSE_BTN` | `$14` | W  R: bit 0 left, 1 right, 2 middle |
 | `INP_MOUSE_WHEEL` | `$16` | W  R: signed steps since the last read (reading clears) |
 | `INP_MOUSE_CLICKS` | `$18` | W  R: bit n: button n pressed and let go again unseen (clears) |
+| `INP_MOUSE_PRESSED` | `$1A` | W  R: bit n: button n pressed since this was last read (clears) |
 | `INP_PAD` | `$40` | controller n at INP_PAD + n · INP_PAD_SIZE |
 | `INP_PAD_SIZE` | `$10` |  |
 | `PAD_BUTTONS` | `$00` | W  PAD_* bits |

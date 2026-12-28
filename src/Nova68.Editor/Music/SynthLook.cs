@@ -334,7 +334,8 @@ public sealed class PianoKeys : Control
     }
 }
 
-/// <summary>A fader, as on a mixing desk or a synth's envelope: drag the cap, or turn the wheel.</summary>
+/// <summary>A fader, as on a mixing desk or a synth's envelope: drag the cap, or turn the wheel; a double-click puts it
+/// back at its default (Default), as a knob's does.</summary>
 public sealed class Fader : Control
 {
     public string Label { get; set; } = "";
@@ -361,9 +362,25 @@ public sealed class Fader : Control
     public string? Link
     {
         get => _link;
-        set { _link = value; ToolTip.SetTip(this, value is null ? null : "Moved by " + value); InvalidateVisual(); }
+        set { _link = value; ShowTip(); InvalidateVisual(); }
     }
     private string? _link;
+
+    /// <summary>Where a double-click puts the cap back (0–1): a new instrument's value; null: it has none.</summary>
+    public double? Default
+    {
+        get => _default;
+        set { _default = value; ShowTip(); }
+    }
+    private double? _default;
+
+    // The tip: what moves it, and what a double-click does
+    private void ShowTip()
+    {
+        string? link = _link is null ? null : "Moved by " + _link;
+        string? back = _default is { } d ? "Double-click: back to " + ValueText(d) : null;
+        ToolTip.SetTip(this, link is null ? back : back is null ? link : link + "\n" + back);
+    }
 
     /// <summary>Moved as a MIDI knob or fader moves it, to <paramref name="position"/> (0–1), as if by the user.</summary>
     public void TurnTo(double position)
@@ -394,6 +411,14 @@ public sealed class Fader : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         if (!IsEnabled || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // (the right: its menu)
+        if (e.ClickCount == 2 && _default is { } d)
+        {
+            _dragging = false;                                  // (the first click put the cap under the pointer)
+            e.Pointer.Capture(null);
+            TurnTo(d);
+            e.Handled = true;
+            return;
+        }
         _dragging = true;
         e.Pointer.Capture(this);
         MoveTo(e.GetPosition(this));

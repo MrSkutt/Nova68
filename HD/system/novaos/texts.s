@@ -51,6 +51,8 @@ items_file:
         dc.l    0
         dc.w    ACT_DESKPIC
         dc.l    txt_i_deskpic
+        dc.w    ACT_INPAINT
+        dc.l    txt_i_inpaint
         dc.w    0
         dc.l    0
         dc.w    ACT_BACK
@@ -178,6 +180,8 @@ ctx_source:
 ctx_picture:
         dc.w    ACT_OPEN
         dc.l    txt_i_open
+        dc.w    ACT_INPAINT
+        dc.l    txt_i_inpaint
         dc.w    ACT_DESKPIC
         dc.l    txt_i_deskpic
         dc.w    ACT_INFO
@@ -483,6 +487,7 @@ txt_i_empty:    dc.b    "Empty Trash",0
 txt_i_astext:   dc.b    "Open as Text",0
 txt_i_panel:    dc.b    "Control Panel",0
 txt_i_deskpic:  dc.b    "Use as Desktop Picture",0
+txt_i_inpaint:  dc.b    "Open in Paint",0
 txt_p_desktop:  dc.b    "Desktop",0
 txt_p_look:     dc.b    "Theme",0
 txt_p_appearance: dc.b  "Appearance",0
@@ -611,6 +616,7 @@ txt_a3:         dc.b    "68040 - 128 MB",0
 txt_ok:         dc.b    "OK",0
 txt_cfg:        dc.b    "novaos.cfg",0
 mixer_path:     dc.b    "system/apps/mixer.app",0
+paint_path:     dc.b    "system/apps/paint.app",0
 txt_mute:       dc.b    "Mute",0
 txt_mixer:      dc.b    "Mixer...",0
 txt_desktop:    dc.b    "desktop.inf",0

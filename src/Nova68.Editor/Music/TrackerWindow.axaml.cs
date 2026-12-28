@@ -526,7 +526,7 @@ public partial class TrackerWindow : Window
             (i, v) => i.EnvelopeSustain = Math.Min((int)v, i.Envelope.Count - 1), "env sustain", step: 1);
         sustainKnob = LastKnob();
         sustainKnob.ValueText = PointName;
-        ToolTip.SetTip(sustainKnob, "The point a held note stays at until it is let go");
+        TipFor(sustainKnob, "The point a held note stays at until it is let go");
         AddKnob(pointKnobs, "LOOP START", -1, 24, i => i.EnvelopeLoopStart, (i, v) =>
         {
             i.EnvelopeLoopStart = Math.Min((int)v, i.Envelope.Count - 1);
@@ -545,7 +545,7 @@ public partial class TrackerWindow : Window
         loopEndKnob.ValueText = PointName;
         AddKnob(pointKnobs, "FADE OUT", 0, 20000, i => i.FadeOut, (i, v) => i.FadeOut = v, "fade out", "0", "ms", step: 10);
         LastKnob().ValueText = v => v <= 0 ? "NONE" : v.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " ms";
-        ToolTip.SetTip(LastKnob(), "After the note is let go, the sound fades out over this time (NONE: it follows the envelope)");
+        TipFor(LastKnob(), "After the note is let go, the sound fades out over this time (NONE: it follows the envelope)");
         var adsr = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
         amp.Children.Add(adsr);
         _instrumentRefresh.Add(() =>
@@ -652,7 +652,7 @@ public partial class TrackerWindow : Window
         var s1 = KnobRow(sampleCard);
         AddKnob(s1, "NOTE", 0, 119, i => i.SampleNote, (i, v) => i.SampleNote = (int)v, "sample note", step: 1);
         ((Knob)((WrapPanel)s1.Children[0]).Children[^1]).ValueText = NoteName;
-        ToolTip.SetTip(((WrapPanel)s1.Children[0]).Children[^1], "The note the sample sounds at as it is recorded");
+        TipFor(((WrapPanel)s1.Children[0]).Children[^1], "The note the sample sounds at as it is recorded");
         AddKnob(s1, "LOOP START", 0, 100, i => LoopPercent(i, i.LoopStart), (i, v) => i.LoopStart = LoopFrame(i, v), "loop start", "0.0", "%", step: 0.1);
         AddKnob(s1, "LOOP END", 0, 100, i => LoopPercent(i, i.LoopEnd), (i, v) => i.LoopEnd = LoopFrame(i, v), "loop end", "0.0", "%", step: 0.1);
         sampleCard.Children.Add(SynthLook.Printed("A loop keeps a held note sounding; LOOP END at 0 plays the sample once. " +
@@ -885,6 +885,15 @@ public partial class TrackerWindow : Window
 
 
     // A knob for one setting; key is what undo groups its changes by
+    private static readonly TrackerInstrument NewInstrument = new();    // what a knob goes back to at a double-click
+
+    // A control's tip: a knob's is said before the lines it adds itself (what turns it, what a double-click does)
+    private static void TipFor(Control control, string text)
+    {
+        if (control is Knob knob) knob.Hint = text;
+        else ToolTip.SetTip(control, text);
+    }
+
     private void AddKnob(StackPanel row, string label, double min, double max, Func<TrackerInstrument, double> get,
         Action<TrackerInstrument, double> set, string key, string format = "0", string unit = "",
         bool log = false, bool bipolar = false, double step = 0)
@@ -892,7 +901,8 @@ public partial class TrackerWindow : Window
         var knob = new Knob
         {
             Label = label, Minimum = min, Maximum = max, Logarithmic = log, Bipolar = bipolar, Step = step,
-            Format = format, Unit = unit, Margin = new Thickness(0, 2, 4, 2)
+            Format = format, Unit = unit, Margin = new Thickness(0, 2, 4, 2),
+            Default = Math.Clamp(get(NewInstrument), min, max),     // (a double-click: as a new instrument has it)
         };
         knob.ValueChanged += v =>
         {
@@ -918,6 +928,7 @@ public partial class TrackerWindow : Window
         {
             Label = label,
             ValueText = p => ToValue(p).ToString(format, System.Globalization.CultureInfo.InvariantCulture) + " " + unit,
+            Default = ToPos(get(NewInstrument)),                    // (a double-click: as a new instrument has it)
         };
         fader.Moved += p => EditInstrument(key, i => set(i, ToValue(p)));
         MidiTargetFor(fader, key, label, fader.TurnTo, link => fader.Link = link);
@@ -930,12 +941,17 @@ public partial class TrackerWindow : Window
         });
     }
 
+    // The rows of buttons of a choice, by its key: one choice may be shown as several rows
+    private readonly Dictionary<string, List<(LedButton[] Buttons, string[] Values)>> _choiceRows = new();
+
     // A row of buttons with LEDs for a choice (waves, filter type); they do not take the keyboard from the piano
     private void AddChoice(StackPanel panel, string[] values, string[] labels, Func<TrackerInstrument, string> get,
         Action<TrackerInstrument, string> set, string key, bool refreshPage = false)
     {
         var row = new WrapPanel { Margin = new Thickness(0, 2, 0, 2) };
         var buttons = new LedButton[values.Length];
+        if (!_choiceRows.TryGetValue(key, out var rows)) _choiceRows[key] = rows = [];
+        rows.Add((buttons, values));
         for (int k = 0; k < values.Length; k++)
         {
             string v = values[k];
@@ -943,7 +959,10 @@ public partial class TrackerWindow : Window
             b.Click += () =>
             {
                 EditInstrument(key, i => set(i, v));
-                for (int j = 0; j < buttons.Length; j++) buttons[j].IsOn = buttons[j] == b;
+                // every row of the same choice (the oscillator's wave is two rows: the waves, and the SID's combined
+                // ones): this one lit, the one lit before dark, whichever row it is in
+                foreach (var (theirs, names) in rows)
+                    for (int j = 0; j < theirs.Length; j++) theirs[j].IsOn = names[j] == v;
                 if (refreshPage) RefreshInstrumentPanel();   // the choice shows other settings
             };
             buttons[k] = b;
@@ -1886,6 +1905,7 @@ public partial class TrackerWindow : Window
             "the keys of a chord go in the channels to the right of it (round a channel of another instrument's notes), and while the song plays",
             "(the pattern shown) at the row playing, and a key let go is a note-off (===) there; a chord lets go of the notes of the one before it",
             "that it has not (===).",
+            "A knob of the instrument page: drag up or down (Shift: finely) or the wheel; a double-click puts it (or a fader) back as a new instrument has it, one on its number types it.",
             "The right button on a knob or fader of the instrument page links it to a knob or fader of your controller: turn that one, and it follows.",
             "MIDI → Arpeggiator: the keys held played one at a time (up, down, up and down, as played, at random) over 1–4 octaves, a note",
             "every 1–4 rows, in the song's time; while the song plays in edit mode each note goes on its row in the cursor's channel.",
@@ -1897,7 +1917,7 @@ public partial class TrackerWindow : Window
             "choose the next instrument and the one before (a program change chooses the instrument of its number), the links undone, the controllers.",
             "Song → Metronome (or the toolbar's box): a sound on every beat while the song plays, Metronome Sound its sound; Count In a Bar When",
             "Recording: in edit mode, a bar of it before the song."
-        }));
+        }), width: 760);            // (wide, so that few of its lines are two: it is long as it is)
     }
 
     // Help → Effects: the table stays open beside the tracker, one window of it
@@ -2053,23 +2073,30 @@ public partial class TrackerWindow : Window
     }
 
     // A window that tells what was found when a file was read, with a button for a next step
-    private async Task ShowReportAsync(string title, string text, (string label, Action action)? extra = null)
+    /// <summary>How high a report's text may be on a screen whose working area is so high (in the window's units): the
+    /// screen less the window's title bar, its buttons and some air, so that the whole window is on it.</summary>
+    internal static double ReportRoom(double screenHeight) => Math.Max(160, screenHeight - 150);
+
+    private async Task ShowReportAsync(string title, string text, (string label, Action action)? extra = null, double width = 520)
     {
         var ok = new Button { Content = "OK", Width = 80, Margin = new Thickness(5) };
+        // never taller than the screen it is on: a long text (Help: Keys) scrolls, the buttons under it in sight
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        double room = screen is null ? 600 : screen.WorkingArea.Height / screen.Scaling;
         var dialog = new Window
         {
             Title = title,
-            Width = 520,
+            Width = screen is null ? width : Math.Min(width, screen.WorkingArea.Width / screen.Scaling - 40),
             SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             CanResize = false
         };
         ok.Click += (_, _) => dialog.Close();
-        var lines = new StackPanel { Margin = new Thickness(14), Spacing = 2 };
+        var lines = new StackPanel { Margin = new Thickness(14, 14, 14, 0), Spacing = 2 };
         foreach (var line in text.Split('\n'))
             lines.Children.Add(new TextBlock { Text = line.Length == 0 ? " " : line, TextWrapping = TextWrapping.Wrap });
         ((TextBlock)lines.Children[0]).FontWeight = FontWeight.Bold;
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(14, 8, 14, 14) };
         if (extra is { } x)
         {
             lines.Children.Add(new TextBlock
@@ -2084,8 +2111,17 @@ public partial class TrackerWindow : Window
             buttons.Children.Add(more);
         }
         buttons.Children.Add(ok);
-        lines.Children.Add(buttons);
-        dialog.Content = lines;
+        var scroller = new ScrollViewer
+        {
+            Content = lines, MaxHeight = ReportRoom(room),
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+        };
+        var all = new DockPanel();
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        all.Children.Add(buttons);
+        all.Children.Add(scroller);
+        dialog.Content = all;
         await dialog.ShowDialog(this);
         KeepTypingFocus();
     }

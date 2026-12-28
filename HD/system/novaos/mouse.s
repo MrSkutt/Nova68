@@ -33,14 +33,19 @@ handle_mouse:
         move.w  mouse_y,d1
         move.w  INP_MOUSE_BTN(a0),d2
         and.w   #1,d2
+        move.w  INP_MOUSE_PRESSED(a0),d4        ; (pressed since NovaOS last looked: read after the buttons)
         move.w  buttons,d3
         btst    #0,INP_MOUSE_CLICKS+1(a0)       ; a click too short to be seen (busy): pressed and
         beq.s   .seen                           ; let go again where the pointer is
         tst.w   d2
         bne.s   .seen
-        tst.w   d3
-        bne.s   .seen
-        move.w  #1,buttons
+        tst.w   d3                              ; (the button held as far as NovaOS saw: let go first, so
+        beq.s   .short                          ; that a quick double-click's second click is not lost
+        clr.w   buttons                         ; while a large folder is drawn for the first)
+        bsr     release
+        move.w  mouse_x,d0
+        move.w  mouse_y,d1
+.short: move.w  #1,buttons
         bsr     press
         move.w  mouse_x,d0
         move.w  mouse_y,d1
@@ -52,8 +57,19 @@ handle_mouse:
         tst.w   d2
         beq.s   .up
         tst.w   d3
+        beq.s   .fresh
+        btst    #0,d4                           ; held, as it was, but pressed again since: let go in
+        beq     .held                           ; between. A quick double-click's second click, pressed
+        move.l  frame,d4                        ; while a large folder was drawn for the first (the turn
+        subq.l  #1,d4                           ; before this one): let go, and pressed
+        cmp.l   press_turn,d4
         bne     .held
-        btst    #1,INP_MODS+1(a0)               ; Ctrl+click: as the right button, as on the Mac
+        clr.w   buttons
+        bsr     release
+        move.w  #1,buttons
+        move.w  mouse_x,d0
+        move.w  mouse_y,d1
+.fresh: btst    #1,INP_MODS+1(a0)               ; Ctrl+click: as the right button, as on the Mac
         beq.s   .left
         moveq   #1,d0
         bsr     context_press
@@ -634,6 +650,7 @@ on_close:
 
 ; The button pressed at mouse_x, mouse_y
 press:  movem.l d0-d7/a0-a3,-(sp)
+        move.l  frame,press_turn                ; (the loop's turn it was pressed in)
         tst.w   edit_win                        ; a name being edited: a click on it goes on, any
         bmi.s   .noedit                         ; other ends it, the name kept
         bsr     in_edit_box

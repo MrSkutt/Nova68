@@ -150,6 +150,7 @@ public sealed class TrackerEngine : IDisposable
             _frame++;
             for (var v = 0; v < Audio.Voices; v++) _levels[v] = Math.Max(_machine.Audio.TakePeak(v), _levels[v] * 0.85);
             Follow();
+            LetGoPreview();
             TidyLive();
             ArpClock();
         }
@@ -268,6 +269,7 @@ public sealed class TrackerEngine : IDisposable
         _machine.Bus.Write32(CommandAt, CmdPlay);
         _machine.Bus.Write32(PositionAt, uint.MaxValue);
         _started = _stopping = false;
+        _letGo = LetGo.Held;
         _where = -1;
     }
 
@@ -1035,12 +1037,18 @@ public sealed class TrackerEngine : IDisposable
         _voiceSince[id] = _frame;
     }
 
-    /// <summary>The note tried out is let go: its release is heard.</summary>
+    /// <summary>The note tried out is let go: its release is heard, the player going on under it as in a song, so that
+    /// the instrument's table, its vibrato and its LFOs go on through the release (a chord made by the table is not left
+    /// on one of its notes); the song of one note ends when it is quiet.</summary>
     public void PreviewRelease()
     {
         Do(() =>
         {
-            if (_previewSong)
+            if (_previewSong && _request is not null && !LivePlaying)
+            {
+                if (_letGo == LetGo.Held) _letGo = LetGo.Asked;
+            }
+            else if (_previewSong)
             {
                 _stopping = true;
                 _machine.Bus.Write32(CommandAt, CmdStop);
@@ -1051,6 +1059,44 @@ public sealed class TrackerEngine : IDisposable
                 _previewVoice = -1;
             }
         });
+    }
+
+    // The song of one note, its note let go: Asked, the player is given a key-off for its channel (K00, as if read in a
+    // cell of its own) once it plays, for a note let go before its song had started; Sent, the song is stopped when
+    // every voice is quiet, or after LetGoFrames at most (an echo that does not die)
+    private enum LetGo { Held, Asked, Sent }
+    private LetGo _letGo;
+    private long _letGoSince;
+    private const int LetGoFrames = 20 * 60, QuietFrames = 6;
+    private int _quiet;
+
+    private void LetGoPreview()
+    {
+        if (_letGo == LetGo.Held) return;
+        if (_request is null || !_previewSong || LivePlaying || _stopping)
+        {
+            _letGo = LetGo.Held;
+            return;
+        }
+        if (_letGo == LetGo.Asked)
+        {
+            if (_machine.Bus.Read32(PositionAt) == uint.MaxValue || _machine.Bus.Read32(CommandAt) != 0
+                || _machine.Bus.Read8(PlayingAt) == 0) return;                // (not started yet)
+            _machine.Bus.Write16(EffectsNewAt, 'K' << 8);
+            _machine.Bus.Write8(EffectNowAt, 1);
+            _letGo = LetGo.Sent;
+            _letGoSince = _frame;
+            _quiet = 0;
+            return;
+        }
+        var sounding = false;
+        for (var v = 0; v < Audio.Voices && !sounding; v++)
+            sounding = _machine.Audio.Read((uint)v * Audio.VoiceStride + Audio.VCmd, 4) >> 8 != 0 && _levels[v] > 0.0005;
+        _quiet = sounding ? 0 : _quiet + 1;
+        if (_frame - _letGoSince < 3 || (_quiet < QuietFrames && _frame - _letGoSince < LetGoFrames)) return;
+        _letGo = LetGo.Held;
+        _stopping = true;
+        _machine.Bus.Write32(CommandAt, CmdStop);
     }
 
     // ── Making the song the ROM plays ────────────────────────────────

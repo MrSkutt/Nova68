@@ -47,6 +47,7 @@ Keyboard, mouse and up to four game controllers. Key codes are USB HID usage IDs
 | $14 | INP_MOUSE_BTN | W | Bit 0 left, 1 right, 2 middle |
 | $16 | INP_MOUSE_WHEEL | W | Wheel steps since the last read, signed. Reading clears it |
 | $18 | INP_MOUSE_CLICKS | W | Bit n: button n was pressed and let go again without `INP_MOUSE_BTN` being read while it was held, a click too short for a busy program to see. Reading clears it |
+| $1A | INP_MOUSE_PRESSED | W | Bit n: button n has been pressed since this was last read, held still or not. A program that was busy, and finds a button held that it had seen held, can tell that it was let go and pressed again meanwhile: the second click of a quick double-click. Reading clears it |
 | $40 + n·$10 | INP_PAD | 16 bytes | Controller n = 0–3, see below |
 | $100 | INP_KEYS | 32 bytes | Held keys: bit k & 7 of byte k / 8 = key k is held |
 

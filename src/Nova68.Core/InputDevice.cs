@@ -20,6 +20,7 @@ public sealed class InputDevice : IDevice
     public const uint MouseButtons = 0x14; // W  R: bit 0 left, 1 right, 2 middle
     public const uint MouseWheel = 0x16;   // W  R: signed steps since the last read (clears)
     public const uint MouseClicks = 0x18;  // W  R: bit n: button n pressed and let go unseen (clears)
+    public const uint MousePressed = 0x1A; // W  R: bit n: button n pressed since this was last read (clears)
     public const uint PadBase = 0x40;      // 4 controllers × PadStride
     public const uint PadStride = 0x10;
     public const uint PadButtons = 0x00;   // W  Pad* bits
@@ -64,6 +65,7 @@ public sealed class InputDevice : IDevice
     private short _mouseX, _mouseY, _wheel;
     private ushort _buttons;
     private ushort _unseen;                // pressed while MouseButtons was not read (bit n: button n)
+    private ushort _pressed;               // pressed since MousePressed was last read (bit n: button n)
 
     /// <summary>Called when an event arrives; the machine raises interrupt level 2.</summary>
     public event Action? Event;
@@ -96,6 +98,7 @@ public sealed class InputDevice : IDevice
         _wheel = 0;
         _buttons = 0;
         _unseen = 0;
+        _pressed = 0;
         for (var i = 0; i < Pads; i++) _pads[i] = default;
     }
 
@@ -154,6 +157,7 @@ public sealed class InputDevice : IDevice
         if (down) _buttons |= (ushort)(1 << button);
         else _buttons &= (ushort)~(1 << button);
         if (down) _unseen |= (ushort)(1 << button);
+        if (down) _pressed |= (ushort)(1 << button);
     }
 
     public void Wheel(int steps)
@@ -185,7 +189,7 @@ public sealed class InputDevice : IDevice
 
     /// <summary>All of it as it is now, for <see cref="Load"/>.</summary>
     /// (The buttons pressed unseen are kept in the high byte of <see cref="State.Buttons"/>.)
-    public State Save() => new([.. _keys], [.. _chars], (byte[])_held.Clone(), (Pad[])_pads.Clone(), _control, _mouseX, _mouseY, _wheel, (ushort)(_buttons | _unseen << 8));
+    public State Save() => new([.. _keys], [.. _chars], (byte[])_held.Clone(), (Pad[])_pads.Clone(), _control, _mouseX, _mouseY, _wheel, (ushort)(_buttons | _unseen << 8 | _pressed << 12));
 
     /// <summary>
     /// Puts back what <see cref="Save"/> kept; <paramref name="held"/>: only what is held (the keys, the
@@ -196,7 +200,8 @@ public sealed class InputDevice : IDevice
         if (held) Given?.Invoke(InputKind.State, i => i.Load(state, true));
         state.Held.CopyTo(_held, 0);
         state.Pads.CopyTo(_pads, 0);
-        (_mouseX, _mouseY, _buttons, _unseen) = (state.MouseX, state.MouseY, (ushort)(state.Buttons & 0xFF), (ushort)(state.Buttons >> 8));
+        (_mouseX, _mouseY, _buttons, _unseen, _pressed) = (state.MouseX, state.MouseY, (ushort)(state.Buttons & 0xFF),
+            (ushort)(state.Buttons >> 8 & 0xF), (ushort)(state.Buttons >> 12));
         if (held) return;
         _keys.Clear();
         foreach (var k in state.Keys) _keys.Enqueue(k);
@@ -240,6 +245,7 @@ public sealed class InputDevice : IDevice
             MouseButtons => ReadButtons(),
             MouseWheel => ReadWheel(),
             MouseClicks => ReadClicks(),
+            MousePressed => ReadPressed(),
             _ when reg >= PadBase && reg < PadBase + Pads * PadStride => PadRegister(reg - PadBase),
             _ => 0,
         };
@@ -264,6 +270,18 @@ public sealed class InputDevice : IDevice
         var c = (ushort)(_unseen & ~_buttons);
         _unseen &= _buttons;
         return c;
+    }
+
+    /// <summary>
+    /// The buttons pressed since this was last read, held still or not. A program that was busy and finds a
+    /// button held that it had seen held can tell that it was let go and pressed again meanwhile: the second
+    /// click of a quick double-click. Reading clears them.
+    /// </summary>
+    private uint ReadPressed()
+    {
+        var p = _pressed;
+        _pressed = 0;
+        return p;
     }
 
     private uint ReadWheel()

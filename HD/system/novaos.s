@@ -289,6 +289,7 @@ ACT_VOLUME      equ     90                      ; the volume's menu: its slider 
 ACT_MUTE        equ     91                      ; … all of it muted …
 ACT_MIXER       equ     92                      ; … and the mixer opened
 ACT_INFO        equ     94                      ; what the file or folder chosen is, in a box (info.s)
+ACT_INPAINT     equ     95                      ; the picture chosen opened in Paint, to be changed
 ACT_SHUTDOWN    equ     93                      ; Shut Down, asked about first (power.s)
 DRAG_VOLUME     equ     14                      ; the volume's slider held
 VOL_W           equ     16                      ; the speaker in the menu bar
@@ -419,6 +420,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         bsr     app_windows
         jsr     check_reload
         jsr     power_check                     ; (the machine's window closed: Shut Down asked about)
+        jsr     cannot_check                    ; (an app that could not be opened: why, in a box)
         bsr     check_bar
         jsr     update_edit
         tst.w   anim_win                        ; a window on its way into the Dock or out of it
@@ -475,6 +477,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
                                                    ; what is before it stays within a bsr's reach)
         include "novaos/power.s"                   ; the machine's power button, and Shut Down
         include "novaos/info.s"                    ; Info: what a file or a folder is
+        include "novaos/cannot.s"                  ; an app that cannot be opened says why
         data
 palette:    incbin  "palette.bin"
         even

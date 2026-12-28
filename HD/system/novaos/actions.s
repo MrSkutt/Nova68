@@ -315,6 +315,18 @@ do_action:
         bsr     set_desk_pic
         bra     .done
 .notdesk:
+        cmp.w   #ACT_INPAINT,d2                 ; a picture in Paint, to be changed (a double-click
+        bne.s   .notpaint                       ; shows it)
+        move.w  W_SEL(a3),d0
+        bmi     .cannot
+        bsr     entry_path                      ; → A0, D1 its icon
+        cmp.w   #I_PIC,d1
+        bne     .cannot
+        lea     paint_path,a1
+        moveq   #0,d3
+        jsr     open_in_app
+        bra     .done
+.notpaint:
         cmp.w   #ACT_UP,d2
         bne.s   .notup
         bsr     go_up

@@ -9,8 +9,9 @@ using Avalonia.Media;
 namespace Nova68.Editor.Music;
 
 // A synth knob: drag up or down (Shift for small steps) or turn the mouse wheel; a double-click
-// lets you type the value. It never takes the keyboard, so the piano keys go on playing while
-// you turn it. Logarithmic knobs (cutoff, times) turn evenly through the octaves; bipolar ones
+// puts it back at its default (Default), and one on the number under it lets you type the value (as a
+// double-click anywhere on a knob without a default does). It never takes the keyboard, so the piano
+// keys go on playing while you turn it. Logarithmic knobs (cutoff, times) turn evenly through the octaves; bipolar ones
 // (depths that can go both ways) have 0 at the top.
 public sealed class Knob : Control
 {
@@ -23,7 +24,40 @@ public sealed class Knob : Control
     public string Format { get; set; } = "0";
     public string Unit { get; set; } = "";
     // How the value is written under the knob, when a number is not the best way (a note name)
-    public Func<double, string>? ValueText { get; set; }
+    public Func<double, string>? ValueText
+    {
+        get => _valueText;
+        set { _valueText = value; ShowTip(); }
+    }
+    private Func<double, string>? _valueText;
+    // Where a double-click puts it back: a new instrument's value (null: it has none, and a double-click types)
+    public double? Default
+    {
+        get => _default;
+        set { _default = value; ShowTip(); }
+    }
+    private double? _default;
+    /// <summary>What the knob is for, said in its tip before the lines the knob adds itself.</summary>
+    public string? Hint
+    {
+        get => _hint;
+        set { _hint = value; ShowTip(); }
+    }
+    private string? _hint;
+    private const double NumberHeight = 16;     // the number under the knob: the part a double-click types in
+
+    // The tip: what it is for, what turns it, and what a double-click does
+    private void ShowTip()
+    {
+        var lines = new List<string>(3);
+        if (_hint is not null) lines.Add(_hint);
+        if (_link is not null) lines.Add("Turned by " + _link);
+        if (_default is { } d) lines.Add("Double-click: back to " + Shown(d) + ". Double-click the number to type one.");
+        ToolTip.SetTip(this, lines.Count == 0 ? null : string.Join("\n", lines));
+    }
+
+    private string Shown(double v) =>
+        _valueText?.Invoke(v) ?? v.ToString(Format, CultureInfo.InvariantCulture) + (Unit.Length > 0 ? " " + Unit : "");
 
     private double _value;
     public double Value
@@ -46,7 +80,7 @@ public sealed class Knob : Control
     public string? Link
     {
         get => _link;
-        set { _link = value; ToolTip.SetTip(this, value is null ? null : "Turned by " + value); InvalidateVisual(); }
+        set { _link = value; ShowTip(); InvalidateVisual(); }
     }
     private string? _link;
 
@@ -94,7 +128,15 @@ public sealed class Knob : Control
     {
         base.OnPointerPressed(e);
         if (!IsEnabled || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // (the right: its menu)
-        if (e.ClickCount == 2) { AskForValue(); e.Handled = true; return; }
+        if (e.ClickCount == 2)
+        {
+            _dragFrom = null;                                   // (the first click's drag: over)
+            e.Pointer.Capture(null);
+            if (Default is { } d && e.GetPosition(this).Y < Bounds.Height - NumberHeight) SetByUser(d);
+            else AskForValue();
+            e.Handled = true;
+            return;
+        }
         _dragFrom = e.GetPosition(this);
         _dragPos = Position;
         e.Pointer.Capture(this);
@@ -219,7 +261,7 @@ public sealed class Knob : Control
         ctx.DrawText(title, new Point((Bounds.Width - title.Width) / 2, 0));
         if (_link is not null)                          // a MIDI knob turns it: a light by its name
             ctx.DrawEllipse(led, null, new Point((Bounds.Width + title.Width) / 2 + 5, 6), 2.2, 2.2);
-        string shown = ValueText?.Invoke(_value) ?? _value.ToString(Format, CultureInfo.InvariantCulture) + (Unit.Length > 0 ? " " + Unit : "");
+        string shown = Shown(_value);
         var text = new FormattedText(shown, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             new Typeface("Menlo, Consolas, Courier New, " + Themes.JetBrainsMono), 9.5, IsEnabled ? led : label);
         ctx.DrawText(text, new Point((Bounds.Width - text.Width) / 2, Bounds.Height - 13));

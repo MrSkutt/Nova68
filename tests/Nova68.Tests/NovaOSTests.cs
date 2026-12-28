@@ -2927,6 +2927,122 @@ public class NovaOSTests
         finally { Directory.Delete(dir, true); }
     }
 
+    // A picture is shown by a double-click; the right button's menu on it (and File's) has Open in Paint, which
+    // opens it in Paint, to be changed
+    [Fact]
+    public void Open_in_Paint_in_a_pictures_menu_opens_it_in_Paint()
+    {
+        var sym = NovaSymbols.Value;
+        var dir = DriveWith("red.png", Png(Enumerable.Repeat(0xFFFF0000u, 64).ToArray(), 8, 8));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "paint.app"), Path.Combine(dir, "system", "apps", "paint.app"));
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            string Text(uint at)
+            {
+                var b = new List<byte>();
+                for (byte c; (c = m.Bus.Read8(at++)) != 0 && b.Count < 200;) b.Add(c);
+                return System.Text.Encoding.UTF8.GetString([.. b]);
+            }
+            var windows = NovaWord(m, "zcount");
+            // the drive's window: system/ and red.png in a row. The right button on red.png, let go on the second
+            // item of its menu (Open, Open in Paint, Use as Desktop Picture, Info)
+            const int Picture = 221, Row = 90;
+            m.Input.MouseMove(Picture, Row); Frames(2);
+            m.Input.MouseButton(1, true); Frames(2);
+            m.Input.MouseMove(Picture + 30, Row + 3 + 17 + 8); Frames(2);
+            m.Input.MouseButton(1, false); Frames(120);
+            Assert.Equal(windows + 1, NovaWord(m, "zcount"));
+            var opened = NovaWord(m, "app_opened");
+            Assert.True(opened >= 0);
+            var window = 0x100000 + (uint)sym["wins"] + (uint)(opened * sym["W_SIZE"]);
+            Assert.Equal("system/apps/paint.app", Text(window + (uint)sym["W_PATH"]));
+            Assert.Equal("/red.png", Text(0x100000 + (uint)sym["doc_path"]));     // (the file it was given)
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // A quick double-click in a large folder: a folder window as large as the screen, with over a hundred icons,
+    // takes several frames to draw again for the first click, and the second click, pressed and let go meanwhile,
+    // was lost (the button was held as far as NovaOS had seen, so the click too short to be seen was dropped)
+    [Fact]
+    public void A_quick_double_click_opens_an_app_in_a_large_folder_too()
+    {
+        var sym = NovaSymbols.Value;
+        var dir = DriveWith("a.app", File.ReadAllBytes(Path.Combine(Root(), "HD", "system", "apps", "player.app")));
+        for (var i = 0; i < 110; i++) File.WriteAllText(Path.Combine(dir, $"f{i:000}.txt"), "x");
+        var cfg = new byte[148];                                            // NOS5: 1280 × 720, no windows
+        "NOS5"u8.CopyTo(cfg);
+        cfg[17] = 1;
+        File.WriteAllBytes(Path.Combine(dir, "system", "novaos.cfg"), cfg);
+        try
+        {
+            using var m = Boot(dir, frames: 120);
+            Assert.Equal((1280, 720), (m.Video.ScreenWidth, m.Video.ScreenHeight));
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Twice(int x, int y, int gap)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(gap);
+                m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(120);
+            }
+            Twice(1233, 50, 6);                                             // the drive: its window
+            Assert.Equal(1, NovaWord(m, "zcount"));
+            m.Input.MouseMove(99, 54); Frames(20);                          // the green button: as large as the screen
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(60);
+            Assert.Equal(0xFFFFFFu, Pixel(m, 900, 600));
+            void Close() { m.Input.KeyDown(0xE3); Frames(1); m.Input.KeyDown(0x1A); Frames(2); m.Input.KeyUp(0x1A); m.Input.KeyUp(0xE3); Frames(60); }
+            foreach (var gap in new[] { 2, 4, 5, 3, 1, 8 })                // a.app, after system/: twice, quickly.
+            {                                                               // The second press let go before the
+                Twice(172, 66, gap);                                        // folder is drawn (a click too short to
+                Assert.Equal(2, NovaWord(m, "zcount"));                     // be seen), held still as it ends (pressed
+                Assert.True(NovaWord(m, "app_opened") >= 0);                // again since), or after it
+                Close();                                                    // (Cmd+W: the app's window)
+                Assert.Equal(1, NovaWord(m, "zcount"));
+            }
+            m.Input.MouseMove(256, 66); Frames(40);                         // one click, held a while: one click
+            m.Input.MouseButton(0, true); Frames(30); m.Input.MouseButton(0, false); Frames(60);
+            Assert.Equal(1, NovaWord(m, "zcount"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // An app that cannot be opened says why, where NovaOS only beeped: one that wants more memory than there is
+    // (as a third window of a large app's does) gets a box, "… cannot be opened", and no window
+    [Fact]
+    public void An_app_there_is_no_room_for_in_memory_says_so_in_a_box()
+    {
+        var sym = NovaSymbols.Value;
+        var app = File.ReadAllBytes(Path.Combine(Root(), "HD", "system", "apps", "player.app"));
+        var memory = 28 + (int)sym["APP_MEMORY"];                       // (its header: after the program's 28 bytes)
+        Assert.Equal("NAPP", System.Text.Encoding.ASCII.GetString(app, 28, 4));
+        (app[memory], app[memory + 1], app[memory + 2], app[memory + 3]) = (0x7F, 0xFF, 0xFF, 0xFF);
+        var dir = DriveWith("large.app", app);
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            string Text(string name)
+            {
+                var at = 0x100000 + (uint)sym[name];
+                var b = new List<byte>();
+                for (byte c; (c = m.Bus.Read8(at++)) != 0 && b.Count < 200;) b.Add(c);
+                return System.Text.Encoding.UTF8.GetString([.. b]);
+            }
+            var before = NovaWord(m, "zcount");
+            OpenSecond(m);                                              // large.app, after system/
+            Frames(30);
+            Assert.Equal(before + 1, NovaWord(m, "zcount"));            // the box: a window of its own
+            Assert.Equal("large.app cannot be opened", Text("cannot_title"));
+            Assert.Equal(-1, NovaWord(m, "app_opened"));
+            m.Input.KeyDown(0x28); Frames(2); m.Input.KeyUp(0x28); Frames(20);     // OK
+            Assert.Equal(before, NovaWord(m, "zcount"));
+            Assert.Equal(0, NovaWord(m, "cannot_why"));                 // (said once)
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // Info: the right button's menu on a file or a folder has Info, as File's has, and Cmd+I is its key: a box
     // with its name as the title, then its kind, its size (a folder: how many things are in it), when it was
     // changed and where it is
@@ -4731,15 +4847,15 @@ public class NovaOSTests
             void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
             OpenSecond(m);
             Frames(kind == "tall" ? 600 : 60);                      // (a tall one takes a while to unpack)
-            // NovaOS goes on: its File menu opens
+            if (kind == "tall")                                     // its window: the grey picture in it, smaller
+                Assert.Contains(Enumerable.Range(100, 200).SelectMany(y => Enumerable.Range(80, 480).Select(x => Pixel(m, x, y))), p => p == 0);
+            // NovaOS goes on: its File menu opens (over the picture's window)
             uint[] Under() => [.. Enumerable.Range(22, 60).SelectMany(y => Enumerable.Range(92, 100).Select(x => Pixel(m, x, y)))];
             var before = Under();
             m.Input.MouseMove(101, 8); Frames(3);
             m.Input.MouseButton(0, true); Frames(3);
             m.Input.MouseButton(0, false); Frames(5);
             Assert.False(before.SequenceEqual(Under()), "NovaOS answers: its File menu opens");
-            if (kind == "tall")                                     // its window: the grey picture in it, smaller
-                Assert.Contains(Enumerable.Range(100, 200).SelectMany(y => Enumerable.Range(80, 480).Select(x => Pixel(m, x, y))), p => p == 0);
         }
         finally { Directory.Delete(dir, true); }
     }

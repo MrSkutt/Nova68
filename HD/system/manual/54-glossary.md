@@ -21,7 +21,7 @@ The words of the old machines and of this book, in short. The chapter in bracket
 | **Cycle** | The CPU's unit of time: 100 million a second, 1,666,666 a frame |
 | **Data register** | One of the CPU's registers D0–D7, which hold numbers |
 | **Double buffering** | Drawing into one screen while another is shown, then swapping them ([Recipes](33-recipes.md#double-buffering)) |
-| **Fixed point** | A fraction kept in a whole number: 16.16 has 16 bits of whole number and 16 of fraction, so `$00018000` is 1.5 |
+| **Fixed point** | A fraction kept in a whole number: 16.16 has 16 bits of whole number and 16 of fraction, so `$00018000` is 1.5. Signed, the whole part's top bit is the sign (−32,768 to 32,767; `$FFFF8000` is −0.5), which some write S15.16 |
 | **FPU** | The floating-point unit, built into the 68040: real numbers, square roots, sines |
 | **Frame** | One picture: 60 a second. Programs usually do their work once a frame |
 | **HID code** | The number of a key, as USB keyboards give it: A is `$04`, Space `$2C` ([Input](25-input.md)) |

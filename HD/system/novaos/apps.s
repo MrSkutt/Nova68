@@ -475,7 +475,8 @@ open_app:
         move.l  a0,a2
         moveq   #KIND_APP,d1
         bsr     new_window                      ; (its path A2)
-        bmi     .cannot
+        bmi     .nowindow
+        clr.w   open_why
         bsr     load_app
         bne     .cannot
         bsr     app_flags                       ; sized: cascaded, within the screen
@@ -554,8 +555,14 @@ open_app:
         bsr     render_window
         st      dirty
         bra.s   .done
+.nowindow:
+        move.w  #2,open_why
 .cannot:
-        bsr     beep
+        move.w  open_why,d0                     ; no room in memory (1) or no window left (2): said in a
+        beq.s   .beep                           ; box, when the main loop comes to it (cannot.s)
+        jsr     cannot_note
+        bra.s   .done
+.beep:  bsr     beep
 .done:  movem.l (sp)+,d0-d2/a0-a3
         rts
 
@@ -573,7 +580,7 @@ load_app:
         bsr     app_needs                       ; → D1
         bmi.s   .no
         bsr     app_room                        ; → A1
-        bmi.s   .no
+        bmi.s   .noroom
         move.l  a1,W_APP(a3)
         lea     app_path,a0
         rom     ROM_LOADAT
@@ -594,6 +601,8 @@ load_app:
         move.w  d0,W_H(a3)
         cmp.w   d0,d0
         bra.s   .done
+.noroom:
+        move.w  #1,open_why                     ; (no room for it in the memory: open_app says so)
 .no:    clr.l   W_APPLEN(a3)
         moveq   #1,d0
 .done:  movem.l (sp)+,d0-d1/a0-a1

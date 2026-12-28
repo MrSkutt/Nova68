@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+### The tracker's instrument page: four things from the issues
+
+- **A knob double-clicked goes back to its default** (#3): the value a new instrument has, which its tip names; the envelope's faders the same. A double-click on the number under the knob lets you type a value, as a double-click anywhere on a knob did. A knob's tip says what it is for, what MIDI control turns it and where a double-click puts it, all three where there are three.
+- **A note tried out keeps its table through its release** (#4): the note keys, the keyboard at the bottom, a note typed into the pattern and a click in the piano roll play a song of one note, which was stopped the moment the note was let go, so the table, the vibrato and the LFOs stood still under the release: a chord made by the table stayed on the note it was let go on. Now the player is given a key-off and plays on until the sound is quiet, as it does in a song.
+- **Oscillator 1's wave is one choice** (#5): its two rows of buttons, the waves and the SID's combined ones, each lit their own, so a combined wave stayed lit after a plain one was chosen (and the other way round) until the page was drawn again. The one chosen is lit and the rest are dark, whichever row they are in.
+- **Help → Keys fits the screen** (#2): the window was as tall as its text, taller than a 1920 × 1080 screen with its OK button below the edge. It is never taller than the screen it is on, the text scrolling above the button, and wider, so that fewer of its lines are two.
+
+### The manual: three things from the issues
+
+- **A line of the contents is one link** (#10): its title, its dots and its page number all go to the page, where only the title did.
+- **The contents' dots are on the text's base line** (#11), where they were half way up the letters.
+- **16.16, signed** (#12): the chapter on the 68040 and the glossary say what the name counts (the bits of the long's two words) and what a signed one holds: the whole part from −32,768 to 32,767, the top bit its sign, which some write S15.16.
+
+### NovaOS: Open in Paint
+
+- A picture's menu (the right button on it) and *File* have **Open in Paint**: the picture chosen opened in Paint, to be changed. A double-click shows it, as before.
+
+### NovaOS: an app that cannot be opened says why, and quick double-clicks in a large folder
+
+- An app there is not room for in the memory that is left (a third window of Folio's), or no window for, says so in a box: *folio.app cannot be opened*, and what to do about it. NovaOS only beeped.
+- A quick double-click opens what it is on in a large folder too. A folder window as large as the screen, with over a hundred icons, takes several frames to draw again for the first click, and the second click was lost if it came meanwhile; a double-click had to be slow there. NovaOS now takes a second click that was pressed and let go while it drew, and one pressed again and still held as it ended.
+- For the second of these the machine tells one thing more about the mouse: **INP_MOUSE_PRESSED** (`$1A`), the buttons pressed since it was last read, held still or not (reading clears it), beside INP_MOUSE_CLICKS. A program that was busy and finds a button held that it had seen held can tell that it was let go and pressed again.
+
 ## 0.16.1 (preview)
 
 The tracker's arrangement is a place to work in, and there is a colour laser printer. Clips are dragged to other places and channels and the curves drawn with the mouse; the arrangement and the piano roll have scroll bars; several notes are chosen and moved, copied and pasted as one, a note's volume is turned with the wheel, a place of the song is split in two or joined with the next, and a drag along the ruler loops the places played; Help has the effects at hand. NovaOS has a fourth printer, the Nova CLP-68, a colour laser printer: Folio and Paint print in colour on it, in its own dots. Folio has seven greys, and Info tells what a file or a folder is.

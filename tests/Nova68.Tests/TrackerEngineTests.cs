@@ -96,6 +96,91 @@ public class TrackerEngineTests
         Assert.True(e.Level(0) < 0.01);
     }
 
+    // An instrument whose table plays a chord (the note and its octave, a tick each, round and round), with a release
+    private static TrackerSong Chord(int release = 400)
+    {
+        var song = Song();
+        var inst = song.Instruments[0];
+        inst.Table = ["+0", "+12"];
+        inst.TableLoop = 0;
+        inst.Release = release;
+        return song;
+    }
+
+    private static int State(TrackerEngineProbe e, int voice) => (int)(e.Reg(voice, Audio.VCmd) >> 8) & 7;
+
+    [Fact]
+    public void A_note_tried_out_and_let_go_has_its_table_go_on_through_its_release()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = Chord();
+        e.Preview(song, null, 1, 69);
+        for (var i = 0; i < 6; i++) e.Step();
+        Assert.Equal(3, State(probe, 0));                         // (sustaining)
+        e.PreviewRelease();
+        e.Step();
+        e.Step();
+        // In its release the table goes on: both notes of the chord are heard, not the one it was let go on
+        var heard = new HashSet<int>();
+        var released = false;
+        for (var i = 0; i < 12; i++)
+        {
+            e.Step();
+            if (State(probe, 0) != 4) continue;                   // (releasing)
+            released = true;
+            heard.Add((int)Math.Round(Pitch(probe, 0)));
+        }
+        Assert.True(released);
+        Assert.Equal([69, 81], heard.Order());
+        Assert.True(probe.PlayerPlays());
+        Assert.False(e.IsPlaying);                                // a preview is not the song
+        // … and when it is quiet its song of one note is over
+        StepUntil(e, () => !probe.PlayerPlays(), most: 200);
+        for (var i = 0; i < 30; i++) e.Step();                    // (the level shown falls a little each frame)
+        Assert.True(e.Level(0) < 0.01);
+        // the next note tried out is played as the first was
+        e.Preview(song, null, 1, 60);
+        for (var i = 0; i < 6; i++) e.Step();
+        Assert.Equal(3, State(probe, 0));
+        Assert.Contains((int)Math.Round(Pitch(probe, 0)), new[] { 60, 72 });
+    }
+
+    [Fact]
+    public void A_note_tried_out_and_let_go_before_its_song_has_started_is_let_go_all_the_same()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = Chord(release: 50);
+        e.Preview(song, null, 1, 69);
+        e.PreviewRelease();                                       // (a quick tap: within the same frame)
+        for (var i = 0; i < 12; i++) e.Step();
+        Assert.NotEqual(3, State(probe, 0));                      // not held
+        StepUntil(e, () => !probe.PlayerPlays(), most: 200);
+        for (var i = 0; i < 30; i++) e.Step();                    // (the level shown falls a little each frame)
+        Assert.True(e.Level(0) < 0.01);
+    }
+
+    [Fact]
+    public void A_note_let_go_in_the_song_has_its_table_go_on_through_its_release()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = Chord(release: 2000);
+        song.Patterns[0][2, 0] = TrackerCell.Empty;
+        song.Patterns[0][4, 0] = new TrackerCell(TrackerCell.NoteOff, 0, '\0', 0);
+        e.Play(song, null, 0, 0, patternOnly: true);
+        StepUntil(e, () => e.Where().Row >= 6);
+        var heard = new HashSet<int>();
+        for (var i = 0; i < 6; i++)
+        {
+            e.Step();
+            Assert.Equal(4, State(probe, 0));                     // (releasing)
+            heard.Add((int)Math.Round(Pitch(probe, 0)));
+        }
+        Assert.Equal([60, 72], heard.Order());
+    }
+
     private static double Hz(TrackerEngineProbe e, int voice) => e.Reg(voice, Audio.VCutoff) / 65536.0;
 
     // A filtered instrument with a table that sets the wave on its first step only
@@ -180,6 +265,14 @@ internal sealed class TrackerEngineProbe : IDisposable
         var field = typeof(TrackerEngine).GetField("_machine", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
         var m = (Machine)field.GetValue(Engine)!;
         return m.Audio.Read((uint)voice * Audio.VoiceStride + reg, 4);
+    }
+
+    /// <summary>Whether the ROM's player plays (m_playing).</summary>
+    public bool PlayerPlays()
+    {
+        var field = typeof(TrackerEngine).GetField("_machine", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var m = (Machine)field.GetValue(Engine)!;
+        return m.Bus.Read8(0x1004) != 0;
     }
 
     public void Dispose() => Engine.Dispose();

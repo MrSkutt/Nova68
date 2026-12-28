@@ -539,12 +539,15 @@ figcaption { font: 8.6pt/1.35 "Avenir Next", "Helvetica Neue", Arial, sans-serif
 .contents .stripes { margin-bottom: 7mm; }
 .toc { list-style: none; padding: 0; margin: 0; font-family: "Avenir Next", "Helvetica Neue", Arial, sans-serif; text-align: left; }
 .toc li { display: flex; align-items: baseline; margin: 0; }
+/* a line is one link: its title, its dots and its page number all go to the page */
+.toc a.row { flex: 1; display: flex; align-items: baseline; }
 .toc li.p { font-weight: 700; color: #0b2a9b; font-size: 11pt; margin: 5mm 0 1.5mm; letter-spacing: 0.3px; break-after: avoid; }
 .toc li.c { font-weight: 600; font-size: 10.2pt; margin: 2mm 0 0.6mm; break-after: avoid; }
 .toc li.s { font-size: 9pt; color: #3a4466; padding-left: 8mm; margin: 0.25mm 0; }
 .toc .n { display: inline-block; width: 8mm; color: #c48a00; font-weight: 700; }
 .toc li.s .n { width: 0; }
-.dots { flex: 1; border-bottom: 0.8px dotted #9aa3c4; margin: 0 2mm; transform: translateY(-1mm); }
+/* the dots on the text's base line (an empty box's base line is its lower edge), not half way up the letters */
+.dots { flex: 1; border-bottom: 0.8px dotted #9aa3c4; margin: 0 2mm; }
 .pg { display: inline-block; min-width: 7mm; text-align: right; font-variant-numeric: tabular-nums; }
 .toc a, .part a { border: 0; }
 
@@ -621,8 +624,8 @@ def page_css(book):
 def toc_entry(cls, number, title, hid, book):
     page = book.page_of(hid) or "000"
     n = f'<span class="n">{number}</span>' if number is not None else '<span class="n"></span>'
-    return (f'<li class="{cls}">{n}<a href="#{hid}">{inline(title)}</a><span class="dots"></span>'
-            f'<span class="pg">{page}</span></li>')
+    return (f'<li class="{cls}">{n}<a class="row" href="#{hid}"><span>{inline(title)}</span><span class="dots"></span>'
+            f'<span class="pg">{page}</span></a></li>')
 
 
 def contents_html(book):

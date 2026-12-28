@@ -423,7 +423,9 @@ enabled:
         beq.s   .kind
         cmp.w   #ACT_BUILD,d5                   ; a source
         beq.s   .kind
-        cmp.w   #ACT_DESKPIC,d5                 ; a picture
+        cmp.w   #ACT_INPAINT,d5                 ; a picture
+        beq.s   .kind
+        cmp.w   #ACT_DESKPIC,d5
         bne.s   .notkind
 .kind:  btst    #2,d2
         beq     .no
@@ -435,9 +437,9 @@ enabled:
         bra     .done
 .notbuild:
         jsr     icon_of                         ; → D0
-        cmp.w   #ACT_DESKPIC,d5
-        bne.s   .astext
-        cmp.w   #I_PIC,d0
+        cmp.w   #ACT_ASTEXT,d5
+        beq.s   .astext
+        cmp.w   #I_PIC,d0                       ; (Use as Desktop Picture, Open in Paint)
         bra     .done
 .astext:
         cmp.w   #I_FOLDER,d0

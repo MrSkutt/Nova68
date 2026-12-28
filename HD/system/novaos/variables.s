@@ -76,6 +76,7 @@ menu_buf:   ds.l    1
 cv_buf:     ds.l    1
 cv_screen:  ds.l    1
 click_time: ds.l    1
+press_turn: ds.l    1                           ; the loop's turn (frame) the button was last pressed in
 repeat_at:  ds.l    1
 edit_pending:
             ds.l    1                           ; a slow second click on a name: renamed at this frame
@@ -279,6 +280,9 @@ edit_buf:   ds.b    64
 edit_old:   ds.b    64
 info_buf:   ds.b    ENTRY
 info_text:  ds.b    320                         ; Info's lines
+open_why:   ds.w    1                           ; why an app was not opened: 1 no room in memory, 2 no window (0 another reason)
+cannot_why: ds.w    1                           ; … kept for the box the main loop shows (cannot.s), 0 none …
+cannot_title: ds.b  64                          ; … and its title: the app's file, "cannot be opened"
 utf_buf:    ds.b    4
 grad4:      ds.b    4
 desk_pic:   ds.b    PATH_MAX                    ; the desktop's picture, from the drive's top

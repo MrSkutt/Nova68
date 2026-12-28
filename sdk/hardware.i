@@ -328,6 +328,7 @@ INP_MOUSE_Y     equ     $12             ; W  R
 INP_MOUSE_BTN   equ     $14             ; W  R: bit 0 left, 1 right, 2 middle
 INP_MOUSE_WHEEL equ     $16             ; W  R: signed steps since the last read (reading clears)
 INP_MOUSE_CLICKS equ    $18             ; W  R: bit n: button n pressed and let go again unseen (clears)
+INP_MOUSE_PRESSED equ   $1A             ; W  R: bit n: button n pressed since this was last read (clears)
 INP_PAD         equ     $40             ; controller n at INP_PAD + n · INP_PAD_SIZE
 INP_PAD_SIZE    equ     $10
 PAD_BUTTONS     equ     $00             ; W  PAD_* bits

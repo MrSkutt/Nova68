@@ -50,6 +50,34 @@ public class InputTests
     }
 
     [Fact]
+    public void A_button_pressed_since_it_was_last_asked_is_told_once_held_still_or_not()
+    {
+        Assert.Equal(0u, _in.Read(InputDevice.MousePressed, 2));
+        _in.MouseButton(0, true);
+        Assert.Equal(1u, _in.Read(InputDevice.MouseButtons, 2));        // (seen held: no matter)
+        Assert.Equal(1u, _in.Read(InputDevice.MousePressed, 2));
+        Assert.Equal(0u, _in.Read(InputDevice.MousePressed, 2));        // reading clears
+
+        _in.MouseButton(0, false); _in.MouseButton(0, true);            // let go and pressed again between two
+        Assert.Equal(1u, _in.Read(InputDevice.MouseButtons, 2));        // reads: held as it was, and
+        Assert.Equal(0u, _in.Read(InputDevice.MouseClicks, 2));         // no click too short, but
+        Assert.Equal(1u, _in.Read(InputDevice.MousePressed, 2));        // pressed since
+
+        _in.MouseButton(0, false);                                      // let go: not a press
+        Assert.Equal(0u, _in.Read(InputDevice.MousePressed, 2));
+
+        _in.MouseButton(1, true); _in.MouseButton(1, false);            // kept through a saved state, beside
+        _in.MouseButton(2, true);                                       // the click too short
+        var state = _in.Save();
+        _in.Reset();
+        Assert.Equal(0u, _in.Read(InputDevice.MousePressed, 2));
+        _in.Load(state);
+        Assert.Equal(4u, _in.Read(InputDevice.MouseButtons, 2));
+        Assert.Equal(2u, _in.Read(InputDevice.MouseClicks, 2));
+        Assert.Equal(6u, _in.Read(InputDevice.MousePressed, 2));
+    }
+
+    [Fact]
     public void A_click_too_short_to_be_seen_is_kept_until_it_is_read()
     {
         _in.MouseButton(0, true); _in.MouseButton(0, false);           // pressed and let go between two reads
