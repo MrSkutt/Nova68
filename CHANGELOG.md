@@ -8,6 +8,11 @@
 - **A curve is drawn** in the piano roll's lane (ARRANGE, F8): a click on a name at the lane's left (VOL, CUT, RES, PW, PAN) shows that curve alone, in a lane twice as tall, and there a press gives the row under the pointer the value at its height and a drag every row it passes, on a straight line from where the pointer was. The right button, or Alt, takes the rows' values away. A drag is one step for Undo.
 - The values are the pattern's own: a volume in the cell's volume column, the others as their effect (`Gxx`, `Hxx`, `Ixx`, `8xx`) in the cell's first free effect column. Rows with both effect columns taken by other effects are tinted red and left as they are, and the lane's right says what a press would set (`CUT 7F · row 12`).
 
+### The tracker: scroll bars in the arrangement and the piano roll
+
+- **The arrangement** (ARRANGE, F8) has a scroll bar along the bottom when the song is wider than the view, and one at the right when the channels do not all fit; **the piano roll** has one at the notes' right for the keys, and one under the notes when the rows are wider than the view. A thumb is dragged, and a press beside it goes a view's width that way.
+- **A clip dragged** near an edge of the lanes, or past it, scrolls the song under it, faster the further out, so it is taken to a place that was not in view.
+
 ### The tracker: the effects at hand
 
 - **Help → Effects…** in the editor's tracker shows what every effect does (the manual's tables, a line each: the pitch, the volume, the sound, the notes, the song) in a window that stays open beside the pattern while you write.

@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace Nova68.Editor.Music;
 
@@ -24,6 +25,10 @@ namespace Nova68.Editor.Music;
 // outlined as it is dragged, and the ruler's right says it. On its own lane the place plays the same pattern (one
 // colour: changed in one, changed in both), on another lane a pattern of its own with the column copied. The
 // right button on a clip takes it out. Each is one step for the window's Undo.
+//
+// A song wider than the view has a scroll bar along the bottom, lanes taller than it one at the right: the view's
+// own, a thumb to drag and a press beside it for a view's width that way. A clip dragged near an edge of the lanes
+// (or past it) scrolls the view under it, faster the further out, so it is taken to a place that was not in view.
 public class ArrangeView : Control
 {
     public TrackerSong? Song { get; set; }
@@ -54,6 +59,15 @@ public class ArrangeView : Control
     private bool _dragCopy;                     // Alt held: a copy
     private static readonly Cursor MoveCursor = new(StandardCursorType.DragMove), CopyCursor = new(StandardCursorType.DragCopy);
 
+    // The scroll bars are the view's own: one along the bottom when the song is wider than the view, one at the right when
+    // the lanes are taller. A thumb is dragged; a press beside it goes a view's width (or height) that way.
+    private const double BarT = 11, EdgeW = 28;
+    private enum Bar { None, Across, Down }
+    private Bar _bar, _barOver;                 // the thumb held, and the one the pointer is over
+    private double _barGrab;                    // where in the thumb it is held
+    private Point _dragAt;                      // a clip dragged: where the pointer is …
+    private readonly DispatcherTimer _edge;     // … and near an edge the view scrolls under it
+
     private readonly Typeface _typeface = new("Menlo, Consolas, Courier New, " + Themes.JetBrainsMono);
     private readonly Dictionary<(string, IBrush, double), FormattedText> _textCache = new();
 
@@ -61,10 +75,43 @@ public class ArrangeView : Control
     {
         ClipToBounds = true;
         ResourcesChanged += (_, _) => { _textCache.Clear(); InvalidateVisual(); };
+        _edge = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        _edge.Tick += (_, _) => EdgeScroll();
     }
 
     private int Channels => Song?.Channels ?? TrackerSong.DefaultChannels;
-    private double LaneH => Math.Clamp((Bounds.Height - RulerH) / Math.Max(1, Channels), MinLaneH, MaxLaneH);
+    private double LaneH => Math.Clamp(LanesH / Math.Max(1, Channels), MinLaneH, MaxLaneH);
+
+    // The lanes' room: the view without the headings, the ruler and the bars shown
+    private bool TallAnyway => Channels * MinLaneH > Bounds.Height - RulerH + 0.5;
+    private double FitW => Bounds.Width - HeadW - (TallAnyway ? BarT : 0);
+    private double ContentW => (Song is { } s ? Starts(s)[^1] : 0) * _rowW + 24;
+    private bool BarAcross => ContentW > FitW + 0.5;
+    private double LanesH => Bounds.Height - RulerH - (BarAcross ? BarT : 0);
+    private bool BarDown => Channels * LaneH > LanesH + 0.5;
+    private double LanesW => Bounds.Width - HeadW - (BarDown ? BarT : 0);
+
+    private Rect? Thumb(Bar bar)
+    {
+        if (bar == Bar.Across && BarAcross)
+        {
+            var (at, len) = ScrollThumb.Of(LanesW, LanesW, ContentW, _scrollX);
+            return new Rect(HeadW + at, Bounds.Height - BarT, len, BarT);
+        }
+        if (bar == Bar.Down && BarDown)
+        {
+            var (at, len) = ScrollThumb.Of(LanesH, LanesH, Channels * LaneH, _scrollY);
+            return new Rect(Bounds.Width - BarT, RulerH + at, BarT, len);
+        }
+        return null;
+    }
+
+    private Bar BarAt(Point p) =>
+        BarAcross && p.Y >= Bounds.Height - BarT && p.X >= HeadW ? Bar.Across :
+        BarDown && p.X >= Bounds.Width - BarT && p.Y >= RulerH ? Bar.Down : Bar.None;
+
+    /// <summary>How far the view is scrolled, for a test: across in pixels and down.</summary>
+    public (double X, double Y) Scrolled => (_scrollX, _scrollY);
 
     /// <summary>The row each place of the order list starts at, and after the last the song's rows in all.</summary>
     public static int[] Starts(TrackerSong song)
@@ -123,7 +170,7 @@ public class ArrangeView : Control
         if (!_fitted && w > HeadW + 100)
         {
             _fitted = true;
-            _rowW = Math.Clamp((w - HeadW - 24) / Math.Max(1, starts[^1]), 1.5, 4);
+            _rowW = Math.Clamp((FitW - 24) / Math.Max(1, starts[^1]), 1.5, 4);
         }
         ClampScroll(starts[^1], channels, laneH);
 
@@ -218,6 +265,15 @@ public class ArrangeView : Control
         var wave = new Pen(_curves ? title : label, 1.4);
         for (int i = 0; i < 12; i++)
             ctx.DrawLine(wave, new Point(CurvesX + 2 + i, RulerH / 2 - 4 * Math.Sin(i * Math.PI / 6)), new Point(CurvesX + 3 + i, RulerH / 2 - 4 * Math.Sin((i + 1) * Math.PI / 6)));
+        // The scroll bars, over the lanes' edges
+        foreach (var bar in new[] { Bar.Across, Bar.Down })
+        {
+            if (Thumb(bar) is not { } thumb) continue;
+            var track = bar == Bar.Across ? new Rect(0, h - BarT, w, BarT) : new Rect(w - BarT, RulerH, BarT, Math.Max(0, h - RulerH));
+            ctx.FillRectangle(panel, track);
+            byte lit = (byte)(_bar == bar ? 190 : _barOver == bar ? 140 : 90);
+            ctx.FillRectangle(new SolidColorBrush(Color.FromArgb(lit, fgColor.R, fgColor.G, fgColor.B)), thumb.Deflate(new Thickness(bar == Bar.Across ? 1 : 3, bar == Bar.Across ? 3 : 1)), 3);
+        }
         ctx.DrawLine(new Pen(border), new Point(HeadW, 0), new Point(HeadW, h));
         ctx.DrawLine(new Pen(border), new Point(0, RulerH), new Point(w, RulerH));
     }
@@ -302,8 +358,8 @@ public class ArrangeView : Control
 
     private void ClampScroll(int rows, int channels, double laneH)
     {
-        _scrollX = Math.Clamp(_scrollX, 0, Math.Max(0, rows * _rowW - (Bounds.Width - HeadW) + 24));
-        _scrollY = Math.Clamp(_scrollY, 0, Math.Max(0, channels * laneH - (Bounds.Height - RulerH)));
+        _scrollX = Math.Clamp(_scrollX, 0, Math.Max(0, rows * _rowW + 24 - LanesW));
+        _scrollY = Math.Clamp(_scrollY, 0, Math.Max(0, channels * laneH - LanesH));
     }
 
     /// <summary>The row of the song at a place across the view (0 at the song's start; not kept within the song).</summary>
@@ -322,7 +378,7 @@ public class ArrangeView : Control
     public void Show(int position, int row)
     {
         if (Song is not { } song || position < 0 || position >= song.Order.Count || Bounds.Width <= HeadW) return;
-        double x = (Starts(song)[position] + Math.Max(0, row)) * _rowW, view = Bounds.Width - HeadW;
+        double x = (Starts(song)[position] + Math.Max(0, row)) * _rowW, view = LanesW;
         if (x < _scrollX) _scrollX = Math.Max(0, x - view * 0.1);
         else if (x > _scrollX + view - 8) _scrollX = x - view * 0.1;
     }
@@ -330,7 +386,7 @@ public class ArrangeView : Control
     /// <summary>The channel's lane brought into view.</summary>
     public void ShowLane(int channel)
     {
-        double laneH = LaneH, y = channel * laneH, view = Bounds.Height - RulerH;
+        double laneH = LaneH, y = channel * laneH, view = LanesH;
         if (view <= 0) return;
         if (y < _scrollY) _scrollY = y;
         else if (y + laneH > _scrollY + view) _scrollY = y + laneH - view;
@@ -347,6 +403,26 @@ public class ArrangeView : Control
         bool right = point.Properties.IsRightButtonPressed;
         bool alone = right || e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         if (!point.Properties.IsLeftButtonPressed && !right) return;
+        if (BarAt(p) is var bar && bar != Bar.None)
+        {
+            // A scroll bar: its thumb taken hold of, or beside it a view's width (or height) that way
+            if (!right && Thumb(bar) is { } thumb)
+            {
+                double at = bar == Bar.Across ? p.X : p.Y, from = bar == Bar.Across ? thumb.X : thumb.Y, len = bar == Bar.Across ? thumb.Width : thumb.Height;
+                if (at >= from && at <= from + len)
+                {
+                    _bar = bar;
+                    _barGrab = at - from;
+                    e.Pointer.Capture(this);
+                }
+                else if (bar == Bar.Across) _scrollX += (at < from ? -1 : 1) * LanesW * 0.9;
+                else _scrollY += (at < from ? -1 : 1) * LanesH * 0.9;
+                ClampScroll(Starts(song)[^1], Channels, LaneH);
+                InvalidateVisual();
+            }
+            e.Handled = true;
+            return;
+        }
         if (p.X < HeadW)
         {
             if (p.Y >= RulerH && channel >= 0 && channel < Channels)
@@ -355,7 +431,7 @@ public class ArrangeView : Control
                 Curves = !Curves;
             else if (p.Y < RulerH)                          // the corner's ALL: the whole song in view
             {
-                _rowW = Math.Clamp((Bounds.Width - HeadW - 24) / Math.Max(1, Starts(song)[^1]), MinRowW, MaxRowW);
+                _rowW = Math.Clamp((FitW - 24) / Math.Max(1, Starts(song)[^1]), MinRowW, MaxRowW);
                 _scrollX = 0;
                 InvalidateVisual();
             }
@@ -387,16 +463,63 @@ public class ArrangeView : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (_press is not { } press || Song is not { } song) return;
+        if (Song is not { } song) return;
         var p = e.GetPosition(this);
+        if (_bar != Bar.None)
+        {
+            // The thumb follows the pointer, and the view the thumb
+            if (_bar == Bar.Across) _scrollX = ScrollThumb.Scrolled(LanesW, LanesW, ContentW, p.X - _barGrab - HeadW);
+            else _scrollY = ScrollThumb.Scrolled(LanesH, LanesH, Channels * LaneH, p.Y - _barGrab - RulerH);
+            ClampScroll(Starts(song)[^1], Channels, LaneH);
+            InvalidateVisual();
+            return;
+        }
+        if (_press is not { } press)
+        {
+            var over = BarAt(p);
+            if (over != _barOver) { _barOver = over; InvalidateVisual(); }
+            return;
+        }
         if (_dragTo == null && Math.Abs(p.X - press.At.X) + Math.Abs(p.Y - press.At.Y) < 6) return;
-        int channel = Math.Clamp((int)Math.Floor((p.Y - RulerH + _scrollY) / LaneH), 0, Channels - 1);
-        var to = (PlaceAt(song, p.X).Position, channel);
-        bool copy = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
-        if (_dragTo == to && copy == _dragCopy) return;
+        _dragAt = p;
+        _dragCopy = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+        DragOver(song, retold: true);
+        // Near an edge of the lanes the view goes on scrolling under the pointer
+        var (dx, dy) = EdgeSpeed(p);
+        if (dx != 0 || dy != 0) _edge.Start(); else _edge.Stop();
+    }
+
+    // The place and the lane a clip dragged is over, from where the pointer is
+    private void DragOver(TrackerSong song, bool retold = false)
+    {
+        int channel = Math.Clamp((int)Math.Floor((Math.Clamp(_dragAt.Y, RulerH, RulerH + LanesH - 1) - RulerH + _scrollY) / LaneH), 0, Channels - 1);
+        var to = (PlaceAt(song, Math.Clamp(_dragAt.X, HeadW, HeadW + LanesW - 1)).Position, channel);
+        if (_dragTo == to && !retold) return;
         _dragTo = to;
-        _dragCopy = copy;
-        Cursor = copy ? CopyCursor : MoveCursor;
+        Cursor = _dragCopy ? CopyCursor : MoveCursor;
+        InvalidateVisual();
+    }
+
+    // How fast the view scrolls with a clip held near an edge of the lanes (or past it): pixels a tick, faster further out
+    private (double Dx, double Dy) EdgeSpeed(Point p)
+    {
+        static double Speed(double into) => Math.Clamp(into / EdgeW, 0.15, 2.5) * 16;
+        double left = HeadW + EdgeW, right = HeadW + LanesW - EdgeW, top = RulerH + EdgeW / 2, bottom = RulerH + LanesH - EdgeW / 2;
+        double dx = BarAcross ? p.X < left ? -Speed(left - p.X) : p.X > right ? Speed(p.X - right) : 0 : 0;
+        double dy = BarDown ? p.Y < top ? -Speed(top - p.Y) : p.Y > bottom ? Speed(p.Y - bottom) : 0 : 0;
+        return (dx, dy);
+    }
+
+    private void EdgeScroll()
+    {
+        if (_press == null || _dragTo == null || Song is not { } song) { _edge.Stop(); return; }
+        var (dx, dy) = EdgeSpeed(_dragAt);
+        double x = _scrollX, y = _scrollY;
+        _scrollX += dx;
+        _scrollY += dy;
+        ClampScroll(Starts(song)[^1], Channels, LaneH);
+        if (_scrollX == x && _scrollY == y) { _edge.Stop(); return; }      // (at the song's end, or its start)
+        DragOver(song);
         InvalidateVisual();
     }
 
@@ -406,20 +529,29 @@ public class ArrangeView : Control
         var press = _press;
         var to = _dragTo;
         bool copy = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+        if (_bar != Bar.None) { _bar = Bar.None; InvalidateVisual(); }
         EndDrag();
         e.Pointer.Capture(null);
         if (press is { } from && to is { } t && (t.Position != from.Position || t.Channel != from.Channel))
             ClipDragged?.Invoke(from.Position, from.Channel, t.Position, t.Channel, copy);
     }
 
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        if (_barOver != Bar.None) { _barOver = Bar.None; InvalidateVisual(); }
+    }
+
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
+        if (_bar != Bar.None) { _bar = Bar.None; InvalidateVisual(); }
         EndDrag();
     }
 
     private void EndDrag()
     {
+        _edge.Stop();
         if (_press == null && _dragTo == null) return;
         _press = null;
         _dragTo = null;
@@ -440,7 +572,7 @@ public class ArrangeView : Control
         }
         else
         {
-            bool tall = Channels * LaneH > Bounds.Height - RulerH + 1;
+            bool tall = BarDown;
             double dx = e.Delta.X, dy = e.Delta.Y;
             if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) || !tall) { dx += dy; dy = 0; }
             _scrollX -= dx * 48;
@@ -448,5 +580,27 @@ public class ArrangeView : Control
         }
         InvalidateVisual();
         e.Handled = true;
+    }
+}
+
+/// <summary>A scroll bar's thumb, for the views that draw their own: where it is along its track and how long, from how
+/// much of all there is is seen and how far it is scrolled; and the scroll that a place of the thumb stands for.</summary>
+public static class ScrollThumb
+{
+    /// <summary>The thumb in a track so long: as large a part of it as what is seen is of all (not shorter than least),
+    /// as far along the room left as the scroll is along its own (all − seen at the most).</summary>
+    public static (double At, double Length) Of(double track, double seen, double all, double scrolled, double least = 28)
+    {
+        if (track <= 0) return (0, 0);
+        if (all <= seen) return (0, track);
+        double length = Math.Clamp(track * seen / all, Math.Min(least, track), track);
+        return (Math.Clamp(scrolled / (all - seen), 0, 1) * (track - length), length);
+    }
+
+    /// <summary>The scroll for the thumb put so far along its track: 0 at its start, all − seen at its end.</summary>
+    public static double Scrolled(double track, double seen, double all, double at, double least = 28)
+    {
+        double length = Of(track, seen, all, 0, least).Length;
+        return all <= seen || track - length <= 0 ? 0 : Math.Clamp(at / (track - length), 0, 1) * (all - seen);
     }
 }

@@ -69,6 +69,13 @@ public class PianoRollView : Control
     private int _drawRow, _drawValue;           // a curve drawn in the lane: the row last given a value, and the value (−1 taken away)
     private Point? _lanePoint;                  // the pointer over the lane's rows
     private static readonly Cursor DrawCursor = new(StandardCursorType.Cross);
+
+    // The scroll bars are the view's own, as the arrangement's: the keys' at the notes' right (the notes go far above
+    // and below what is seen), and one under the notes when the rows are wider than the view (Cmd and the wheel)
+    private const double BarT = 11;
+    private enum Bar { None, Across, Down }
+    private Bar _bar, _barOver;                 // the thumb held, and the one the pointer is over
+    private double _barGrab;                    // where in the thumb it is held
     private int _dragRow, _dragGrab;            // the note dragged: its row, and how far into it it was taken
     private int _dragFrom;                      // … the row it had when the drag began …
     private TrackerCell[]? _dragColumn;         // … and the column as it was then: each move is made from it
@@ -127,7 +134,38 @@ public class PianoRollView : Control
         return null;
     }
 
-    private double RowW(int rows) => _rowW ?? Math.Clamp((Bounds.Width - KeysW) / Math.Max(1, rows), MinRowW, MaxRowW);
+    private double RowW(int rows) => _rowW ?? Math.Clamp(ViewW / Math.Max(1, rows), MinRowW, MaxRowW);
+
+    // The rows' room: the view without the keys and the keys' scroll bar
+    private double ViewW => Math.Max(0, Bounds.Width - KeysW - BarT);
+    private bool BarAcross => Clip is { } c && c.Rows * RowW(c.Rows) > ViewW + 0.5;
+    private double NotesBottom => Bottom - (BarAcross ? BarT : 0);
+    private const int AllNotes = ClipNotes.HighestNote - ClipNotes.LowestNote + 1;
+
+    private Rect? Thumb(Bar bar)
+    {
+        if (bar == Bar.Down)
+        {
+            double track = NotesBottom - RulerH;
+            if (AllNotes <= VisibleNotes || track <= 0) return null;
+            var (at, len) = ScrollThumb.Of(track, VisibleNotes, AllNotes, ClipNotes.HighestNote - _topNote, 24);
+            return new Rect(Bounds.Width - BarT, RulerH + at, BarT, len);
+        }
+        if (bar == Bar.Across && BarAcross && Clip is { } c)
+        {
+            var (at, len) = ScrollThumb.Of(ViewW, ViewW, c.Rows * RowW(c.Rows), _scrollX);
+            return new Rect(KeysW + at, Bottom - BarT, len, BarT);
+        }
+        return null;
+    }
+
+    private Bar BarAt(Point p) =>
+        p.Y < RulerH || p.Y >= Bottom ? Bar.None :
+        p.X >= Bounds.Width - BarT ? Bar.Down :
+        BarAcross && p.Y >= Bottom - BarT && p.X >= KeysW ? Bar.Across : Bar.None;
+
+    /// <summary>The top key shown and how far the rows are scrolled, for a test.</summary>
+    public (int TopNote, double X) Scrolled => (_topNote, _scrollX);
 
     // The automation lane's height (none where the view is too low for it), and where the notes end above it
     // (twice as tall with one kind shown alone, which is drawn there: a pixel is then a smaller step)
@@ -141,7 +179,7 @@ public class PianoRollView : Control
         return (int)Math.Round(Math.Clamp((inTop + inH - y) / inH, 0, 1) * ClipAutomation.Max(kind));
     }
     private double Bottom => Bounds.Height - Lane;
-    private int VisibleNotes => Math.Max(1, (int)((Bottom - RulerH) / NoteH));
+    private int VisibleNotes => Math.Max(1, (int)((NotesBottom - RulerH) / NoteH));
 
     /// <summary>A curve's colour: the volume's, the cut-off's, the resonance's, the pulse width's, the pan's.</summary>
     public static Color AutoColor(AutoKind kind, byte alpha = 255) => kind switch
@@ -193,7 +231,7 @@ public class PianoRollView : Control
     private void ClampScroll(int rows, double rowW)
     {
         _topNote = Math.Clamp(_topNote, Math.Min(ClipNotes.HighestNote, ClipNotes.LowestNote + VisibleNotes - 1), ClipNotes.HighestNote);
-        _scrollX = Math.Clamp(_scrollX, 0, Math.Max(0, rows * rowW - (Bounds.Width - KeysW)));
+        _scrollX = Math.Clamp(_scrollX, 0, Math.Max(0, rows * rowW - ViewW));
     }
 
     private double NoteY(int note) => RulerH + (_topNote - note) * NoteH;
@@ -332,6 +370,13 @@ public class PianoRollView : Control
         }
         ctx.FillRectangle(panel, new Rect(0, 0, KeysW, RulerH));
         ctx.DrawText(Text($"{Position:D2}·{Channel + 1:D2}", title, 10), new Point(4, 3));
+        // The scroll bars: the keys' at the right of the notes, the rows' under them
+        ctx.FillRectangle(panel, new Rect(w - BarT, RulerH, BarT, Math.Max(0, h - RulerH)));
+        if (BarAcross) ctx.FillRectangle(panel, new Rect(KeysW, h - BarT, Math.Max(0, w - KeysW), BarT));
+        foreach (var bar in new[] { Bar.Down, Bar.Across })
+            if (Thumb(bar) is { } thumb)
+                ctx.FillRectangle(Faint((byte)(_bar == bar ? 190 : _barOver == bar ? 140 : 90)),
+                    thumb.Deflate(new Thickness(bar == Bar.Across ? 1 : 3, bar == Bar.Across ? 3 : 1)), 3);
         if (lane > 0) DrawLane(ctx, clip.Pattern, clip.Rows, rowW, h, lane, Faint, panel, border, title);
         ctx.DrawLine(new Pen(border), new Point(KeysW, 0), new Point(KeysW, full));
         ctx.DrawLine(new Pen(border), new Point(0, RulerH), new Point(w, RulerH));
@@ -449,6 +494,28 @@ public class PianoRollView : Control
             if (p.X >= KeysW) Choose(RowAt(p.X, clip.Rows), clip.Rows);
             return;
         }
+        if (BarAt(p) is var bar && bar != Bar.None)
+        {
+            // A scroll bar: its thumb taken hold of, or beside it a view's height (or width) that way
+            if (props.IsLeftButtonPressed)
+            {
+                if (Thumb(bar) is { } thumb)
+                {
+                    double held = bar == Bar.Across ? p.X : p.Y, from = bar == Bar.Across ? thumb.X : thumb.Y, len = bar == Bar.Across ? thumb.Width : thumb.Height;
+                    if (held >= from && held <= from + len)
+                    {
+                        _bar = bar;
+                        _barGrab = held - from;
+                        e.Pointer.Capture(this);
+                    }
+                    else if (bar == Bar.Across) _scrollX += (held < from ? -1 : 1) * ViewW * 0.9;
+                    else _topNote += (held < from ? 1 : -1) * Math.Max(1, VisibleNotes - 1);
+                }
+                InvalidateVisual();
+            }
+            e.Handled = true;
+            return;
+        }
         if (Lane > 0 && p.Y >= Bottom)              // the automation lane: a name shows it alone, and that one is drawn
         {
             e.Handled = true;
@@ -542,8 +609,24 @@ public class PianoRollView : Control
         base.OnPointerMoved(e);
         if (Clip is not { } clip) return;
         var p = e.GetPosition(this);
+        if (_bar != Bar.None)
+        {
+            // The thumb follows the pointer, and the view the thumb
+            if (_bar == Bar.Across) _scrollX = ScrollThumb.Scrolled(ViewW, ViewW, clip.Rows * RowW(clip.Rows), p.X - _barGrab - KeysW);
+            else _topNote = ClipNotes.HighestNote - (int)Math.Round(ScrollThumb.Scrolled(NotesBottom - RulerH, VisibleNotes, AllNotes, p.Y - _barGrab - RulerH, 24));
+            InvalidateVisual();
+            return;
+        }
         if (_drag == Drag.None)                     // over a note: what a press would do is shown
         {
+            var onBar = BarAt(p);
+            if (onBar != _barOver) { _barOver = onBar; InvalidateVisual(); }
+            if (onBar != Bar.None)                  // (over a scroll bar: nothing of the notes')
+            {
+                Hover(null);
+                LaneHover(null);
+                return;
+            }
             var over = p.X >= KeysW && p.Y >= RulerH && p.Y < Bottom ? Grab(clip.Pattern, clip.Rows, p) : null;
             bool length = over is { } o && !OneShot(o.Note.Instrument) && (o.End || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
             Hover(over is { } g ? (g.Note.Row, length) : null);
@@ -637,7 +720,8 @@ public class PianoRollView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (_drag is Drag.Draw or Drag.Wipe) InvalidateVisual();
+        if (_drag is Drag.Draw or Drag.Wipe || _bar != Bar.None) InvalidateVisual();
+        _bar = Bar.None;
         _drag = Drag.None;
         _dragColumn = null;
         e.Pointer.Capture(null);
@@ -648,6 +732,7 @@ public class PianoRollView : Control
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
+        if (_barOver != Bar.None) { _barOver = Bar.None; InvalidateVisual(); }
         if (_drag == Drag.None)
         {
             Hover(null);
@@ -667,6 +752,7 @@ public class PianoRollView : Control
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
+        _bar = Bar.None;
         _drag = Drag.None;
         _dragColumn = null;
         Silence();
@@ -698,7 +784,7 @@ public class PianoRollView : Control
     public void Show(int row)
     {
         if (Clip is not { } clip || Bounds.Width <= KeysW) return;
-        double rowW = RowW(clip.Rows), x = row * rowW, view = Bounds.Width - KeysW;
+        double rowW = RowW(clip.Rows), x = row * rowW, view = ViewW;
         if (x < _scrollX) _scrollX = Math.Max(0, x - view * 0.1);
         else if (x + rowW > _scrollX + view) _scrollX = x - view * 0.1;
     }

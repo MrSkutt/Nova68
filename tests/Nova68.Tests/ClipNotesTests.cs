@@ -306,4 +306,34 @@ public class ClipNotesTests
         song.Order = [0, 1, 0];
         Assert.Equal([0, 64, 96, 160], ArrangeView.Starts(song));
     }
+
+    /// <summary>The views' own scroll bars: the thumb is as large a part of its track as what is seen is of all, and
+    /// as far along it as the scroll is along its own way.</summary>
+    [Fact]
+    public void A_scroll_bars_thumb_is_the_part_seen_and_stands_where_the_scroll_is()
+    {
+        Assert.Equal((0, 400), ScrollThumb.Of(400, 800, 800, 0));               // all of it seen: the whole track
+        Assert.Equal((0, 200), ScrollThumb.Of(400, 800, 1600, 0));              // half of it seen: half the track
+        Assert.Equal((100, 200), ScrollThumb.Of(400, 800, 1600, 400));          // … half-way scrolled, half-way along the room
+        Assert.Equal((200, 200), ScrollThumb.Of(400, 800, 1600, 800));          // … and at the end
+        Assert.Equal((200, 200), ScrollThumb.Of(400, 800, 1600, 5000));         // (never past it)
+        Assert.Equal(28, ScrollThumb.Of(400, 800, 800_000, 0).Length);          // a long song: not too small to take hold of
+        Assert.Equal((0, 0), ScrollThumb.Of(0, 800, 1600, 0));
+    }
+
+    [Fact]
+    public void A_thumb_dragged_scrolls_as_far_along_as_it_is_along_its_track()
+    {
+        Assert.Equal(0, ScrollThumb.Scrolled(400, 800, 1600, 0));
+        Assert.Equal(400, ScrollThumb.Scrolled(400, 800, 1600, 100));
+        Assert.Equal(800, ScrollThumb.Scrolled(400, 800, 1600, 200));
+        Assert.Equal(800, ScrollThumb.Scrolled(400, 800, 1600, 900));           // past the track's end: the end
+        Assert.Equal(0, ScrollThumb.Scrolled(400, 800, 1600, -50));
+        Assert.Equal(0, ScrollThumb.Scrolled(400, 800, 800, 100));              // nothing to scroll
+        // … and back again: where the thumb is drawn for a scroll is the place that gives that scroll
+        foreach (double scrolled in new[] { 0.0, 123, 4000, 79_200 })
+            Assert.Equal(scrolled, ScrollThumb.Scrolled(400, 800, 80_000, ScrollThumb.Of(400, 800, 80_000, scrolled).At), 6);
+        // the piano roll's keys: 24 of 96 seen, the thumb at least 24 pixels
+        Assert.Equal(72, ScrollThumb.Scrolled(300, 24, 96, 225, 24));
+    }
 }
