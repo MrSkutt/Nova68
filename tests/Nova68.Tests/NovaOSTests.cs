@@ -535,11 +535,11 @@ public class NovaOSTests
                 Frames(4);
             }
             // the drive's window: system/ and a.txt in a row. A menu at the pointer starts there, its
-            // items 3 pixels down, 17 high, a line between 7: Open, Open as Text | Rename, Duplicate, Move to Trash
+            // items 3 pixels down, 17 high, a line between 7: Open, Open as Text, Info | Rename, Duplicate, Move to Trash
             const int A = 221, Row = 90, TrashX = 346, TrashY = 336;          // (the Trash: in the Dock)
-            Right(A, Row, A + 30, Row + 3 + 17 * 3 + 7 + 8);    // a.txt: Duplicate
+            Right(A, Row, A + 30, Row + 3 + 17 * 4 + 7 + 8);    // a.txt: Duplicate
             Assert.Equal("a", File.ReadAllText(Path.Combine(dir, "a copy.txt")));
-            Right(A, Row, A + 30, Row + 3 + 17 * 4 + 7 + 8);    // "a copy.txt", now second: Move to Trash
+            Right(A, Row, A + 30, Row + 3 + 17 * 5 + 7 + 8);    // "a copy.txt", now second: Move to Trash
             Assert.True(File.Exists(Path.Combine(dir, ".trash", "a copy.txt")));
             Assert.False(File.Exists(Path.Combine(dir, "a copy.txt")));
             m.Input.KeyDown(0xE0); Frames(1);                   // Ctrl+click on the Trash: its menu stays,
@@ -2927,6 +2927,84 @@ public class NovaOSTests
         finally { Directory.Delete(dir, true); }
     }
 
+    // Info: the right button's menu on a file or a folder has Info, as File's has, and Cmd+I is its key: a box
+    // with its name as the title, then its kind, its size (a folder: how many things are in it), when it was
+    // changed and where it is
+    [Fact]
+    public void Info_tells_what_the_file_or_folder_chosen_is()
+    {
+        var dir = DriveWith("notes.txt", new byte[3000]);
+        Directory.CreateDirectory(Path.Combine(dir, "letters"));
+        File.WriteAllText(Path.Combine(dir, "letters", "one.txt"), "one");
+        File.SetLastWriteTime(Path.Combine(dir, "notes.txt"), new DateTime(2026, 12, 10, 14, 32, 0));
+        try
+        {
+            using var m = Boot(dir);
+            var sym = NovaSymbols.Value;
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(2); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(20);
+            }
+            string Text(string name)
+            {
+                var at = 0x100000 + (uint)sym[name];
+                var b = new List<byte>();
+                for (byte c; (c = m.Bus.Read8(at++)) != 0 && b.Count < 400;) b.Add(c);
+                return System.Text.Encoding.UTF8.GetString([.. b]);
+            }
+            var windows = NovaWord(m, "zcount");
+            bool Asking() => NovaWord(m, "zcount") == windows + 1;     // (the box: a window of its own)
+
+            // the drive's window: letters/, system/ and notes.txt in a row. The right button on notes.txt, let go on
+            // the third item of its menu (Open, Open as Text, Info)
+            const int File3 = 305, Row = 90;
+            m.Input.MouseMove(File3, Row); Frames(2);
+            m.Input.MouseButton(1, true); Frames(2);
+            m.Input.MouseMove(File3 + 30, Row + 3 + 17 * 2 + 8); Frames(2);
+            m.Input.MouseButton(1, false); Frames(20);
+            Assert.True(Asking());
+            Assert.Equal("notes.txt", Text("name_buf"));
+            Assert.Equal("Kind: Text\nSize: 3 KB (3000 bytes)\nModified: 2026-12-10 14:32\nWhere: /", Text("info_text"));
+            Keys(0x28);                                                 // OK
+            Assert.False(Asking());
+
+            // a folder, chosen by the arrows, and Cmd+I: how many things are in it
+            Keys(0x50); Keys(0x50);                                     // (left twice: letters/)
+            Keys(0xE3, 0x0C);
+            Assert.True(Asking());
+            Assert.Equal("letters", Text("name_buf"));
+            Assert.StartsWith("Kind: Folder\nContains: 1 item\nModified: ", Text("info_text"));
+            Keys(0x28);
+            Keys(0x4F);                                                 // system/: the system, its apps and templates
+            Keys(0xE3, 0x0C);
+            var inSystem = Directory.GetFileSystemEntries(Path.Combine(dir, "system")).Length;   // (what it holds now: NovaOS keeps files there)
+            Assert.StartsWith($"Kind: Folder\nContains: {inSystem} items\n", Text("info_text"));
+            Keys(0x28);
+
+            // in a folder: where it is, without the / at its end; a program is not an app
+            Keys(0x28);                                                 // system/ opened (Return), in the same window
+            Frames(30);
+            Keys(0x4F); Keys(0x4F); Keys(0x4F); Keys(0x4F);             // apps/, templates/, novaos.cfg, novaos.n68
+            Keys(0xE3, 0x0C);
+            Assert.Equal("novaos.n68", Text("name_buf"));
+            Assert.StartsWith("Kind: Program\nSize: ", Text("info_text"));
+            Assert.EndsWith("\nWhere: /system", Text("info_text"));
+            Keys(0x28);
+
+            // nothing chosen: no box (a beep)
+            Keys(0x29);
+            m.Input.MouseMove(300, 220); Frames(2);
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
+            Keys(0xE3, 0x0C);
+            Assert.False(Asking());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // A menu's items that have nothing to work on are dim, and are not under the pointer: Rename with
     // no file chosen in the folder in front (it beeped), dark once one is; Close Window is dark with
     // a window in front. View ticks the order the folder is in
@@ -2956,16 +3034,18 @@ public class NovaOSTests
             }
             Click(101, 8);                                              // File
             Assert.True(Dark(3, 0) > 20);                               // Close Window: there is one
-            Assert.Equal(0, Dark(5, 1));                                // Rename: nothing chosen
+            Assert.Equal(0, Dark(6, 1));                                // Rename: nothing chosen
+            Assert.Equal(0, Dark(5, 1));                                // … nor Info, over it
             Assert.Equal(0, Dark(0, 0));                                // Open
-            m.Input.MouseMove(130, 21 + 5 * 17 + 7 + 8); Frames(20);    // the pointer on Rename: not lit
-            Assert.Equal(0xFFFFFFu, Pixel(m, 92, 21 + 5 * 17 + 7 + 8));
+            m.Input.MouseMove(130, 21 + 6 * 17 + 7 + 8); Frames(20);    // the pointer on Rename: not lit
+            Assert.Equal(0xFFFFFFu, Pixel(m, 92, 21 + 6 * 17 + 7 + 8));
             m.Input.MouseMove(130, 21 + 3 * 17 + 8); Frames(20);        // on Close Window: lit
             Assert.NotEqual(0xFFFFFFu, Pixel(m, 92, 21 + 3 * 17 + 8));
             Key(0x29);
             Key(0x4F);                                                  // a file chosen
             Click(101, 8);
-            Assert.True(Dark(5, 1) > 20);
+            Assert.True(Dark(6, 1) > 20);
+            Assert.True(Dark(5, 1) > 10);                               // (Info)
             Assert.True(Dark(0, 0) > 10);
         }
         finally { Directory.Delete(dir, true); }

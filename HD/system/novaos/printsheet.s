@@ -15,6 +15,7 @@ PS_LX           equ     16                      ; the rows' names …
 PS_SX           equ     96                      ; … and what is chosen
 PS_POPW         equ     232                     ; the printer: its name, and the list that drops down
 PS_DROW         equ     18                      ; … a row of it
+PS_PRINTERS     equ     4                       ; … and how many there are
 PS_PW           equ     52                      ; All, This, From
 PS_Y1           equ     16                      ; the rows
 PS_Y2           equ     46
@@ -64,6 +65,9 @@ nos_print:
 .not24: btst    #6,d0
         beq.s   .pins
         move.w  #2,ps_printer
+        btst    #5,d0                           ; (both: the colour laser printer)
+        beq.s   .pins
+        move.w  #3,ps_printer
 .pins:  clr.w   ps_pages
         move.w  #1,ps_from
         move.w  #1,ps_to
@@ -209,15 +213,19 @@ nos_print:
 ; Print: the printer chosen set, the pages and copies given
 ps_apply:
         movem.l d0-d3/a0,-(sp)
-        move.l  ps_cfg,d0                       ; nine pins, 24, or a laser printer and its sheets
-        move.l  d0,d1
+        move.l  ps_cfg,d0                       ; nine pins, 24, or a laser printer (the colour one: both
+        move.l  d0,d1                           ; of them, PRN_COLOUR) and its sheets
         and.l   #$FFFFFF9F,d1
         cmp.w   #1,ps_printer
         bne.s   .not24
         or.l    #PRN_24PIN,d1
 .not24: cmp.w   #2,ps_printer
-        bne.s   .pins
+        blo.s   .pins
         or.l    #PRN_LASER,d1
+        cmp.w   #3,ps_printer
+        bne.s   .sheets
+        or.l    #PRN_24PIN,d1
+.sheets:
         and.l   #$FFFFFFF0,d1
         addq.l  #2,d1
         bra.s   .kind
@@ -274,7 +282,7 @@ ps_row_at:
         moveq   #PS_SX,d1
         moveq   #PS_Y1+PS_ROW+1,d2
         move.l  #PS_POPW,d3
-        moveq   #3*PS_DROW,d4
+        moveq   #PS_PRINTERS*PS_DROW,d4
         rom     ROM_GUIHIT
         tst.l   d0
         beq.s   .none
@@ -380,7 +388,7 @@ ps_draw:
         moveq   #PS_SX,d1
         moveq   #PS_Y1+PS_ROW,d2
         move.l  #PS_POPW,d3
-        moveq   #(3*PS_DROW)+2,d4
+        moveq   #(PS_PRINTERS*PS_DROW)+2,d4
         moveq   #C_WHITE,d5
         rom     ROM_GFXFILL
         moveq   #C_BORDER,d5
@@ -401,7 +409,7 @@ ps_draw:
         moveq   #1,d5
 .plain: rom     ROM_GUILISTROW
         addq.w  #1,d7
-        cmp.w   #3,d7
+        cmp.w   #PS_PRINTERS,d7
         blo.s   .row
 .nodrop:
         movem.l (sp)+,d0-d7/a0-a2
@@ -576,6 +584,7 @@ txt_ps_printer: dc.b    "Printer",0
 txt_ps_names:   dc.b    "Nova DMP-68 (9-pin dot matrix)",0     ; (the names on them, as the Printer shows them)
                 dc.b    "Nova LQ-68 (24-pin dot matrix)",0
                 dc.b    "Nova SLP-68 (laser, 300 dpi)",0
+                dc.b    "Nova CLP-68 (colour laser)",0
 txt_ps_pages:   dc.b    "Pages",0
 txt_ps_three:   dc.b    "All",0,"This",0,"From",0,0
 txt_ps_two:     dc.b    "All",0,"From",0,0

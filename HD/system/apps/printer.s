@@ -259,7 +259,7 @@ draw:   moveq   #0,d1                           ; the bar: Again, Finish, Sound;
 .next:  dbf     d7,.btn
         move.l  #SEG_X,d1                       ; the paper (a laser printer has its sheets: none to choose)
         cmp.w   #2,head
-        beq.s   .pwhich
+        bhs.s   .pwhich
         lea     txt_papers,a0
         moveq   #5,d2
         moveq   #SEG_W,d3
@@ -314,6 +314,8 @@ draw:   moveq   #0,d1                           ; the bar: Again, Finish, Sound;
         bmi.s   .status
         btst    #14,d0                          ; (its pictures made for another kind of printer)
         sne     other
+        btst    #13,d0                          ; (… a colour laser printer's toners, on one with black alone)
+        sne     other+1
         swap    d0
         and.l   #$7FFF,d0
         move.l  d0,sheet
@@ -366,15 +368,18 @@ draw_status:
         rom     ROM_GFXFILL
         lea     line_buf,a1
         tst.w   loaded
-        beq.s   .say
+        beq     .say
         lea     txt_printing,a0
         tst.w   printing
         bne.s   .what
         tst.b   other                           ; made for another kind of printer than the one chosen:
         beq.s   .ours                           ; said, as the program that printed it does it better
+        lea     txt_forcolour,a0
+        tst.b   other+1
+        bne.s   .other
         lea     txt_forpins,a0
         cmp.w   #2,head
-        beq.s   .other
+        bhs.s   .other
         lea     txt_forlaser,a0
 .other: bsr     copy_str
         bra.s   .say
@@ -383,7 +388,7 @@ draw_status:
         beq.s   .what
         lea     txt_ready,a0
         cmp.w   #2,head                         ; (a laser printer: no paper to choose)
-        bne.s   .what
+        blo.s   .what
         lea     txt_readyl,a0
 .what:  bsr     copy_str
         lea     path,a0
@@ -412,7 +417,7 @@ press:  move.l  d1,d5
         bne     .hit
         dbf     d7,.btn
         cmp.w   #2,head                         ; (a laser printer: its sheets)
-        beq.s   .noseg
+        bhs.s   .noseg
         moveq   #2,d7                           ; the paper: chosen, the printout shown on it
 .seg:   move.l  d7,d1
         mulu.w  #SEG_W,d1
@@ -593,7 +598,7 @@ txt_finish:     dc.b    "Finish",0
 txt_sound:      dc.b    "Sound",0
 txt_landscape:  dc.b    "Landscape",0
 txt_papers:     dc.b    "Green bar",0,"White",0,"Sheets",0,0
-txt_heads:      dc.b    "9 pins",0,"24 pins",0,"Laser printer",0,0
+txt_heads:      dc.b    "9 pins",0,"24 pins",0,"Laser printer",0,"Colour laser printer",0,0
 txt_printing:   dc.b    "Printing ",0
 txt_printed:    dc.b    "Printed ",0
 txt_ready:      dc.b    "Ready (choose the paper, then Print): ",0
@@ -601,6 +606,7 @@ txt_readyl:     dc.b    "Ready (Print prints it): ",0
 txt_sheet:      dc.b    "  -  sheet ",0
 txt_forpins:    dc.b    "Made for pins: print it again from its app to have the laser printer's dots",0
 txt_forlaser:   dc.b    "Made for the laser printer: print it again from its app to have the pins' dots",0
+txt_forcolour:  dc.b    "Made for the colour laser printer: its colours are greys on this one",0
 txt_hint1:      dc.b    "Nothing printed yet",0
 txt_hint2:      dc.b    "Print from the editor or To Do (File > Print), the terminal (lpr),",0
 txt_hint3:      dc.b    "or open a printout (.prn) in /Printouts to watch it printed again.",0
@@ -617,14 +623,15 @@ sound:          ds.w    1                       ; heard (1) or not
 ready:          ds.w    1                       ; opened, waiting for Print
 back:           ds.l    1                       ; the paper pulled back (1/72 inch)
 landscape:      ds.w    1                       ; printed sideways (1) or upright
-head:           ds.w    1                       ; its head: 9 pins (0), 24 (1), or a laser printer (2)
+head:           ds.w    1                       ; its head: 9 pins (0), 24 (1), a laser printer (2) or a colour laser printer (3)
 turning:        ds.w    1                       ; the knob dragged …
 turned_y:       ds.w    1                       ; … the pointer's y where it was
 paper:          ds.w    1                       ; the paper (HOST_PRNPAPER's)
 playing:        ds.w    1                       ; its sound playing now
 printing:       ds.w    1
 loaded:         ds.w    1
-other:          ds.w    1                       ; its pictures were made for another kind of printer (HOST_PRNVIEW's $4000)
+other:          ds.w    1                       ; its pictures were made for another kind of printer (HOST_PRNVIEW's $4000); its second
+                                                ;   byte: a colour laser printer's toners, on one with black alone ($2000)
 path:           ds.b    PATH
 num_buf:        ds.b    16
 line_buf:       ds.b    PATH+64

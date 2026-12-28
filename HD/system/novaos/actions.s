@@ -277,6 +277,11 @@ do_action:
         bsr     pack_program
         bra     .done
 .notpack:
+        cmp.w   #ACT_INFO,d2                    ; what it is, in a box
+        bne.s   .notinfo
+        jsr     file_info
+        bra     .done
+.notinfo:
         cmp.w   #ACT_TRASH,d2
         bne.s   .nottr
         bsr     to_trash

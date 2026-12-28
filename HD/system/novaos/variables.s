@@ -278,6 +278,7 @@ sel_name:   ds.b    80
 edit_buf:   ds.b    64
 edit_old:   ds.b    64
 info_buf:   ds.b    ENTRY
+info_text:  ds.b    320                         ; Info's lines
 utf_buf:    ds.b    4
 grad4:      ds.b    4
 desk_pic:   ds.b    PATH_MAX                    ; the desktop's picture, from the drive's top

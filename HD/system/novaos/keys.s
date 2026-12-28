@@ -57,6 +57,9 @@ handle_keys:
         moveq   #ACT_DUPLICATE,d2               ; Cmd+D, Cmd+Shift+N, Cmd+Backspace (with Shift: empty it)
         cmp.w   #KEY_D,d0
         beq.s   .act
+        moveq   #ACT_INFO,d2                    ; Cmd+I: what the file or folder chosen is
+        cmp.w   #KEY_I,d0
+        beq.s   .act
         moveq   #ACT_NEWFOLDER,d2
         cmp.w   #KEY_N,d0
         bne.s   .notn

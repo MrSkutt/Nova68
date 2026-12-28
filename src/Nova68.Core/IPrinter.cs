@@ -22,7 +22,7 @@ public interface IPrinter
     /// <summary>Sideways: each page laid out turned a quarter (landscape) and printed so.</summary>
     bool Landscape { get; set; }
 
-    /// <summary>Its head: 9 pins (draft, each dot seen), 24 (letter quality: the letters' strokes whole, printed slower), or 300: a laser printer (300 dots an inch, a sheet at a time).</summary>
+    /// <summary>Its head: 9 pins (draft, each dot seen), 24 (letter quality: the letters' strokes whole, printed slower), or 300: a laser printer (300 dots an inch, a sheet at a time), 301 a colour laser printer.</summary>
     int Pins { get; set; }
 
     /// <summary>What the printer was sent, to be watched as it prints (PRNOPEN, PRNVIEW) and heard.</summary>
@@ -41,6 +41,9 @@ public interface IPrintout
     /// <summary>Its pictures were made for another kind of printer than it is printed with (pins' dots printed close,
     /// on a laser printer; a laser printer's own, on pins): the program that printed it prints it better for this one.</summary>
     bool OtherHead { get; }
+
+    /// <summary>… of them: a colour laser printer's toners, on a laser printer with black alone (its colours greys).</summary>
+    bool Toners { get; }
 
     /// <summary>The paper it is shown on (as <see cref="IPrinter.Paper"/>).</summary>
     int Paper { get; set; }

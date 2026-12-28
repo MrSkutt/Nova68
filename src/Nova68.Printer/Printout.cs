@@ -13,6 +13,7 @@ public sealed class Printout(PrintJob job) : IPrintout
     private PaperKind _paper;
 
     public bool OtherHead => Job.OtherHead;
+    public bool Toners => Job.Toners;
     int IPrintout.Paper { get => (int)Paper; set => Paper = (PaperKind)value; }
 
     public PrintJob Job { get; } = job;
@@ -276,8 +277,8 @@ public sealed class Printout(PrintJob job) : IPrintout
         Fill(X(0.1f), badgeY, X(0.1f) + 78, badgeY + 22, Slot);
         Fill(X(0.1f), badgeY, X(0.1f) + 78, badgeY + 1, (102, 102, 128));
         Text(rgb, w, h, "NOVA", (int)X(0.1f) + 7, (int)badgeY + 3, 2, (204, 204, 191), true);
-        Text(rgb, w, h, mirror ? "SLP-68" : Job.Pins == 24 ? "LQ-68" : "DMP-68", (int)X(0.1f) + 88, (int)badgeY + 2, 1, (51, 51, 64), true);
-        Text(rgb, w, h, mirror ? "LASER PRINTER 300 DPI" : Job.Pins == 24 ? "24-PIN DOT MATRIX" : "9-PIN DOT MATRIX", (int)X(0.1f) + 88, (int)badgeY + 13, 1, (102, 102, 128), false);
+        Text(rgb, w, h, Job.InColour ? "CLP-68" : mirror ? "SLP-68" : Job.Pins == 24 ? "LQ-68" : "DMP-68", (int)X(0.1f) + 88, (int)badgeY + 2, 1, (51, 51, 64), true);
+        Text(rgb, w, h, Job.InColour ? "COLOUR LASER 300 DPI" : mirror ? "LASER PRINTER 300 DPI" : Job.Pins == 24 ? "24-PIN DOT MATRIX" : "9-PIN DOT MATRIX", (int)X(0.1f) + 88, (int)badgeY + 13, 1, (102, 102, 128), false);
 
         // The louvres over its power supply, in the middle
         for (var slat = 0; slat < 5 && !mirror; slat++)

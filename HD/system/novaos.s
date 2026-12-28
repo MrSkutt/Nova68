@@ -213,6 +213,7 @@ PIC_FILE_MAX    equ     $200000                 ; a picture's file, at most
 PIC_RAW_MAX     equ     $800000                 ; and unpacked
 TEXT_MAX        equ     $100000                 ; a picture's pixels, at most (and the desktop's)
 LINE_H          equ     11                      ; (a scroll bar's page: less a line)
+KEY_I           equ     $0C                     ; (Cmd+I: Info. Apps name it themselves, so not in nova68.i)
 KEY_HOME        equ     $4A                     ; keys a name's editing uses beyond nova68.i's
 KEY_END         equ     $4D
 LIST_HEAD       equ     18                      ; the list's header
@@ -287,6 +288,7 @@ ACT_LOOK0       equ     60                      ; the Control Panel's list of lo
 ACT_VOLUME      equ     90                      ; the volume's menu: its slider (the master's fader) …
 ACT_MUTE        equ     91                      ; … all of it muted …
 ACT_MIXER       equ     92                      ; … and the mixer opened
+ACT_INFO        equ     94                      ; what the file or folder chosen is, in a box (info.s)
 ACT_SHUTDOWN    equ     93                      ; Shut Down, asked about first (power.s)
 DRAG_VOLUME     equ     14                      ; the volume's slider held
 VOL_W           equ     16                      ; the speaker in the menu bar
@@ -472,6 +474,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         include "novaos/printsheet.s"              ; Print's sheet, asked before an app prints (the last of the code:
                                                    ; what is before it stays within a bsr's reach)
         include "novaos/power.s"                   ; the machine's power button, and Shut Down
+        include "novaos/info.s"                    ; Info: what a file or a folder is
         data
 palette:    incbin  "palette.bin"
         even

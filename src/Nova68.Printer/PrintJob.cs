@@ -10,10 +10,12 @@ namespace Nova68.Printer;
 public readonly record struct Dot(float X, float Y, float Time, byte Colour = 0, bool Fine = false);
 
 /// <summary>
-/// What a laser printer leaves on a sheet: toner, black, over W × H inches from (X, Y), its edges on
-/// the 300 dots an inch it prints at; Time: when that part of the sheet comes out of it.
+/// What a laser printer leaves on a sheet: toner over W × H inches from (X, Y), its edges on the 300
+/// dots an inch it prints at; Time: when that part of the sheet comes out of it. Colour: black, or on
+/// a colour laser printer the ink it was sent in (ESC r, as a ribbon's: 1 magenta, 2 cyan, 4 yellow;
+/// 3, 5 and 6 two of them, one over the other).
 /// </summary>
-public readonly record struct Mark(float X, float Y, float W, float H, float Time);
+public readonly record struct Mark(float X, float Y, float W, float H, float Time, byte Colour = 0);
 
 /// <summary>The head's way across a line: from X0 to X1 between T0 and T1 (its row at Y).</summary>
 public readonly record struct HeadPass(float T0, float T1, float X0, float X1, float Y, int Dots);
@@ -98,21 +100,33 @@ public sealed class PrintJob
 
     private readonly int _pins;
 
-    /// <summary>Its head's pins: 9 (draft: each dot seen), 24 (letter quality: letters of its own, their strokes whole), or 300: none, a laser printer (<see cref="Laser"/>).</summary>
+    /// <summary>Its head's pins: 9 (draft: each dot seen), 24 (letter quality: letters of its own, their strokes whole), or
+    /// none: 300 a laser printer (<see cref="Laser"/>), 301 a colour laser printer (<see cref="InColour"/>).</summary>
     public int Pins => _pins;
+
+    /// <summary>A colour laser printer's (<see cref="Pins"/>).</summary>
+    public const int ColourLaser = 301;
 
     /// <summary>
     /// A laser printer, 300 dots an inch: a page at a time on sheets, nothing struck — the same letters
     /// as 24 pins' drawn smooth, graphics' dots whole squares (a colour ribbon's inks greys: a smaller
     /// square the lighter the ink), each sheet out whole, 8 a minute.
     /// </summary>
-    public bool Laser => _pins == 300;
+    public bool Laser => _pins is 300 or ColourLaser;
+
+    /// <summary>
+    /// A colour laser printer: a laser printer with four toners, black, cyan, magenta and yellow. What it is
+    /// sent in an ink (ESC r) is that toner, whole dots of it (the one-toner laser printer makes greys of the
+    /// inks), and ESC &lt; takes the sheet back to its top, for the next toner over what is on it: a page is
+    /// sent a toner at a time.
+    /// </summary>
+    public bool InColour => _pins == ColourLaser;
 
     private float Speed => _pins == 24 ? FineSpeed : HeadSpeed;
 
     private PrintJob(bool landscape = false, int pins = 9)
     {
-        _pins = pins is 24 or 300 ? pins : 9;
+        _pins = pins is 24 or 300 or ColourLaser ? pins : 9;
         _landscape = landscape;
         if (landscape) (_left, _width, _top, _bottom, _page) = (0.5f, 10f, LeftMargin, LeftMargin, PaperWidth);
         _x = _head = _left;
@@ -180,7 +194,7 @@ public sealed class PrintJob
         var b = d[at];
         var esc = b == 27 && at + 1 < d.Length ? (char)d[at + 1] : '\0';
         if (b >= 32 || esc is 'K' or 'L' or 'Y' or 'Z' or '*') _inked = at;
-        else if (b is 15 or 18 || (b == 27 && esc is not ('J' or '+' or '~' or '\0'))) _sets!.Add((at, Math.Min(end, d.Length)));
+        else if (b is 15 or 18 || (b == 27 && esc is not ('J' or '+' or '<' or '~' or '\0'))) _sets!.Add((at, Math.Min(end, d.Length)));
         while (_cuts!.Count <= _pageNo) _cuts.Add(Math.Min(end, d.Length));
     }
 
@@ -196,14 +210,15 @@ public sealed class PrintJob
     // the paper, and when each comes out — the mirror run up, then a sheet after the other, top first
     private void Sheets()
     {
-        foreach (var (x, y, width, colour, own) in _squares) Square(x, y, width, colour, own);
+        foreach (var (x, y, width, colour, own, end) in _squares) Square(x, y, width, colour, own, end);
         _squares.Clear();
+        Array.Fill(_run, -1);
         if (_landscape)
             for (var i = 0; i < Marks.Count; i++)
             {
                 var m = Marks[i];
                 var sheet = MathF.Floor(m.Y / _page);
-                Marks[i] = new Mark(m.Y - sheet * _page, sheet * PageHeight + PageHeight - (m.X + m.W), m.H, m.W, 0);
+                Marks[i] = new Mark(m.Y - sheet * _page, sheet * PageHeight + PageHeight - (m.X + m.W), m.H, m.W, 0, m.Colour);
             }
         Marks.Sort((a, b) => a.Y.CompareTo(b.Y));
         Pages = Marks.Count == 0 ? 1 : (int)(Marks[^1].Y / PageHeight) + 1;
@@ -341,6 +356,10 @@ public sealed class PrintJob
             case 'J': PrintLine(); LineFeed(arg1 / 216f); return i + 2;
             case '+': PrintLine(); LineFeed(arg1 * LaserPitch, false); return i + 2;       // the paper on, in a laser printer's dots
             case 'r': PrintLine(); _colour = (byte)(arg1 % 7); return i + 2;               // the ribbon's colour (what is gathered printed first)
+            case '<':                                                                      // a laser printer's sheet from its top again (the next toner over it)
+                PrintLine();
+                if (Laser) { _x = _left; _down = _top; Feed(_pageNo * _page + _top); }
+                return i + 1;
             case 'x' or 'l' or 'Q' or 'C' or 'N' or 'R' or 't': return i + 2;           // (NLQ, margins, page length …: taken, not done)
             case '~': return i + 2;                                                        // (at a printout's start: its pages sideways or upright, Sideways)
             case 'K': return Graphics(d, i + 1, 60);
@@ -365,6 +384,7 @@ public sealed class PrintJob
         {
             if (_x > _left + _width) continue;
             if (d[i] != 0) { if (own) _ownPictures = true; else _pinPictures = true; }
+            if (d[i] != 0 && own && _colour != 0) _tonerPictures = true;
             if (Laser) { Squares(_x, d[i], 1f / dpi, own); _x += 1f / dpi; continue; }
             _columns.Add((_x, own ? d[i] | LaserRows : dpi >= 144 ? d[i] | DenseRows : d[i]));
             _x += 1f / dpi;
@@ -376,17 +396,38 @@ public sealed class PrintJob
     // the corner it is put in, so that two inks on a dot are darker than one
     private static readonly (float Part, int Corner)[] Tones = [(1, 0), (0.45f, 0), (0.35f, 3), (0.7f, 0), (0.12f, 1), (0.3f, 2), (0.5f, 3)];
 
+    private static readonly byte[] Thin = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
     private static float Snap(float inches) => MathF.Round(inches * 300) * LaserPitch;
 
     // A column of graphics for a laser printer: its dots kept, until it is known how high they are
     // (OWN: ESC * 30's, its rows the printer's own dots)
     private void Squares(float x, byte pins, float width, bool own)
     {
+        // (whole dots beside each other in a row, of one toner: one square as wide as them all, a run — a
+        // picture's filled places are few marks then, where they were one a dot)
+        var whole = InColour || _colour == 0;
+        if (_y != _runY || _colour != _runColour || own != _runOwn || !whole)
+        {
+            Array.Fill(_run, -1);
+            (_runY, _runColour, _runOwn) = (_y, _colour, own);
+        }
         for (var row = 0; row < 8; row++)
-            if ((pins & 0x80 >> row) != 0) _squares.Add((x, _y + row * (own ? LaserPitch : PinPitch), width, _colour, own));
+        {
+            if ((pins & 0x80 >> row) == 0) continue;
+            var at = _run[row];
+            if (whole && at >= 0 && _squares[at].End == x) { _squares[at] = _squares[at] with { End = x + width }; continue; }
+            _run[row] = _squares.Count;
+            _squares.Add((x, _y + row * (own ? LaserPitch : PinPitch), width, _colour, own, x + width));
+        }
     }
 
-    private readonly List<(float X, float Y, float Width, byte Colour, bool Own)> _squares = [];
+    // (WIDTH one dot's, END where the square ends: a run of dots is as wide as from X to END)
+    private readonly List<(float X, float Y, float Width, byte Colour, bool Own, float End)> _squares = [];
+    private readonly int[] _run = [-1, -1, -1, -1, -1, -1, -1, -1];      // each row's last square in the line being gathered
+    private float _runY = float.NaN;
+    private byte _runColour;
+    private bool _runOwn;
     private bool _pinPictures, _ownPictures;                            // graphics for pins printed; a laser printer's own (ESC * 30)
 
     /// <summary>
@@ -395,25 +436,37 @@ public sealed class PrintJob
     /// stand apart as a laser printer's), on a laser printer; or a laser printer's own (ESC * 30), on pins. The
     /// program that printed it prints it better for this one.
     /// </summary>
-    public bool OtherHead => Laser ? _pinPictures && _rows < PinPitch - 0.0005f : _ownPictures;
+    public bool OtherHead => Laser ? (_pinPictures && _rows < PinPitch - 0.0005f) || Toners : _ownPictures;
+
+    /// <summary>… a colour laser printer's toners (its own graphics in an ink), on a laser printer with black alone:
+    /// its colours are greys there.</summary>
+    public bool Toners => Laser && !InColour && _tonerPictures;
+    private bool _tonerPictures;
     private float _rows = PinPitch;                                     // the closest the paper was fed: a dot's height
 
     // … and then each the whole square its column and its row give it: a row the pins' 1/72 inch, or,
     // where a program prints between the rows (the paper fed less than a row, as Folio does: 216
     // rows an inch in three passes), that much
-    private void Square(float x, float y, float width, byte colour, bool own)
+    private void Square(float x, float y, float width, byte colour, bool own, float end)
     {
-        var (part, corner) = own ? (1, 0) : Tones[colour];               // (its own dots: there or not, a program's greys its own)
+        var (part, corner) = own || InColour ? (1, 0) : Tones[colour];   // (its own dots: there or not, a program's greys its own; a toner of the colour: all of it)
+        if (own && !InColour && colour != 0)
+        {
+            // (a colour laser printer's toner, on a printer with black alone: a grey, some of its dots only, as
+            // light as the ink is, each ink's in places of its own)
+            int cx = (int)MathF.Round(x * 300) + colour, cy = (int)MathF.Round(y * 300) + colour * 2;
+            if (Thin[(cy & 3) * 4 + (cx & 3)] >= Tones[colour].Part * 16) return;
+        }
         var side = MathF.Sqrt(part);
         var rows = own ? LaserPitch : _rows;
-        float x0 = x, x1 = x + width, y0 = y, y1 = y0 + rows;
+        float x0 = x, x1 = part < 1 ? x + width : end, y0 = y, y1 = y0 + rows;
         if (part < 1)
         {
             if ((corner & 1) == 0) x1 = x0 + width * side; else x0 = x1 - width * side;
             if ((corner & 2) == 0) y1 = y0 + rows * side; else y0 = y1 - rows * side;
         }
         (x0, x1, y0, y1) = (Snap(x0), Snap(x1), Snap(y0), Snap(y1));
-        if (x1 > x0 && y1 > y0) Marks.Add(new Mark(x0, y0, x1 - x0, y1 - y0, 0));
+        if (x1 > x0 && y1 > y0) Marks.Add(new Mark(x0, y0, x1 - x0, y1 - y0, 0, InColour ? colour : (byte)0));
     }
 
     private float CharWidth()
@@ -439,7 +492,7 @@ public sealed class PrintJob
             var n = Math.Max(8, (int)MathF.Round(w * 300));
             float gx = Snap(_x), gy = Snap(_y);
             foreach (var (row, from, length) in LaserGlyph(code & 0xFF, n, _italic, _underline, _bold))
-                Marks.Add(new Mark(gx + from * LaserPitch, gy + row * LaserPitch, length * LaserPitch, LaserPitch, 0));
+                Marks.Add(new Mark(gx + from * LaserPitch, gy + row * LaserPitch, length * LaserPitch, LaserPitch, 0, InColour ? _colour : (byte)0));
             _x += w;
             return;
         }

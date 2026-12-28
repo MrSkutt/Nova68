@@ -135,6 +135,8 @@ K_PICTURE       equ     2
 K_BOX           equ     3                       ; a rectangle: its ground and its lines
 K_LINE          equ     4                       ; a line from corner to corner
 NCOLOURS        equ     15
+CHROMA_0        equ     5                       ; the colours among them: from red … (the others black, the greys and white)
+CHROMA_N        equ     11                      ; … up to here
 SEL_COL         equ     190                     ; the ground of letters chosen: NovaOS's light blue (sel_rgb)
 LW_MAX          equ     16                      ; lines 4 points wide at most
 UNDO_MAX        equ     6291456                 ; the page as it was, kept to go back to
@@ -1042,7 +1044,7 @@ col_value:
         lea     col_screen,a0
         tst.w   printing
         beq.s   .put
-        lea     col_dark,a0
+        lea     dark_now,a0
 .put:   moveq   #0,d5
         move.b  (a0,d0.w),d5
         move.l  (sp)+,a0
@@ -1257,9 +1259,9 @@ make_ramp:
         moveq   #0,d2                           ; printed: how dark, from the ground's to the ink's
         tst.l   d1
         bmi.s   .pg
-        lea     col_dark,a0
+        lea     dark_now,a0
         move.b  (a0,d1.w),d2
-.pg:    lea     col_dark,a0
+.pg:    lea     dark_now,a0
         moveq   #0,d3
         move.b  (a0,d0.w),d3
         sub.l   d2,d3
@@ -5464,7 +5466,11 @@ draw_picture:
         beq     .done
         move.w  cur_frame,d0
         bsr     pic_of
-        moveq   #0,d6
+        clr.w   pic_own                         ; (pixels: colours of their own; a Calamus picture: its ink's)
+        cmp.l   #"PIXS",(a0)
+        bne.s   .inked
+        move.w  #1,pic_own
+.inked: moveq   #0,d6
         move.w  18(a0),d6                       ; its own width and height
         beq     .done
         moveq   #0,d7
@@ -5587,7 +5593,7 @@ pic_tint:
         bsr     make_ramp
         lea     ink_ramp,a0
         bra.s   .grey
-.print: lea     col_dark,a0
+.print: lea     dark_now,a0
         moveq   #0,d2
         move.b  (a0,d0.w),d2                    ; how dark its ink is (0–16)
         lea     ramp,a0
@@ -11794,13 +11800,17 @@ make_title:
 print_doc:
         clr.w   size_focus
         clr.w   laser                           ; a laser printer, or pins?
+        clr.w   colour
         move.l  #-1,HOST+HOST_ARG0
         move.l  #HOST_PRNPAPER,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
         bmi.s   .pins
-        and.l   #PRN_LASER,d0
+        btst    #6,d0                           ; (PRN_LASER)
         beq.s   .pins
         move.w  #1,laser
+        btst    #5,d0                           ; (with PRN_24PIN: PRN_COLOUR, a colour laser printer)
+        beq.s   .pins
+        move.w  #1,colour
 .pins:  move.l  scale,pr_scale                  ; (the screen's, back after)
         move.l  cv_base,pr_base
         move.l  cv_bpl,pr_bpl
@@ -11845,6 +11855,7 @@ print_doc:
         addq.w  #1,d0
         cmp.w   #17,d0
         blo.s   .inv
+        bsr     print_tables
         bsr     print_size                      ; how large, how fine
         lea     xmap,a0                         ; each column of the printer's: its pixel
         moveq   #0,d0
@@ -11943,6 +11954,53 @@ print_page:
         move.l  pb_bpl,cv_bpl
         move.w  pb_bpl+2,cv_w
         move.w  pb_h+2,cv_h
+        tst.w   colour
+        bne.s   .toners
+        bsr     page_drawn
+        tst.w   laser
+        bne.s   .laser
+        bsr     print_bands
+        bra.s   .sent
+.laser: bsr     laser_bands
+        bra.s   .sent
+; A colour laser printer: the page drawn and sent a toner at a time, black first and then, where the
+; page has a colour, cyan, magenta and yellow: each in its ink (ESC r), over the sheet from its top
+; (ESC <)
+.toners:
+        bsr     page_chroma                     ; → D5
+        moveq   #0,d4                           ; D4 the toner
+.toner: move.w  d4,plane
+        bsr     plane_set
+        bsr     flush_pics                      ; (a Calamus picture is kept as dark as its ink is in the toner)
+        bsr     page_drawn
+        lea     prn_buf,a0
+        move.l  a0,a1
+        tst.w   d4
+        beq.s   .first
+        move.b  #27,(a1)+
+        move.b  #'<',(a1)+
+.first: move.b  #27,(a1)+
+        move.b  #'r',(a1)+
+        lea     plane_ink,a2
+        move.b  (a2,d4.w),(a1)+
+        move.l  a1,d0
+        sub.l   a0,d0
+        bsr     prn_bytes
+        bsr     laser_bands
+        tst.w   d5
+        beq.s   .sent
+        addq.w  #1,d4
+        cmp.w   #4,d4
+        blo.s   .toner
+.sent:
+        lea     prn_ff,a0
+        bsr     prn_str
+        movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; The page show_page drawn as the printer's dots (prbuf): white, then each frame on it, the lowest first
+page_drawn:
+        movem.l d0-d7/a0-a4,-(sp)
         move.l  prbuf,a0                        ; white
         move.l  cv_bpl,d0
         mulu.w  cv_h,d0
@@ -12011,15 +12069,169 @@ print_page:
         jsr     draw_contents                   ; (too far for a branch)
 .next:  addq.w  #1,d6
         bra     .frame
-.drawn: tst.w   laser
-        bne.s   .laser
-        bsr     print_bands
-        bra.s   .sent
-.laser: bsr     laser_bands
-.sent:
-        lea     prn_ff,a0
-        bsr     prn_str
-        movem.l (sp)+,d0-d7/a0-a4
+.drawn: movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; Has the page show_page a colour: an ink or a ground that is no grey, or a picture of pixels? → D5 = 1, or 0
+page_chroma:
+        movem.l d0/d6/a0/a2,-(sp)
+        moveq   #0,d5
+        moveq   #0,d6
+.frame: cmp.w   nz,d6
+        bhs.s   .done
+        lea     zorder,a0
+        moveq   #0,d0
+        move.b  (a0,d6.w),d0
+        move.w  d0,cur_frame
+        jsr     frame_at
+        jsr     on_page
+        bne.s   .next
+        moveq   #0,d0
+        move.b  FR_INK(a2),d0
+        bsr     chroma
+        bne.s   .has
+        moveq   #0,d0
+        move.b  FR_FILL(a2),d0
+        beq.s   .pict
+        subq.w  #1,d0
+        bsr     chroma
+        bne.s   .has
+.pict:  tst.l   FR_PLEN(a2)
+        beq.s   .next
+        move.w  cur_frame,d0
+        jsr     pic_of
+        cmp.l   #"PIXS",(a0)
+        bne.s   .next
+.has:   moveq   #1,d5
+        bra.s   .done
+.next:  addq.w  #1,d6
+        bra.s   .frame
+.done:  movem.l (sp)+,d0/d6/a0/a2
+        rts
+
+; Is colour D0 one of the colours (not black, a grey or white)? → Z clear
+chroma: cmp.w   #CHROMA_0,d0
+        blo.s   .grey
+        cmp.w   #CHROMA_N,d0
+        bhs.s   .grey
+        tst.w   d0                              ; (not 0: Z clear)
+        rts
+.grey:  cmp.w   d0,d0
+        rts
+
+; The printer's tables as a printer with one ink has them: Folio's colours each as dark as it is, the
+; greys' pattern of dots; and, for a colour laser printer (plane_set, toner by toner, does the rest), a
+; Calamus picture's greys → how dark, exactly
+print_tables:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     col_dark,a0
+        lea     dark_now,a1
+        moveq   #NCOLOURS-1,d0
+.dark:  move.b  (a0)+,(a1)+
+        dbf     d0,.dark
+        move.l  #bayer,pr_dots
+        clr.w   plane
+        lea     inv_ramp,a0
+        moveq   #63,d0
+.none:  clr.l   (a0)+
+        dbf     d0,.none
+        lea     ramp,a1
+        lea     inv_ramp,a0
+        moveq   #1,d0
+.grey:  moveq   #0,d1
+        move.b  (a1,d0.w),d1
+        move.b  d0,(a0,d1.w)
+        addq.w  #1,d0
+        cmp.w   #17,d0
+        blo.s   .grey
+        movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; A colour laser printer's toner (plane: 0 black, 1 cyan, 2 magenta, 3 yellow) printed next: how much of
+; it each of Folio's colours takes (dark_now: black, the greys and white are black toner alone, as dark
+; as they are; a colour by its red, green and blue) and each of NovaOS's (inv: a picture of pixels), and
+; its pattern of dots: black's the other way round, in the dots the colours leave
+plane_set:
+        movem.l d0-d2/a0-a2,-(sp)
+        lea     col_dark,a0
+        lea     dark_now,a1
+        lea     col_rgb,a2
+        moveq   #0,d2
+.col:   moveq   #0,d0
+        move.b  (a0)+,d0
+        cmp.w   #CHROMA_0,d2
+        blo.s   .grey
+        cmp.w   #CHROMA_N,d2
+        bhs.s   .grey
+        moveq   #0,d1
+        move.b  (a2),d1
+        lsl.l   #8,d1
+        move.b  1(a2),d1
+        lsl.l   #8,d1
+        move.b  2(a2),d1
+        bsr     toner_of
+        bra.s   .put
+.grey:  tst.w   plane
+        beq.s   .put
+        moveq   #0,d0
+.put:   move.b  d0,(a1)+
+        addq.l  #3,a2
+        addq.w  #1,d2
+        cmp.w   #NCOLOURS,d2
+        blo.s   .col
+        lea     inv,a0
+        lea     VID+VID_PALETTE,a2
+        move.w  #255,d2
+.pal:   move.l  (a2)+,d1
+        bsr     toner_of
+        move.b  d0,(a0)+
+        dbf     d2,.pal
+        move.l  #bayer,pr_dots
+        tst.w   plane
+        bne.s   .done
+        move.l  #bayer_k,pr_dots
+.done:  movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; The colour D1 (red, green, blue: a byte each) → D0 how much of the toner printed now it takes, 0–16:
+; of cyan, magenta and yellow (what is not its red, its green, its blue) the least is black's, and the
+; others' what they have over that
+toner_of:
+        movem.l d1-d4,-(sp)
+        moveq   #0,d2
+        move.b  d1,d2
+        not.b   d2                              ; D2 yellow
+        lsr.l   #8,d1
+        moveq   #0,d3
+        move.b  d1,d3
+        not.b   d3                              ; D3 magenta
+        lsr.l   #8,d1
+        and.l   #$FF,d1
+        not.b   d1                              ; D1 cyan
+        move.l  d1,d0                           ; D0 black
+        cmp.l   d3,d0
+        bls.s   .least
+        move.l  d3,d0
+.least: cmp.l   d2,d0
+        bls.s   .black
+        move.l  d2,d0
+.black: move.w  plane,d4
+        beq.s   .part
+        sub.l   d0,d1
+        sub.l   d0,d3
+        sub.l   d0,d2
+        move.l  d1,d0
+        subq.w  #1,d4
+        beq.s   .part
+        move.l  d3,d0
+        subq.w  #1,d4
+        beq.s   .part
+        move.l  d2,d0
+.part:  lsl.l   #4,d0
+        add.l   #127,d0
+        divu.w  #255,d0
+        and.l   #$FFFF,d0
+        movem.l (sp)+,d1-d4
         rts
 
 ; The picture A0 (D3 × D4 bytes of NovaOS's colours, 0 see-through) at D1, D2 on the page printed, as
@@ -12027,7 +12239,12 @@ print_page:
 blit_dark:
         movem.l d0-d7/a0-a3,-(sp)
         lea     inv,a3
-        moveq   #0,d5                           ; D5 its row
+        tst.w   colour                          ; (a colour laser printer: pixels each as much of the toner as
+        beq.s   .tab                            ; its colour takes; a Calamus picture's greys exactly, as dark
+        tst.w   pic_own                         ; as its ink is in the toner)
+        bne.s   .tab
+        lea     inv_ramp,a3
+.tab:   moveq   #0,d5                           ; D5 its row
 .row:   cmp.l   d4,d5
         bhs.s   .done
         move.l  d2,d6
@@ -12400,7 +12617,7 @@ laser_bands:
         add.l   d1,a0                           ; A0 the row
         and.w   #7,d0
         lsl.w   #3,d0
-        lea     bayer,a3
+        move.l  pr_dots,a3
         add.w   d0,a3                           ; A3 its row's thresholds
         moveq   #7,d3
         sub.w   d4,d3
@@ -14535,6 +14752,9 @@ dark_ramp:
 ; is as large as some 7 places of the printer's grid (it spreads), so a grey has fewer dots than it
 ; is dark: 64 × −ln(1 − d/16) / 7, all of them for black
 bayer:  dc.b    0,32,8,40,2,34,10,42,48,16,56,24,50,18,58,26,12,44,4,36,14,46,6,38,60,28,52,20,62,30,54,22,3,35,11,43,1,33,9,41,51,19,59,27,49,17,57,25,15,47,7,39,13,45,5,37,63,31,55,23,61,29,53,21
+; (a colour laser printer's black: the other way round, its dots where the colours' are not)
+bayer_k: dc.b   63,31,55,23,61,29,53,21,15,47,7,39,13,45,5,37,51,19,59,27,49,17,57,25,3,35,11,43,1,33,9,41,60,28,52,20,62,30,54,22,12,44,4,36,14,46,6,38,48,16,56,24,50,18,58,26,0,32,8,40,2,34,10,42
+plane_ink:      dc.b    0,2,1,4                 ; the toners' inks (ESC r): black, cyan, magenta, yellow
 dots:   dc.b    0,1,1,2,3,3,4,5,6,8,9,11,13,15,19,25,64
 
 ; … and on a laser printer: as dark as it is
@@ -14909,6 +15129,10 @@ sym_lab:    ds.b    SYM_NAMEL
         even
 pal_was:    ds.w    1                           ; the colours to choose from: 1 the ink's, 2 the ground's
 laser:      ds.w    1                           ; printed on a laser printer
+colour:     ds.w    1                           ; … a colour laser printer: a toner at a time
+plane:      ds.w    1                           ; … the toner printed now: 0 black, 1 cyan, 2 magenta, 3 yellow
+pic_own:    ds.w    1                           ; the picture drawn is of pixels: colours of its own
+pr_dots:    ds.l    1                           ; the pattern greys are made of dots by
 pr_x0:      ds.w    1
 pr_y0:      ds.w    1
 pr_w:       ds.w    1
@@ -15055,6 +15279,8 @@ acc:        ds.b    ACC_MAX+8
 guides:     ds.w    MAX_GUIDES                  ; each its place (tenths of a mm), $8000 if down
 part:       ds.b    MAX_FRAMES
 inv:        ds.b    256
+inv_ramp:   ds.b    256                         ; a Calamus picture's greys → how dark (a colour laser printer's)
+dark_now:   ds.b    NCOLOURS+1                  ; the colours as dark as they are printed now (col_dark, or a toner's part)
 pic_ramp:   ds.b    18
 shape_ok:   ds.b    MAX_FRAMES                  ; each picture frame's shape found
 shapes:     ds.b    MAX_FRAMES*SH_N*2           ; … its rows' leftmost and rightmost with ink

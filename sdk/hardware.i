@@ -483,10 +483,11 @@ HOST_PRNVIEW    equ     40              ; ARG0 = pixels (a byte each, NovaOS's c
                                         ;   the paper out of it as far as printed, its head; its sheet << 16,
                                         ;   $8000 at the end, $4000 if its pictures were made for another kind
                                         ;   of printer than it is shown on (pins' dots printed close, on a
-                                        ;   laser printer; a laser printer's own, on pins)
+                                        ;   laser printer; a laser printer's own, on pins; with $2000: a colour
+                                        ;   laser printer's toners, on a laser printer with black alone)
 HOST_PRNPAPER   equ     41              ; ARG0 = the paper printed on: 0 green-bar fan-fold, 1 white
                                         ;   fan-fold, 2 a laser printer's sheets; + 16 sideways (landscape:
-                                        ;   PRN_LANDSCAPE), + 32 a 24-pin head (PRN_24PIN) or + 64 a laser printer (PRN_LASER); −1 asks → the
+                                        ;   PRN_LANDSCAPE), + 32 a 24-pin head (PRN_24PIN), + 64 a laser printer (PRN_LASER) or + 96 a colour laser printer (PRN_COLOUR); −1 asks → the
                                         ;   paper (kept in /system/printer.cfg)
 HOST_PRNPAGES   equ     63              ; ARG0 = the first page (from 1), ARG1 = the last (0: to the end), ARG2
                                         ;   = copies (1–99) → 0: of the printout ended next (HOST_PRNEND) the
@@ -604,9 +605,14 @@ FONT_OUTLINE    equ     256             ; (HOST_FONTREAD's ARG3: the font as out
 FONT_OUTLINEBOLD equ    257             ; (… the bold font beside it, so)
 PRN_LANDSCAPE   equ     16              ; (HOST_PRNPAPER: its pages turned, landscape)
 PRN_24PIN       equ     32              ; (HOST_PRNPAPER: a 24-pin head, letter quality; else 9 pins)
-PRN_LASER       equ     64              ; (HOST_PRNPAPER: a laser printer, 300 dots an inch, on sheets; not with PRN_24PIN:
-                                        ;   ESC * 30 n1 n2 is its own graphics, 300 columns an inch, a byte's 8 rows
-                                        ;   1/300 inch apart; ESC + n the paper on n/300 inch)
+PRN_LASER       equ     64              ; (HOST_PRNPAPER: a laser printer, 300 dots an inch, on sheets. ESC * 30 n1 n2 is
+                                        ;   its own graphics, 300 columns an inch, a byte's 8 rows 1/300 inch apart;
+                                        ;   ESC + n the paper on n/300 inch)
+PRN_COLOUR      equ     96              ; (HOST_PRNPAPER: a colour laser printer, PRN_LASER and PRN_24PIN together: a laser
+                                        ;   printer with four toners. What is sent in an ink, ESC r n, is that toner, whole
+                                        ;   dots of it: 0 black, 1 magenta, 2 cyan, 4 yellow; ESC < takes the sheet back to
+                                        ;   its top, for the next toner over what is on it. A program that tests PRN_LASER's
+                                        ;   bit prints on it as on a laser printer.)
 PRN_SOUND       equ     (64+(8192*4))
 ARC_ENTRY       equ     128             ; an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l,
 ARC_SIZE        equ     0               ;   0.l, its path from 16 (UTF-8, "/" between its folders)

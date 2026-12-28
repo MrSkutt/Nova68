@@ -12,13 +12,14 @@ public sealed class DotMatrixPrinter : IPrinter
 
     public byte[] Select(ReadOnlySpan<byte> data, int first, int last, int copies) => PrintJob.Select(data, first, last, copies, Landscape, Pins);
 
-    /// <summary>Its head (PRNPAPER's 32 and 64): 9 pins, 24 (letter quality), or 300: a laser printer, which prints on sheets whatever the paper.</summary>
+    /// <summary>Its head (PRNPAPER's 32 and 64): 9 pins, 24 (letter quality), or 300: a laser printer, which prints on sheets
+    /// whatever the paper; 301 (both of PRNPAPER's): a colour laser printer.</summary>
     public int Pins { get; set; } = 9;
 
     /// <summary>Sideways (PRNPAPER's 16): each page laid out turned, its PDF shown turned too.</summary>
     public bool Landscape { get; set; }
 
-    public IPrintout Open(ReadOnlySpan<byte> data) => new Printout(PrintJob.Print(data, Landscape, Pins)) { Paper = Pins == 300 ? PaperKind.Laser : (PaperKind)Paper };
+    public IPrintout Open(ReadOnlySpan<byte> data) => new Printout(PrintJob.Print(data, Landscape, Pins)) { Paper = Pins >= 300 ? PaperKind.Laser : (PaperKind)Paper };
 
     /// <summary>The paper printed on (PRNPAPER): <see cref="PaperKind"/>'s number.</summary>
     public int Paper { get; set; }

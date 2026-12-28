@@ -39,6 +39,8 @@ items_file:
         dc.l    txt_i_minimize
         dc.w    0
         dc.l    0
+        dc.w    ACT_INFO
+        dc.l    txt_i_info
         dc.w    ACT_RENAME
         dc.l    txt_i_rename
         dc.w    ACT_DUPLICATE
@@ -134,6 +136,8 @@ ctx_folder:
         dc.l    txt_i_open
         dc.w    ACT_FIND
         dc.l    txt_i_find
+        dc.w    ACT_INFO
+        dc.l    txt_i_info
         dc.w    0
         dc.l    0
         dc.w    ACT_RENAME
@@ -154,6 +158,8 @@ ctx_source:
         dc.l    txt_i_astext
         dc.w    ACT_BUILD
         dc.l    txt_i_build
+        dc.w    ACT_INFO
+        dc.l    txt_i_info
         dc.w    0
         dc.l    0
         dc.w    ACT_RENAME
@@ -174,6 +180,8 @@ ctx_picture:
         dc.l    txt_i_open
         dc.w    ACT_DESKPIC
         dc.l    txt_i_deskpic
+        dc.w    ACT_INFO
+        dc.l    txt_i_info
         dc.w    0
         dc.l    0
         dc.w    ACT_RENAME
@@ -194,6 +202,8 @@ ctx_textfile:
         dc.l    txt_i_open
         dc.w    ACT_ASTEXT
         dc.l    txt_i_astext
+        dc.w    ACT_INFO
+        dc.l    txt_i_info
         dc.w    0
         dc.l    0
         dc.w    ACT_RENAME
@@ -214,6 +224,8 @@ ctx_program:                                    ; a program or an app (only a pr
         dc.l    txt_i_open
         dc.w    ACT_PACK
         dc.l    txt_i_pack
+        dc.w    ACT_INFO
+        dc.l    txt_i_info
         dc.w    0
         dc.l    0
         dc.w    ACT_RENAME
@@ -232,6 +244,8 @@ ctx_program:                                    ; a program or an app (only a pr
 ctx_plain:
         dc.w    ACT_OPEN
         dc.l    txt_i_open
+        dc.w    ACT_INFO
+        dc.l    txt_i_info
         dc.w    0
         dc.l    0
         dc.w    ACT_RENAME
@@ -440,6 +454,7 @@ txt_i_reverse:  dc.b    "Reverse Order",0
 txt_i_newwin:   dc.b    "Folders in New Windows",0
 txt_i_newfolder:
                 dc.b    "New Folder",9,"Shift+Cmd+N",0
+txt_i_info:     dc.b    "Info",9,"Cmd+I",0
 txt_i_rename:   dc.b    "Rename",9,"F2",0
 txt_i_duplicate:
                 dc.b    "Duplicate",9,"Cmd+D",0

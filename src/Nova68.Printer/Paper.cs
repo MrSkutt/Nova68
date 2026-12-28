@@ -105,13 +105,16 @@ public static class Paper
                 var mid = (lo + hi) / 2;
                 if (marks[mid].Y < y0 - 0.05f) lo = mid + 1; else hi = mid;
             }
-            var cover = new byte[w * h];
+            // (a colour laser printer's: a cover for each of its toners, black, magenta, cyan and yellow, made when
+            // the first mark in it is met)
+            var covers = new byte[4][];
             for (var i = lo; i < marks.Count; i++)
             {
                 var m = marks[i];
                 if (m.Y > y0 + h / dpi) break;
                 if (m.Time > until) continue;
                 float l = (m.X - x0) * dpi, t = (m.Y - y0) * dpi, rr = l + m.W * dpi, b = t + m.H * dpi;
+                var toners = TonersOf[m.Colour % 7];
                 for (var py = Math.Max(0, (int)MathF.Floor(t)); py < Math.Min(h, (int)MathF.Ceiling(b)); py++)
                 {
                     var cy = MathF.Min(b, py + 1) - MathF.Max(t, py);
@@ -119,25 +122,52 @@ public static class Paper
                     {
                         var c = cy * (MathF.Min(rr, px + 1) - MathF.Max(l, px));
                         if (c <= 0.002f) continue;
-                        cover[py * w + px] = (byte)Math.Min(255, cover[py * w + px] + (int)MathF.Round(c * 255));
+                        for (var toner = 0; toner < 4; toner++)
+                        {
+                            if ((toners & 1 << toner) == 0) continue;
+                            var cover = covers[toner] ??= new byte[w * h];
+                            cover[py * w + px] = (byte)Math.Min(255, cover[py * w + px] + (int)MathF.Round(c * 255));
+                        }
                     }
                 }
             }
-            for (var i = 0; i < cover.Length; i++)
+            // The colours first, each taking its part of the light from what is under it (cyan over yellow: green),
+            // then black over them all
+            for (var toner = 3; toner >= 0; toner--)
             {
-                if (cover[i] == 0) continue;
-                var a = cover[i] / 255f;
-                var o = i * 3;
-                rgb[o] = (byte)(rgb[o] + (Toner.R - rgb[o]) * a);
-                rgb[o + 1] = (byte)(rgb[o + 1] + (Toner.G - rgb[o + 1]) * a);
-                rgb[o + 2] = (byte)(rgb[o + 2] + (Toner.B - rgb[o + 2]) * a);
+                if (covers[toner] is not { } cover) continue;
+                var (tr, tg, tb) = Toners[toner];
+                for (var i = 0; i < cover.Length; i++)
+                {
+                    if (cover[i] == 0) continue;
+                    var a = cover[i] / 255f;
+                    var o = i * 3;
+                    if (toner == 0)
+                    {
+                        rgb[o] = (byte)(rgb[o] + (tr - rgb[o]) * a);
+                        rgb[o + 1] = (byte)(rgb[o + 1] + (tg - rgb[o + 1]) * a);
+                        rgb[o + 2] = (byte)(rgb[o + 2] + (tb - rgb[o + 2]) * a);
+                    }
+                    else
+                    {
+                        rgb[o] = (byte)(rgb[o] * (1 - a + a * tr / 255f));
+                        rgb[o + 1] = (byte)(rgb[o + 1] * (1 - a + a * tg / 255f));
+                        rgb[o + 2] = (byte)(rgb[o + 2] * (1 - a + a * tb / 255f));
+                    }
+                }
             }
         }
         return rgb;
     }
 
-    /// <summary>A laser printer's toner: black, blacker than a ribbon's ink.</summary>
-    private static readonly (byte R, byte G, byte B) Toner = (22, 22, 26);
+    /// <summary>A laser printer's toners: black (blacker than a ribbon's ink), and a colour laser printer's magenta,
+    /// cyan and yellow: each takes its third of the light and lets most of the rest through, so that two of them
+    /// over each other are a clear red, green or blue, and a colour printed is the colour it was on the screen.</summary>
+    private static readonly (byte R, byte G, byte B)[] Toners = [(22, 22, 26), (240, 24, 200), (0, 188, 240), (255, 240, 0)];
+
+    /// <summary>The toners each ink (ESC r's numbers) is printed in: bit 0 black, 1 magenta, 2 cyan, 3 yellow (violet
+    /// magenta and cyan, orange yellow and magenta, green yellow and cyan).</summary>
+    private static readonly byte[] TonersOf = [1, 2, 4, 2 | 4, 8, 8 | 2, 8 | 4];
 
     // The first dot at or below y (the dots come down the paper as they are struck)
     private static int FirstAtOrBelow(List<Dot> dots, float y)

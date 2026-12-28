@@ -1618,6 +1618,100 @@ public class FolioTests
         for (var i = 1; i < dots.Count; i++) Assert.True(dots[i] > dots[i - 1] * 21 / 20, string.Join(" ", dots));
     }
 
+    // A printout's dots (ESC * 30) counted for each ink they were sent in (ESC r), and how often the sheet was
+    // taken back to its top (ESC <)
+    private static (Dictionary<int, int> Dots, int Tops) Toners(byte[] prn)
+    {
+        var dots = new Dictionary<int, int>();
+        int ink = -1, tops = 0;
+        for (var i = 0; i < prn.Length;)
+            if (prn[i] == 27 && prn[i + 1] == '*')
+            {
+                var n = prn[i + 3] | (prn[i + 4] << 8);
+                var sum = 0;
+                for (var c = 0; c < n; c++) sum += System.Numerics.BitOperations.PopCount(prn[i + 5 + c]);
+                dots[ink] = dots.GetValueOrDefault(ink) + sum;
+                i += 5 + n;
+            }
+            else if (prn[i] == 27 && prn[i + 1] == 'r') { ink = prn[i + 2]; i += 3; }
+            else if (prn[i] == 27 && prn[i + 1] == '<') { tops++; i += 2; }
+            else if (prn[i] == 27 && prn[i + 1] == '+') i += 3;
+            else if (prn[i] == 27 && prn[i + 1] == '@') i += 2;
+            else i++;
+        return (dots, tops);
+    }
+
+    [Fact]
+    public void A_colour_laser_printer_prints_a_page_a_toner_at_a_time_and_a_page_without_colours_in_black_alone()
+    {
+        // A rectangle, 80 by 60 mm, its ground red, with a line of black letters under it; and one whose ground is grey
+        // (a drive each: a document opened over one with a file goes to a window of its own)
+        byte[] Printed(int colour, bool letters, string cfg)
+        {
+            var dir = Drive();
+            File.WriteAllText(Path.Combine(dir, "system", "printer.cfg"), cfg);
+            try
+            {
+                using (var s = new Session(dir))
+                {
+                    var (ax, ay) = At(200, 200); var (bx, by) = At(1000, 800);
+                    s.Click(ToolBox, BarY); s.Drag(ax, ay, bx, by);
+                    s.Click(FillSwatch, BarY); s.Click(Swatch(false, colour), SwatchY); s.Frames(20);
+                    if (letters)
+                    {
+                        var (tx, ty) = At(200, 1000); var (ux, uy) = At(1400, 1200);
+                        s.Click(ToolText, BarY); s.Drag(tx, ty, ux, uy);
+                        s.Type("Black letters"); s.Key(Esc); s.Frames(10);
+                    }
+                    s.SaveAs("page");
+                }
+                using var p = new Session(dir);
+                p.Key(KeyO, Cmd); p.Frames(10); p.Type("page"); p.Key(Return); p.Frames(150);
+                p.Print();
+                var outs = Path.Combine(dir, "Printouts");
+                for (var i = 0; i < 600 && !(Directory.Exists(outs) && Directory.EnumerateFiles(outs, "page*.prn").Any()); i++) p.Frames(10);
+                return File.ReadAllBytes(Assert.Single(Directory.GetFiles(outs, "page*.prn")));
+            }
+            finally { Directory.Delete(dir, true); }
+        }
+
+        // 98: laser sheets, the colour laser printer (PRN_COLOUR)
+        var red = Printed(5, true, "98");
+        var (dots, tops) = Toners(red);
+        Assert.Equal(3, tops);                                          // black, then cyan, magenta and yellow from the sheet's top
+        Assert.True(dots.GetValueOrDefault(1) > 100_000, string.Join(" ", dots));           // magenta and yellow: most of the rectangle's dots
+        Assert.InRange(dots.GetValueOrDefault(4), dots[1] * 9 / 10, dots[1] * 11 / 10);
+        Assert.Equal(0, dots.GetValueOrDefault(2));                     // no cyan in red
+        Assert.True(dots.GetValueOrDefault(0) > 20_000, string.Join(" ", dots));            // the letters, and the black there is in the red
+        Assert.DoesNotContain(-1, dots.Keys);                           // (nothing sent before an ink was chosen)
+
+        // … as the printer prints it: the rectangle red, the letters black, the paper white
+        var job = Nova68.Printer.PrintJob.Print(red, pins: Nova68.Printer.PrintJob.ColourLaser);
+        Assert.Equal(1, job.Pages);
+        var marks = job.Marks.Where(m => m.Colour != 0).ToList();
+        float l = marks.Min(m => m.X), t = marks.Min(m => m.Y), r = marks.Max(m => m.X + m.W), b = marks.Max(m => m.Y + m.H);
+        Assert.InRange((r - l) / (b - t), 1.25f, 1.42f);                // (80 by 60)
+        var rgb = Nova68.Printer.Paper.Render(job, l + 0.2f, t + 0.2f, 120, 120, 300, kind: Nova68.Printer.PaperKind.Laser);
+        int mr = 0, mg = 0, mb = 0;
+        for (var i = 0; i < rgb.Length; i += 3) { mr += rgb[i]; mg += rgb[i + 1]; mb += rgb[i + 2]; }
+        (mr, mg, mb) = (mr * 3 / rgb.Length, mg * 3 / rgb.Length, mb * 3 / rgb.Length);
+        Assert.True(mr is > 160 and < 235 && mg < 70 && mb < 60, $"{mr} {mg} {mb}");        // (on the screen 204, 0, 0)
+        var letters = job.Marks.Where(m => m.Colour == 0 && m.Y > b + 0.1f).ToList();
+        Assert.NotEmpty(letters);                                       // the letters under it: black toner alone
+        Assert.DoesNotContain(job.Marks, m => m.Colour != 0 && m.Y > b + 0.1f);
+
+        // A page of greys: black toner alone, the sheet never taken back
+        var (grey, none) = Toners(Printed(2, false, "98"));
+        Assert.Equal(0, none);
+        Assert.Equal([0], grey.Keys.ToArray());
+        Assert.True(grey[0] > 100_000, string.Join(" ", grey));
+
+        // The laser printer with black toner alone is sent no inks: the red as dark as it is, as before
+        var (plain, never) = Toners(Printed(5, false, "66"));
+        Assert.Equal(0, never);
+        Assert.Equal([-1], plain.Keys.ToArray());
+    }
+
     [Fact]
     public void Every_symbol_is_a_whole_Calamus_picture_and_one_is_placed_from_its_category()
     {

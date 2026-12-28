@@ -409,6 +409,8 @@ enabled:
         beq     .chosen
         cmp.w   #ACT_PACK,d5
         beq     .chosen
+        cmp.w   #ACT_INFO,d5
+        beq     .chosen
         cmp.w   #ACT_TRASH,d5                   ; (not what is in the Trash already)
         bne.s   .nottrash
         btst    #2,d2

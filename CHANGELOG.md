@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Info, on a file or a folder
+
+- NovaOS tells what a file or a folder is: **Info** in the right button's menu on it, in *File*, and Cmd+I for the one chosen. A box with its name, then its kind (Folder, Program, App, Basic program, Source, Text, Picture, Music or File), its size (`5 KB (4372 bytes)`; a folder: how many things are in it), when it was changed and where it is. With nothing chosen it is dim in the menu.
+
+### A colour laser printer
+
+- A fourth printer in Print's sheet: the **Nova CLP-68**, a colour laser printer (HOST_PRNPAPER + 96, `PRN_COLOUR`: a laser printer's number and a 24-pin head's together). It is the laser printer with four toners, black, cyan, magenta and yellow: what it is sent in an ink (`ESC r n`) is printed in that toner, whole dots of it, and two toners over each other are a red, a green or a blue. **ESC <** takes the sheet back to its top, for the next toner over what is on it. The Printer shows the sheet come out in colour, its badge says CLP-68, and the PDF is in colour.
+- **Folio** prints a page on it in colour, as it is on the screen: drawn and sent a toner at a time, black first and then, where the page has a colour, cyan, magenta and yellow. A colour is as much of each of the three as it takes and the black they share, as an even pattern of dots, black's in the places the colours leave, so that the colour printed is the colour chosen; black, white and the seven greys are black toner alone, so black letters are as sharp as the laser printer's; a picture of pixels keeps its own colours. A page without a colour is sent in black alone.
+- **Paint** prints on the laser printers in their own dots, 300 an inch (it printed pins' dots there, 72 an inch, each a square): the picture as large as on pins, a pixel about four dots wide and its colour an even pattern of fine dots. On the colour laser printer every colour of the picture is its own on the paper, as much of each toner as it takes and the black they share (before, a few inks' squares: the dark colours of a picture came out grey); on the laser printer with black alone it is printed in black and white, whichever was asked for.
+- A line of letters in an ink (`ESC r n`) and pins' graphics in one come out in that toner on it too, as they are sent to a colour ribbon.
+- A laser printer's dots beside each other in a row are kept as one mark (a run) where they were one each: a picture's filled places take a small part of the memory and time they took, and look the same.
+- The laser printer with black alone shows a printout made for the colour one in greys (some of each toner's dots, the lighter the ink the fewer), and the Printer says so: *Made for the colour laser printer: its colours are greys on this one* (HOST_PRNVIEW's $2000).
+
 ### Folio: seven greys
 
 - **Four more greys** between and beyond the three there were (pale, silver, slate and charcoal), so the bar's Ink and Fill offer 15 colours: the greys in a row from black to white, then the others. Each grey is printed darker than the one after it.

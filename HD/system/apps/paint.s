@@ -5452,6 +5452,9 @@ make_crc_table:
 ; each. Its size its own (every second pixel … if wider than the line), or the full page: as large
 ; as the line and the page let it, either way. Its name bold above it; the printout opened in the
 ; Printer. Sideways (the Printer's Landscape) the line is 10 inches, the page 7.5 under the name.
+; On a laser printer it is printed in the printer's own dots, 300 an inch, as large as it is on pins
+; (laser_picture); in colour on a colour laser printer's four toners, and on one with black alone in
+; black and white, whichever was asked for: its greys the picture's own.
 ; print_mode: bit 0 colour, bit 1 the full page
 print_picture:
         movem.l d0-d2/a1,-(sp)                  ; Print's sheet first (ROM_PRINTASK: the printer, the pages, the copies)
@@ -5469,7 +5472,21 @@ print_picture:
         bra     parts
 print_all:
         movem.l d1-d7/a0-a5,-(sp)
-        lea     pal,a0                          ; each colour's inks: yellow, magenta, cyan, black
+        move.w  print_mode,d0                   ; how it is printed here: in colour? On a laser printer?
+        and.w   #1,d0
+        move.w  d0,in_colour
+        clr.w   laser
+        move.l  #-1,HOST+HOST_ARG0
+        move.l  #HOST_PRNPAPER,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .head
+        btst    #6,d0
+        beq.s   .head
+        move.w  #1,laser
+        btst    #5,d0                           ; (one with black alone: black and white)
+        bne.s   .head
+        clr.w   in_colour
+.head:  lea     pal,a0                          ; each colour's inks: yellow, magenta, cyan, black
         lea     inks,a1
         moveq   #0,d7
 .ink:   move.l  (a0)+,d0
@@ -5484,7 +5501,7 @@ print_all:
         lsr.l   #8,d0
         moveq   #0,d1
         move.b  d0,d1
-        btst    #0,print_mode+1
+        tst.w   in_colour
         bne.s   .cmyk
         mulu.w  #77,d1                          ; black and white: 255 − its lightness
         mulu.w  #150,d5
@@ -5585,7 +5602,11 @@ print_all:
         bsr     copy
         lea     prn_title,a0
         bsr     copy
-        moveq   #0,d3                           ; the band's first row
+        tst.w   laser                           ; a laser printer: in its own dots
+        beq.s   .pins
+        bsr     laser_picture                   ; (→ A1: all of it sent)
+        bra     .bands
+.pins:  moveq   #0,d3                           ; the band's first row
 .band:  cmp.l   out_h,d3
         bhs     .bands
         lea     rowptr,a2                       ; its 8 rows' pixels (0: below the picture)
@@ -5607,11 +5628,11 @@ print_all:
         cmp.w   #8,d1
         blo.s   .rp
         moveq   #0,d6                           ; its passes: an ink each (black and white: black)
-        btst    #0,print_mode+1
+        tst.w   in_colour
         bne.s   .pass
         moveq   #3,d6
 .pass:  move.l  a1,a5                           ; (where it starts: an empty one not sent)
-        btst    #0,print_mode+1
+        tst.w   in_colour
         beq.s   .nor
         move.b  #27,(a1)+                       ; ESC r: the ink
         move.b  #'r',(a1)+
@@ -5710,6 +5731,241 @@ print_all:
         rts
 .none:  movem.l (sp)+,d1-d7/a0-a5
         bra     redraw
+
+; The picture on a laser printer: in the printer's own dots, 300 an inch (ESC * 30, a band of 8 rows of
+; them, the paper on with ESC + 8), as large as on pins: 25 dots for 6 of theirs, so a pixel of the
+; picture is about four dots wide and its colour an even pattern of them (8 × 8, ordered) where pins
+; strike a square for each. In colour (a colour laser printer's toners, ESC r): each band four times,
+; yellow, magenta, cyan and black, a dot of each where the colour's amount of it is over the place's
+; threshold — black's thresholds the other way round, so its dots fall where the colours' do not (on
+; them they would hide them, and the colour be pale). A toner none of the picture's colours takes is
+; left out, and a row of the picture without it. A1 = the name's end in fbuf → A1 = fbuf (all sent).
+; In fbuf: what is sent (16 KB), each column's pixel, the toners' amounts for each colour (of 64),
+; each colour's toners and each of the picture's rows' toners
+LP_COLMAP       equ     $4000
+LP_AMT          equ     $6000
+LP_CMASK        equ     $6400
+LP_ROWS         equ     $6800
+LP_SEND         equ     4000                    ; (sent when there is this much: a band is 12 KB at most)
+laser_picture:
+        movem.l d0-d7/a0/a2-a5,-(sp)
+        bsr     lp_send                         ; (the name)
+        move.l  out_w,d0                        ; its columns and rows of dots …
+        mulu.w  #25,d0
+        divu.l  #6,d0
+        move.l  d0,lp_w
+        move.l  out_h,d0
+        mulu.w  #25,d0
+        divu.l  #6,d0
+        move.l  d0,lp_h
+        move.l  pstep,d0                        ; … and the step through the picture for one (16.16)
+        mulu.l  #6,d0
+        divu.l  #25,d0
+        move.l  d0,lp_step
+        move.l  fbuf,a0                         ; each column's pixel
+        add.l   #LP_COLMAP,a0
+        moveq   #0,d1
+        move.l  lp_w,d2
+        bra.s   .mapn
+.map:   move.l  d1,d0
+        swap    d0
+        cmp.w   pw,d0                           ; (never past its last)
+        blo.s   .mapin
+        move.w  pw,d0
+        subq.w  #1,d0
+.mapin: move.w  d0,(a0)+
+        add.l   lp_step,d1
+.mapn:  dbf     d2,.map
+        move.l  fbuf,a2                         ; A2 each toner's amounts, a colour's of 64 …
+        add.l   #LP_AMT,a2
+        move.l  fbuf,a3                         ; A3 … and each colour's toners
+        add.l   #LP_CMASK,a3
+        lea     inks,a0
+        moveq   #0,d7                           ; the colour
+.amt:   moveq   #0,d3
+        moveq   #0,d6                           ; the toner
+.amtp:  moveq   #0,d0
+        move.b  (a0,d6.w),d0
+        lsl.w   #6,d0
+        add.w   #127,d0
+        divu.w  #255,d0
+        tst.b   d0
+        beq.s   .amtz
+        bset    d6,d3
+.amtz:  move.w  d6,d1
+        lsl.w   #8,d1
+        add.w   d7,d1
+        move.b  d0,(a2,d1.w)
+        addq.w  #1,d6
+        cmp.w   #4,d6
+        blo.s   .amtp
+        move.b  d3,(a3,d7.w)
+        addq.l  #4,a0
+        addq.w  #1,d7
+        cmp.w   #256,d7
+        blo.s   .amt
+        move.l  fbuf,a4                         ; each of the picture's rows: the toners its colours take …
+        add.l   #LP_ROWS,a4
+        move.l  pic,a0
+        moveq   #0,d5                           ; (… and all of it)
+        move.w  ph,d7
+        bra.s   .rowsn
+.rows:  moveq   #0,d3
+        move.w  pw,d2
+        subq.w  #1,d2
+        moveq   #0,d0
+.rowsp: move.b  (a0)+,d0
+        or.b    (a3,d0.w),d3
+        dbf     d2,.rowsp
+        move.b  d3,(a4)+
+        or.b    d3,d5
+.rowsn: dbf     d7,.rows
+        move.b  d5,lp_live
+        move.l  fbuf,a1                         ; A1 what is to be sent
+        moveq   #0,d7                           ; D7 the band's first row of dots
+        moveq   #0,d5                           ; D5 where that is in the picture (16.16)
+.band:  cmp.l   lp_h,d7
+        bhs     .bands
+        moveq   #0,d6                           ; its passes: a toner each (black and white: black)
+        tst.w   in_colour
+        bne.s   .pass
+        moveq   #3,d6
+.pass:  btst    d6,lp_live                      ; (one the picture takes none of)
+        beq     .passed
+        move.l  a1,a5                           ; A5 where the pass starts (without dots: not sent)
+        tst.w   in_colour
+        beq.s   .black
+        move.b  #27,(a1)+                       ; ESC r: the toner
+        move.b  #'r',(a1)+
+        lea     ribbon,a0
+        move.b  (a0,d6.w),(a1)+
+.black: move.b  #27,(a1)+                       ; ESC * 30, its columns counted after
+        move.b  #'*',(a1)+
+        move.b  #30,(a1)+
+        move.l  a1,lp_count
+        addq.l  #2,a1
+        move.l  a1,lp_cols                      ; its columns, without dots yet
+        move.l  lp_w,d0
+        bra.s   .zeron
+.zero:  clr.b   (a1)+
+.zeron: dbf     d0,.zero
+        moveq   #0,d4                           ; D4 the row in the band (the top one bit 7)
+        move.l  d5,d3                           ; D3 where it is in the picture
+.row:   move.l  d7,d0
+        add.l   d4,d0
+        cmp.l   lp_h,d0                         ; (below the picture)
+        bhs     .rowed
+        move.l  d3,d1                           ; the picture's row
+        clr.w   d1
+        swap    d1
+        cmp.w   ph,d1
+        blo.s   .rowin
+        move.w  ph,d1
+        subq.w  #1,d1
+.rowin: move.l  fbuf,a0                         ; (has it any of the toner?)
+        add.l   #LP_ROWS,a0
+        move.b  (a0,d1.l),d2
+        btst    d6,d2
+        beq     .rowed
+        mulu.w  pw,d1
+        move.l  pic,a0
+        add.l   d1,a0                           ; A0 its pixels
+        move.l  fbuf,a2
+        add.l   #LP_AMT,a2
+        move.w  d6,d1
+        lsl.w   #8,d1
+        add.w   d1,a2                           ; A2 the toner's amounts
+        and.w   #7,d0
+        lsl.w   #3,d0
+        lea     bayer8,a3
+        cmp.w   #3,d6
+        bne.s   .thr
+        tst.w   in_colour
+        beq.s   .thr
+        lea     bayer8k,a3                      ; (black among colours: the other way round)
+.thr:   add.w   d0,a3                           ; A3 the row's thresholds
+        move.l  fbuf,a4
+        add.l   #LP_COLMAP,a4                   ; A4 each column's pixel
+        moveq   #7,d0
+        sub.w   d4,d0
+        moveq   #0,d2
+        bset    d0,d2                           ; D2 the row's bit
+        movem.l d3/d7/a1,-(sp)
+        move.l  lp_cols,a1
+        move.l  lp_w,d7
+        moveq   #0,d3                           ; the column
+        bra.s   .coln
+.col:   move.w  (a4)+,d0
+        moveq   #0,d1
+        move.b  (a0,d0.w),d1                    ; its colour's amount of the toner …
+        move.b  (a2,d1.w),d1
+        beq.s   .nodot
+        move.w  d3,d0                           ; … over the place's threshold: a dot
+        and.w   #7,d0
+        cmp.b   (a3,d0.w),d1
+        bls.s   .nodot
+        or.b    d2,(a1)
+.nodot: addq.l  #1,a1
+        addq.w  #1,d3
+.coln:  cmp.w   d7,d3
+        blo.s   .col
+        movem.l (sp)+,d3/d7/a1
+.rowed: add.l   lp_step,d3
+        addq.w  #1,d4
+        cmp.w   #8,d4
+        blo     .row
+        move.l  lp_cols,a0                      ; the columns without dots at its end left off
+        move.l  a0,a1
+        add.l   lp_w,a1
+.trim:  cmp.l   a0,a1
+        bls.s   .nodots
+        tst.b   -1(a1)
+        bne.s   .dots
+        subq.l  #1,a1
+        bra.s   .trim
+.nodots:
+        move.l  a5,a1                           ; (none at all: the pass not sent)
+        bra.s   .passed
+.dots:  move.l  a1,d0
+        sub.l   a0,d0
+        move.l  lp_count,a0
+        move.b  d0,(a0)+
+        lsr.w   #8,d0
+        move.b  d0,(a0)
+        move.b  #13,(a1)+                       ; back to the line's start
+.passed:
+        addq.w  #1,d6
+        cmp.w   #4,d6
+        blo     .pass
+        move.b  #27,(a1)+                       ; the paper on, the band's 8 dots
+        move.b  #'+',(a1)+
+        move.b  #8,(a1)+
+        move.l  a1,d0
+        sub.l   fbuf,d0
+        cmp.l   #LP_SEND,d0
+        blo.s   .kept
+        bsr     lp_send
+.kept:  move.l  lp_step,d0                      ; the next band
+        lsl.l   #3,d0
+        add.l   d0,d5
+        addq.l  #8,d7
+        bra     .band
+.bands: bsr     lp_send
+        movem.l (sp)+,d0-d7/a0/a2-a5
+        rts
+
+; What is in fbuf, as far as A1, to the printer → A1 = fbuf
+lp_send:
+        move.l  d0,-(sp)
+        move.l  a1,d0
+        sub.l   fbuf,d0
+        beq.s   .sent
+        move.l  fbuf,HOST+HOST_ARG0
+        move.l  d0,HOST+HOST_ARG1
+        move.l  #HOST_PRNWRITE,HOST+HOST_CMD
+.sent:  move.l  fbuf,a1
+        move.l  (sp)+,d0
+        rts
 
 ; → A0: the picture's name (its file's, or "Picture")
 print_name:
@@ -6134,6 +6390,11 @@ prn_band:       dc.b    27,"*",5,0                              ; (72 dots an in
 prn_tail:       dc.b    27,"2",13,10,12,0
 ; The thresholds of a 4 × 4 ordered dither (Bayer's), as lightness 0–255
 bayer:          dc.b    8,136,40,168,200,72,232,104,56,184,24,152,248,120,216,88
+; … and of an 8 × 8 one, of 64, for a laser printer's dots; and the other way round, for black among colours
+bayer8:         dc.b    0,32,8,40,2,34,10,42,48,16,56,24,50,18,58,26,12,44,4,36,14,46,6,38,60,28,52,20,62,30,54,22
+                dc.b    3,35,11,43,1,33,9,41,51,19,59,27,49,17,57,25,15,47,7,39,13,45,5,37,63,31,55,23,61,29,53,21
+bayer8k:        dc.b    63,31,55,23,61,29,53,21,15,47,7,39,13,45,5,37,51,19,59,27,49,17,57,25,3,35,11,43,1,33,9,41
+                dc.b    60,28,52,20,62,30,54,22,12,44,4,36,14,46,6,38,48,16,56,24,50,18,58,26,0,32,8,40,2,34,10,42
 txt_m_new1:     dc.b    "New Picture 320 x 180",0
 txt_m_new2:     dc.b    "New Picture 640 x 360",0
 txt_m_new3:     dc.b    "New Sprite 64 x 64",0
@@ -6275,6 +6536,14 @@ any:            ds.w    1                       ; … and whether a pass has dot
 prn_w:          ds.l    1                       ; (the line printed on, dots …
 full_h:         ds.l    1                       ; … and the page's height under the name)
 print_mode:     ds.w    1                       ; how it is printed: bit 0 colour, bit 1 the full page
+in_colour:      ds.w    1                       ; (… in colour here: not on a laser printer with black alone …
+laser:          ds.w    1                       ; … and on a laser printer: laser_picture's …
+lp_w:           ds.l    1                       ; … columns and rows of its dots, …
+lp_h:           ds.l    1
+lp_step:        ds.l    1                       ; … the step through the picture for one (16.16), …
+lp_count:       ds.l    1                       ; … where a pass's count of columns is and where they are, …
+lp_cols:        ds.l    1
+lp_live:        ds.w    1                       ; … and the toners the picture takes)
 pic:            ds.l    1                       ; the picture (in room): the frame shown …
 sheet:          ds.l    1                       ; … all its frames, under each other …
 load_path:      ds.l    1                       ; (the path being read)

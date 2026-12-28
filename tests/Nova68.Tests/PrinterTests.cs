@@ -164,12 +164,12 @@ public class PrinterTests
         // black where they are next to each other; a colour ribbon's ink a grey, a smaller square
         byte[] Picture(byte ink) => [27, (byte)'r', ink, 27, (byte)'*', 5, 4, 0, 0xFF, 0xFF, 0xFF, 0xFF];
         var black = PrintJob.Print(Picture(0), pins: 300);
-        Assert.Equal(32, black.Marks.Count);
+        Assert.Equal(8, black.Marks.Count);                             // (a row's four beside each other: one mark, a run)
         Assert.Equal(4 / 72f * 8 / 72f, black.Marks.Sum(m => m.W * m.H), 3);
         // (printed between the rows, the paper fed a third of one, as Folio prints: a dot as high as that)
         byte[] between = [27, (byte)'*', 3, 2, 0, 0x80, 0x80, 13, 27, (byte)'J', 1, 27, (byte)'*', 3, 2, 0, 0x80, 0x80, 13, 27, (byte)'J', 1];
         var close = PrintJob.Print(between, pins: 300);
-        Assert.Equal(4, close.Marks.Count);
+        Assert.Equal(2, close.Marks.Count);                             // (each pass's two beside each other: one mark)
         Assert.InRange(close.Marks.Sum(m => m.W * m.H), 2 / 240f * 2 / 216f * 0.6f, 2 / 240f * 2 / 216f * 1.5f);     // (on its own dots)
         Assert.All(close.Marks, m => Assert.InRange(m.H, 1 / 300f - 1e-5f, 2 / 300f + 1e-5f));
         // … made for pins, whose dots run together there: said (the program that printed it prints it better for this
@@ -186,8 +186,11 @@ public class PrinterTests
         // on by ESC + n (n of its dots) — a band under the other without a gap, each dot one of its own
         byte[] own = [27, (byte)'*', 30, 3, 0, 0xFF, 0x81, 0xFF, 13, 27, (byte)'+', 8, 27, (byte)'*', 30, 3, 0, 0xFF, 0xFF, 0xFF];
         var sharp = PrintJob.Print(own, pins: 300);
-        Assert.Equal(8 + 2 + 8 + 24, sharp.Marks.Count);
-        Assert.All(sharp.Marks, m => { Assert.Equal(1 / 300f, m.W, 5); Assert.Equal(1 / 300f, m.H, 5); });
+        // (dots beside each other in a row one mark, a run: the first band's top and bottom rows and the second's
+        // eight; the six rows with the hole two dots each)
+        Assert.Equal(2 + 12 + 8, sharp.Marks.Count);
+        Assert.All(sharp.Marks, m => { Assert.InRange(m.W, 1 / 300f - 1e-5f, 3 / 300f + 1e-5f); Assert.Equal(1 / 300f, m.H, 5); });
+        Assert.Equal((8 + 2 + 8 + 24) / 300f / 300f, sharp.Marks.Sum(m => m.W * m.H), 6);
         Assert.Equal(16, sharp.Marks.Select(m => MathF.Round(m.Y * 300)).Distinct().Count());
         Assert.Equal(15 / 300f, sharp.Marks.Max(m => m.Y) - sharp.Marks.Min(m => m.Y), 4);
         Assert.Equal(3 / 300f, sharp.Marks.Max(m => m.X + m.W) - sharp.Marks.Min(m => m.X), 4);
@@ -446,6 +449,120 @@ public class PrinterTests
     }
 
     [Fact]
+    public void Paint_prints_on_a_laser_printer_in_its_dots_and_on_a_colour_one_in_its_toners()
+    {
+        // A picture with blocks of its colours, 40 × 20 each, at X, 4 (226: red, the cube's 5, 0, 0; 76: black), printed
+        // in colour at its own size on the printer CFG sets (a drive each) → the printout, and the picture's colours
+        (byte[] Prn, uint[] Pal) Printed(string cfg, params (int X, int Colour)[] blocks)
+        {
+            var dir = Drive(["paint", "printer"]);
+            File.WriteAllText(Path.Combine(dir, "system", "printer.cfg"), cfg);
+            try
+            {
+                uint app = 0;
+                using var m = Boot(dir, "system/apps/paint.app", [], a => { if (app == 0) app = a; });
+                var options = new Nova68.Assembler.AssemblerOptions();
+                options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+                var sym = Nova68.Assembler.M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "paint.s"), options).Symbols;
+                var pic = m.Bus.Read32(app + (uint)sym["pic"]);
+                foreach (var (bx, colour) in blocks)
+                    for (var y = 0; y < 20; y++)
+                        for (var x = 0; x < 40; x++) m.Bus.Write8(pic + (uint)((4 + y) * 320 + bx + x), (byte)colour);
+                var pal = new uint[256];
+                for (var i = 0; i < 256; i++) pal[i] = m.Bus.Read32(app + (uint)sym["pal"] + (uint)i * 4) & 0xFFFFFF;
+                m.Bus.Write16(app + (uint)sym["print_mode"], 1);        // in colour, its own size
+                CmdP(m);
+                var prn = Path.Combine(dir, "Printouts", "Picture.prn");
+                for (var i = 0; i < 3000 && !File.Exists(prn); i++) m.RunFrame();
+                return (File.ReadAllBytes(prn), pal);
+            }
+            finally { Directory.Delete(dir, true); }
+        }
+        // The colour the paper has, on the average, 0.3 by 0.15 inches from X, Y
+        static (int R, int G, int B) Mean(PrintJob job, float x, float y)
+        {
+            var rgb = Paper.Render(job, x, y, 90, 45, 300, kind: PaperKind.Laser);
+            int r = 0, g = 0, b = 0;
+            for (var i = 0; i < rgb.Length; i += 3) { r += rgb[i]; g += rgb[i + 1]; b += rgb[i + 2]; }
+            return (r * 3 / rgb.Length, g * 3 / rgb.Length, b * 3 / rgb.Length);
+        }
+        // Each ink's dots in a laser printer's own graphics, and whether any graphics for pins were sent
+        static (Dictionary<int, int> Dots, bool Pins) Sent(byte[] prn)
+        {
+            var dots = new Dictionary<int, int>();
+            var ink = -1;
+            var pins = false;
+            for (var i = 0; i < prn.Length;)
+                if (prn[i] == 27 && prn[i + 1] == '*')
+                {
+                    if (prn[i + 2] != 30) pins = true;
+                    var n = prn[i + 3] | (prn[i + 4] << 8);
+                    var sum = 0;
+                    for (var c = 0; c < n; c++) sum += System.Numerics.BitOperations.PopCount(prn[i + 5 + c]);
+                    dots[ink] = dots.GetValueOrDefault(ink) + sum;
+                    i += 5 + n;
+                }
+                else if (prn[i] == 27 && prn[i + 1] == 'r') { ink = prn[i + 2]; i += 3; }
+                else if (prn[i] == 27 && prn[i + 1] is (byte)'+' or (byte)'3') i += 3;
+                else i++;
+            return (dots, pins);
+        }
+        const float Wide = 40 / 72f, High = 20 / 72f, Dot = 1 / 300f;  // a block on the paper: as large as on pins
+
+        // The colour laser printer (98: sheets, PRN_COLOUR): its own dots, red magenta and yellow all over, black black
+        var (prn, _) = Printed("98", (10, 226), (60, 76));
+        var (sent, pins) = Sent(prn);
+        Assert.False(pins);                                             // (ESC * 30 alone)
+        Assert.Equal([0, 1, 4], sent.Keys.Order());                     // black, magenta, yellow: no cyan sent at all
+        Assert.InRange(sent[1], 13_500, 14_300);                        // the block's dots, 166 by 83: every one
+        Assert.Equal(sent[1], sent[4]);
+        Assert.InRange(sent[0], 13_500, 14_300);                        // … and black as many, in its block
+        var job = PrintJob.Print(prn, pins: PrintJob.ColourLaser);
+        Assert.Empty(job.Dots);
+        var red = job.Marks.Where(m => m.Colour != 0).ToList();
+        Assert.Equal([1, 4], red.Select(m => (int)m.Colour).Distinct().Order());
+        float l = red.Min(m => m.X), t = red.Min(m => m.Y), r = red.Max(m => m.X + m.W), b = red.Max(m => m.Y + m.H);
+        Assert.InRange(r - l, Wide - 2 * Dot, Wide + 2 * Dot);
+        Assert.InRange(b - t, High - 2 * Dot, High + 2 * Dot);
+        // (dots beside each other in a row are one mark: a row of the block's is one of each toner)
+        Assert.InRange(red.Count(m => m.Colour == 1), 82, 85);
+        Assert.All(red, m => Assert.InRange(m.W, Wide - 2 * Dot, Wide + 2 * Dot));
+        var dark = job.Marks.Where(m => m.Colour == 0 && m.Y >= t - Dot / 2 && m.Y < b).ToList();   // (its name is above them)
+        Assert.InRange(dark.Count, 82, 85);
+        Assert.InRange(dark.Min(m => m.X) - l, 50 / 72f - 2 * Dot, 50 / 72f + 2 * Dot);            // 50 pixels to the right
+        Assert.True(Mean(job, l + 0.05f, t + 0.05f) is { R: > 200, G: < 50, B: < 30 }, Mean(job, l + 0.05f, t + 0.05f).ToString());   // red
+
+        // Colours between: as much of each toner as the colour takes, in dots fine enough that the paper has the
+        // picture's colour there (an orange, a blue and a green of the cube's, beside each other)
+        (int X, int Colour)[] mixed = [(10, 76 + 5 * 30 + 3 * 5), (60, 76 + 1 * 30 + 2 * 5 + 4), (110, 76 + 4 * 5 + 1)];
+        var (prn2, pal) = Printed("98", mixed);
+        job = PrintJob.Print(prn2, pins: PrintJob.ColourLaser);
+        l = job.Marks.Where(m => m.Colour != 0).Min(m => m.X);
+        t = job.Marks.Where(m => m.Colour != 0).Min(m => m.Y);
+        foreach (var (bx, colour) in mixed)
+        {
+            var (r0, g0, b0) = ((int)(pal[colour] >> 16), (int)(pal[colour] >> 8 & 255), (int)(pal[colour] & 255));
+            var on = Mean(job, l + (bx - 10) / 72f + 0.1f, t + 0.06f);
+            // (as near as the toners come: their blue and their green are darker than the screen's, cyan over magenta
+            // and cyan over yellow not all of it. Measured: 255,153,0 as 245,150,0; 51,102,255 as 51,93,203;
+            // 0,204,64 as 27,151,83)
+            Assert.True(Math.Abs(on.R - r0) < 45 && Math.Abs(on.G - g0) < 60 && Math.Abs(on.B - b0) < 60, $"{colour}: {r0} {g0} {b0} printed {on}");
+        }
+
+        // The laser printer with black alone (66), asked for colour: black and white, the red a grey of its own
+        // dots (as dark as red is: 179 of 255, 45 dots of 64), no ink chosen
+        (prn, _) = Printed("66", (10, 226));
+        (sent, pins) = Sent(prn);
+        Assert.False(pins);
+        Assert.Equal([-1], sent.Keys);
+        Assert.InRange(sent[-1], 9_200, 10_300);
+        job = PrintJob.Print(prn, pins: 300);
+        Assert.False(job.OtherHead);
+        Assert.False(job.Toners);
+        Assert.All(job.Marks, m => Assert.Equal(0, m.Colour));
+    }
+
+    [Fact]
     public void A_Basic_app_prints_with_LPRINT_and_the_Printer_shows_it()
     {
         var dir = Drive(["printer"]);
@@ -646,6 +763,90 @@ public class PrinterTests
     }
 
     [Fact]
+    public void A_laser_printers_dots_beside_each_other_in_a_row_are_one_mark()
+    {
+        // ESC * 30: five columns of all eight rows, a column without, two more of the top row
+        byte[] own = [27, (byte)'*', 30, 8, 0, 255, 255, 255, 255, 255, 0, 128, 128, 13, 10, 12];
+        var job = PrintJob.Print(own, pins: 300);
+        Assert.Equal(9, job.Marks.Count);                               // a run a row, and the two alone as one
+        var runs = job.Marks.Where(m => m.W > 4.5f / 300).ToList();
+        Assert.Equal(8, runs.Count);
+        Assert.All(runs, m => Assert.Equal(5 / 300f, m.W, 4));
+        Assert.Equal(8, runs.Select(m => MathF.Round(m.Y * 300)).Distinct().Count());
+        var two = Assert.Single(job.Marks, m => m.W < 4.5f / 300);
+        Assert.Equal(2 / 300f, two.W, 4);
+        Assert.Equal(6 / 300f, two.X - runs[0].X, 4);
+        // … as much paper covered as by a mark a dot
+        var rgb = Paper.Render(job, runs[0].X, runs.Min(m => m.Y), 8, 8, 300, kind: PaperKind.Laser);
+        var black = 0;
+        for (var i = 0; i < rgb.Length; i += 3) if (rgb[i] < 128) black++;
+        Assert.Equal(5 * 8 + 2, black);
+
+        // Pins' graphics (ESC * 5, 72 an inch) on it, in black: a run too, as wide as its squares together; in an ink,
+        // on a laser printer with black alone, each a part of its square as before (not run together)
+        byte[] forPins = [27, (byte)'*', 5, 3, 0, 128, 128, 128, 13, 10, 12];
+        job = PrintJob.Print(forPins, pins: 300);
+        Assert.Equal(3 / 72f, Assert.Single(job.Marks).W, 2);
+        byte[] inked = [27, (byte)'r', 1, 27, (byte)'*', 5, 3, 0, 128, 128, 128, 13, 10, 12];
+        Assert.Equal(3, PrintJob.Print(inked, pins: 300).Marks.Count);
+        Assert.Equal(1, Assert.Single(PrintJob.Print(inked, pins: PrintJob.ColourLaser).Marks).Colour);   // (a toner: whole, a run)
+    }
+
+    [Fact]
+    public void The_fourth_printer_in_Prints_sheet_is_the_colour_laser_printer()
+    {
+        static void Frames(Machine m, int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+        static void Click(Machine m, (int X, int Y) at) { m.Input.MouseMove(at.X, at.Y); Frames(m, 20); m.Input.MouseButton(0, true); Frames(m, 2); m.Input.MouseButton(0, false); Frames(m, 8); }
+        static void Key(Machine m, int code) { m.Input.KeyDown(code); Frames(m, 2); m.Input.KeyUp(code); Frames(m, 8); }
+        static void AskPrint(Machine m) { m.Input.KeyDown(0xE3); Frames(m, 2); m.Input.KeyDown(0x13); Frames(m, 3); m.Input.KeyUp(0x13); Frames(m, 2); m.Input.KeyUp(0xE3); Frames(m, 10); }
+        // (a drive each: NovaOS opens the windows again that were open, the Printer's among them)
+        string New() => Drive(["todo", "printer"], ("To Do.todo", "# Next\n- [ ] Print\n"));
+
+        var dir = New();
+        try
+        {
+            using var m = Boot(dir, "system/apps/todo.app", []);
+            var windows = NovaOSTests.NovaWord(m, "zcount");
+            AskPrint(m);
+            Assert.Equal(windows + 1, NovaOSTests.NovaWord(m, "zcount"));
+            Assert.Equal(0, NovaOSTests.NovaWord(m, "ps_printer"));
+            Click(m, PrintSheet.Printer(m));                                // the list down: four of them
+            Assert.Equal(1, NovaOSTests.NovaWord(m, "ps_drop"));
+            var row = PrintSheet.PrinterRow(m, 3);
+            m.Input.MouseMove(row.X, row.Y); Frames(m, 20);
+            Assert.Equal(3, NovaOSTests.NovaWord(m, "ps_hover"));
+            Click(m, row);
+            Assert.Equal((3, 0), (NovaOSTests.NovaWord(m, "ps_printer"), NovaOSTests.NovaWord(m, "ps_drop")));
+            Key(m, 0x28);                                                    // Return: printed
+            Frames(m, 60);
+            // a laser printer's and a 24-pin head's numbers together (PRN_COLOUR), its sheets
+            Assert.Equal("98", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
+            Assert.Equal(PrintJob.ColourLaser, m.Host.Printer!.Pins);
+            Assert.True(File.Exists(Path.Combine(dir, "Printouts", "To Do.prn")));
+        }
+        finally { Directory.Delete(dir, true); }
+
+        // … and the one chosen when Print is asked again; the plain laser printer after it is one of the two numbers
+        dir = New();
+        File.WriteAllText(Path.Combine(dir, "system", "printer.cfg"), "98");
+        try
+        {
+            using var m = Boot(dir, "system/apps/todo.app", []);
+            AskPrint(m);
+            Assert.Equal(3, NovaOSTests.NovaWord(m, "ps_printer"));
+            Assert.Equal(PrintJob.ColourLaser, m.Host.Printer!.Pins);
+            Click(m, PrintSheet.Printer(m));
+            Click(m, PrintSheet.PrinterRow(m, 2));
+            Assert.Equal(2, NovaOSTests.NovaWord(m, "ps_printer"));
+            Key(m, 0x28);
+            Frames(m, 60);
+            Assert.Equal("66", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
+            Assert.Equal(300, m.Host.Printer!.Pins);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_laser_printers_sheet_lies_where_it_came_out_and_the_next_comes_out_over_it()
     {
         var text = string.Concat(Enumerable.Range(1, 58).Select(i => $"Line {i} of the first sheet, to its right edge and on\r\n")) + "\fSecond\r\n";
@@ -688,6 +889,79 @@ public class PrinterTests
         printer.Pins = 24;
         Assert.NotEqual(draft, printer.Pdf(Band(3)));
     }
+
+    [Fact]
+    public void A_colour_laser_printer_prints_each_ink_as_a_toner_and_two_over_each_other_mix()
+    {
+        // 24 columns by 8 rows of its own dots (ESC * 30) in an ink (ESC r), the sheet taken back to its top (ESC <)
+        // for the next toner over them
+        static byte[] Band(byte ink, int from = 0, int columns = 24) =>
+            [27, (byte)'r', ink, 27, (byte)'*', 30, (byte)(from + columns), 0, .. new byte[from], .. Enumerable.Repeat((byte)0xFF, columns), 13];
+        static (int R, int G, int B) Mean(PrintJob job, int x, int w)
+        {
+            var rgb = Paper.Render(job, PrintJob.LeftMargin + x / 300f, PrintJob.TopMargin, w, 8, 300, kind: PaperKind.Laser);
+            int r = 0, g = 0, b = 0;
+            for (var i = 0; i < rgb.Length; i += 3) { r += rgb[i]; g += rgb[i + 1]; b += rgb[i + 2]; }
+            return (r * 3 / rgb.Length, g * 3 / rgb.Length, b * 3 / rgb.Length);
+        }
+
+        // cyan over the left 16 columns, yellow over the right 16 (from the 8th): cyan, green where both are, yellow
+        byte[] data = [.. Band(2, 0, 16), 27, (byte)'<', .. Band(4, 8, 16), 27, (byte)'<', .. Band(0, 30, 8)];
+        var job = PrintJob.Print(data, pins: PrintJob.ColourLaser);
+        Assert.True(job.Laser);
+        Assert.True(job.InColour);
+        Assert.Equal(1, job.Pages);
+        Assert.Equal(3 * 8, job.Marks.Count);                           // (a row's dots of a toner: one mark, a run)
+        Assert.Equal((16 + 16 + 8) * 8 / 300f / 300f, job.Marks.Sum(m => m.W * m.H), 5);
+        Assert.Equal(3, job.Marks.Select(m => m.Colour).Distinct().Count());
+        Assert.Equal(8, job.Marks.Select(m => MathF.Round(m.Y * 300)).Distinct().Count());        // (all of them in the same 8 rows)
+        var cyan = Mean(job, 0, 8); var green = Mean(job, 8, 8); var yellow = Mean(job, 16, 8); var black = Mean(job, 30, 8);
+        Assert.True(cyan is { R: < 40, G: > 130, B: > 200 }, cyan.ToString());
+        Assert.True(yellow is { R: > 220, G: > 200, B: < 40 }, yellow.ToString());
+        Assert.True(green is { R: < 40, G: > 110, B: < 40 }, green.ToString());
+        Assert.True(black is { R: < 40, G: < 40, B: < 40 }, black.ToString());
+        Assert.True(Mean(job, 24, 6) is { R: > 230, G: > 230, B: > 230 });                  // (paper between them)
+        Assert.False(job.OtherHead);
+
+        // magenta and yellow: red; magenta and cyan: blue
+        var red = PrintJob.Print([.. Band(1), 27, (byte)'<', .. Band(4)], pins: PrintJob.ColourLaser);
+        Assert.True(Mean(red, 0, 24) is { R: > 200, G: < 60, B: < 40 }, Mean(red, 0, 24).ToString());
+        var blue = PrintJob.Print([.. Band(1), 27, (byte)'<', .. Band(2)], pins: PrintJob.ColourLaser);
+        Assert.True(Mean(blue, 0, 24) is { R: < 40, G: < 60, B: > 100 }, Mean(blue, 0, 24).ToString());
+
+        // its letters in an ink are that toner's
+        var word = PrintJob.Print([27, (byte)'r', 1, (byte)'H'], pins: PrintJob.ColourLaser);
+        Assert.NotEmpty(word.Marks);
+        Assert.All(word.Marks, m => Assert.Equal(1, m.Colour));
+
+        // The printer with black toner alone prints the same printout in greys: each ink some of its dots, the
+        // lighter the ink the fewer, all of them black; black's all
+        var plain = PrintJob.Print(data, pins: 300);
+        Assert.False(plain.InColour);
+        Assert.All(plain.Marks, m => Assert.Equal(0, m.Colour));
+        int Left(float x0, float x1) => plain.Marks.Count(m => m.X >= PrintJob.LeftMargin + x0 / 300 - 1e-4f && m.X < PrintJob.LeftMargin + x1 / 300 - 1e-4f);
+        Assert.InRange(Left(0, 8), 8, 32);                                   // cyan: about a third of 64
+        Assert.InRange(Left(16, 24), 2, 16);                                 // yellow: about an eighth
+        Assert.True(Left(8, 16) > Left(0, 8));                               // both: darker than either
+        Assert.Equal(8, Left(30, 38));                                       // black: all of them, a run a row
+        Assert.All(plain.Marks.Where(m => m.X >= PrintJob.LeftMargin + 30 / 300f - 1e-4f), m => Assert.Equal(8 / 300f, m.W, 5));
+        Assert.True(plain.OtherHead);                                        // … and says it was made for the other (the Printer tells)
+        Assert.True(plain.Toners);
+        Assert.False(job.Toners);
+        Assert.False(PrintJob.Print(Band(0), pins: 300).OtherHead);          // (black alone: as its own)
+
+        // Pins' graphics in a ribbon's ink (as Paint prints a picture in colour, ESC * 5): whole squares of that toner,
+        // where the printer with black alone makes a grey of the ink, a smaller square
+        byte[] picture = [27, (byte)'r', 4, 27, (byte)'*', 5, 4, 0, 0xFF, 0xFF, 0xFF, 0xFF];
+        var squares = PrintJob.Print(picture, pins: PrintJob.ColourLaser);
+        Assert.All(squares.Marks, m => Assert.Equal(4, m.Colour));
+        Assert.Equal(4 / 72f * 8 / 72f, squares.Marks.Sum(m => m.W * m.H), 3);
+        Assert.False(squares.OtherHead);
+
+        // PRNPAPER's number for it: a laser printer's and a 24-pin head's together
+        var printer = new DotMatrixPrinter { Pins = PrintJob.ColourLaser };
+        Assert.Equal(PaperKind.Laser, ((Printout)printer.Open(data)).Paper);
+    }
 }
 
 /// <summary>Print's sheet (NovaOS's, the window in front): where its controls are on the screen.</summary>
@@ -696,7 +970,7 @@ internal static class PrintSheet
     private static (int X, int Y) At(Machine m, int x, int y) { var (top, left) = NovaOSTests.FrontOrigin(m); return (left + x, top + y); }
     /// <summary>The printer's name: pressed, its list drops down.</summary>
     public static (int X, int Y) Printer(Machine m) => At(m, 96 + 100, 16 + 10);
-    /// <summary>A row of the list (0 nine pins, 1 24 pins, 2 the laser printer).</summary>
+    /// <summary>A row of the list (0 nine pins, 1 24 pins, 2 the laser printer, 3 the colour laser printer).</summary>
     public static (int X, int Y) PrinterRow(Machine m, int row) => At(m, 96 + 100, 16 + 20 + 1 + 18 * row + 9);
     /// <summary>From's "more" (<paramref name="shown"/>: the app told the page shown, so This is there too).</summary>
     public static (int X, int Y) FromMore(Machine m, bool shown) => At(m, 96 + (shown ? 3 : 2) * 52 + 12 + 48 + 10, 46 + 10);
