@@ -277,6 +277,8 @@ An effect is a letter or a digit and a parameter of two hex digits, written in a
 
 A row is *Speed* ticks long. What an effect does *each tick* it does on every tick of the row but the first: at speed 6 five times a row. An effect lasts for its row only, so a slide or a vibrato that goes on is written on each row.
 
+**Help → Effects…** in the editor's tracker shows these tables, each effect in a line, in a window that stays open beside the pattern while you write.
+
 **The pitch**
 
 | Effect | Does |

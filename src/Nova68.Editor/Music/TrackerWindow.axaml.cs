@@ -1883,6 +1883,17 @@ public partial class TrackerWindow : Window
         }));
     }
 
+    // Help → Effects: the table stays open beside the tracker, one window of it
+    private EffectsWindow? _effects;
+
+    private void MenuEffects_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (_effects != null) { _effects.Activate(); return; }
+        _effects = new EffectsWindow();
+        _effects.Closed += (_, _) => _effects = null;
+        _effects.Show(this);
+    }
+
     private async void Save_OnClick(object? sender, RoutedEventArgs e) => await SaveAsync(false);
     private async void SaveAs_OnClick(object? sender, RoutedEventArgs e) => await SaveAsync(true);
 

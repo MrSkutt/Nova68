@@ -117,6 +117,8 @@
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="_Keys..." Click="MenuKeys_OnClick"/>
+                <MenuItem Header="_Effects..." Click="MenuEffects_OnClick"
+                          ToolTip.Tip="What every effect does, in a window that stays open beside this one while you write"/>
             </MenuItem>
         </Menu>
         <!-- The toolbar -->

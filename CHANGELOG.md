@@ -8,6 +8,10 @@
 - **A curve is drawn** in the piano roll's lane (ARRANGE, F8): a click on a name at the lane's left (VOL, CUT, RES, PW, PAN) shows that curve alone, in a lane twice as tall, and there a press gives the row under the pointer the value at its height and a drag every row it passes, on a straight line from where the pointer was. The right button, or Alt, takes the rows' values away. A drag is one step for Undo.
 - The values are the pattern's own: a volume in the cell's volume column, the others as their effect (`Gxx`, `Hxx`, `Ixx`, `8xx`) in the cell's first free effect column. Rows with both effect columns taken by other effects are tinted red and left as they are, and the lane's right says what a press would set (`CUT 7F · row 12`).
 
+### The tracker: the effects at hand
+
+- **Help → Effects…** in the editor's tracker shows what every effect does (the manual's tables, a line each: the pitch, the volume, the sound, the notes, the song) in a window that stays open beside the pattern while you write.
+
 ## 0.16.0 (preview)
 
 An office, three printers, and a song seen as a studio shows it. NovaOS has an office of its own: Write, a word processor; Calc, a spreadsheet with a chart; Cards, a card file that prints lists, labels and letters; Base, a database asked as in SQL; Show, slides; and Folio, page layout as on the Atari ST, which opens a Calamus document whole and sets text in its fonts. Print asks first, in a sheet of NovaOS's, and prints on nine pins, on twenty-four or on a laser printer. The tracker shows a song as clips on lanes, with a piano roll and the curves of what the effects set, and starts without the editor. Basic speaks (`SAY`) and reads Aseprite's pictures, Tiled's maps and Calamus' vector pictures. And a packer, a link cable between two machines, input recordings, a program on a web page of its own, a raster in the profiler, a frozen floor in Wick and a radio in Dark Corners.
