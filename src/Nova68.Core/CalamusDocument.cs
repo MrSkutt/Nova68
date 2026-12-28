@@ -255,12 +255,13 @@ public static class CalamusDocument
     /// <summary>A line's width (1/720 inch) in quarter points, four points at most.</summary>
     private static int Quarters(uint units) => (int)Math.Clamp(Math.Round(units * 4 / 10.0), 0, 16);
 
-    /// <summary>How dark (a raster: $10, a percentage of black) as the nearest of Folio's greys: black, dark, grey, light
-    /// (never white: what is drawn is seen).</summary>
-    private static int Colour(int raster)
+    /// <summary>How dark (a raster: $10, a percentage of black) as the nearest of Folio's greys, from black to the palest:
+    /// each of Calamus's seven rasters (12, 25, 38, 50, 62, 75 and 87 %) is a grey of its own (never white: what is drawn
+    /// is seen). Folio's colours: 0 black, 1 dark, 2 grey, 3 light, and 11 pale, 12 silver, 13 slate, 14 charcoal.</summary>
+    internal static int Colour(int raster)
     {
         var dark = Math.Clamp(raster & 0xFF, 0, 100);
-        return dark >= 91 ? 0 : dark >= 69 ? 1 : dark >= 41 ? 2 : 3;
+        return dark >= 94 ? 0 : dark >= 81 ? 14 : dark >= 69 ? 1 : dark >= 57 ? 13 : dark >= 44 ? 2 : dark >= 32 ? 12 : dark >= 19 ? 3 : 11;
     }
 
     internal static readonly ushort[] Atari =                   // the Atari ST's letters from 128 (0: none Folio has)

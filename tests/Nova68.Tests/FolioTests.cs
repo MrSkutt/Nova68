@@ -38,8 +38,13 @@ public class FolioTests
     /// its left 421, top 66 in the window (its content at 65, 71), 11077 pixels a tenth of a mm (16.16).</summary>
     private static (int X, int Y) At(int x, int y) => (65 + 421 + (int)Math.Round(x * 11077 / 65536.0), 71 + 66 + (int)Math.Round(y * 11077 / 65536.0));
 
-    /// <summary>A colour among those the bar's Ink (ink: true) or Fill offers: its square's middle (Fill: 0 none, then each colour + 1).</summary>
-    private static int Swatch(bool ink, int i) => (ink ? 863 : 917) + i * 22 + 10;
+    /// <summary>The colours in the order the bar's Ink and Fill offer them: the greys from black to white (0 black, 14 charcoal,
+    /// 1 dark, 13 slate, 2 grey, 12 silver, 3 light, 11 pale, 4 white), then red, orange, yellow, green, blue and violet.</summary>
+    private static readonly int[] Offered = [0, 14, 1, 13, 2, 12, 3, 11, 4, 5, 6, 7, 8, 9, 10];
+
+    /// <summary>A colour among those the bar's Ink (ink: true) or Fill offers: its square's middle (Fill: none first; its
+    /// row begins further left than its button, as it would go past the window's right side).</summary>
+    private static int Swatch(bool ink, int colour) => (ink ? 863 : 891) + (Array.IndexOf(Offered, colour) + (ink ? 0 : 1)) * 22 + 10;
 
     private static string Drive()
     {
@@ -1520,7 +1525,7 @@ public class FolioTests
             {
                 var (ax, ay) = At(200, 200); var (bx, by) = At(1000, 800);
                 s.Click(ToolBox, BarY); s.Drag(ax, ay, bx, by);        // a rectangle: light grey, 1 point
-                s.Click(FillSwatch, BarY); s.Click(Swatch(false, 10), SwatchY);   // blue
+                s.Click(FillSwatch, BarY); s.Click(Swatch(false, 9), SwatchY);    // blue
                 s.Click(InkSwatch, BarY); s.Click(Swatch(true, 5), SwatchY);      // its lines red
                 s.Click(Lw2, BarY);                                     // 2 points
                 s.Frames(30);
@@ -1554,6 +1559,63 @@ public class FolioTests
             Assert.Equal((10, 5, 8), (Look(2, 24), Look(2, 25), Look(2, 26)));
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_greys_are_offered_from_black_to_white_and_the_four_between_the_old_three_are_drawn_and_kept()
+    {
+        var dir = Drive();
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                var (ax, ay) = At(200, 200); var (bx, by) = At(1000, 800);
+                s.Click(ToolBox, BarY); s.Drag(ax, ay, bx, by);
+                s.Click(FillSwatch, BarY); s.Frames(10);                // the colours open: none, then black … white, then the others
+                uint[] greys = [0x000000, 0x181820, 0x282C3C, 0x666680, 0x6E788E, 0x96A0B4, 0xBAC2D2, 0xD6DAE4, 0xFFFFFF, 0xCC0000];
+                for (var i = 0; i < greys.Length; i++) Assert.Equal(greys[i], s.Pixel(Swatch(false, Offered[i]), SwatchY));
+                var (mx, my) = At(600, 500);
+                foreach (var (colour, seen) in new[] { (14, 0x181820u), (11, 0xD6DAE4u), (12, 0x96A0B4u), (13, 0x666680u) })
+                {
+                    if (colour != 14) s.Click(FillSwatch, BarY);
+                    s.Click(Swatch(false, colour), SwatchY); s.Frames(30);
+                    Assert.Equal(seen, s.Pixel(mx, my));                // charcoal, pale, silver, slate: its ground
+                }
+                s.Click(InkSwatch, BarY); s.Click(Swatch(true, 14), SwatchY); s.Frames(30);     // its lines charcoal
+                s.SaveAs("greys");
+            }
+            var b = File.ReadAllBytes(Path.Combine(dir, "greys.folio"));
+            Assert.Equal((14, 14), (b[Frames0 + 24], b[Frames0 + 25]));         // slate + 1, charcoal
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Each_grey_from_the_palest_to_black_is_printed_darker_than_the_one_before()
+    {
+        // A rectangle, 80 by 60 mm, its ground each grey in turn: pale, light, silver, grey, slate, dark, charcoal, black
+        // (a drive each: a document opened over one with a file goes to a window of its own)
+        int[] greys = [11, 3, 12, 2, 13, 1, 14, 0];
+        var dots = new List<int>();
+        foreach (var grey in greys)
+        {
+            var dir = Drive();
+            File.WriteAllText(Path.Combine(dir, "system", "printer.cfg"), "66");    // laser sheets, a laser printer
+            try
+            {
+                using (var s = new Session(dir))
+                {
+                    var (ax, ay) = At(200, 200); var (bx, by) = At(1000, 800);
+                    s.Click(ToolBox, BarY); s.Drag(ax, ay, bx, by);
+                    s.Click(FillSwatch, BarY); s.Click(Swatch(false, grey), SwatchY); s.Frames(20);
+                    s.SaveAs("shade");
+                }
+                dots.Add(PrintedBands(dir, "shade").Dots);
+            }
+            finally { Directory.Delete(dir, true); }
+        }
+        Assert.True(dots[0] > 2000, string.Join(" ", dots));            // (the palest: seen)
+        for (var i = 1; i < dots.Count; i++) Assert.True(dots[i] > dots[i - 1] * 21 / 20, string.Join(" ", dots));
     }
 
     [Fact]

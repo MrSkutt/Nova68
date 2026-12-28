@@ -62,7 +62,7 @@
 ; 150, or 75), its own ESC * 30 bands of 8 rows, dot for dot. A page that lies says so to the printer
 ; (ESC ~ 1) and is printed sideways; one larger than the printer's 8 × 10 inches is made to fit.
 ;
-; Ink and Fill: 11 colours for the text, a picture, the lines and a frame's ground; lines 0.5–4
+; Ink and Fill: 15 colours for the text, a picture, the lines and a frame's ground; lines 0.5–4
 ; points wide. Text Flows Around keeps text 2 mm clear of the picture or rectangle chosen.
 ; Undo and redo (Cmd+Z, Shift+Cmd+Z) as far back as 6 MB of the document's states go; Cut, Copy
 ; and Paste (Cmd+X, C, V) a frame, and paste text while typing.
@@ -134,7 +134,7 @@ K_TEXT          equ     1
 K_PICTURE       equ     2
 K_BOX           equ     3                       ; a rectangle: its ground and its lines
 K_LINE          equ     4                       ; a line from corner to corner
-NCOLOURS        equ     11
+NCOLOURS        equ     15
 SEL_COL         equ     190                     ; the ground of letters chosen: NovaOS's light blue (sel_rgb)
 LW_MAX          equ     16                      ; lines 4 points wide at most
 UNDO_MAX        equ     6291456                 ; the page as it was, kept to go back to
@@ -8359,7 +8359,16 @@ pal_rect:
         move.l  d7,d3
         mulu.w  #SW_W+2,d3
         addq.l  #6,d3
-        moveq   #BAR_H+8,d4
+        move.w  win_w,d4                        ; (all of them within the window: further left if
+        ext.l   d4                              ; they would go past its right side)
+        sub.l   d3,d4
+        subq.l  #2,d4
+        bpl.s   .in
+        moveq   #0,d4
+.in:    cmp.l   d4,d1
+        ble.s   .fits
+        move.l  d4,d1
+.fits:  moveq   #BAR_H+8,d4
         rts
 
 draw_palette:
@@ -8371,13 +8380,20 @@ draw_palette:
         rom     ROM_GFXFRAME
         addq.l  #4,d1
         addq.l  #4,d2
-        moveq   #0,d0                           ; each: the colour + 1, 0 none
-        cmp.w   #2,pal_open
-        beq.s   .each
-        moveq   #1,d0
-.each:  bsr     swatch
+        moveq   #0,d6                           ; D6 the place in the order they are offered in
+        cmp.w   #2,pal_open                     ; (the ground's: none first)
+        bne.s   .each
+        moveq   #0,d0
+        bsr     swatch
         add.l   #SW_W+2,d1
-        addq.l  #1,d0
+        subq.l  #1,d7
+.each:  lea     pal_order,a0
+        moveq   #0,d0
+        move.b  (a0,d6.w),d0
+        addq.l  #1,d0                           ; (a swatch's: the colour + 1)
+        bsr     swatch
+        add.l   #SW_W+2,d1
+        addq.l  #1,d6
         subq.l  #1,d7
         bne.s   .each
         movem.l (sp)+,d0-d7
@@ -8405,8 +8421,16 @@ pal_press:
         clr.w   pal_open
         movem.l (sp)+,d1-d7
         bsr     remember
+        lea     pal_order,a0                    ; the place pressed → its colour
         cmp.w   #1,pal_was
-        beq     set_ink
+        bne.s   .ground
+        move.b  (a0,d0.w),d0
+        bra     set_ink
+.ground:
+        tst.l   d0                              ; (the ground's first: none)
+        beq     set_fill
+        move.b  -1(a0,d0.w),d0
+        addq.l  #1,d0
         bra     set_fill
 .out:   clr.w   pal_open
         movem.l (sp)+,d1-d7
@@ -14474,11 +14498,14 @@ atari:  dc.w    $C7,$FC,$E9,$E2,$E4,$E0,$E5,$E7,$EA,$EB,$E8,$EF,$EE,$EC,$C4,$C5
 ; The coverage of a pixel (0–16) → the grey nearest it on white, from NovaOS's fixed colours
 ramp:   dc.b    0,41,53,67,43,54,52,52,45,45,148,148,112,40,40,76,76
 
-; The colours: black, dark grey, grey, light grey, white, red, orange, yellow, green, blue, violet;
-; NovaOS's on the screen (those that stay, whatever the look), how dark printed (0–16), and their
-; red, green and blue
-col_screen:     dc.b    76,40,45,43,255,196,241,246,92,89,174
-col_dark:       dc.b    16,13,9,4,0,12,6,4,10,11,10
+; The colours: black, dark grey, grey, light grey, white, red, orange, yellow, green, blue, violet,
+; and four more greys between and beyond those three (pale, silver, slate, charcoal), so that the
+; seven rasters of a Calamus page are seven greys; NovaOS's on the screen (those that stay,
+; whatever the look), how dark printed (0–16), and their red, green and blue
+col_screen:     dc.b    76,40,45,43,255,196,241,246,92,89,174,53,44,148,13      ; (13: NovaOS's ink, a dark ground's)
+col_dark:       dc.b    16,13,9,4,0,12,6,4,10,11,10,2,6,11,15
+; … and the order they are offered in: the greys from black to white, then the others
+pal_order:      dc.b    0,14,1,13,2,12,3,11,4,5,6,7,8,9,10
         even
 sines:  dc.w    0,286,572,857,1143,1428,1713,1997,2280,2563,2845,3126,3406  ; of 0–90 degrees, × 16384
         dc.w    3686,3964,4240,4516,4790,5063,5334,5604,5872,6138,6402,6664,6924
@@ -14489,6 +14516,7 @@ sines:  dc.w    0,286,572,857,1143,1428,1713,1997,2280,2563,2845,3126,3406  ; of
         dc.w    16026,16083,16135,16182,16225,16262,16294,16322,16344,16362,16374,16382,16384
 col_rgb:        dc.b    0,0,0, 40,44,60, 110,120,142, 186,194,210, 255,255,255, 204,0,0
                 dc.b    255,153,0, 255,204,0, 0,153,64, 0,102,191, 153,51,191
+                dc.b    214,218,228, 150,160,180, 102,102,128, 24,24,32
 white_rgb:      dc.b    255,255,255
 sel_rgb:        dc.b    153,204,255
 ; NovaOS's greys that stay: each its colour, red, green, blue (0 ends)

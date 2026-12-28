@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Folio: seven greys
+
+- **Four more greys** between and beyond the three there were (pale, silver, slate and charcoal), so the bar's Ink and Fill offer 15 colours: the greys in a row from black to white, then the others. Each grey is printed darker than the one after it.
+- **A Calamus page's seven rasters** (12 to 87 %) are seven greys when it is opened, where they were three: the squares of a printer's test page are each their own.
+- The colours offered stay within the window (they went past its right side when it was not at the screen's left).
+
 ### Folio: the text's start and end
 
 - **Cmd+Home and Cmd+End** (Cmd+Up and Cmd+Down too) put the cursor at the start and the end of the text typed in; with Shift the letters as far as that are chosen.

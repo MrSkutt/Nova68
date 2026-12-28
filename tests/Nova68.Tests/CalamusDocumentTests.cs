@@ -208,6 +208,19 @@ public class CalamusDocumentTests
     }
 
     [Fact]
+    public void Each_of_the_seven_rasters_is_a_grey_of_its_own_from_the_palest_to_the_darkest()
+    {
+        var c = new Cdk();
+        int[] rasters = [12, 25, 38, 50, 62, 75, 87, 100];
+        var page = c.Node(2, c.Place(0, 0, 1, 0), [.. rasters.Select((r, i) => c.Frame(700 * i, 720, 600, 600, c.Box(10, 0x1000 | r, 0x1000 | r)))]);
+        var f = Frames(CalamusDocument.Read(c.File([page], "TIME__50.CFN")).Folio);
+        Assert.Equal(8, f.Count);
+        // Folio's colours: 11 pale, 3 light, 12 silver, 2 grey, 13 slate, 1 dark, 14 charcoal, 0 black (a ground: the colour + 1)
+        Assert.Equal([11, 3, 12, 2, 13, 1, 14, 0], f.Select(x => (int)x.Rec[25]));
+        Assert.Equal([12, 4, 13, 3, 14, 2, 15, 1], f.Select(x => (int)x.Rec[24]));
+    }
+
+    [Fact]
     public void A_text_frame_keeps_its_angle_and_where_its_place_lay_off_the_page_its_middle_is_moved_back_when_it_is_turned()
     {
         var c = new Cdk();
