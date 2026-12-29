@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.17.1 (preview)
+
+Backspace in Write takes one letter again: in 0.16.0 to 0.17.0 it could take the whole text, so this one is worth having for that alone. There is a new game, Three Moons, a fight for three at a time with music, bonus rounds, belts and play over the internet, and two chapters in the manual take one who has never programmed from an empty file to a game to give away. Write has fonts and sizes, and there are two new apps, the first steps of a workshop each: Solid shows objects in three dimensions, and Draft draws to scale, in millimetres. Curves copies a small program with its curves.
+
+The machines that play together need the same version.
 
 ### Three Moons, a fighting game
 
