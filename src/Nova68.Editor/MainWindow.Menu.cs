@@ -406,7 +406,8 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// The examples that come with Nova 68, found next to the editor or in the source tree:
-    /// HD/examples/asm/name/name.s and HD/examples/basic/*.bas, grouped by language.
+    /// HD/examples/asm/name/name.s and HD/examples/basic/*.bas, grouped by language, and the steps of the manual's
+    /// Your First Game (basic/firstgame).
     /// </summary>
     private static List<(string Group, List<string> Files)> FindExamples()
     {
@@ -423,7 +424,12 @@ public sealed partial class MainWindow
                         .Select(d => System.IO.Path.Combine(d, System.IO.Path.GetFileName(d) + ".s")).Where(File.Exists).ToList()));
                 var basic = System.IO.Path.Combine(ex, "basic");
                 if (Directory.Exists(basic))
-                    groups.Add(("_Basic", Directory.GetFiles(basic, "*.bas", SearchOption.AllDirectories).Order().ToList()));
+                {
+                    var steps = System.IO.Path.Combine(basic, "firstgame");
+                    var all = Directory.GetFiles(basic, "*.bas", SearchOption.AllDirectories).Order().ToLookup(f => System.IO.Path.GetDirectoryName(f) == steps);
+                    groups.Add(("_Basic", all[false].ToList()));
+                    if (all[true].Any()) groups.Add(("_First Game", all[true].ToList()));
+                }
                 return groups;
             }
             dir = System.IO.Path.GetDirectoryName(dir);

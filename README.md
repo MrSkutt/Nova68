@@ -221,6 +221,7 @@ In Nova 68 Basic, in [HD/examples/basic](HD/examples/basic):
 | [collide](HD/examples/basic/collide.bas) | Pixel-exact collisions with a rotating rocket, and sprite groups for planets and stars |
 | [synth](HD/examples/basic/synth.bas) | A song on four synth channels with PLAY LOOP: PWM lead, filter bass, arpeggio and drums |
 | [fonts](HD/examples/basic/fonts.bas) | Fonts of your own from the font editor: a title put in the middle with TEXT WIDTH, a word waving a letter at a time, and PRINT in a bold 8 × 8 font |
+| [firstgame](HD/examples/basic/firstgame) | The eight steps of the manual's [Your first game](docs/manual/12-first-game.md), from a ship on the screen to a whole game with levels and a best score |
 | [blaster](HD/examples/basic/blaster/blaster.bas) | **Nova Blaster**, a whole shoot'em up: a cave with parallax, enemy waves, explosions, sound, music and a high score list |
 
 Apps for NovaOS, in [HD/examples/apps](HD/examples/apps):

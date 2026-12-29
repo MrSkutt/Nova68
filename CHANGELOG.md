@@ -11,6 +11,11 @@
 - *Online* on the title: up to three meet in a room by its name, each on a machine of their own, in windows on one computer or over the internet through a server. The computer takes the fighters nobody has, and that of one who leaves. The one who made the room chooses how many rounds win the match.
 - An operator's menu for those who know the code.
 
+### Your first game, a chapter in the manual
+
+- A game made from an empty file in eight small steps, in Basic, for one who has not programmed before: a ship, the keys, a star, many stars, points, rocks, a title, and a sky, levels and the best score. A picture and something to try after each.
+- Each step is a program of its own: *File → Open Example → First Game* in the editor, `/examples/basic/firstgame` in NovaOS.
+
 ### Curves: an example with what is copied
 
 - *Example: A Ball* copies, or exports, a whole small program that uses the curves, in assembler or Basic: paste it, run it, and a ball goes the way *Test* shows.
