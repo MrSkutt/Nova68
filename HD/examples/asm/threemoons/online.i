@@ -104,13 +104,16 @@ run_form:
 .done:  rts
 
 ; → D0: the form's keys pressed this frame (or a controller's): 0 up, 1 down, 2 Return, 3 Esc, 4 Backspace (again
-; and again while it is held)
+; and again while it is held), 5 left, 6 right
 form_keys:
         movem.l d1-d2/a0,-(sp)
         lea     INP,a0
         moveq   #0,d0
         move.w  INP_PAD+PAD_BUTTONS(a0),d1
-        btst    #2,INP_KEYS+10(a0)              ; Up ($52)
+        cmp.w   #ST_NAME,state                  ; (a name among the best: the other controller writes it, too)
+        bne.s   .one
+        or.w    INP_PAD+INP_PAD_SIZE+PAD_BUTTONS(a0),d1
+.one:   btst    #2,INP_KEYS+10(a0)              ; Up ($52)
         bne.s   .up
         btst    #10,d1
         beq.s   .noup
@@ -121,6 +124,18 @@ form_keys:
         beq.s   .nodown
 .down:  bset    #1,d0
 .nodown:
+        btst    #0,INP_KEYS+10(a0)              ; Left ($50)
+        bne.s   .left
+        btst    #12,d1
+        beq.s   .noleft
+.left:  bset    #5,d0
+.noleft:
+        btst    #7,INP_KEYS+9(a0)               ; Right ($4F)
+        bne.s   .right
+        btst    #13,d1
+        beq.s   .noright
+.right: bset    #6,d0
+.noright:
         btst    #0,INP_KEYS+5(a0)               ; Return ($28)
         bne.s   .go
         move.w  d1,d2

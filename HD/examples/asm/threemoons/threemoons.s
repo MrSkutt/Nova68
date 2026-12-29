@@ -21,6 +21,7 @@
 ;
 ; Two or three play each on a machine of their own, over the internet too: online.i. Left, right, left, right, up, up,
 ; down on the title opens the operator's menu: service.i. After every second round here there is a bonus round: bonus.i.
+; A round won gives the next belt, and the best are kept with their names: scores.i.
 ;
 ; Build:  python3 tools/assets/examples/asm/threemoons/make_assets.py     (the data, already made)
 ;         python3 tools/assets/examples/asm/threemoons/make_song.py       (the music, too)
@@ -105,6 +106,8 @@ ST_FORM         equ     5                       ; these over the title's fight: 
 ST_ROOM         equ     6                       ; … who is in it, …
 ST_MENU         equ     7                       ; … and the operator's menu
 ST_BONUS        equ     8                       ; a bonus round
+ST_NAME         equ     9                       ; one of the best writes a name (over the title's fight) …
+ST_LIST         equ     10                      ; … and the list of them
 
 ; the numbers that rise from a blow
 PP_LIFE         equ     0
@@ -128,8 +131,14 @@ start:  move.w  #2,VID+VID_MODE                 ; 640 × 360 RGB565
         moveq   #BONUS_COLOURS-1,d0
 .more:  move.l  (a0)+,(a1)+
         dbf     d0,.more
+        lea     belt_pal,a0
+        lea     VID+VID_PALETTE+(BELT_PAL*4),a1
+        moveq   #(BELTS*4)-1,d0
+.belts: move.l  (a0)+,(a1)+
+        dbf     d0,.belts
         bsr     make_letters
         bsr     make_fighters
+        bsr     make_belts
         move.l  #page0,draw_page
         move.l  #page1,VID+VID_BITMAP
         move.w  #VID_CTRL_BITMAP,VID+VID_CTRL
@@ -138,6 +147,7 @@ start:  move.w  #2,VID+VID_MODE                 ; 640 × 360 RGB565
         move.l  d0,seed
         bsr     load_options
         bsr     net_load
+        bsr     hs_load
         bsr     sea_sound
         bsr     to_title
 
@@ -148,7 +158,9 @@ main:   bsr     read_input
         bsr     net_frame
         beq.s   .draw
 .on:    bsr     run_state
-.draw:  bsr     draw
+.draw:  bsr     belts
+        bsr     update_belts
+        bsr     draw
         bsr     update_sfx
         rom     ROM_WAITVBL
         move.l  draw_page,d0
@@ -227,7 +239,7 @@ run_state:
         lea     runs(pc),a0
         move.l  (a0,d0.w*4),a0
         jmp     (a0)
-runs:   dc.l    run_title,run_bow,run_fight,run_over,run_final,run_form,run_room,run_menu,run_bonus
+runs:   dc.l    run_title,run_bow,run_fight,run_over,run_final,run_form,run_room,run_menu,run_bonus,run_name,run_list
 
 ; The title: three that play themselves, till a button
 run_title:
@@ -246,14 +258,18 @@ run_title:
         beq.s   .noup
         subq.w  #1,d1
         bpl.s   .noup
-        moveq   #2,d1
+        moveq   #3,d1
 .noup:  btst    #IN_DOWN,d0
         beq.s   .nodown
         addq.w  #1,d1
-        cmp.w   #3,d1
+        cmp.w   #4,d1
         blo.s   .nodown
         moveq   #0,d1
 .nodown:
+        tst.w   d0                              ; (somebody is here: the list waits)
+        beq.s   .nobody
+        move.w  #20,state_t
+.nobody:
         cmp.w   title_mode,d1
         beq.s   .keys
         move.w  d1,title_mode
@@ -271,14 +287,21 @@ run_title:
         moveq   #3,d1
         btst    #0,INP+INP_KEYS+4               ; 3 ($20)
         bne.s   .begin
+        moveq   #4,d1
+        btst    #1,INP+INP_KEYS+4               ; 4 ($21)
+        bne.s   .begin
+        cmp.w   #HS_WAIT,state_t                ; nobody for a while: the best
+        bhs     list_open
 .demo:  bra     fight_on
 .begin: cmp.w   #3,d1
         beq     form_open
+        bhi     list_open
         move.w  d1,players
         moveq   #1,d0
         add.b   opts+OPT_FIRST,d0
         move.w  d0,level
         clr.l   score
+        clr.l   score2
         lea     fighters,a6
         clr.w   FT_WINS(a6)
         clr.w   FT_WINS+FT_SIZE(a6)
@@ -359,7 +382,7 @@ new_round:
 
 run_bow:
         tst.w   esc_new
-        bne     to_title
+        bne     game_end
         lea     fighters,a6
         moveq   #N_FIGHT-1,d7
 .one:   bsr     advance
@@ -375,7 +398,7 @@ run_bow:
 
 run_fight:
         tst.w   esc_new
-        bne     to_title
+        bne     game_end
         moveq   #3,d0                           ; as fast as the operator has it: quarters of a frame
         add.b   opts+OPT_SPEED,d0
         add.w   d0,speed_n
@@ -452,7 +475,7 @@ fight_on:
 
 ; The round is over: who won, who came last
 end_round:
-        movem.l d0-d7/a0/a6,-(sp)
+        movem.l d0-d7/a0-a1/a6,-(sp)
         moveq   #-1,d2                          ; the most points
         moveq   #0,d3                           ; how many have them
         lea     fighters,a6
@@ -480,32 +503,20 @@ end_round:
         lea     fighters,a6
         add.l   d0,a6
         addq.w  #1,FT_WINS(a6)
-        ; a player's score: a hundred a point, ten a second left for the one that wins
 .last:  tst.w   net_run                         ; (online no score, and nobody is out)
         beq.s   .here
         bsr     net_count
         clr.w   gone
         moveq   #1,d1
         bra     .count
-.here:  tst.w   fighters+FT_WHO
-        beq.s   .places
-        move.w  fighters+FT_POINTS,d0
-        mulu.w  #100,d0
-        add.l   d0,score
-        tst.w   winner
-        bne.s   .places
-        moveq   #0,d0
-        move.w  time,d0
-        divu.w  #60,d0
-        mulu.w  #10,d0
-        add.l   #500,d0
-        add.l   d0,score
-.places:
-        move.l  score,d0
-        cmp.l   best,d0
-        bls.s   .out
-        move.l  d0,best
-.out:   ; a player with two in front of it is out
+.here:  lea     fighters,a6
+        lea     score,a1
+        bsr     add_score
+        lea     fighters+(2*FT_SIZE),a6
+        lea     score2,a1
+        bsr     add_score
+        bsr     new_best
+        ; a player with two in front of it is out
         clr.w   gone
         moveq   #1,d1
         tst.b   opts+OPT_HOME                   ; (unless the operator lets them stay)
@@ -541,7 +552,7 @@ end_round:
         clr.w   stop
         moveq   #5,d0
         bsr     sfx
-        movem.l (sp)+,d0-d7/a0/a6
+        movem.l (sp)+,d0-d7/a0-a1/a6
         rts
 
 ; → D0: which place A6 has (1–3; those with as many share the better one)
@@ -564,7 +575,7 @@ run_over:
         tst.w   net_run
         bne     net_over
         tst.w   esc_new
-        bne     to_title
+        bne     game_end
         cmp.w   #90,state_t
         blo.s   .done
         tst.w   start_new
@@ -572,7 +583,7 @@ run_over:
         cmp.w   #420,state_t
         blo.s   .done
 .on:    tst.w   left
-        beq     to_title
+        beq     game_end
         addq.w  #1,level
         tst.b   opts+OPT_BONUS                  ; after every second round something else
         beq     new_round
@@ -1787,6 +1798,13 @@ draw_sprites:
         lea     name_sets(pc),a1
         move.w  (a1,d7.w*2),d3
         bsr     text
+        lea     belt_want,a0                    ; the belt it wears, under the points
+        move.w  (a0,d7.w*2),d0
+        move.w  d6,d1
+        add.w   #82,d1
+        moveq   #44,d2
+        bsr     belt_icon
+        bsr     panel_score
         moveq   #114,d4                         ; six points or fewer 19 apart, more of them closer
         divu.w  max_points,d4
         cmp.w   #19,d4
@@ -1855,13 +1873,7 @@ draw_sprites:
         beq.s   .score
         bsr     net_tags
         bra.s   .noscore
-.score: move.l  score,d0
-        bsr     number
-        bsr     length
-        move.w  #626,d1
-        sub.w   d0,d1
-        moveq   #0,d3
-        bsr     text
+.score: bsr     foot_score
 .noscore:
         move.w  state,d0
         cmp.w   #ST_BOW,d0
@@ -1899,7 +1911,8 @@ draw_sprites:
         moveq   #0,d3
         bsr     text_c
         bra     .end
-.after: tst.w   net_done                        ; (the match is won: no next round)
+.after: bsr     belt_earned
+        tst.w   net_done                        ; (the match is won: no next round)
         bne     .end
         cmp.w   #60,state_t
         blo     .end
@@ -1989,7 +2002,7 @@ draw_sprites:
         moveq   #1,d3
 .dim:   bsr     text_c
         addq.w  #1,d7
-        cmp.w   #3,d7
+        cmp.w   #4,d7
         bne.s   .mode
         moveq   #0,d3
         lea     txt_keys(pc),a0
@@ -2008,7 +2021,7 @@ draw_sprites:
         movem.l (sp)+,d0-d7/a0-a3/a6
         rts
 
-; The words of a form, a room or a menu, on the page itself, darkened: there are more letters than sprites
+; The words of a form, a room, a menu or the list of the best, on the page itself, darkened: there are more letters than sprites
 draw_page_words:
         move.l  draw_page,BLT_DST(a5)
         move.w  #SW,BLT_W(a5)
@@ -2025,7 +2038,7 @@ draw_page_words:
         jsr     (a0)
         clr.w   on_page
         rts
-.which: dc.l    draw_form,draw_room,draw_menu
+.which: dc.l    draw_form,draw_room,draw_menu,0,draw_list,draw_list
 
 ; D0 = a fighter (0–2) → A0: whose it is: a player's name, or its colour
 name_of:
@@ -2201,6 +2214,8 @@ pace:   movem.l d0-d2/a0-a1,-(sp)
 music_key:
         cmp.w   #ST_FORM,state                  ; (it is a letter there)
         beq.s   .done
+        cmp.w   #ST_NAME,state
+        beq.s   .done
         btst    #0,INP+INP_KEYS+2               ; M ($10)
         sne     d0
         ext.w   d0
@@ -2375,16 +2390,18 @@ txt_best:       dc.b    "BEST ",0
 txt_one:        dc.b    "1: ONE PLAYER",0
 txt_twop:       dc.b    "2: TWO PLAYERS",0
 txt_three:      dc.b    "3: ONLINE, UP TO THREE",0
+txt_four:       dc.b    "4: THE BEST",0
 txt_keys:       dc.b    "ARROWS MOVE, Z KICKS, X PUNCHES",0
 txt_keys2:      dc.b    "PLAYER 2: W A S D, F AND G.   MUSIC: M",0
 txt_title:      dc.b    0,1,2,3,3,$FE,4,5,5,6,7,$FF
         even
-txt_modes:      dc.l    txt_one,txt_twop,txt_three
+txt_modes:      dc.l    txt_one,txt_twop,txt_three,txt_four
 
         include "service.i"
         include "online.i"
         include "bonus.i"
         include "assets.i"
+        include "scores.i"
 
         data
         even
@@ -2409,7 +2426,7 @@ draw_page:      ds.l    1
 next_sprite:    ds.l    1
 last_sprite:    ds.l    1
 seed:           ds.l    1
-score:          ds.l    1
+score:          ds.l    1                       ; player 1's
 best:           ds.l    1
 song_now:       ds.l    1
 state:          ds.w    1
@@ -2429,7 +2446,7 @@ input2:         ds.w    1
 input3:         ds.w    1                       ; (online: the third one's)
 held1:          ds.w    1
 new1:           ds.w    1                       ; player 1's: pressed now
-title_mode:     ds.w    1                       ; 0 one player, 1 two, 2 online
+title_mode:     ds.w    1                       ; 0 one player, 1 two, 2 online, 3 the best
 speed_n:        ds.w    1                       ; quarters of a frame to be fought
 on_page:        ds.w    1                       ; 1: words go on the page, not in sprites
 start_old:      ds.w    1

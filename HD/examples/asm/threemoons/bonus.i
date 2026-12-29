@@ -80,7 +80,7 @@ is_here:
 
 run_bonus:
         tst.w   esc_new
-        bne     to_title
+        bne     game_end
         move.w  bonus_step,d0
         beq.s   .intro
         cmp.w   #1,d0
@@ -177,7 +177,7 @@ bonus_on:
 .done:  rts
 
 bonus_end:
-        movem.l d0-d2,-(sp)
+        movem.l d0-d2/a0,-(sp)
         move.w  #2,bonus_step
         clr.w   state_t
         move.w  fighters+FT_POINTS,d0
@@ -187,7 +187,13 @@ bonus_end:
         move.w  d2,bonus_got
         cmp.w   bonus_all,d2                    ; every one of them: a thousand more
         bne.s   .some
+        lea     fighters,a0
+        tst.w   FT_WHO(a0)
+        beq.s   .blue
         add.l   #1000,score
+.blue:  tst.w   FT_WHO+(2*FT_SIZE)(a0)
+        beq.s   .some
+        add.l   #1000,score2
 .some:  move.w  #-1,winner                      ; whose arm goes up: with two the one with the most, …
         tst.w   fighters+FT_WHO
         beq.s   .one
@@ -208,13 +214,10 @@ bonus_end:
         tst.w   fighters+FT_WHO
         bne.s   .best
         move.w  #2,winner
-.best:  move.l  score,d0
-        cmp.l   best,d0
-        bls.s   .bell
-        move.l  d0,best
-.bell:  moveq   #5,d0
+.best:  bsr     new_best
+        moveq   #5,d0
         bsr     sfx
-        movem.l (sp)+,d0-d2
+        movem.l (sp)+,d0-d2/a0
         rts
 
 ; ── The players ─────────────────────────────────────────────────────────────
@@ -309,11 +312,13 @@ bonus_blow:
 bonus_struck:
         movem.l d0-d4/a0-a1,-(sp)
         addq.w  #1,FT_POINTS(a6)
-        lea     fighters,a0                     ; (the score is player 1's)
+        lea     fighters,a0                     ; (White is player 1, Blue player 2)
         cmp.l   a0,a6
         bne.s   .other
         add.l   #100,score
-.other: bsr     bonus_away
+        bra.s   .away
+.other: add.l   #100,score2
+.away:  bsr     bonus_away
         moveq   #100,d0
         move.w  BT_X(a4),d1
         move.w  #FLOOR_Y-30,d2
@@ -1044,6 +1049,7 @@ bonus_words:
         moveq   #24,d2
         moveq   #1,d3
         bsr     text
+        bsr     panel_score
 .nobody:
         lea     FT_SIZE(a6),a6
         addq.w  #1,d7
@@ -1059,13 +1065,7 @@ bonus_words:
         bsr     number
         moveq   #1,d3
         bsr     text_c
-        move.l  score,d0
-        bsr     number
-        bsr     length
-        move.w  #626,d1
-        sub.w   d0,d1
-        moveq   #0,d3
-        bsr     text
+        bsr     foot_score
         move.w  bonus_step,d0
         beq     .intro
         cmp.w   #1,d0
@@ -1136,6 +1136,7 @@ txt_moons:      dc.b    "KNOCK THE MOONS OUT OF THE AIR",0
 txt_moons2:     dc.b    "HIGH: PUNCH   MIDDLE: KICK   LOW: SWEEP",0
 txt_fires:      dc.b    "SWEEP THE FIREWORKS OUT TO SEA",0
 txt_fires2:     dc.b    "BEFORE THEIR FUSES BURN DOWN",0
+        even
 
         data
         even

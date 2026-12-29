@@ -11,6 +11,7 @@ Makes, in HD/examples/asm/threemoons:
   bonus.bin     the bonus rounds' sprites: three moons and a firework with four lengths of fuse, 40 × 40, and
                 sparks in five colours, 16 × 16, a byte a pixel
   mirror.bin    what the deck shows of them: a small shadow, 40 × 8, the moons and the firework, RGB565
+  belts.bin     the seven belts, tied, 32 × 32, a byte a pixel
   assets.i      the tables: pictures, moves, colours
 """
 import os
@@ -246,6 +247,34 @@ FIGHTERS = [
     colours([(10, 12, 52), (24, 44, 120), (48, 100, 206), (140, 196, 255)], [(70, 60, 60), (200, 196, 190), (255, 255, 250)], FAIR, [(70, 30, 6), (190, 120, 30), (255, 220, 110)]),
 ]
 
+# ── the belts ────────────────────────────────────────────────────────────────
+
+BELT_PAL = 220                                          # in the sprites' palette: 4 a belt
+BELTS = [                                               # white, yellow, orange, green, blue, brown, black
+    [(70, 64, 76), (196, 190, 204), (255, 255, 252)], [(90, 50, 0), (240, 180, 20), (255, 236, 110)],
+    [(90, 26, 0), (236, 104, 16), (255, 176, 84)], [(0, 40, 20), (20, 140, 60), (120, 226, 120)],
+    [(8, 16, 70), (36, 84, 214), (130, 180, 255)], [(36, 16, 8), (116, 66, 34), (190, 130, 80)],
+    [(8, 8, 12), (44, 42, 54), (112, 110, 130)],
+]
+
+
+def belt_picture():
+    """A tied belt, 32 × 32 (its upper 20 lines): 0 nothing, 1 the line, 2–5 its shades from dark to light."""
+    y, x = np.mgrid[0:32, 0:32].astype(float)
+    a = np.zeros((32, 32), int)
+    def part(inside, shade):
+        nonlocal a
+        a = np.where(outline(inside) & ~inside, 1, a)
+        a = np.where(inside, 2 + np.clip(np.round(shade), 0, 3).astype(int), a)
+    for side in (-1, 1):                                # the ends, hanging outwards
+        mid = 15.5 + side * (1.5 + (y - 9) * 0.5)
+        part((np.abs(x - mid) < 2.6) & (y >= 9) & (y < 18), 2.2 - (y - 9) * 0.14 - side * (x - mid) * 0.3)
+    bend = 6.5 + 0.007 * (x - 15.5) ** 2                # round the waist
+    part((np.abs(y - bend) < 2.6) & (x >= 1) & (x < 31), 2.4 - (y - bend) * 0.7 - np.abs(x - 15.5) * 0.06)
+    part((np.abs(x - 15.5) < 3.6) & (np.abs(y - 7.5) < 3.6), 2.6 - (y - 7.5) * 0.4 - (x - 15.5) * 0.2)
+    return a
+
+
 # ── the letters ──────────────────────────────────────────────────────────────
 
 CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:!?+-'/<>%_"
@@ -439,6 +468,8 @@ def main():
     moons, fires, sparks, bonus_pal = bonus_pictures()
     open(os.path.join(OUT, 'bonus.bin'), 'wb').write(b''.join(m.astype(np.uint8).tobytes() for m in moons + fires + sparks))
     open(os.path.join(OUT, 'mirror.bin'), 'wb').write(mirrors(moons, fires[0], bonus_pal))
+    belt = belt_picture()
+    open(os.path.join(OUT, 'belts.bin'), 'wb').write(b''.join(np.where(belt == 0, 0, np.where(belt == 1, 1, BELT_PAL + 4 * k + belt - 2)).astype(np.uint8).tobytes() for k in range(len(BELTS))))
     # every picture once
     poses = [(m, i, p) for m in ORDER for i, (p, _) in enumerate(MOVES[m])]
     with Pool() as pool:
@@ -463,7 +494,8 @@ def main():
     with open(os.path.join(OUT, 'assets.i'), 'w', encoding='utf-8') as f:
         f.write('; Three Moons: the tables of the pictures and the moves. Made by tools/assets/examples/asm/threemoons/make_assets.py\n\n')
         f.write(f'FIGHTER_SIZE    equ     {at}\nN_FRAMES        equ     {len(frames)}\n')
-        for n, q in (('HORIZON', HORIZON), ('SHORE', SHORE), ('FLOOR_Y', FLOOR), ('SEA_PAD', SEA_PAD), ('KEY', KEY), ('N_CHARS', len(CHARS)), ('MOON_PAL', MOON_PAL), ('BONUS_COLOURS', 108)):
+        for n, q in (('HORIZON', HORIZON), ('SHORE', SHORE), ('FLOOR_Y', FLOOR), ('SEA_PAD', SEA_PAD), ('KEY', KEY), ('N_CHARS', len(CHARS)), ('MOON_PAL', MOON_PAL), ('BONUS_COLOURS', 108), ('BELT_PAL', BELT_PAL),
+                     ('BELT_PIXELS', sum(int(((np.frombuffer(d, np.uint8) >= 17) & (np.frombuffer(d, np.uint8) < 25)).sum()) for d in data))):
             f.write(f'{n:<15} equ     {q}\n')
         for i, m in enumerate(ORDER):
             f.write(f'{"M_" + m.upper():<15} equ     {i}\n')
@@ -522,6 +554,12 @@ def main():
         q = np.round(bonus_pal).astype(int)
         for i in range(0, len(q), 12):
             f.write('        dc.l    ' + ','.join('$%02X%02X%02X%02X' % tuple(c) for c in q[i:i + 12]) + '\n')
+        f.write('\n; the belts: the eight shades of each in a fighter\'s picture, RGB565 …\nbelt_colours:\n')
+        for c in BELTS:
+            f.write('        dc.w    ' + ','.join(f'${int(q):04X}' for q in rgb565(ramp_n(c, 8)[None])[0]) + '\n')
+        f.write(f'; … and the four of each as a sprite, from {BELT_PAL} in the palette\nbelt_pal:\n')
+        for c in BELTS:
+            f.write('        dc.l    ' + ','.join('$FF%02X%02X%02X' % tuple(int(v) for v in np.round(q)) for q in ramp_n(c, 4)) + '\n')
         f.write('; a wave: 256 steps round, ±256\nsine:\n')
         for k in range(16):
             f.write('        dc.w    ' + ','.join(str(int(round(256 * np.sin((k * 16 + j) * np.pi / 128)))) for j in range(16)) + '\n')

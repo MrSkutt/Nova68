@@ -8,6 +8,8 @@
 - Sixteen moves on a stick and two buttons, parries and somersaults. A blow gives a point or two, the first with six wins the round, and who comes last is out.
 - Arrows, Z kicks and X punches; player 2 has W A S D, F and G; or two controllers. M turns the music off.
 - After every second round a bonus round, by turns: small moons come flying at three heights, each with its own blow, and fireworks are to be swept out over the sea before their fuses burn down. A hundred points each, a thousand more for all of them; alone or two together, not online.
+- A round won gives the next belt: white, yellow, orange, green, blue, brown, black, and then the black one's dans. The fighter wears it, and the machine's fighters wear one as good as they are.
+- The eight best are kept, with a name, a belt, a round and a score each; with two players each has a score. *The Best* on the title shows them, and they come by themselves when nobody plays. The name is typed, or chosen with the arrows or a controller.
 - *Online* on the title: up to three meet in a room by its name, each on a machine of their own, in windows on one computer or over the internet through a server. The computer takes the fighters nobody has, and that of one who leaves. The one who made the room chooses how many rounds win the match.
 - An operator's menu for those who know the code.
 
@@ -24,7 +26,9 @@
 ### Small things put right
 
 - The ROM's own screen said System ROM 0.12, and it is 0.21.
+- Write: Backspace in the text lost count of how long the text was, and could take all of it away. It takes the letter before the cursor again.
 - Deep Field: a field charted in less than a second was not kept as the best time.
+- A program that goes astray and reads across the end of the system's registers gets a zero, instead of stopping the machine.
 
 ## 0.17.0 (preview)
 

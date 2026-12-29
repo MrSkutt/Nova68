@@ -10,6 +10,8 @@ KEY             equ     63519
 N_CHARS         equ     49
 MOON_PAL        equ     112
 BONUS_COLOURS   equ     108
+BELT_PAL        equ     220
+BELT_PIXELS     equ     49327
 M_STAND         equ     0
 M_WALK          equ     1
 M_DUCK          equ     2
@@ -642,6 +644,25 @@ bonus_pal:
         dc.l    $FF540A28,$FF7E122D,$FFA91A32,$FFCB2E3D,$FFE54E4E,$FFFF6E60,$FF8C4A14,$FFBE7A23,$FFF0AA32,$FFF8CF73,$FFFFF4B4,$FF1C0A22
         dc.l    $FFD6BEA0,$FF785A54,$FF000000,$FF000000,$2278F0E0,$6078F0E0,$BE9AF4E8,$FFE4FCF9,$22FFC454,$60FFC454,$BEFFD37F,$FFFFF3DD
         dc.l    $22FF7896,$60FF7896,$BEFF9AB0,$FFFFE4EA,$2282AAFF,$6082AAFF,$BEA1BFFF,$FFE6EEFF,$22C882FF,$60C882FF,$BED6A1FF,$FFF4E6FF
+
+; the belts: the eight shades of each in a fighter's picture, RGB565 …
+belt_colours:
+        dc.w    $4209,$6B2E,$8C52,$B577,$CE3A,$DEDC,$EF7D,$FFFF
+        dc.w    $5980,$82A0,$B3E1,$DD02,$F5E4,$F667,$FEEA,$FF6D
+        dc.w    $58C0,$8180,$AA21,$D2E1,$EB83,$F425,$FCC8,$FD8A
+        dc.w    $0142,$0223,$0B05,$13E6,$24C8,$3D8A,$5E4C,$7F0F
+        dc.w    $0888,$110D,$19B3,$2258,$331B,$4BFD,$64DE,$85BF
+        dc.w    $2081,$38E1,$5162,$69C3,$7A45,$92E6,$AB88,$BC0A
+        dc.w    $0841,$1083,$18C4,$2126,$31A8,$4A2A,$5ACD,$7370
+; … and the four of each as a sprite, from 220 in the palette
+belt_pal:
+        dc.l    $FF46404C,$FF9A94A1,$FFD8D4DC,$FFFFFFFC
+        dc.l    $FF5A3200,$FFBE890D,$FFF5C732,$FFFFEC6E
+        dc.l    $FF5A1A00,$FFBB4E0B,$FFF28027,$FFFFB054
+        dc.l    $FF002814,$FF0D6B2F,$FF35A950,$FF78E278
+        dc.l    $FF081046,$FF1B3DA6,$FF4374E4,$FF82B4FF
+        dc.l    $FF241008,$FF593119,$FF8D5731,$FFBE8250
+        dc.l    $FF08080C,$FF201F28,$FF43414F,$FF706E82
 ; a wave: 256 steps round, ±256
 sine:
         dc.w    0,6,13,19,25,31,38,44,50,56,62,68,74,80,86,92

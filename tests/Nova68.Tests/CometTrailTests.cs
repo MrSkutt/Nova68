@@ -104,6 +104,8 @@ public class CometTrailTests
         Assert.Equal(0, g.Word("state"));                       // waiting, at its start, four long
         Assert.Equal(4, g.Word("len"));
         Assert.Equal(Cell(8, 10), g.Head);
+        var away = Cell(Cols - 2, 1);                           // (stars come where chance has them: out of the way)
+        g.Put("star_cell", Star, away);
         g.Key(KeyRight);                                        // off, a cell at once
         Assert.Equal(1, g.Word("state"));
         if (g.Head == Cell(8, 10)) g.Step();
@@ -117,6 +119,8 @@ public class CometTrailTests
         Assert.Equal(1, g.Word("got"));
         Assert.True(g.Word("star_cell") >= 0 && g.Word("star_cell") != star);
         Assert.Equal(Star, g.Grid(g.Word("star_cell")));
+        g.Put("star_cell", Star, away);
+        if (g.Word("gold_cell") >= 0) g.Put("gold_cell", Gold, away + Cols);
         g.Step(); g.Step();
         Assert.Equal(6, g.Word("len"));
 

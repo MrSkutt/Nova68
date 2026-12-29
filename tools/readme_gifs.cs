@@ -1,7 +1,7 @@
 #:project ../src/Nova68.Host/Nova68.Host.csproj
 // Records the README's GIFs, as Cmd+G in the machine's window would, and its picture of NovaOS:
 //   dotnet run tools/readme_gifs.cs            all of them
-//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, echovalley, silverbox, acidbox, neondrive, grandslide, updraft, wick, novaos, folio)
+//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, echovalley, silverbox, acidbox, neondrive, grandslide, updraft, wick, threemoons, novaos, folio)
 //
 //   docs/images/greenwood.gif   Greenwood's first level, played by a bot: right held, and the jumps
 //                               that bring Pip through unhurt (found by trying, since the machine
@@ -21,6 +21,8 @@
 //                               the bend of the mountain and up the shaft, then the deep ice's circle
 //   docs/images/wick.gif        Wick played by a bot, a moment of each floor: a brazier lit in the Store, the raft and
 //                               the table in the flooded Kitchen, the Library, and the storm on the tower's top (not the end)
+//   docs/images/threemoons.gif  Three Moons: a moment of a round where all three play themselves, and moons knocked
+//                               out of the air by a bot in a bonus round
 //   docs/images/novaos.png      NovaOS at 640 × 360, its pixels doubled: the editor, the terminal and
 //                               the calculator, opened and laid out with the mouse and the keys, the
 //                               drive's window and the music player (playing) put away in the Dock
@@ -47,6 +49,7 @@ if (Wanted("neondrive")) NeonDrive(Path.Combine(root, "HD", "examples", "asm", "
 if (Wanted("grandslide")) GrandSlide(Path.Combine(root, "HD", "examples", "asm", "grandslide", "grandslide.n68"), Path.Combine(images, "grandslide.gif"));
 if (Wanted("updraft")) Updraft(root, Path.Combine(root, "HD", "examples", "asm", "updraft", "updraft.n68"), Path.Combine(images, "updraft.gif"));
 if (Wanted("wick")) Wick(root, Path.Combine(root, "HD", "examples", "asm", "wick", "wick.n68"), Path.Combine(images, "wick.gif"));
+if (Wanted("threemoons")) ThreeMoons(root, Asm("threemoons"), Path.Combine(images, "threemoons.gif"));
 if (Wanted("novaos")) NovaOS(root, Path.Combine(images, "novaos.png"));
 if (Wanted("folio")) Folio(root, Path.Combine(images, "folio.png"));
 
@@ -384,6 +387,72 @@ static void Wick(string root, string program, string gifPath)
                 }
                 for (var i = 0; i < 4; i++) Hold(i, false);
             }
+        }
+        gif.Finish();
+        Report(gifPath, gif.Pictures);
+    }
+    Directory.Delete(dir, true);
+}
+
+// ── Three Moons ──────────────────────────────────────────────────────
+
+static void ThreeMoons(string root, string program, string gifPath)
+{
+    const int Every = 5, Wide = 400, High = 225;            // 12 a second
+    var options = new Nova68.Assembler.AssemblerOptions();
+    options.IncludePaths.Add(Path.Combine(root, "sdk"));
+    var symbols = Nova68.Assembler.M68kAssembler.AssembleFile(Path.ChangeExtension(program, ".s"), options).Symbols;
+    var dir = Directory.CreateTempSubdirectory("threemoons").FullName;
+    File.Copy(program, Path.Combine(dir, "threemoons.n68"));
+    using var composer = new PictureComposer();
+    using (var m = Start(Path.Combine(dir, "threemoons.n68")))
+    using (var gif = new GifWriter(File.Create(gifPath), Wide, High))
+    {
+        uint At(string name) => 0x100000 + (uint)(long)symbols[name];
+        int Word(string name) => (short)m.Bus.Read16(At(name));
+        void Set(string name, int value) => m.Bus.Write16(At(name), (ushort)value);
+        int White(string field) => (short)m.Bus.Read16(At("fighters") + (uint)(long)symbols[field]);
+        var shown = 0;
+        void Frame(bool seen)
+        {
+            m.RunFrame();
+            if (!seen || shown++ % Every != 0) return;
+            var picture = composer.Compose(m.Screen, m.Video.ScreenWidth, m.Video.ScreenHeight, null, null, Wide, High);
+            gif.Add(MemoryMarshal.Cast<byte, uint>(picture.GetPixelSpan()), Every / 60.0);
+        }
+        void To(int state) { for (var i = 0; i < 1000 && Word("state") != state; i++) Frame(false); }
+
+        for (var i = 0; i < 700 && Word("clock") < 60; i++) Frame(false);
+        m.Input.KeyDown(0x1E); for (var i = 0; i < 4; i++) Frame(false); m.Input.KeyUp(0x1E);     // 1: a game
+        Set("level", 4);
+        To(2);
+        m.Bus.Write16(At("fighters") + (uint)(long)symbols["FT_WHO"], 0);                             // (White plays itself)
+        m.Bus.Write16(At("fighters") + (uint)(long)symbols["FT_WINS"], 3);
+        for (var i = 0; i < 120; i++) Frame(false);
+        for (var i = 0; i < 280; i++) Frame(true);
+
+        // the bonus round: to the nearest moon that comes, with the blow for its height
+        m.Bus.Write16(At("fighters") + (uint)(long)symbols["FT_WHO"], 1);
+        m.Bus.Write16(At("fighters") + (uint)(long)symbols["FT_POINTS"], 5);
+        Set("level", 2); Set("time", 2);
+        To(8);
+        for (var i = 0; i < 600 && Word("bonus_step") == 0; i++) Frame(false);
+        var held = new List<int>();
+        for (int i = 0, wait = 0; i < 430; i++)
+        {
+            Frame(i >= 200);
+            if (wait > 0) { if (--wait == 0) { held.ForEach(m.Input.KeyUp); held.Clear(); } continue; }
+            if (White("FT_MOVE") > 2) continue;
+            int Thing(int t, string field) => (short)m.Bus.Read16(At("things") + (uint)(t * 24 + (long)symbols[field]));
+            var near = Enumerable.Range(0, 8).Where(t => Thing(t, "BT_KIND") == 1)
+                .Select(t => (X: Thing(t, "BT_X") - White("FT_POS"), Y: Thing(t, "BT_Y"), V: (int)m.Bus.Read32(At("things") + (uint)(t * 24 + (long)symbols["BT_VX"])) / 65536.0))
+                .Where(t => t.X * t.V < 0).OrderBy(t => Math.Abs(t.X)).ToList();
+            if (near.Count == 0) continue;
+            var (x, y, v) = near[0];
+            if (x * White("FT_FACE") <= 0 || Math.Abs(x) - 9 * Math.Abs(v) >= (y > 80 ? 74 : y > 30 ? 66 : 54)) continue;
+            held.AddRange(y > 80 ? [0x1B] : y > 30 ? [0x1D] : [0x51, 0x1D]);
+            held.ForEach(m.Input.KeyDown);
+            wait = 6;
         }
         gif.Finish();
         Report(gifPath, gif.Pictures);

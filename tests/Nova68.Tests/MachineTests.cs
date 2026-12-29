@@ -7,6 +7,15 @@ namespace Nova68.Tests;
 public class MachineTests
 {
     [Fact]
+    public void The_system_registers_end_where_they_end()
+    {
+        var r = new SystemRegisters();
+        for (var at = 0u; at < 0x48; at++)                      // (also across the end: a program gone astray)
+            foreach (var size in new[] { 1, 2, 4 }) { r.Read(at, size); r.Write(at, 0, size); }
+        Assert.Equal(0u, r.Read(0x46, 4));
+    }
+
+    [Fact]
     public void Vblank_interrupt_is_level_triggered_until_acknowledged()
     {
         using var m = new Machine();

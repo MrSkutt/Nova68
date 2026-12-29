@@ -70,7 +70,7 @@ public sealed class SystemRegisters : IDevice
 
     public uint Read(uint offset, int size)
     {
-        if (offset >= _regs.Length) return 0;
+        if (offset + size > _regs.Length) return 0;
         BigEndianMemory.Write(_regs, (int)Id, MachineId, 4);
         BigEndianMemory.Write(_regs, (int)IrqPending, _pending, 4);
         BigEndianMemory.Write(_regs, (int)IrqEnable, _enable, 4);
@@ -86,7 +86,7 @@ public sealed class SystemRegisters : IDevice
 
     public void Write(uint offset, uint value, int size)
     {
-        if (offset >= _regs.Length) return;
+        if (offset + size > _regs.Length) return;
 
         // Let byte and word writes hit the right part of the long.
         var reg = offset & ~3u;

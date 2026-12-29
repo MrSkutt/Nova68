@@ -2004,7 +2004,7 @@ remove: movem.l d0-d3/a0-a1,-(sp)
 
 ; Byte D0 → D0 the letter before it
 prev_char:
-        move.l  a0,-(sp)
+        movem.l d1/a0,-(sp)
         move.l  text,a0
 .back:  tst.l   d0
         beq.s   .done
@@ -2013,7 +2013,7 @@ prev_char:
         and.b   #$C0,d1
         cmp.b   #$80,d1
         beq.s   .back
-.done:  move.l  (sp)+,a0
+.done:  movem.l (sp)+,d1/a0
         rts
 
 ; Byte D0 → D0 the letter after it

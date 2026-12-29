@@ -262,14 +262,14 @@ save_options:
 ; The menu's words: a line each, the one chosen in gold with a mark; its value at the right
 draw_menu:
         lea     txt_service(pc),a0
-        moveq   #14,d2
+        moveq   #10,d2
         moveq   #1,d3
         bsr     text_c
         lea     svc_items,a2
         moveq   #0,d7
 .line:  move.w  d7,d2
-        mulu.w  #19,d2
-        add.w   #44,d2
+        mulu.w  #18,d2
+        add.w   #38,d2
         moveq   #0,d3
         cmp.w   svc_line,d7
         bne.s   .words
@@ -351,6 +351,7 @@ sl_rounds:      dc.b    "ONLINE: ROUNDS TO WIN",0
 sl_music:       dc.b    "MUSIC",0
 sl_sound:       dc.b    "SOUND TEST",0
 sl_factory:     dc.b    "FACTORY SETTINGS",0
+sl_clear:       dc.b    "CLEAR THE BEST",0
 sl_exit:        dc.b    "EXIT",0
 sv_easy:        dc.b    "EASY",0
 sv_normal:      dc.b    "NORMAL",0
@@ -369,7 +370,7 @@ sn_pause:       dc.l    sv_none,sv_short,sv_long
 sn_yesno:       dc.l    sv_no,sv_yes
 sn_onoff:       dc.l    sv_off,sv_on
 
-SVC_ITEMS       equ     15
+SVC_ITEMS       equ     16
 svc_items:      dc.l    sl_points,0
                 dc.w    OPT_POINTS,MK_NUMBER,6,3,1
                 dc.l    sl_time,0
@@ -397,6 +398,8 @@ svc_items:      dc.l    sl_points,0
                 dc.l    sl_sound,0
                 dc.w    OPT_SOUND,MK_NUMBER,8,0,1
                 dc.l    sl_factory,svc_factory
+                dc.w    -1,MK_ACTION,0,0,0
+                dc.l    sl_clear,svc_clear
                 dc.w    -1,MK_ACTION,0,0,0
                 dc.l    sl_exit,0
                 dc.w    -1,MK_ACTION,0,0,0

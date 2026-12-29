@@ -191,6 +191,34 @@ public class WriteTests
     }
 
     [Fact]
+    public void Backspace_and_Delete_take_out_one_letter_wherever_in_the_text()
+    {
+        const int Backspace = 0x2A, Del = 0x4C, Home = 0x4A;
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Type("Hello wörldö");                                            // (letters of one byte and of two)
+            s.Key(Backspace); s.Key(Backspace); s.Key(Backspace); s.Type("k");
+            s.Key(Return);
+            for (var i = 0; i < 30; i++) s.Type("åbc defghi ");                // … and far into it: byte 256 and on
+            s.Key(Backspace); s.Key(Backspace);
+            s.Key(Return); s.Type("x"); s.Key(Backspace); s.Key(Backspace);    // … a line of its own, and back
+            s.Key(Home); s.Key(Del);
+            s.Key(KeyS, Cmd); s.Type("back"); s.Key(Return); s.Frames(20);
+            var all = string.Concat(Enumerable.Repeat("åbc defghi ", 30))[..^2];
+            var text = File.ReadAllBytes(Path.Combine(dir, "back.n68w"));
+            var n = (text[8] << 24) | (text[9] << 16) | (text[10] << 8) | text[11];
+            var got = System.Text.Encoding.UTF8.GetString(text, 12, n);
+            var line = got.Split('\n');
+            Assert.Equal("Hello wörk", line[0]);
+            Assert.Equal(all.Length - 1, line[1].Length);                      // (one letter gone at its last line's start)
+            Assert.StartsWith("åbc defghi åbc", line[1]);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Page_Setup_gives_a_header_a_footer_with_its_page_number_and_double_lines_kept_in_the_file()
     {
         const int Tab = 0x2B, Backspace = 0x2A;

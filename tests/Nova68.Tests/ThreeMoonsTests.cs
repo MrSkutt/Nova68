@@ -110,7 +110,7 @@ public partial class ThreeMoonsTests
         g.Frames(10);
         Assert.Equal((3, 1, 0), (g.Word("state"), g.Word("winner"), g.Word("left")));
         g.Frames(430);
-        Assert.Equal((0, 0), (g.Word("state"), g.Word("players")));                                                       // the title again
+        Assert.Equal((Name, 0), (g.Word("state"), g.Word("players")));                                                    // among the best, over the title's fight
     }
 
     [Fact]
@@ -230,10 +230,10 @@ public partial class ThreeMoonsTests
         using var g = new Fight(title: true, cfg: [0x54, 0x4D, 0x4F, 0x31, 2, 200, 0, 2, 9, 0, 1, 1, 1, 2, 1, 0]);
         Assert.Equal([2, 3, 0, 2, 1, 0, 1, 1, 1, 2, 1, 0, 1], g.Bytes("opts", 13));
         foreach (var k in Code) g.Press(k);
-        g.Press(Up); g.Press(Up);                                                                                         // round to EXIT, FACTORY SETTINGS
+        g.Press(Up); g.Press(Up); g.Press(Up);                                                                            // round to EXIT, CLEAR THE BEST, FACTORY SETTINGS
         g.Press(Kick);
         Assert.Equal([3, 3, 0, 1, 1, 0, 1, 1, 1, 2, 1, 0, 1], g.Bytes("opts", 13));
-        g.Press(Down); g.Press(Kick);                                                                                     // EXIT
+        g.Press(Down); g.Press(Down); g.Press(Kick);                                                                                     // EXIT
         Assert.Equal((0, 6), (g.Word("state"), g.Word("max_points")));
         Assert.Equal([3, 3, 0, 1, 1, 0, 1, 1, 1, 2, 1, 0, 1], g.File("threemoons.cfg")[4..]);
         Assert.True(g.Late == 0, $"{g.Late} frames late");
@@ -243,7 +243,7 @@ public partial class ThreeMoonsTests
     public void The_title_leads_to_the_form_of_a_room_where_M_is_a_letter()
     {
         using var g = new Fight(title: true);
-        g.Press(Up);                                                                                                      // (one back from one player: online)
+        g.Press(Up); g.Press(Up);                                                                                         // (two back from one player: the best, online)
         g.Press(Kick);
         Assert.Equal(5, g.Word("state"));
         g.Type("Mo m");
@@ -293,11 +293,12 @@ public partial class ThreeMoonsTests
             return M68kAssembler.AssembleFile(Path.Combine(Folder(), "threemoons.s"), options);
         }
 
-        public Fight(bool two = false, bool title = false, byte[]? cfg = null)
+        public Fight(bool two = false, bool title = false, byte[]? cfg = null, byte[]? hi = null)
         {
             _symbols = Build().Symbols.ToDictionary(s => s.Key, s => (long)s.Value);
             System.IO.File.Copy(Path.Combine(Folder(), "threemoons.n68"), Path.Combine(_dir, "threemoons.n68"));
             if (cfg is not null) System.IO.File.WriteAllBytes(Path.Combine(_dir, "threemoons.cfg"), cfg);
+            if (hi is not null) System.IO.File.WriteAllBytes(Path.Combine(_dir, "threemoons.hi"), hi);
             _m.LoadRom(SystemRom.Load());
             _m.Host.Mount(_dir);
             _m.Host.BootPath = "threemoons.n68";
@@ -317,6 +318,12 @@ public partial class ThreeMoonsTests
             Assert.Equal(2, Word("state"));
         }
 
+        public bool Has(string name) => System.IO.File.Exists(Path.Combine(_dir, name));
+        public void SetLong(string name, int value) => _m.Bus.Write32(At(name), (uint)value);
+        public InputDevice Input => _m.Input;
+        public int Symbol(string name) => (int)_symbols[name];
+        public int Memory16(int at) => _m.Bus.Read16((uint)at);
+        public int Memory32(int at) => (int)_m.Bus.Read32((uint)at);
         public byte[] File(string name) => System.IO.File.ReadAllBytes(Path.Combine(_dir, name));
         public int[] Bytes(string name, int n) => Enumerable.Range(0, n).Select(i => (int)_m.Bus.Read8(At(name, i))).ToArray();
         public string Text(string name) => string.Concat(Bytes(name, 60).TakeWhile(b => b != 0).Select(b => (char)b));
