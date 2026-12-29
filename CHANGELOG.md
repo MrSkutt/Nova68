@@ -5,7 +5,11 @@
 ### Curves: an example with what is copied
 
 - *Example: A Ball* copies, or exports, a whole small program that uses the curves, in assembler or Basic: paste it, run it, and a ball goes the way *Test* shows.
-- Fixed: the ROM's own screen said System ROM 0.12, and it is 0.21.
+
+### Small things put right
+
+- The ROM's own screen said System ROM 0.12, and it is 0.21.
+- Deep Field: a field charted in less than a second was not kept as the best time.
 
 ## 0.17.0 (preview)
 

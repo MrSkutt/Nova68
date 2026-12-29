@@ -71,9 +71,13 @@ public class DeepFieldTests
             Assert.Equal(0, Cell(shut) & 0x20);
 
             for (var i = 0; i < 100; i++)                                   // every sector without a hole: charted
-                if ((Cell(i) & 0xC0) == 0) Press(i);
+                if ((Cell(i) & 0xC0) == 0)
+                {
+                    m.Bus.Write32(At("frames"), 0);                         // (in no time, as an easy field is)
+                    Press(i);
+                }
             Assert.Equal(2, Word("state"));
-            Assert.NotEqual(0, m.Bus.Read16(At("keep") + 6));             // its best time kept (Small's)
+            Assert.Equal(1, m.Bus.Read16(At("keep") + 6));                // its best time kept (Small's): a second at least
 
             m.Input.Text(" "); Frames(5);                                   // Space: a new field
             Assert.Equal(0, Word("state"));

@@ -317,7 +317,9 @@ won:    movem.l d0-d1/a0,-(sp)
 .test:  dbf     d0,.each
         move.w  holes,beacons
         bsr     seconds                         ; → D0
-        lea     keep+K_BEST,a0
+        bne.s   .time
+        moveq   #1,d0                           ; (under a second: 0 is no best time at all)
+.time:  lea     keep+K_BEST,a0
         move.w  keep+K_LEVEL,d1
         add.w   d1,d1
         add.w   d1,a0
@@ -332,7 +334,7 @@ won:    movem.l d0-d1/a0,-(sp)
         movem.l (sp)+,d0-d1/a0
         rts
 
-; → D0: the seconds played (at most 999)
+; → D0: the seconds played (at most 999), Z set if none yet
 seconds:
         move.l  frames,d0
         divu.w  #60,d0
@@ -340,7 +342,8 @@ seconds:
         cmp.l   #999,d0
         bls.s   .done
         move.l  #999,d0
-.done:  rts
+.done:  tst.l   d0
+        rts
 
 ; ── Each frame: the clock ───────────────────────────────────────────────────
 
