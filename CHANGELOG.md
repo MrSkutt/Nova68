@@ -29,10 +29,16 @@
 - Typing is quicker, in a long text about four times: only the paragraph changed is laid out again.
 - A double-click keeps the whole word chosen while the button is held, and dragged on from there it chooses whole words.
 
+### Solid, objects in three dimensions
+
+- A new app, *Apps → Graphics → Solid*: it opens an object, Nova's own `.n68m` or a `.3D2` of the Atari ST's CAD-3D 2.0, and turns it with the mouse, the arrows or by itself, from any side, near or far, solid, with its edges, or as lines. The first step of a workshop for them.
+- `/examples/models` has a ship, a goblet, three linked rings and a castle, and the manual describes the `.n68m` file.
+
 ### Small things put right
 
 - The ROM's own screen said System ROM 0.12, and it is 0.21.
 - Write: Backspace in the text lost count of how long the text was, and could take all of it away. It takes the letter before the cursor again.
+- NovaOS: the app a start opened first was given memory that NovaOS could give away again. It is kept for the app now.
 - Deep Field: a field charted in less than a second was not kept as the best time.
 - A program that goes astray and reads across the end of the system's registers gets a zero, instead of stopping the machine.
 

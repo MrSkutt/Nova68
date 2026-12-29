@@ -358,6 +358,8 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
         move.w  #-1,dock_press
         move.w  #-1,dock_sel
         bsr     check_trash
+        lea     nos_mem,a0                      ; the apps' memory from theirs (before the first is opened:
+        rom     ROM_MEMHOOK                     ;   the ROM would give it from what is theirs too)
         lea     txt_cfg,a0                      ; the settings, and the windows as they were …
         moveq   #3,d0
         tst.l   entry_kind
@@ -391,8 +393,6 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
         bsr     beep
 .ok:    lea     nos_alert,a0                    ; the apps' alerts in windows of NovaOS's
         rom     ROM_ALERTHOOK
-        lea     nos_mem,a0                      ; their memory from theirs
-        rom     ROM_MEMHOOK
         lea     nos_appwin,a0                   ; and windows of their own
         rom     ROM_APPWINHOOK
         lea     nos_print,a0                    ; Print's sheet, asked before they print

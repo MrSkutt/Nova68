@@ -95,6 +95,20 @@ logo:   incbin  "logo.n68i"
 
 Basic's `SPRITE LOAD`, `IMAGE LOAD` and `TILE LOAD` read a `.n68i` as well as a PNG (and an Aseprite picture), with its frame size.
 
+## Objects in three dimensions: the .n68m file
+
+NovaOS's Solid shows objects from `.n68m` files. The numbers are big endian:
+
+| What | Size | |
+|---|---|---|
+| The header | 32 bytes | `"N68M"`, a word 1 (the version), a word how many objects (at most 80), a word how many colours (at most 256), 22 bytes 0 |
+| The colours | a long each | `$00RRGGBB` |
+| For each object | 24 bytes | its name (16 bytes, ending with 0), a word how many points, a word how many faces, a long 0 |
+| its points | 6 bytes each | x to the right, y away and z up, a word each, in hundredths |
+| its faces | 8 bytes each | the numbers of its three points in the object (from 0), against the clock as seen from outside, a word each; a byte with the edges that are lines (4 from the first point to the second, 2 to the third, 1 back to the first); a byte with its colour's number |
+
+A flat face with more corners is several of three, whose edges in between are not lines. `system/mesh.s` reads, turns and draws them, for an app that includes it: its beginning says how. `tools/assets/examples/models/make_models.py` makes the examples in `/examples/models`, and shows how a program of your own can write one.
+
 ## The same bytes as rmac
 
 The assembler makes the same choices as rmac with its default optimisations, so the ROM and all the examples come out byte for byte the same. The tests check this.
