@@ -18,7 +18,7 @@
 
         text
 NET_PLACES      equ     N_FIGHT
-NET_VERSION     equ     1                       ; another: they would not fight the same fight
+NET_VERSION     equ     2                       ; another: they would not fight the same fight
 NET_NAME        equ     8                       ; a player's name, at most …
 NET_ROOM        equ     12                      ; … a room's …
 NET_SERVER      equ     34                      ; … and a server's
@@ -1567,6 +1567,7 @@ net_on:         ds.w    1                       ; 1: in a room
 net_run:        ds.w    1                       ; 1: a match, in step with the others; 2: its end
 net_lent:       ds.w    1                       ; 1: opts are the host's, …
 net_ownopts:    ds.b    OPTS                    ; … yours here meanwhile
+                even
 net_h:          ds.l    1                       ; the link's handle
 net_vars:                                       ; cleared when a room is joined:
 net_err:        ds.l    1                       ; the link's error, 0 = none

@@ -5,7 +5,7 @@ namespace Nova68.Tests;
 
 /// <summary>Three Moons (HD/examples/asm/threemoons): a fight for three on a deck by the sea.</summary>
 [Collection(nameof(CpuCollection))]
-public class ThreeMoonsTests
+public partial class ThreeMoonsTests
 {
     private const int Left = 0x50, Right = 0x4F, Up = 0x52, Down = 0x51, Kick = 0x1D, Punch = 0x1B;                      // (Z and X)
     private const int Pos = 0, Face = 16, Move = 18, Points = 24, Who = 36, Down_ = 34, Air = 54, Size = 64;
@@ -193,11 +193,12 @@ public class ThreeMoonsTests
         g.Press(Down); g.Press(Right); g.Press(Right);                                                                    // thrown 200 %
         g.Press(Down); g.Press(Right);                                                                                    // a long pause
         g.Press(Down); g.Press(Left);                                                                                     // nobody goes home
+        g.Press(Down); g.Press(Left);                                                                                     // no bonus rounds
         g.Press(Down); g.Press(Down); g.Press(Left);                                                                      // no music: at once
         Assert.Equal(-1, g.Word("music_off"));
         g.Press(0x29);
         Assert.Equal(0, g.Word("state"));
-        Assert.Equal([0x54, 0x4D, 0x4F, 0x31, 0, 5, 1, 3, 3, 3, 3, 2, 0, 2, 0, 0], g.File("threemoons.cfg"));
+        Assert.Equal([0x54, 0x4D, 0x4F, 0x31, 0, 5, 1, 3, 3, 3, 3, 2, 0, 2, 0, 0, 0], g.File("threemoons.cfg"));
 
         g.Frames(30);
         g.Start(0x1E);
@@ -225,15 +226,16 @@ public class ThreeMoonsTests
     [Fact]
     public void Settings_from_a_file_are_as_they_came_if_they_cannot_be_and_the_menu_puts_all_back()
     {
+        // (a file from before there were bonus rounds: twelve settings, and they are on)
         using var g = new Fight(title: true, cfg: [0x54, 0x4D, 0x4F, 0x31, 2, 200, 0, 2, 9, 0, 1, 1, 1, 2, 1, 0]);
-        Assert.Equal([2, 3, 0, 2, 1, 0, 1, 1, 1, 2, 1, 0], g.Bytes("opts", 12));
+        Assert.Equal([2, 3, 0, 2, 1, 0, 1, 1, 1, 2, 1, 0, 1], g.Bytes("opts", 13));
         foreach (var k in Code) g.Press(k);
         g.Press(Up); g.Press(Up);                                                                                         // round to EXIT, FACTORY SETTINGS
         g.Press(Kick);
-        Assert.Equal([3, 3, 0, 1, 1, 0, 1, 1, 1, 2, 1, 0], g.Bytes("opts", 12));
+        Assert.Equal([3, 3, 0, 1, 1, 0, 1, 1, 1, 2, 1, 0, 1], g.Bytes("opts", 13));
         g.Press(Down); g.Press(Kick);                                                                                     // EXIT
         Assert.Equal((0, 6), (g.Word("state"), g.Word("max_points")));
-        Assert.Equal([3, 3, 0, 1, 1, 0, 1, 1, 1, 2, 1, 0], g.File("threemoons.cfg")[4..]);
+        Assert.Equal([3, 3, 0, 1, 1, 0, 1, 1, 1, 2, 1, 0, 1], g.File("threemoons.cfg")[4..]);
         Assert.True(g.Late == 0, $"{g.Late} frames late");
     }
 
@@ -326,6 +328,9 @@ public class ThreeMoonsTests
         public int Is(string move) => (int)_symbols["M_" + move.ToUpperInvariant()];
         public int Word(string name) => (short)_m.Bus.Read16(At(name));
         public int Long(string name) => (int)_m.Bus.Read32(At(name));
+        public int Thing(int i, string field, bool whole = false) => whole ? (int)_m.Bus.Read32(At("things", i * 24 + (int)_symbols[field])) : (short)_m.Bus.Read16(At("things", i * 24 + (int)_symbols[field]));
+        public void SetThing(int i, string field, int value, int at = 0) => _m.Bus.Write16(At("things", i * 24 + (int)_symbols[field] + at), (ushort)value);
+        public int Up(int key) { _m.Input.KeyUp(key); return 0; }
         public void SetWord(string name, int value) => _m.Bus.Write16(At(name), (ushort)value);
         public int Get(int who, int what) => (short)_m.Bus.Read16(At("fighters", who * Size + what));
         public void Set(int who, int what, int value) => _m.Bus.Write16(At("fighters", who * Size + what), (ushort)value);

@@ -20,7 +20,7 @@
 ;   up          a jump (a kick in it is a flying one), backwards a somersault; down ducks, down and backwards parries
 ;
 ; Two or three play each on a machine of their own, over the internet too: online.i. Left, right, left, right, up, up,
-; down on the title opens the operator's menu: service.i.
+; down on the title opens the operator's menu: service.i. After every second round here there is a bonus round: bonus.i.
 ;
 ; Build:  python3 tools/assets/examples/asm/threemoons/make_assets.py     (the data, already made)
 ;         python3 tools/assets/examples/asm/threemoons/make_song.py       (the music, too)
@@ -104,6 +104,7 @@ ST_FINAL        equ     4                       ; a match online is over
 ST_FORM         equ     5                       ; these over the title's fight: which room, …
 ST_ROOM         equ     6                       ; … who is in it, …
 ST_MENU         equ     7                       ; … and the operator's menu
+ST_BONUS        equ     8                       ; a bonus round
 
 ; the numbers that rise from a blow
 PP_LIFE         equ     0
@@ -122,6 +123,11 @@ start:  move.w  #2,VID+VID_MODE                 ; 640 × 360 RGB565
         move.w  #112-1,d0
 .pal:   move.l  (a0)+,(a1)+
         dbf     d0,.pal
+        lea     bonus_pal,a0
+        lea     VID+VID_PALETTE+(MOON_PAL*4),a1
+        moveq   #BONUS_COLOURS-1,d0
+.more:  move.l  (a0)+,(a1)+
+        dbf     d0,.more
         bsr     make_letters
         bsr     make_fighters
         move.l  #page0,draw_page
@@ -221,7 +227,7 @@ run_state:
         lea     runs(pc),a0
         move.l  (a0,d0.w*4),a0
         jmp     (a0)
-runs:   dc.l    run_title,run_bow,run_fight,run_over,run_final,run_form,run_room,run_menu
+runs:   dc.l    run_title,run_bow,run_fight,run_over,run_final,run_form,run_room,run_menu,run_bonus
 
 ; The title: three that play themselves, till a button
 run_title:
@@ -568,7 +574,11 @@ run_over:
 .on:    tst.w   left
         beq     to_title
         addq.w  #1,level
-        bra     new_round
+        tst.b   opts+OPT_BONUS                  ; after every second round something else
+        beq     new_round
+        btst    #0,level+1
+        beq     new_round
+        bra     bonus_open
 .done:  rts
 
 ; The winner's arm up, the others on their feet
@@ -1010,7 +1020,17 @@ pauses: dc.b    0,4,10                          ; frames all stand still at a bl
         even
 
 ; A number rises: D0 = the points, over A1
-pop:    movem.l d1-d2/a0,-(sp)
+pop:    movem.l d1-d2,-(sp)
+        move.w  FT_POS(a1),d1
+        move.w  #FLOOR_Y-136,d2
+        sub.w   FT_AIR(a1),d2
+        bsr.s   pop_at
+        movem.l (sp)+,d1-d2
+        rts
+
+; … or at D1, D2 on the screen
+pop_at: movem.l d1/d3/a0,-(sp)
+        move.w  d1,d3
         lea     pops,a0
         moveq   #N_POPS-1,d1
 .find:  tst.w   PP_LIFE(a0)
@@ -1019,12 +1039,10 @@ pop:    movem.l d1-d2/a0,-(sp)
         dbf     d1,.find
         lea     pops,a0
 .this:  move.w  #50,PP_LIFE(a0)
-        move.w  FT_POS(a1),PP_XP(a0)
-        move.w  #FLOOR_Y-136,d2
-        sub.w   FT_AIR(a1),d2
+        move.w  d3,PP_XP(a0)
         move.w  d2,PP_YP(a0)
         move.w  d0,PP_GIVES(a0)
-        movem.l (sp)+,d1-d2/a0
+        movem.l (sp)+,d1/d3/a0
         rts
 
 ; ════════════════════════════════════════════════════════════════════════
@@ -1493,12 +1511,20 @@ draw:   lea     BLT,a5
         bsr     draw_post
         lea     fighters,a6
         moveq   #N_FIGHT-1,d7
-.under: bsr     draw_under
-        lea     FT_SIZE(a6),a6
+.under: bsr     is_here
+        beq.s   .shown
+        bsr     draw_under
+.shown: lea     FT_SIZE(a6),a6
         dbf     d7,.under
+        cmp.w   #ST_BONUS,state
+        bne.s   .fight
+        bsr     bonus_under
+.fight:
         lea     fighters,a6                     ; those that lie behind those that stand
         moveq   #N_FIGHT-1,d7
 .lying: tst.w   FT_DOWN(a6)
+        beq.s   .up
+        bsr     is_here
         beq.s   .up
         bsr     draw_fighter
 .up:    lea     FT_SIZE(a6),a6
@@ -1507,6 +1533,8 @@ draw:   lea     BLT,a5
         moveq   #N_FIGHT-1,d7
 .stand: tst.w   FT_DOWN(a6)
         bne.s   .down
+        bsr     is_here
+        beq.s   .down
         bsr     draw_fighter
 .down:  lea     FT_SIZE(a6),a6
         dbf     d7,.stand
@@ -1690,6 +1718,8 @@ blit:   movem.l d0-d5/d7/a0,-(sp)
 draw_sprites:
         movem.l d0-d7/a0-a3/a6,-(sp)
         move.l  #VID+VID_SPRITE,next_sprite
+        cmp.w   #ST_BONUS,state
+        beq.s   .fights
         cmp.w   #ST_FORM,state                  ; a form, a room, a menu: on the page, dark under it
         blo.s   .fights
         bsr     draw_page_words
@@ -1705,10 +1735,10 @@ draw_sprites:
         mulu.w  #32*32,d1
         lea     marks+(4*256),a0
         add.l   d1,a0
-        move.w  burst_x,d1
-        sub.w   #24,d1
+        move.w  burst_x,d1                      ; (it is scaled about its middle)
+        sub.w   #16,d1
         move.w  burst_y,d2
-        sub.w   #24,d2
+        sub.w   #16,d2
         moveq   #32,d3
         move.l  #$18000,d4
         bsr     sprite
@@ -1726,6 +1756,9 @@ draw_sprites:
         cmp.w   #1,PP_GIVES(a2)
         beq.s   .one
         lea     txt_plus2(pc),a0
+        cmp.w   #2,PP_GIVES(a2)
+        beq.s   .one
+        lea     txt_100(pc),a0
 .one:   move.w  PP_XP(a2),d1
         sub.w   #16,d1
         move.w  PP_YP(a2),d2
@@ -1735,6 +1768,11 @@ draw_sprites:
         dbf     d7,.pop
         cmp.w   #ST_TITLE,state
         beq     .title
+        cmp.w   #ST_BONUS,state
+        bne.s   .round3
+        bsr     draw_bonus
+        bra     .end
+.round3:
 
         ; the three: their names and points
         lea     fighters,a6
@@ -2198,7 +2236,7 @@ sea_sound:
         move.l  #CMD_KEYON,AUD_CMD(a0)
         rts
 
-; D0 = which: 0 chosen, 1 a sleeve, 2 a blow, 3 parried, 4 feet on the deck, 5 the bell
+; D0 = which: 0 chosen, 1 a sleeve, 2 a blow, 3 parried, 4 feet on the deck, 5 the bell, 6 a moon struck, 7 a firework
 sfx:    tst.w   players                         ; (the title's fight is a quiet one)
         bne.s   sfx_on
         tst.w   d0
@@ -2299,6 +2337,18 @@ sfx_list:
         dc.w    5,WAVE_TRIANGLE
         dc.l    $4C4000,0,14<<16,900<<16
         dc.w    70,0
+        dc.w    6,WAVE_TRIANGLE                 ; a moon struck: a small bell
+        dc.l    86<<16,0,30<<16,420<<16
+        dc.w    34,0
+        dc.w    6,WAVE_TRIANGLE
+        dc.l    $621000,0,14<<16,260<<16
+        dc.w    22,0
+        dc.w    7,WAVE_NOISE                    ; a firework: it cracks, and rumbles over the sea
+        dc.l    58<<16,-$6000,40<<16,900<<16
+        dc.w    60,0
+        dc.w    7,WAVE_TRIANGLE
+        dc.l    40<<16,-$9000,50<<16,420<<16
+        dc.w    26,0
         dc.w    -1
 
 ; ════════════════════════════════════════════════════════════════════════
@@ -2313,6 +2363,7 @@ txt_p2:         dc.b    "PLAYER 2",0
 txt_draw:       dc.b    "A DRAW",0
 txt_plus1:      dc.b    "+1",0
 txt_plus2:      dc.b    "+2",0
+txt_100:        dc.b    "100",0
 txt_round:      dc.b    "ROUND ",0
 txt_bow:        dc.b    "BOW TO EACH OTHER",0
 txt_ready:      dc.b    "READY ...",0
@@ -2332,6 +2383,7 @@ txt_modes:      dc.l    txt_one,txt_twop,txt_three
 
         include "service.i"
         include "online.i"
+        include "bonus.i"
         include "assets.i"
 
         data

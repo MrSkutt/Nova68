@@ -26,7 +26,7 @@ public class ThreeMoonsOnlineTests
             var p = players[i];
             Run(players[..(i + 1)], 400, () => p.W("net_me") == i + 1, "in the room as number " + (i + 1));
         }
-        Run(players, 400, () => players.All(p => Enumerable.Range(0, count).All(i => p.B("net_ver", (uint)i) == 1)), "all have said hello");
+        Run(players, 400, () => players.All(p => Enumerable.Range(0, count).All(i => p.B("net_ver", (uint)i) == p.Version)), "all have said hello");
         return players;
     }
 
@@ -319,6 +319,7 @@ public sealed class MoonPlayer : IDisposable
         Type(server);
     }
 
+    public int Version => (int)Game.Value.Names["NET_VERSION"];
     public uint At(string name) => 0x100000 + (uint)Game.Value.Names[name];
     public int W(string name, uint at = 0) => (short)M.Bus.Read16(At(name) + at);
     public int L(string name, uint at = 0) => (int)M.Bus.Read32(At(name) + at);

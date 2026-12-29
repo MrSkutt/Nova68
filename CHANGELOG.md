@@ -7,6 +7,7 @@
 - White, Red and Blue on a deck by the sea, all three against each other at the same time: *Apps → Games → Three Moons*. One or two play, the rest play themselves and are quicker each round.
 - Sixteen moves on a stick and two buttons, parries and somersaults. A blow gives a point or two, the first with six wins the round, and who comes last is out.
 - Arrows, Z kicks and X punches; player 2 has W A S D, F and G; or two controllers. M turns the music off.
+- After every second round a bonus round, by turns: small moons come flying at three heights, each with its own blow, and fireworks are to be swept out over the sea before their fuses burn down. A hundred points each, a thousand more for all of them; alone or two together, not online.
 - *Online* on the title: up to three meet in a room by its name, each on a machine of their own, in windows on one computer or over the internet through a server. The computer takes the fighters nobody has, and that of one who leaves. The one who made the room chooses how many rounds win the match.
 - An operator's menu for those who know the code.
 

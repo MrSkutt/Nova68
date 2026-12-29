@@ -8,6 +8,9 @@ Makes, in HD/examples/asm/threemoons:
   post0/1.bin   the lanterns' posts where they stand before the sea, 32 wide, RGB565
   marks.bin     the points (an empty one and three full), 16 × 16, and a blow's star, 4 of 32 × 32, a byte a pixel
   shadow.bin    the shadow under a fighter, RGB565
+  bonus.bin     the bonus rounds' sprites: three moons and a firework with four lengths of fuse, 40 × 40, and
+                sparks in five colours, 16 × 16, a byte a pixel
+  mirror.bin    what the deck shows of them: a small shadow, 40 × 8, the moons and the firework, RGB565
   assets.i      the tables: pictures, moves, colours
 """
 import os
@@ -309,6 +312,81 @@ def big_letters(font, text):
     return np.stack(out)
 
 
+# ── the bonus rounds ─────────────────────────────────────────────────────────
+
+MOON_PAL, FIRE_PAL, SPARK_PAL = 112, 184, 200           # in the sprites' palette: 14 + 10 a moon, 16, 5 × 4
+MOON_LIGHT = [[(18, 70, 92), (70, 168, 176), (176, 244, 230), (244, 255, 250)],
+              [(120, 58, 40), (226, 140, 62), (255, 214, 130), (255, 250, 224)],
+              [(110, 26, 74), (206, 74, 118), (255, 160, 176), (255, 236, 232)]]
+SPARKS = [(120, 240, 224), (255, 196, 84), (255, 120, 150), (130, 170, 255), (200, 130, 255)]
+
+
+def bonus_pictures():
+    """The sprites (index 0: nothing) and their colours, $AARRGGBB."""
+    y, x = np.mgrid[0:40, 0:40]
+    dx, dy = x - 19.5, y - 19.5
+    d = np.hypot(dx, dy)
+    pal, moons = np.zeros((108, 4)), []
+    for k, light in enumerate(MOON_LIGHT):
+        at = MOON_PAL + 24 * k
+        rad = 11.6
+        nx, ny = dx / rad, dy / rad
+        nz = np.sqrt(np.maximum(1 - nx * nx - ny * ny, 0))
+        lit = np.clip(0.34 + 0.34 * nz - 0.30 * nx - 0.36 * ny, 0, 1)
+        rr = np.random.default_rng(40 + k)
+        for _ in range(6):
+            t, q, cr = rr.uniform(0, 6.28), rr.uniform(0.1, 0.8), rr.uniform(1.6, 3.4)
+            e = np.hypot(dx - np.cos(t) * q * rad, dy - np.sin(t) * q * rad) / cr
+            lit = lit - np.clip(1 - e, 0, 1) * 0.30 + np.exp(-((e - 1.15) / 0.2) ** 2) * 0.12
+        body = at + np.clip(np.round(lit * 13), 0, 13).astype(int)
+        glow = np.clip(np.floor(np.clip(1 - (d - rad) / (20 - rad), 0, 1) ** 1.5 * 10), 0, 9)
+        moons.append(np.where(d < rad, body, np.where(d < 19.6, at + 14 + glow.astype(int), 0)))
+        pal[24 * k:24 * k + 14, 1:] = ramp_n(light, 14)
+        pal[24 * k:24 * k + 14, 0] = 255
+        pal[24 * k + 14:24 * k + 24, 1:] = light[2]
+        pal[24 * k + 14:24 * k + 24, 0] = np.linspace(6, 120, 10)
+    # the firework: a paper tube with bands of gold, a pointed cap, its fuse out of the top
+    f0 = FIRE_PAL - MOON_PAL
+    pal[f0:f0 + 6, 1:] = ramp_n([(84, 10, 40), (190, 30, 52), (255, 110, 96)], 6)
+    pal[f0 + 6:f0 + 11, 1:] = ramp_n([(140, 74, 20), (240, 170, 50), (255, 244, 180)], 5)
+    pal[f0 + 11, 1:], pal[f0 + 12, 1:], pal[f0 + 13, 1:] = (28, 10, 34), (214, 190, 160), (120, 90, 84)
+    pal[f0:f0 + 16, 0] = 255
+    fires = []
+    for n in range(4):
+        a = np.zeros((40, 40), int)
+        side = (x - 19.5) / 7.5
+        round_ = np.clip(1 - np.abs(side + 0.35), 0, 1)
+        tube = (np.abs(x - 19.5) < 7) & (y >= 18) & (y < 36)
+        cap = (y >= 11) & (y < 18) & (np.abs(x - 19.5) < (y - 10) * 1.0 + 0.6)
+        a = np.where(tube, FIRE_PAL + np.clip(np.round(round_ * 5), 0, 5).astype(int), a)
+        gold = cap | (tube & (((y >= 20) & (y < 23)) | ((y >= 31) & (y < 34))))
+        a = np.where(gold, FIRE_PAL + 6 + np.clip(np.round(round_ * 4), 0, 4).astype(int), a)
+        a = np.where((a == 0) & outline(a > 0), FIRE_PAL + 11, a)
+        for i in range((9, 6, 4, 1)[n]):                 # the fuse, a little to the side
+            fx, fy = 19 + int(round(2.4 * np.sin(i * 0.5))), 10 - i
+            a[fy, fx], a[fy, fx + 1] = FIRE_PAL + 12, FIRE_PAL + 13
+        fires.append(a)
+    y, x = np.mgrid[0:16, 0:16]
+    d = np.hypot(x - 7.5, y - 7.5)
+    s0, sparks = SPARK_PAL - MOON_PAL, []
+    for k, c in enumerate(SPARKS):
+        at = SPARK_PAL + 4 * k
+        sparks.append(np.where(d < 1.9, at + 3, np.where(d < 3.4, at + 2, np.where(d < 5.4, at + 1, np.where(d < 7.6, at, 0)))))
+        for i, (alpha, white) in enumerate(((34, 0), (96, 0), (190, 0.25), (255, 0.8))):
+            pal[s0 + 4 * k + i] = (alpha,) + tuple(np.array(c) * (1 - white) + 255 * white)
+    return moons, fires, sparks, pal
+
+
+def mirrors(moons, fire, pal):
+    """The small shadow, and those of the pictures that the deck shows, without their glow."""
+    y, x = np.mgrid[0:8, 0:40]
+    out = [np.where(np.hypot((x - 19.5) / 15, (y - 3.5) / 3.6) < 1, 0x0842, KEY)]
+    for a in moons + [fire]:
+        c = pal[np.maximum(a - MOON_PAL, 0)]
+        out.append(np.where((a == 0) | (c[..., 0] < 255), KEY, rgb565(c[..., 1:]).astype(int)))
+    return b''.join(q.astype('>u2').tobytes() for q in out)
+
+
 # ── the moves ────────────────────────────────────────────────────────────────
 
 ORDER = ['stand', 'walk', 'duck', 'jump', 'punch', 'low', 'kick', 'high', 'sweep', 'fly', 'split', 'back', 'flip', 'block', 'fall', 'fold', 'trip', 'bow', 'win']
@@ -358,6 +436,9 @@ def main():
         q = np.where((d < reach) & (d > hole), np.where(d < reach * 0.55 + hole * 0.3, 2, 100), 0)
         marks.append(q)
     open(os.path.join(OUT, 'marks.bin'), 'wb').write(b''.join(m.astype(np.uint8).tobytes() for m in marks))
+    moons, fires, sparks, bonus_pal = bonus_pictures()
+    open(os.path.join(OUT, 'bonus.bin'), 'wb').write(b''.join(m.astype(np.uint8).tobytes() for m in moons + fires + sparks))
+    open(os.path.join(OUT, 'mirror.bin'), 'wb').write(mirrors(moons, fires[0], bonus_pal))
     # every picture once
     poses = [(m, i, p) for m in ORDER for i, (p, _) in enumerate(MOVES[m])]
     with Pool() as pool:
@@ -382,7 +463,7 @@ def main():
     with open(os.path.join(OUT, 'assets.i'), 'w', encoding='utf-8') as f:
         f.write('; Three Moons: the tables of the pictures and the moves. Made by tools/assets/examples/asm/threemoons/make_assets.py\n\n')
         f.write(f'FIGHTER_SIZE    equ     {at}\nN_FRAMES        equ     {len(frames)}\n')
-        for n, q in (('HORIZON', HORIZON), ('SHORE', SHORE), ('FLOOR_Y', FLOOR), ('SEA_PAD', SEA_PAD), ('KEY', KEY), ('N_CHARS', len(CHARS))):
+        for n, q in (('HORIZON', HORIZON), ('SHORE', SHORE), ('FLOOR_Y', FLOOR), ('SEA_PAD', SEA_PAD), ('KEY', KEY), ('N_CHARS', len(CHARS)), ('MOON_PAL', MOON_PAL), ('BONUS_COLOURS', 108)):
             f.write(f'{n:<15} equ     {q}\n')
         for i, m in enumerate(ORDER):
             f.write(f'{"M_" + m.upper():<15} equ     {i}\n')
@@ -437,6 +518,10 @@ def main():
             pal[82 + 6 * k:88 + 6 * k] = t[[5, 7, 9, 11, 13, 16]]
         pal[64:80] = ramp_n([(120, 40, 92), (214, 82, 96), (255, 170, 96), (255, 232, 170), (255, 255, 244)], 16)
         f.write('        dc.l    ' + ','.join('$%08X' % (0xFF000000 | int(r) << 16 | int(g) << 8 | int(b)) for r, g, b in np.round(pal)) + '\n')
+        f.write(f'; the bonus rounds\' part of it, from {MOON_PAL}: 24 a moon (14 its light, 10 its glow), 16 the firework, 4 a colour of spark\nbonus_pal:\n')
+        q = np.round(bonus_pal).astype(int)
+        for i in range(0, len(q), 12):
+            f.write('        dc.l    ' + ','.join('$%02X%02X%02X%02X' % tuple(c) for c in q[i:i + 12]) + '\n')
         f.write('; a wave: 256 steps round, ±256\nsine:\n')
         for k in range(16):
             f.write('        dc.w    ' + ','.join(str(int(round(256 * np.sin((k * 16 + j) * np.pi / 128)))) for j in range(16)) + '\n')

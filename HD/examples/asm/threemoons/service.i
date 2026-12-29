@@ -15,7 +15,9 @@ OPT_HOME        equ     8                       ; 1: a player who comes last is 
 OPT_ROUNDS      equ     9                       ; rounds that win a match online: 1 + n
 OPT_MUSIC       equ     10                      ; 1: heard
 OPT_SOUND       equ     11                      ; the sound test's
-OPTS            equ     12
+OPT_BONUS       equ     12                      ; 1: bonus rounds
+OPTS            equ     13
+OPTS_FIRST      equ     12                      ; (as many as there were in the first files)
 OPTS_MAGIC      equ     $544D4F31               ; "TMO1"
 
 ; A line: its words, the names of its values (or a deed's routine), the setting, how it shows, how many values,
@@ -224,12 +226,13 @@ check_options:
 ; The settings from threemoons.cfg (none, or not settings: as they came)
 load_options:
         movem.l d0-d1/a0-a1,-(sp)
+        bsr     svc_factory                     ; (what an older file lacks)
         lea     cfg_name(pc),a0
         lea     opts_file,a1
         moveq   #4+OPTS,d1
         rom     ROM_LOAD
-        cmp.l   #4+OPTS,d0
-        bne.s   .new
+        cmp.l   #4+OPTS_FIRST,d0
+        blt.s   .new
         cmp.l   #OPTS_MAGIC,opts_file
         beq.s   .use
 .new:   bsr     svc_factory
@@ -327,7 +330,7 @@ svc_value:
 .done:  movem.l (sp)+,d0-d2/a1
         rts
 
-opts_default:   dc.b    3,3,0,1,1,0,1,1,1,2,1,0
+opts_default:   dc.b    3,3,0,1,1,0,1,1,1,2,1,0,1
 cfg_name:       dc.b    "threemoons.cfg",0
 txt_service:    dc.b    "OPERATOR SETTINGS",0
 txt_svc_keys:   dc.b    "UP/DOWN - LEFT/RIGHT - KICK - ESC: BACK",0
@@ -343,6 +346,7 @@ sl_jump:        dc.b    "JUMPS",0
 sl_throw:       dc.b    "THROWN BY A BLOW",0
 sl_pause:       dc.b    "PAUSE AT A BLOW",0
 sl_home:        dc.b    "THE THIRD GOES HOME",0
+sl_bonus:       dc.b    "BONUS ROUNDS",0
 sl_rounds:      dc.b    "ONLINE: ROUNDS TO WIN",0
 sl_music:       dc.b    "MUSIC",0
 sl_sound:       dc.b    "SOUND TEST",0
@@ -365,7 +369,7 @@ sn_pause:       dc.l    sv_none,sv_short,sv_long
 sn_yesno:       dc.l    sv_no,sv_yes
 sn_onoff:       dc.l    sv_off,sv_on
 
-SVC_ITEMS       equ     14
+SVC_ITEMS       equ     15
 svc_items:      dc.l    sl_points,0
                 dc.w    OPT_POINTS,MK_NUMBER,6,3,1
                 dc.l    sl_time,0
@@ -384,12 +388,14 @@ svc_items:      dc.l    sl_points,0
                 dc.w    OPT_PAUSE,MK_NAMES,3,0,0
                 dc.l    sl_home,sn_yesno
                 dc.w    OPT_HOME,MK_NAMES,2,0,0
+                dc.l    sl_bonus,sn_yesno
+                dc.w    OPT_BONUS,MK_NAMES,2,0,0
                 dc.l    sl_rounds,0
                 dc.w    OPT_ROUNDS,MK_NUMBER,5,1,1
                 dc.l    sl_music,sn_onoff
                 dc.w    OPT_MUSIC,MK_NAMES,2,0,0
                 dc.l    sl_sound,0
-                dc.w    OPT_SOUND,MK_NUMBER,6,0,1
+                dc.w    OPT_SOUND,MK_NUMBER,8,0,1
                 dc.l    sl_factory,svc_factory
                 dc.w    -1,MK_ACTION,0,0,0
                 dc.l    sl_exit,0
@@ -399,6 +405,7 @@ svc_items:      dc.l    sl_points,0
         even
 opts_file:      ds.l    1                       ; threemoons.cfg: OPTS_MAGIC,
 opts:           ds.b    OPTS                    ;   the settings
+                even
 max_points:     ds.w    1                       ; points that win a round
 svc_line:       ds.w    1
 svc_done:       ds.w    1                       ; frames DONE is shown
