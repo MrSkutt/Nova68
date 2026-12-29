@@ -23,6 +23,12 @@
 
 - *Example: A Ball* copies, or exports, a whole small program that uses the curves, in assembler or Basic: paste it, run it, and a ball goes the way *Test* shows.
 
+### Write: fonts and sizes
+
+- Each letter can have a font and a size of its own: Typewriter, Serif, Sans and the fonts in `/system/fonts`, from 8 to 72 points, chosen in the band, in *Format*, or a size at a time with Shift+Cmd+. and Shift+Cmd+,. Texts from before look, break their lines and are saved as they were. Printed they are in the printer's own letters, so far.
+- Typing is quicker, in a long text about four times: only the paragraph changed is laid out again.
+- A double-click keeps the whole word chosen while the button is held, and dragged on from there it chooses whole words.
+
 ### Small things put right
 
 - The ROM's own screen said System ROM 0.12, and it is 0.21.

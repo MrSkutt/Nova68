@@ -1,6 +1,8 @@
-; Write: a word processor, an app (see the manual's Apps), the first of NovaOS's office. As 1st Word
-; on the Atari ST each letter is as wide as the next, so the page on the screen is the page the
-; printer prints, ten letters an inch.
+; Write: a word processor, an app (see the manual's Apps), the first of NovaOS's office. A text starts
+; in the typewriter's letters: as 1st Word's on the Atari ST each as wide as the next, ten an inch, so
+; the page on the screen is the page the printer prints. Any of its letters may be in another font and
+; size instead (the band's two popups, the menu Format, Shift+Cmd+. and Shift+Cmd+, a size up and down):
+; write_fonts.i has them, and how the text is laid out.
 ;
 ; Text is typed onto a page 65 letters wide; a line too long goes on in the next at a space, and
 ; Return ends a paragraph. A paragraph is at the left, in the middle or at the right (Cmd+L, Cmd+E,
@@ -8,10 +10,10 @@
 ; Cmd+U, or the buttons B, I and U): those chosen, or those typed from there. Cmd+Z undoes, Shift+Cmd+Z
 ; redoes (typing or deleting on from the same place is one step). Cmd+F finds: a bar in place of the
 ; status line, Find and Replace (Tab between them, Return finds the next or replaces it and finds
-; the next, letters' case aside), its buttons Next, Replace and All, Esc closes it; Cmd+G finds again. A page is 54 lines,
-; its end dashed. Text is chosen by dragging, a double-click (a word), Shift with a click or with
+; the next, letters' case aside), its buttons Next, Replace and All, Esc closes it; Cmd+G finds again. A page is 54 lines
+; of the typewriter's, its end dashed. Text is chosen by dragging, a double-click (a word), Shift with a click or with
 ; the moving keys; Cmd+X, C and V cut, copy and paste (the host's clipboard, plain text), Cmd+A
-; chooses all. Cmd+S saves (an .n68w keeps the letters' styles, any other file is saved as plain
+; chooses all. Cmd+S saves (an .n68w keeps the letters' styles and fonts, any other file is saved as plain
 ; text), Shift+Cmd+S saves as, Cmd+O opens an .n68w or a text, Cmd+P prints on the dot matrix
 ; printer, bold, italic and underlined as it has them, a page number under each page. Two menus in
 ; the bar (MENU_MORE): Write (its file, Page Setup, Print, Find) and Format (the styles and the
@@ -56,7 +58,7 @@ FB_AX           equ     412
 FB_AW           equ     30
 FB_MSG          equ     450
 FILE_HEAD       equ     12
-FILE_MAX        equ     (FILE_HEAD+(2*TEXT_MAX))
+FILE_MAX        equ     (FILE_HEAD+(3*TEXT_MAX)+1024)
 COLS            equ     65                      ; a line's letters, as it begins (Page Setup: cols)
 COLS_MIN        equ     30
 COLS_MAX        equ     75
@@ -76,6 +78,35 @@ ASK_W           equ     300
 ASK_H           equ     92
 BTN_W           equ     82
 BTN_H           equ     22
+TW_BASE         equ     9                       ; the typewriter's letters: their baseline in their line
+UNIT_LETTER     equ     7200                    ; … how wide they are, 72000 an inch (ten an inch)
+UNIT_PX         equ     1200                    ; a pixel across the screen, so
+L_SIZE          equ     $0F                     ; a letter's look: its size (sz_pt; 0: 12 points) …
+L_FONT          equ     $70                     ; … and its font: 0 the typewriter's, 1 Serif, 2 Sans, then
+L_SHIFT         equ     4                       ;   the text's own
+NSIZES          equ     16
+NFAM            equ     8
+FAM_NAME        equ     24                      ; a font's name (its file's in system/fonts, without .n68o)
+FL_MAX          equ     20                      ; the fonts the menu lists beside Serif and Sans
+FONT_MEM        equ     $C0000                  ; the fonts read
+POOL_MAX        equ     $80000                  ; the letters drawn, kept to be drawn again
+SLOTS           equ     24                      ; … for so many fonts and sizes at once
+SLOT_GLYPHS     equ     224                     ; a font's letters, at most
+SOFT_HY         equ     $AD                     ; (a soft hyphen: not shown)
+GLYPH_EM_MAX    equ     16000
+MAX_EDGES       equ     2000                    ; a letter's outline
+MAX_CROSS       equ     256
+MAX_ACTIVE      equ     1024
+MAX_FLATS       equ     1
+ACC_MAX         equ     1024
+BMP_MAX         equ     1024
+NEAR_MAX        equ     1024                    ; the lines laid out again after a change, at most
+WORDS_NOW       equ     4096                    ; a text's words are counted at once up to so many bytes
+FP_X            equ     272                     ; the band's popups: the font's, the size's
+FP_W            equ     112
+SP_X            equ     390
+SP_W            equ     50
+        include "../outline.i"
 B_BOLD          equ     1                       ; a letter's style
 B_ITALIC        equ     2
 B_UNDER         equ     4
@@ -107,6 +138,8 @@ KEY_PAGEUP      equ     $4B
 KEY_END         equ     $4D
 KEY_PAGEDOWN    equ     $4E
 KEY_TAB         equ     $2B
+KEY_COMMA       equ     $36
+KEY_PERIOD      equ     $37
 KEY_E           equ     $08
 KEY_I           equ     $0C
 KEY_L           equ     $0F
@@ -132,6 +165,10 @@ M_ALL           equ     14
 M_FIND          equ     15
 M_FINDNEXT      equ     16
 M_SETUP         equ     17
+M_LARGER        equ     18
+M_SMALLER       equ     19
+M_FONT          equ     32                      ; … the fonts (do_font)
+M_SIZE          equ     64                      ; … the sizes, the smallest first
 SU_W            equ     380                     ; Page Setup's sheet
 SU_H            equ     204
 SU_LX           equ     16                      ; its labels, its fields
@@ -147,7 +184,7 @@ S_SAVE          equ     2
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    (2*TEXT_MAX)+(LINES_MAX*5)+CLIP_MAX+FILE_MAX+UNDO_MAX   ; memory after its BSS
+        dc.l    (3*TEXT_MAX)+(LINES_MAX*14)+4+CLIP_MAX+FILE_MAX+UNDO_MAX+FONT_MEM+POOL_MAX   ; memory after its BSS
         dc.l    exts                            ; the files it opens
         dc.l    icon_pic                        ; its icon
         dc.l    menu                            ; its menu
@@ -196,15 +233,34 @@ open:   move.l  d1,d7
         add.l   #TEXT_MAX,a0
         move.l  a0,styles
         add.l   #TEXT_MAX,a0
+        move.l  a0,looks
+        add.l   #TEXT_MAX,a0
         move.l  a0,lines
         add.l   #LINES_MAX*4,a0
+        move.l  a0,ltop
+        add.l   #(LINES_MAX+1)*4,a0
+        move.l  a0,lpage
+        add.l   #LINES_MAX*2,a0
         move.l  a0,lalign
         add.l   #LINES_MAX,a0
+        move.l  a0,lbase
+        add.l   #LINES_MAX,a0
+        move.l  a0,lown
+        add.l   #LINES_MAX,a0
+        move.l  a0,lhigh
+        add.l   #LINES_MAX,a0
+        move.l  a0,font_mem
+        add.l   #FONT_MEM,a0
+        move.l  a0,pool
+        add.l   #POOL_MAX,a0
         move.l  a0,clip
         add.l   #CLIP_MAX,a0
         move.l  a0,fbuf
         add.l   #FILE_MAX,a0
         move.l  a0,ubuf
+        move.l  #txt_font,fm_menu
+        bsr     list_fonts
+        move.w  #-1,menu_look
         move.w  #-1,ffocus
         move.w  #W,win_w
         move.w  #H,win_h
@@ -238,6 +294,16 @@ empty:  move.l  text,a0
         move.b  #10,(a0)
         move.l  styles,a0
         clr.b   (a0)
+        move.l  looks,a0
+        clr.b   (a0)
+        clr.w   tlook
+        clr.w   plain
+        clr.w   ed_on
+        lea     fam_names,a0                    ; no fonts of its own
+        moveq   #((NFAM-3)*FAM_NAME/4)-1,d0
+.fams:  clr.l   (a0)+
+        dbf     d0,.fams
+        bsr     forget_fonts
         move.l  #1,len
         clr.l   cur
         clr.l   anchor
@@ -360,6 +426,7 @@ ticks:  movem.l d0-d1/a0,-(sp)
         dbf     d1,.clear
         tst.l   text                            ; (not opened yet)
         beq.s   .done
+        bsr     type_menus
         bsr     shown_style
         btst    #0,d0
         beq.s   .ital
@@ -402,12 +469,13 @@ geom:   movem.l d0-d1,-(sp)
         move.w  d0,page_y1
         sub.w   page_y0,d0
         sub.w   #TOP_PAD,d0
+        cmp.w   #LINE_H,d0
+        bge.s   .band
+        moveq   #LINE_H,d0
+.band:  move.w  d0,band
         ext.l   d0
         divs.w  #LINE_H,d0
-        tst.w   d0
-        bgt.s   .rows
-        moveq   #1,d0
-.rows:  move.w  d0,rows
+        move.w  d0,rows
         move.w  win_w,d0
         sub.w   #SB_W,d0
         move.w  d0,area_w
@@ -423,9 +491,13 @@ geom:   movem.l d0-d1,-(sp)
         rts
 
 ; Line D0's top on the screen → D1
-line_y: move.l  d0,d1
-        sub.l   top,d1
-        mulu.w  #LINE_H,d1
+line_y: move.l  a0,-(sp)
+        move.l  ltop,a0
+        move.l  top,d1
+        move.l  (a0,d1.l*4),d1
+        neg.l   d1
+        add.l   (a0,d0.l*4),d1
+        move.l  (sp)+,a0
         add.w   page_y0,d1
         add.w   #TOP_PAD,d1
         rts
@@ -487,7 +559,7 @@ draw_tools:
         moveq   #56,d3
         moveq   #20,d4
         rom     ROM_GUISEGMENTS
-        rts
+        bra     draw_popups
 
 ; The ruler over the page: a tick each letter, a longer one each fifth, the tens numbered
 draw_ruler:
@@ -571,6 +643,7 @@ draw_page:
         add.w   paper_w,d1
         addq.w  #1,d1
         rom     ROM_GFXFILL
+        bsr     type_canvas
         bsr     page_clip
         tst.l   top                             ; its top: a little of the ground over it
         bne.s   .lines
@@ -583,22 +656,23 @@ draw_page:
         moveq   #C_TRACK,d5
         rom     ROM_GFXFILL
 .lines: move.l  top,d7                          ; each line shown
-        moveq   #0,d6
-        move.w  rows,d6
-        addq.l  #1,d6
-        add.l   d7,d6
-        cmp.l   nlines,d6
-        bls.s   .each
-        move.l  nlines,d6
-.each:  cmp.l   d6,d7
+.each:  cmp.l   nlines,d7
         bhs.s   .cursor
         move.l  d7,d0
+        bsr     line_y
+        cmp.w   page_y1,d1
+        bge.s   .cursor
         bsr     draw_line
-        move.l  d7,d0                           ; a page's end: dashed, its number
+        tst.l   d7                              ; a page's first: dashed over it, the page's number
         beq.s   .on
-        divul.l #PAGE_LINES,d1:d0
-        tst.l   d1
-        bne.s   .on
+        bsr     page_of
+        move.l  d0,d1
+        move.l  d7,d0
+        subq.l  #1,d0
+        bsr     page_of
+        cmp.l   d0,d1
+        beq.s   .on
+        move.l  d7,d0
         bsr     page_break
 .on:    addq.l  #1,d7
         bra.s   .each
@@ -613,21 +687,32 @@ draw_page:
         bsr     line_of
         move.l  d0,d6
         bsr     line_y
-        move.l  d1,d2
-        subq.w  #1,d2
+        move.l  d1,d2                           ; as tall as the letters typed, on its line's baseline
+        move.l  lbase,a0
+        moveq   #0,d0
+        move.b  (a0,d6.l),d0
+        add.w   d0,d2
+        moveq   #LINE_H,d4
+        moveq   #TW_BASE+1,d0
+        move.w  tlook,d1
+        beq.s   .tall
+        and.w   #L_SIZE,d1
+        lea     sz_pt,a0
+        moveq   #0,d4
+        move.b  (a0,d1.w),d4
+        move.w  d4,d0
+        lsl.w   #2,d0
+        ext.l   d0
+        divu.w  #5,d0
+.tall:  sub.w   d0,d2
         move.l  cur,d1
         move.l  d6,d0
-        bsr     col_of                          ; → D0
-        move.l  d0,d5
-        move.l  d6,d0
-        bsr     x_off
-        add.l   d5,d0
-        mulu.w  #CELL,d0
-        move.w  text_x,d1
-        add.w   d0,d1
+        bsr     pos_x                           ; → D0
+        bsr     px_of
+        moveq   #0,d1
+        move.w  d0,d1
         subq.w  #1,d1
         moveq   #1,d3
-        moveq   #LINE_H,d4
         moveq   #C_BLACK,d5
         rom     ROM_GFXFILL
 .done:  bra     all_clip
@@ -657,8 +742,7 @@ page_break:
 .number:
         addq.l  #4,sp
         move.l  d7,d0
-        divu.w  #PAGE_LINES,d0
-        and.l   #$FFFF,d0
+        bsr     page_of
         addq.l  #1,d0
         lea     num_buf2,a1
         bsr     number
@@ -705,105 +789,10 @@ all_clip:
         movem.l (sp)+,d0-d4
         rts
 
-; Line D0 drawn: its letters in runs of the same style, what is chosen lit behind them
-draw_line:
-        movem.l d0-d7/a0-a4,-(sp)
-        move.l  d0,d7
-        bsr     line_y
-        move.w  d1,ln_y
-        move.l  d7,d0
-        bsr     line_span                       ; → D0 its start, D1 its end
-        move.l  d0,a3                           ; (the letter)
-        move.l  d1,a4                           ; (the end drawn)
-        move.l  text,a0
-        cmp.b   #10,-1(a0,d1.l)                 ; (its paragraph's end not drawn)
-        bne.s   .xoff
-        subq.l  #1,a4
-.xoff:     move.l  d7,d0
-        bsr     x_off
-        mulu.w  #CELL,d0
-        add.w   text_x,d0
-        move.w  d0,ln_x
-        bsr     sel_range
-        move.l  d0,sel0
-        move.l  d1,sel1
-        clr.w   ln_cols
-.run:   cmp.l   a4,a3
-        bhs     .end
-        move.w  cols,d0                         ; (the spaces past its end: no more)
-        addq.w  #2,d0
-        cmp.w   ln_cols,d0
-        bls     .end
-        move.l  styles,a1
-        move.b  (a1,a3.l),d6
-        and.b   #B_STYLE,d6                     ; its style
-        move.l  a3,d0
-        bsr     is_chosen
-        move.b  d0,d5                           ; chosen or not
-        lea     run_buf,a2
-        moveq   #0,d4                           ; its letters
-.take:  cmp.l   a4,a3
-        bhs.s   .drawrun
-        move.b  (a1,a3.l),d0
-        and.b   #B_STYLE,d0
-        cmp.b   d6,d0
-        bne.s   .drawrun
-        move.l  a3,d0
-        bsr     is_chosen
-        cmp.b   d5,d0
-        bne.s   .drawrun
-        cmp.l   #run_buf+RUN_MAX-8,a2
-        bhs.s   .drawrun
-        move.l  text,a0
-        move.b  (a0,a3.l),d0
-        move.b  d0,(a2)+
-        addq.l  #1,a3
-        and.b   #$C0,d0
-        cmp.b   #$80,d0
-        beq.s   .take
-        addq.w  #1,d4
-        addq.w  #1,ln_cols
-        bra.s   .take
-.drawrun:
-        clr.b   (a2)
-        bsr     draw_run
-        mulu.w  #CELL,d4
-        add.w   d4,ln_x
-        bra     .run
-.end:   move.l  text,a0                         ; its paragraph's end chosen: a letter lit
-        cmp.l   a4,a3
-        bne.s   .done
-        cmp.b   #10,(a0,a4.l)
-        bne.s   .done
-        move.l  a4,d0
-        bsr     is_chosen
-        tst.b   d0
-        beq.s   .done
-        move.w  ln_x,d1
-        move.w  ln_y,d2
-        subq.w  #1,d2
-        moveq   #CELL,d3
-        moveq   #LINE_H,d4
-        move.l  #C_SEL,d5
-        rom     ROM_GFXFILL
-.done:  movem.l (sp)+,d0-d7/a0-a4
-        rts
-
-; The run in run_buf (D4 letters, style D6, D5 chosen) at ln_x, ln_y
-draw_run:
+; The run in run_buf (style D6, D7 its width) at ln_x, ln_y in the typewriter's letters
+draw_typed:
         movem.l d0-d7/a0,-(sp)
-        move.w  d4,d7
-        mulu.w  #CELL,d7                        ; its width
-        tst.b   d5
-        beq.s   .text
-        move.w  ln_x,d1
-        move.w  ln_y,d2
-        subq.w  #1,d2
-        move.w  d7,d3
-        moveq   #LINE_H,d4
-        move.l  #C_SEL,d5
-        rom     ROM_GFXFILL
-.text:  moveq   #STYLE_FIXED,d4
+        moveq   #STYLE_FIXED,d4
         btst    #0,d6
         beq.s   .plain
         or.w    #STYLE_BOLD,d4
@@ -888,17 +877,6 @@ clip_rows:
         movem.l (sp)+,d0-d4
         rts
 
-; Whether byte D0 is chosen → D0 = 1 or 0
-is_chosen:
-        cmp.l   sel0,d0
-        blo.s   .no
-        cmp.l   sel1,d0
-        bhs.s   .no
-        moveq   #1,d0
-        rts
-.no:    moveq   #0,d0
-        rts
-
 ; The scroll bar at the right of the page
 draw_bar:
         moveq   #0,d1
@@ -929,13 +907,8 @@ thumb_place:
         moveq   #0,d6
         move.w  page_y1,d6
         sub.w   page_y0,d6                      ; the bar's height
-        moveq   #0,d5
-        move.w  rows,d5
-        move.l  nlines,d0                       ; all of them, as lines
-        cmp.l   d5,d0
-        bhs.s   .all
-        move.l  d5,d0
-.all:   move.l  d6,d4                           ; its height: those shown of all
+        bsr     tall_all                        ; → D0 how tall all of it is, D5 what is shown of it
+        move.l  d6,d4                           ; its height: what is shown of all
         mulu.l  d5,d4
         divul.l d0,d1:d4
         cmp.l   #16,d4
@@ -947,14 +920,55 @@ thumb_place:
 .fits:  sub.l   d5,d0                           ; how far it may go
         move.l  d6,d2
         sub.l   d4,d2
+        move.l  d2,d3
         tst.l   d0
         beq.s   .top
-        mulu.l  top,d2
-        divul.l d0,d1:d2
+        move.l  d0,d5
+        move.l  top,d0
+        bsr     y_of
+        mulu.l  d0,d2
+        divul.l d5,d1:d2
+        cmp.l   d3,d2
+        bls.s   .at
+        move.l  d3,d2
         bra.s   .at
 .top:   moveq   #0,d2
 .at:    add.w   page_y0,d2
         movem.l (sp)+,d0-d1/d3/d5-d6
+        rts
+
+; How tall all of the text is → D0, and what is shown of it at once → D5 (pixels: D0 no less)
+tall_all:
+        move.l  nlines,d0
+        bsr     y_of
+        move.w  rows,d5
+        mulu.w  #LINE_H,d5
+        cmp.l   d5,d0
+        bhs.s   .done
+        move.l  d5,d0
+.done:  rts
+
+; The text's words → D0. A long text's are counted when it has not been changed for a moment (tick)
+all_words:
+        move.l  d1,-(sp)
+        tst.w   words_ok
+        bne.s   .known
+        move.l  len,d1
+        cmp.l   #WORDS_NOW,d1
+        bls.s   .count
+        tst.l   words_t                         ; (never counted yet: now)
+        beq.s   .count
+        move.l  frames,d0
+        sub.l   words_t,d0
+        cmp.l   #20,d0
+        blo.s   .known
+.count: moveq   #0,d0
+        bsr     count_words
+        move.l  d0,words_n
+        move.w  #1,words_ok
+        move.l  frames,words_t
+.known: move.l  words_n,d0
+        move.l  (sp)+,d1
         rts
 
 ; The status line: a message, or where the cursor is
@@ -981,25 +995,29 @@ draw_status:
         lea     txt_page,a0
         bsr     append
         move.l  d6,d0
-        divu.w  #PAGE_LINES,d0
-        and.l   #$FFFF,d0
+        bsr     page_of
+        move.l  d0,d5
         addq.l  #1,d0
         bsr     number
         lea     txt_of,a0
         bsr     append
         move.l  nlines,d0
         subq.l  #1,d0
-        divu.w  #PAGE_LINES,d0
-        and.l   #$FFFF,d0
+        bsr     page_of
         addq.l  #1,d0
         bsr     number
         lea     txt_line,a0
         bsr     append
+        moveq   #0,d4                           ; (its page's first line looked for)
+.first: addq.l  #1,d4
         move.l  d6,d0
-        divu.w  #PAGE_LINES,d0
-        swap    d0
-        and.l   #$FFFF,d0
-        addq.l  #1,d0
+        sub.l   d4,d0
+        bmi.s   .counted
+        bsr     page_of
+        cmp.l   d5,d0
+        beq.s   .first
+.counted:
+        move.l  d4,d0
         bsr     number
         lea     txt_column,a0
         bsr     append
@@ -1020,9 +1038,7 @@ draw_status:
         bsr     number
         lea     txt_of,a0
         bsr     append
-.all:   moveq   #0,d0
-        move.l  len,d1
-        bsr     count_words
+.all:   bsr     all_words
         bsr     number
 .draw:  lea     status_buf,a0
         moveq   #8,d1
@@ -1154,11 +1170,19 @@ press:  tst.w   asking
         bsr     take_style
         bra     redraw
 .word:  bsr     select_word
-        move.w  #1,dragging
+        move.l  anchor,word_a
+        move.l  cur,word_b
+        move.w  #3,dragging
         bra     redraw
 
-; The buttons pressed: B, I, U and the paragraph's place
+; The buttons pressed: B, I, U and the paragraph's place, the font and the size
 tool_press:
+        bsr     popup_hit
+        tst.l   d0
+        beq.s   .not
+        move.l  #APP_POPUP|APP_REDRAW,d0
+        rts
+.not:
         moveq   #8,d1
         moveq   #5,d2
         moveq   #24,d3
@@ -1201,23 +1225,46 @@ bar_press:
         sub.w   d2,d6
         move.w  d6,grab
         bra     redraw_only
-.up:    moveq   #0,d0
-        move.w  rows,d0
-        sub.l   d0,top
-        bra.s   .clamp
-.down:  moveq   #0,d0
-        move.w  rows,d0
-        add.l   d0,top
+.up:    moveq   #-1,d0
+        bra.s   .page
+.down:  moveq   #1,d0
+.page:  bsr     page_top
 .clamp: bsr     clamp_top
         bra     redraw_only
+
+; The first line shown a window further down (D0 1) or up (−1)
+page_top:
+        movem.l d0-d2,-(sp)
+        move.l  d0,d2
+        move.l  top,d0
+        bsr     page_step
+        move.l  d0,top
+        movem.l (sp)+,d0-d2
+        rts
+
+; Line D0 → D0 the one a window further down (D2 1) or up (−1)
+page_step:
+        move.l  d1,-(sp)
+        bsr     y_of
+        move.w  rows,d1
+        mulu.w  #LINE_H,d1
+        tst.l   d2
+        bpl.s   .down
+        neg.l   d1
+.down:  add.l   d1,d0
+        bpl.s   .find
+        moveq   #0,d0
+.find:  bsr     line_at_y
+        move.l  (sp)+,d1
+        rts
 
 ; Each frame the button is held: the text chosen to the pointer (scrolled at the edges), or the thumb
 drag:   move.l  d1,d5
         move.l  d2,d6
         cmp.w   #2,dragging
-        beq.s   .thumb
-        cmp.w   #1,dragging
-        bne     none
+        beq     .thumb
+        tst.w   dragging
+        beq     none
         move.w  page_y0,d0                      ; at the edges: scrolled
         add.w   #TOP_PAD,d0
         cmp.w   d0,d6
@@ -1232,6 +1279,19 @@ drag:   move.l  d1,d5
         addq.l  #1,top
         bsr     clamp_top
 .at:    bsr     point_pos
+        cmp.w   #3,dragging                     ; (a word chosen: on by whole words)
+        bne.s   .letter
+        bsr     select_word
+        move.l  word_a,d0
+        cmp.l   anchor,d0
+        bhs.s   .from
+        move.l  d0,anchor
+.from:  move.l  word_b,d0
+        cmp.l   cur,d0
+        bls     redraw_only
+        move.l  d0,cur
+        bra     redraw_only
+.letter:
         cmp.l   cur,d0
         beq     redraw_only
         move.l  d0,cur
@@ -1247,14 +1307,15 @@ drag:   move.l  d1,d5
         sub.w   d4,d0                           ; how far it goes
         ble     redraw_only
         ext.l   d6
-        move.l  nlines,d1
-        moveq   #0,d2
-        move.w  rows,d2
-        sub.l   d2,d1
+        move.l  d0,d1
+        bsr     tall_all
+        sub.l   d5,d0
         ble     redraw_only
-        mulu.l  d1,d6
-        divul.l d0,d2:d6
-        move.l  d6,top
+        mulu.l  d0,d6
+        divul.l d1,d2:d6
+        move.l  d6,d0
+        bsr     line_at_y
+        move.l  d0,top
         bsr     clamp_top
         bra     redraw_only
 
@@ -1273,29 +1334,19 @@ point_pos:
         sub.w   #TOP_PAD,d0
         bpl.s   .below
         moveq   #0,d0
-.below: divu.w  #LINE_H,d0
-        and.l   #$FFFF,d0
-        add.l   top,d0
-        cmp.l   nlines,d0
-        blo.s   .line
-        move.l  nlines,d0
-        subq.l  #1,d0
-.line:  move.l  d0,d3
-        bsr     x_off
-        move.l  d0,d2
+.below: and.l   #$FFFF,d0
+        move.l  d0,d1
+        move.l  top,d0
+        bsr     y_of
+        add.l   d1,d0
+        bsr     line_at_y
         moveq   #0,d1
         move.w  d5,d1
         sub.w   text_x,d1
-        add.w   #CELL/2,d1
         bpl.s   .right
         moveq   #0,d1
-.right: divu.w  #CELL,d1
-        and.l   #$FFFF,d1
-        sub.l   d2,d1
-        bpl.s   .col
-        moveq   #0,d1
-.col:   move.l  d3,d0
-        bsr     pos_at
+.right: mulu.w  #UNIT_PX,d1
+        bsr     pos_near
         movem.l (sp)+,d1-d3
         rts
 
@@ -1479,24 +1530,18 @@ move_key:
         bra     .moved
 .pgup:  cmp.w   #KEY_PAGEUP,d2
         bne.s   .pgdn
-        moveq   #0,d0
-        move.w  rows,d0
-        sub.l   d0,top
-        sub.l   d0,d6
-        bpl     .vert
-        moveq   #0,d6
-        bra     .vert
+        moveq   #-1,d0
+        bra.s   .page
 .pgdn:  cmp.w   #KEY_PAGEDOWN,d2
         bne     .not
-        moveq   #0,d0
-        move.w  rows,d0
-        add.l   d0,top
-        add.l   d0,d6
-        move.l  nlines,d0
-        subq.l  #1,d0
-        cmp.l   d0,d6
-        bls     .vert
+        moveq   #1,d0
+.page:  bsr     page_top
+        move.l  d2,d4
+        move.l  d0,d2
+        move.l  d6,d0
+        bsr     page_step
         move.l  d0,d6
+        move.l  d4,d2
         bra     .vert
 .top:   clr.l   cur
         move.w  #-1,goal
@@ -1510,23 +1555,15 @@ move_key:
         bpl.s   .goal
         move.l  cur,d0
         bsr     line_of
-        move.l  d0,d4
         move.l  cur,d1
-        bsr     col_of
-        move.l  d0,d5
-        move.l  d4,d0
-        bsr     x_off
-        add.l   d5,d0
+        bsr     pos_x
+        divu.l  #UNIT_PX/10,d0                  ; (in tenths of a pixel)
         move.w  d0,goal
-.goal:  move.l  d6,d0
-        bsr     x_off
-        moveq   #0,d1
+.goal:  moveq   #0,d1
         move.w  goal,d1
-        sub.l   d0,d1
-        bpl.s   .col
-        moveq   #0,d1
-.col:   move.l  d6,d0
-        bsr     pos_at
+        mulu.w  #UNIT_PX/10,d1
+        move.l  d6,d0
+        bsr     pos_near
         move.l  d0,cur
         bsr.s   .after
         bra.s   .yes
@@ -1579,7 +1616,16 @@ cmd_key:
         beq     do_italic
         cmp.w   #KEY_U,d2
         beq     do_under
-        moveq   #0,d0
+        moveq   #1,d0                           ; Shift+Cmd+. a size larger, Shift+Cmd+, smaller
+        cmp.w   #KEY_PERIOD,d2
+        beq.s   .step
+        moveq   #-1,d0
+        cmp.w   #KEY_COMMA,d2
+        bne.s   .place
+.step:  btst    #0,d3
+        bne     do_step
+        bra     none
+.place: moveq   #0,d0
         cmp.w   #KEY_L,d2
         beq     do_place
         moveq   #1,d0
@@ -1623,6 +1669,23 @@ menu_chosen:
         beq     find_again
         cmp.w   #M_SETUP,d1
         beq     open_setup
+        moveq   #1,d0
+        cmp.w   #M_LARGER,d1
+        beq     do_step
+        moveq   #-1,d0
+        cmp.w   #M_SMALLER,d1
+        beq     do_step
+        cmp.w   #M_FONT,d1
+        blo.s   .place
+        cmp.w   #M_SIZE,d1
+        bhs.s   .size
+        sub.w   #M_FONT,d1
+        bra     do_font
+.size:  sub.w   #M_SIZE,d1
+        cmp.w   #NSIZES,d1
+        blo     do_size
+        bra     none
+.place:
         move.l  d1,d0
         sub.w   #M_LEFT,d0
         bmi     none
@@ -1681,6 +1744,8 @@ do_style:
 .next:  cmp.l   d1,d2
         blo.s   .each
         move.w  #1,modified
+        bsr     mark_chosen
+        bsr     layout
         bsr     take_style
         bra     redraw
 
@@ -1841,7 +1906,13 @@ new_paragraph:
         lea     newline,a0
         moveq   #1,d1
         bsr     insert
-        bra     layout
+        move.l  cur,d0                          ; (an empty paragraph after it: in the look typed too)
+        move.l  text,a0
+        cmp.b   #10,(a0,d0.l)
+        bne.s   .laid
+        move.l  looks,a0
+        move.b  tlook+1,(a0,d0.l)
+.laid:  bra     layout
 
 ; Backspace: what is chosen, or the letter before the cursor (two paragraphs one: the first's place)
 backspace:
@@ -1925,81 +1996,76 @@ take_out_plain:
         subq.l  #1,d1
 .ok:    bra     remove
 
-; Bytes D1 at A0 put in at the cursor, each in style D2 → Z set if there was room (a beep if not)
-insert: movem.l d0-d4/a0-a3,-(sp)
+; Bytes D1 at A0 put in at the cursor, each in style D2 and the look typed → Z set if there was room (a beep if
+; not)
+insert: movem.l d0-d5/a0-a3,-(sp)
         move.l  len,d0
         add.l   d1,d0
         cmp.l   #TEXT_MAX,d0
         bhi     .full
-        move.l  len,d3                          ; those after it moved on
-        sub.l   cur,d3
-        move.l  text,a1
-        add.l   len,a1
-        lea     (a1,d1.l),a2
-        move.l  styles,a3
-        add.l   len,a3
-        bra.s   .mnext
-.move:  move.b  -(a1),-(a2)
-.mnext: subq.l  #1,d3
-        bpl.s   .move
-        move.l  len,d3
-        sub.l   cur,d3
-        lea     (a3,d1.l),a2
-        bra.s   .snext
-.smove: move.b  -(a3),-(a2)
-.snext: subq.l  #1,d3
-        bpl.s   .smove
-        move.l  text,a1                         ; it put in
+        clr.w   words_ok
+        move.l  cur,d0
+        bsr     ed_put
+        move.l  a0,a3                           ; A3 them
+        move.l  d1,d4                           ; D4 how many
+        move.l  len,d1
+        sub.l   cur,d1                          ; those after them moved on
+        lea     text,a2
+        moveq   #3-1,d5
+.table: move.l  (a2)+,a0
+        add.l   cur,a0
+        lea     (a0,d4.l),a1
+        bsr     bytes_up
+        dbf     d5,.table
+        move.l  text,a0                         ; they put in
+        add.l   cur,a0
+        move.l  styles,a1
         add.l   cur,a1
-        move.l  styles,a2
+        move.l  looks,a2
         add.l   cur,a2
-        move.l  d1,d3
+        move.w  tlook,d5
+        move.l  d4,d3
         bra.s   .cnext
-.copy:  move.b  (a0)+,(a1)+
-        move.b  d2,(a2)+
+.copy:  move.b  (a3)+,(a0)+
+        move.b  d2,(a1)+
+        move.b  d5,(a2)+
 .cnext: subq.l  #1,d3
         bpl.s   .copy
-        add.l   d1,len
-        add.l   d1,cur
+        add.l   d4,len
+        add.l   d4,cur
         move.l  cur,anchor
         move.w  #1,modified
-        movem.l (sp)+,d0-d4/a0-a3
+        movem.l (sp)+,d0-d5/a0-a3
         cmp.w   d0,d0                           ; (Z set)
         rts
 .full:  bsr     beep
         move.l  #txt_full,msg
-        movem.l (sp)+,d0-d4/a0-a3
+        movem.l (sp)+,d0-d5/a0-a3
         moveq   #1,d0                           ; (Z clear; D0 changed)
         rts
 
 ; Bytes D0 to D1 (not included) taken out; the cursor at D0
-remove: movem.l d0-d3/a0-a1,-(sp)
+remove: movem.l d0-d5/a0-a2,-(sp)
         move.l  d1,d2
         sub.l   d0,d2                           ; how many
         ble.s   .done
-        move.l  len,d3
-        sub.l   d1,d3                           ; those after them
-        move.l  text,a0
-        lea     (a0,d0.l),a1
-        add.l   d1,a0
-        move.l  d3,-(sp)
-        bra.s   .tnext
-.tmove: move.b  (a0)+,(a1)+
-.tnext: subq.l  #1,d3
-        bpl.s   .tmove
-        move.l  (sp)+,d3
-        move.l  styles,a0
-        lea     (a0,d0.l),a1
-        add.l   d1,a0
-        bra.s   .snext
-.smove: move.b  (a0)+,(a1)+
-.snext: subq.l  #1,d3
-        bpl.s   .smove
+        clr.w   words_ok
+        bsr     ed_cut
+        move.l  d1,d3
+        move.l  len,d1
+        sub.l   d3,d1                           ; those after them moved back
+        lea     text,a2
+        moveq   #3-1,d5
+.table: move.l  (a2)+,a1
+        lea     (a1,d3.l),a0
+        add.l   d0,a1
+        bsr     bytes_down
+        dbf     d5,.table
         sub.l   d2,len
         move.l  d0,cur
         move.l  d0,anchor
         move.w  #1,modified
-.done:  movem.l (sp)+,d0-d3/a0-a1
+.done:  movem.l (sp)+,d0-d5/a0-a2
         rts
 
 ; Byte D0 → D0 the letter before it
@@ -2060,9 +2126,10 @@ place_of:
 
 ; The style typed from the cursor on: the letter's before it (in its paragraph), else the one at it
 take_style:
-        movem.l d0/a0-a1,-(sp)
+        movem.l d0-d1/a0-a2,-(sp)
         move.l  text,a0
         move.l  styles,a1
+        move.l  looks,a2
         move.l  cur,d0
         beq.s   .at
         cmp.b   #10,-1(a0,d0.l)
@@ -2071,12 +2138,16 @@ take_style:
         bra.s   .take
 .at:    cmp.b   #10,(a0,d0.l)
         bne.s   .take
-        clr.w   tstyle
-        bra.s   .done
-.take:  move.b  (a1,d0.l),d0
-        and.w   #B_STYLE,d0
-        move.w  d0,tstyle
-.done:  movem.l (sp)+,d0/a0-a1
+        clr.w   tstyle                          ; (an empty paragraph's: its look)
+        bra.s   .look
+.take:  moveq   #0,d1
+        move.b  (a1,d0.l),d1
+        and.w   #B_STYLE,d1
+        move.w  d1,tstyle
+.look:  moveq   #0,d1
+        move.b  (a2,d0.l),d1
+        move.w  d1,tlook
+        movem.l (sp)+,d0-d1/a0-a2
         rts
 
 ; The word at byte D0 chosen (letters to the spaces at each side)
@@ -2105,63 +2176,6 @@ select_word:
         move.l  d1,cur
         move.w  #-1,goal
         movem.l (sp)+,d0-d2/a0
-        rts
-
-; ── The lines: the text laid out on the page ────────────────────────────────
-
-; Where each line starts, and each its paragraph's place: a line goes on at its last space before
-; the COLS-th letter (the spaces after that hanging past it), or at that letter if it has none
-layout: movem.l d0-d7/a0-a4,-(sp)
-        move.l  text,a0
-        move.l  styles,a1
-        move.l  lines,a2
-        move.l  lalign,a3
-        moveq   #0,d0                           ; the byte
-        moveq   #0,d7                           ; the lines
-        moveq   #0,d6                           ; the paragraph's first line
-.line:  cmp.l   #LINES_MAX,d7
-        bhs.s   .done
-        move.l  d0,(a2,d7.l*4)
-        addq.l  #1,d7
-        moveq   #0,d1                           ; its letters
-        moveq   #-1,d2                          ; its last space
-.char:  move.b  (a0,d0.l),d3
-        cmp.b   #10,d3
-        beq.s   .para
-        move.b  d3,d4
-        and.b   #$C0,d4
-        cmp.b   #$80,d4                         ; (a letter's later byte)
-        beq.s   .next
-        cmp.w   cols,d1
-        blo.s   .room
-        cmp.b   #' ',d3                         ; full: spaces hang past it
-        beq.s   .next
-        tst.l   d2
-        bmi.s   .line                           ; (no space: at this letter)
-        move.l  d2,d0
-        addq.l  #1,d0
-        bra.s   .line
-.room:  cmp.b   #' ',d3
-        bne.s   .letter
-        move.l  d0,d2
-.letter:
-        addq.w  #1,d1
-.next:  addq.l  #1,d0
-        bra.s   .char
-.para:  move.b  (a1,d0.l),d3                    ; its lines take its place
-        and.b   #A_MASK,d3
-        lsr.b   #A_SHIFT,d3
-.place: cmp.l   d7,d6
-        bhs.s   .placed
-        move.b  d3,(a3,d6.l)
-        addq.l  #1,d6
-        bra.s   .place
-.placed:
-        addq.l  #1,d0
-        cmp.l   len,d0
-        blo.s   .line
-.done:  move.l  d7,nlines
-        movem.l (sp)+,d0-d7/a0-a4
         rts
 
 ; Line D0 → D0 its start, D1 its end (the next one's start)
@@ -2228,25 +2242,6 @@ col_of: movem.l d1-d3/a0,-(sp)
 .done:  movem.l (sp)+,d1-d3/a0
         rts
 
-; Line D0, letter D1 → D0 its byte (the line's last, if it is shorter)
-pos_at: movem.l d1-d4/a0,-(sp)
-        move.l  d0,d4
-        bsr     line_last
-        move.l  d0,d3                           ; as far as it may go
-        move.l  lines,a0
-        move.l  (a0,d4.l*4),d0
-        move.l  text,a0
-.walk:  cmp.l   d3,d0
-        bhs.s   .end
-        tst.l   d1
-        beq.s   .done
-        subq.l  #1,d1
-        bsr     next_char
-        bra.s   .walk
-.end:   move.l  d3,d0
-.done:  movem.l (sp)+,d1-d4/a0
-        rts
-
 ; Line D0 → D0 how many letters its place puts before it (in the middle, or at the right)
 x_off:  movem.l d1-d4/a0,-(sp)
         move.l  lalign,a0
@@ -2291,13 +2286,8 @@ x_off:  movem.l d1-d4/a0,-(sp)
 ; The first line shown, as far as it may go; and the cursor in sight after a change
 clamp_top:
         movem.l d0-d1,-(sp)
-        move.l  nlines,d0
-        moveq   #0,d1
-        move.w  rows,d1
-        sub.l   d1,d0
-        bpl.s   .max
-        moveq   #0,d0
-.max:   cmp.l   top,d0
+        bsr     max_top
+        cmp.l   top,d0
         bge.s   .low
         move.l  d0,top
 .low:   tst.l   top
@@ -2308,7 +2298,7 @@ clamp_top:
 
 ; After a change: the cursor in sight, its title as it is, the cursor not blinking
 changed:
-        movem.l d0-d1,-(sp)
+        movem.l d0-d3,-(sp)
         move.l  frames,t0
         clr.w   blink
         bsr     make_title
@@ -2317,16 +2307,25 @@ changed:
         cmp.l   top,d0
         bge.s   .below
         move.l  d0,top
-.below: moveq   #0,d1
-        move.w  rows,d1
-        add.l   top,d1
-        cmp.l   d1,d0
-        blt.s   .shown
-        sub.w   rows,d0
+        bra.s   .shown
+.below: move.l  d0,d2                           ; as far down as it takes to show all of its line
         addq.l  #1,d0
-        move.l  d0,top
+        bsr     y_of
+        move.l  d0,d1
+        moveq   #0,d3
+        move.w  band,d3
+.down:  move.l  top,d0
+        cmp.l   d2,d0
+        bge.s   .shown
+        bsr     y_of
+        neg.l   d0
+        add.l   d1,d0
+        cmp.l   d3,d0
+        ble.s   .shown
+        addq.l  #1,top
+        bra.s   .down
 .shown: bsr     clamp_top
-        movem.l (sp)+,d0-d1
+        movem.l (sp)+,d0-d3
         rts
 
 ; ── Undone, redone ──────────────────────────────────────────────────────────
@@ -2352,52 +2351,44 @@ remember:
 .done:  movem.l (sp)+,d0-d2/a0
         rts
 
-; The text as it is (its length, the cursor, where the choice starts, its bytes, their styles) at A0
+; The text as it is (its length, the cursor, where the choice starts, its bytes, their styles, their looks) at A0
 snap_write:
-        movem.l d0/a0-a1,-(sp)
+        movem.l d0-d1/a0-a2,-(sp)
         move.l  len,(a0)+
         move.l  cur,(a0)+
         move.l  anchor,(a0)+
-        move.l  text,a1
-        move.l  len,d0
-        bra.s   .tn
-.tb:     move.b  (a1)+,(a0)+
-.tn:    subq.l  #1,d0
-        bpl.s   .tb
-        move.l  styles,a1
-        move.l  len,d0
-        bra.s   .sn
-.sb:     move.b  (a1)+,(a0)+
-.sn:    subq.l  #1,d0
-        bpl.s   .sb
-        movem.l (sp)+,d0/a0-a1
+        move.l  a0,a1
+        move.l  len,d1
+        lea     text,a2
+        moveq   #3-1,d0
+.table: move.l  (a2)+,a0
+        bsr     bytes_down
+        add.l   d1,a1
+        dbf     d0,.table
+        movem.l (sp)+,d0-d1/a0-a2
         rts
 
 ; The text put back as it was kept at A0
 snap_read:
-        movem.l d0/a0-a1,-(sp)
+        movem.l d0-d1/a0-a2,-(sp)
         move.l  (a0)+,len
         move.l  (a0)+,cur
         move.l  (a0)+,anchor
-        move.l  text,a1
-        move.l  len,d0
-        bra.s   .tn
-.tb:     move.b  (a0)+,(a1)+
-.tn:    subq.l  #1,d0
-        bpl.s   .tb
-        move.l  styles,a1
-        move.l  len,d0
-        bra.s   .sn
-.sb:     move.b  (a0)+,(a1)+
-.sn:    subq.l  #1,d0
-        bpl.s   .sb
-        movem.l (sp)+,d0/a0-a1
+        move.l  len,d1
+        lea     text,a2
+        moveq   #3-1,d0
+.table: move.l  (a2)+,a1
+        bsr     bytes_down
+        add.l   d1,a0
+        dbf     d0,.table
+        clr.w   words_ok
+        movem.l (sp)+,d0-d1/a0-a2
         rts
 
 ; The text kept at A0 → D2 its bytes
 snap_size:
         move.l  (a0),d2
-        add.l   d2,d2
+        mulu.l  #3,d2
         add.l   #12,d2
         rts
 
@@ -2417,11 +2408,9 @@ push_undo:
         bra.s   .room
 .fits:  move.l  ubuf,a1
         add.l   u_top,a1
-        move.l  d2,d0
-        bra.s   .cn
-.cb:     move.b  (a0)+,(a1)+
-.cn:    subq.l  #1,d0
-        bpl.s   .cb
+        move.l  d2,d1
+        bsr     bytes_down
+        add.l   d2,a1
         move.l  d2,(a1)
         addq.l  #4,d2
         add.l   d2,u_top
@@ -2445,10 +2434,8 @@ push_redo:
         move.l  ubuf,a1
         add.l   d0,a1
         move.l  d2,(a1)+
-        bra.s   .cn
-.cb:     move.b  (a0)+,(a1)+
-.cn:    subq.l  #1,d2
-        bpl.s   .cb
+        move.l  d2,d1
+        bsr     bytes_down
 .done:  movem.l (sp)+,d0-d2/a0-a1
         rts
 
@@ -2463,10 +2450,8 @@ drop_oldest:
         move.l  u_top,d0
         sub.l   d2,d0
         move.l  d0,u_top
-        bra.s   .mn
-.mb:     move.b  (a0)+,(a1)+
-.mn:    subq.l  #1,d0
-        bpl.s   .mb
+        move.l  d0,d1
+        bsr     bytes_down
         movem.l (sp)+,d0-d2/a0-a1
         rts
 
@@ -2797,7 +2782,7 @@ replace_one:
         movem.l (sp)+,d0-d3
         rts
 
-; Bytes D0 to D1 replaced by repl_buf, in the style of the first → Z set if there was room; the
+; Bytes D0 to D1 replaced by repl_buf, in the style and the look of the first → Z set if there was room; the
 ; cursor after it
 replace_at:
         movem.l d0-d2/a0,-(sp)
@@ -2805,6 +2790,9 @@ replace_at:
         moveq   #0,d2
         move.b  (a0,d0.l),d2
         and.b   #B_STYLE,d2
+        move.w  tlook,-(sp)
+        move.l  looks,a0
+        move.b  (a0,d0.l),tlook+1
         bsr     remove
         lea     repl_buf,a0
         moveq   #-1,d1
@@ -2812,6 +2800,9 @@ replace_at:
         tst.b   (a0,d1.l)
         bne.s   .nb
         bsr     insert
+        sne     d1
+        move.w  (sp)+,tlook
+        tst.b   d1                              ; (Z as insert had it)
         movem.l (sp)+,d0-d2/a0
         rts
 
@@ -3093,6 +3084,12 @@ load_doc:
 .sc:    move.b  (a1)+,(a2)+
 .sn:    subq.l  #1,d2
         bpl.s   .sc
+        move.l  looks,a2                        ; (the typewriter's, unless it says others)
+        move.l  d1,d2
+        bra.s   .ln
+.lc:    clr.b   (a2)+
+.ln:    subq.l  #1,d2
+        bpl.s   .lc
         move.l  d1,d2                           ; after them: PAGE, its spacing, its header and footer
         add.l   d2,d2
         add.l   #FILE_HEAD+5,d2
@@ -3125,6 +3122,9 @@ load_doc:
         addq.l  #4,sp
 .nopage:
         move.l  d1,len
+        move.l  fbuf,a2                         ; after that, its letters' fonts and sizes
+        add.l   d3,a2
+        bsr     looks_load
         bra     .ended
 .hf:    moveq   #FB_ROOM-2,d0                   ; a 0-ended text at A1 (no further than the end pushed before) → A2
 .hfc:   cmp.l   4(sp),a1
@@ -3174,6 +3174,11 @@ load_doc:
 .cutoff:
         move.l  #txt_cutoff,msg
 .read:  move.l  d1,len
+        move.l  looks,a1
+        bra.s   .cn
+.cl:    clr.b   (a1)+
+.cn:    subq.l  #1,d1
+        bpl.s   .cl
 .ended: move.l  text,a1                         ; its last paragraph ended
         move.l  len,d1
         beq.s   .add
@@ -3181,6 +3186,8 @@ load_doc:
         beq.s   .laid
 .add:   move.b  #10,(a1,d1.l)
         move.l  styles,a1
+        clr.b   (a1,d1.l)
+        move.l  looks,a1
         clr.b   (a1,d1.l)
         addq.l  #1,len
 .laid:  clr.w   modified
@@ -3231,10 +3238,13 @@ save_doc:
         bne.s   .close
         bsr     page_block                      ; its page's settings, if they are not the usual
         tst.l   d2
-        beq.s   .close
+        beq.s   .looks
         move.l  d3,d1
         rom     ROM_WRITE
         cmp.l   d2,d0
+        bne.s   .close
+.looks: bsr     looks_save                      ; its letters' fonts and sizes, if they have any
+        tst.l   d0
         bne.s   .close
         move.l  len,d0
         bra.s   .close
@@ -3306,7 +3316,11 @@ print_doc:
         movem.l (sp)+,d0-d2/a1                  ; (the flags as they are)
         bne.s   .pask
         jmp     none                            ; (Cancel)
-.pask:
+.pask:  bsr     any_look                        ; (fonts: printed in the printer's own letters, laid out so)
+        beq.s   .typed
+        move.w  #1,plain
+        bsr     layout
+.typed:
         lea     prn_reset,a0
         bsr     prn_str
         moveq   #0,d7                           ; the line
@@ -3355,7 +3369,11 @@ print_doc:
         bsr     prn_str
         cmp.l   nlines,d7
         blo     .page
-        lea     keep,a0                         ; printed under its name
+        tst.w   plain
+        beq.s   .laid
+        clr.w   plain
+        bsr     layout
+.laid:  lea     keep,a0                         ; printed under its name
         move.l  a0,a2
 .last:  tst.b   (a0)
         beq.s   .name
@@ -3729,6 +3747,7 @@ setup_press:
         tst.l   d0
         beq.s   .nr
         move.w  d7,spacing
+        bsr     layout
         bra     redraw_only
 .nr:    addq.w  #1,d7
         cmp.w   #3,d7
@@ -3812,8 +3831,6 @@ setup_cancel:
         move.w  su_spacing,spacing
         moveq   #0,d0
         move.w  su_cols,d0
-        cmp.w   cols,d0
-        beq     redraw_only
         bsr     set_cols
         bsr     layout
         bsr     geom
@@ -4025,6 +4042,8 @@ beep:   movem.l d0/a0,-(sp)
 
 ; Open and Save As: the file sheet
         include "../files.s"
+        include "write_fonts.i"
+        include "../outline.s"
 
         data
 
@@ -4058,6 +4077,12 @@ mi_under:
         dc.l    txt_m_under
         dc.w    0
         dc.l    0
+        dc.w    MENU_SUB
+        dc.l    fm_menu
+        dc.w    MENU_SUB
+        dc.l    sz_menu
+        dc.w    0
+        dc.l    0
 mi_left:
         dc.w    M_LEFT
         dc.l    txt_m_left
@@ -4065,6 +4090,49 @@ mi_left:
         dc.l    txt_m_middle
         dc.w    M_RIGHT
         dc.l    txt_m_right
+        dc.w    -1
+
+; The sizes: a menu beside Format's, and the band's popup (type_menus ticks the one in use)
+sz_menu:        dc.l    txt_size
+sz_items:
+        dc.w    M_SIZE+0
+        dc.l    txt_s8
+        dc.w    M_SIZE+1
+        dc.l    txt_s9
+        dc.w    M_SIZE+2
+        dc.l    txt_s10
+        dc.w    M_SIZE+3
+        dc.l    txt_s11
+        dc.w    M_SIZE+4
+        dc.l    txt_s12
+        dc.w    M_SIZE+5
+        dc.l    txt_s14
+        dc.w    M_SIZE+6
+        dc.l    txt_s16
+        dc.w    M_SIZE+7
+        dc.l    txt_s18
+        dc.w    M_SIZE+8
+        dc.l    txt_s20
+        dc.w    M_SIZE+9
+        dc.l    txt_s24
+        dc.w    M_SIZE+10
+        dc.l    txt_s28
+        dc.w    M_SIZE+11
+        dc.l    txt_s32
+        dc.w    M_SIZE+12
+        dc.l    txt_s36
+        dc.w    M_SIZE+13
+        dc.l    txt_s48
+        dc.w    M_SIZE+14
+        dc.l    txt_s60
+        dc.w    M_SIZE+15
+        dc.l    txt_s72
+        dc.w    0
+        dc.l    0
+        dc.w    M_LARGER
+        dc.l    txt_m_larger
+        dc.w    M_SMALLER
+        dc.l    txt_m_smaller
         dc.w    -1
 
 ; Its menu at the pointer (APP_POPUP)
@@ -4177,6 +4245,42 @@ su_wlabels:     dc.l    txt_w50,txt_w60,txt_w65,txt_w75
 su_widths:      dc.w    50,60,65,75
 page_lines:     dc.w    PAGE_LINES,(PAGE_LINES*2)/3,PAGE_LINES/2
 prn_crlf:       dc.b    13,10,0
+sz_pt:          dc.b    12,8,9,10,11,14,16,18,20,24,28,32,36,48,60,72           ; a look's size in points …
+sz_base:        dc.b    11,7,8,9,10,13,15,17,19,22,26,30,33,45,56,67            ; … its line above its baseline,
+                dc.b    4,3,3,3,4,4,5,5,5,7,8,9,11,13,16,20                     ;   and below it (look_tall)
+ink_ramp:       dc.b    0,41,53,67,43,54,52,52,45,45,148,148,112,40,40,76,76    ; how black a pixel is: on paper …
+sel_ramp:       dc.b    0,66,43,54,184,52,45,45,148,148,112,112,112,40,40,76,76 ; … and on what is chosen
+txt_look:       dc.b    "LOOK"
+txt_font:       dc.b    "Font",0
+txt_size:       dc.b    "Size",0
+txt_m_larger:   dc.b    "Larger",9,"Shift+Cmd+.",0
+txt_m_smaller:  dc.b    "Smaller",9,"Shift+Cmd+,",0
+txt_s8:         dc.b    "8",0
+txt_s9:         dc.b    "9",0
+txt_s10:        dc.b    "10",0
+txt_s11:        dc.b    "11",0
+txt_s12:        dc.b    "12",0
+txt_s14:        dc.b    "14",0
+txt_s16:        dc.b    "16",0
+txt_s18:        dc.b    "18",0
+txt_s20:        dc.b    "20",0
+txt_s24:        dc.b    "24",0
+txt_s28:        dc.b    "28",0
+txt_s32:        dc.b    "32",0
+txt_s36:        dc.b    "36",0
+txt_s48:        dc.b    "48",0
+txt_s60:        dc.b    "60",0
+txt_s72:        dc.b    "72",0
+txt_typewriter: dc.b    "Typewriter",0
+txt_serif:      dc.b    "Serif",0
+txt_sans:       dc.b    "Sans",0
+txt_serif_f:    dc.b    "serif",0
+txt_sans_f:     dc.b    "sans",0
+txt_ubold:      dc.b    "_bold",0
+txt_n68o:       dc.b    ".n68o",0
+fonts_dir:      dc.b    "/system/fonts/",0
+fonts_folder:   dc.b    "/system/fonts",0
+txt_fontsfull:  dc.b    "This text has five fonts of its own already",0
 exts:           dc.b    "n68w",0,0
 save_kinds:     dc.b    ".n68w",0,".txt",0,0
         even
@@ -4188,8 +4292,14 @@ keep:       ds.b    APP_KEEPSIZE                ; what NovaOS keeps: its file's 
 prn_path:   ds.b    264                         ; a printout's path
 text:       ds.l    1                           ; the text (in room) …
 styles:     ds.l    1                           ; … a style for each of its bytes …
+looks:      ds.l    1                           ; … and a look: its font and its size (the three in this order) …
 lines:      ds.l    1                           ; … where each line starts …
-lalign:     ds.l    1                           ; … each line's paragraph's place …
+lalign:     ds.l    1                           ; … its paragraph's place …
+lbase:      ds.l    1                           ; … its baseline, from its top …
+lown:       ds.l    1                           ; … whether it has letters in fonts …
+lhigh:      ds.l    1                           ; … its height (the five in this order) …
+ltop:       ds.l    1                           ; … how far down the text it is (after the last: all of it) …
+lpage:      ds.l    1                           ; … its page …
 clip:       ds.l    1                           ; … what is pasted …
 fbuf:       ds.l    1                           ; … a file, as it is read …
 ubuf:       ds.l    1                           ; … and the steps undone (from the bottom) and to redo (from the top)
@@ -4235,7 +4345,9 @@ goal:       ds.w    1                           ; the column Up and Down keep to
 modified:   ds.w    1
 asking:     ds.w    1
 closing:    ds.w    1
-dragging:   ds.w    1                           ; 1 the text, 2 the thumb
+word_a:     ds.l    1                           ; the word a double-click chose
+word_b:     ds.l    1
+dragging:   ds.w    1                           ; 1 the text, 2 the thumb, 3 the text by whole words
 grab:       ds.w    1
 blink:      ds.w    1
 infront:    ds.w    1
@@ -4243,14 +4355,125 @@ win_w:      ds.w    1
 win_h:      ds.w    1
 page_y0:    ds.w    1
 page_y1:    ds.w    1
-rows:       ds.w    1
+rows:       ds.w    1                           ; the lines there is room for, of the typewriter's
+band:       ds.w    1                           ; … and that room, in pixels
 area_w:     ds.w    1
 paper_x:    ds.w    1
 text_x:     ds.w    1
 clip_box:   ds.w    4                           ; the paper's band: left, top, right, bottom
 ln_x:       ds.w    1
 ln_y:       ds.w    1
-ln_cols:    ds.w    1
+ln_top:     ds.w    1
+ln_h:       ds.w    1
+ln_u:       ds.l    1                           ; where across it a letter is (72000 an inch)
+ln_stop:    ds.l    1
+run_u:      ds.l    1
+la_room:    ds.l    1                           ; layout's: how much a page holds, how wide a line is
+la_wide:    ds.l    1
+la_para:    ds.l    1
+la_end:     ds.l    1                           ; … up to here, in so many lines
+la_max:     ds.l    1
+la_len:     ds.l    1                           ; … the text's bytes as it was laid out
+w_lines:    ds.l    1                           ; … the tables it makes (lines …)
+w_align:    ds.l    1
+w_base:     ds.l    1
+w_own:      ds.l    1
+w_high:     ds.l    1
+near_lines: ds.b    NEAR_MAX*8
+ed_from:    ds.l    1                           ; what has changed since
+ed_to:      ds.l    1
+ed_on:      ds.w    1
+words_ok:   ds.w    1                           ; its words counted, as it is
+words_n:    ds.l    1
+words_t:    ds.l    1
+tlook:      ds.w    1                           ; the look typed
+plain:      ds.w    1                           ; laid out as if all letters were the typewriter's (printed so)
+ch_font:    ds.w    1                           ; what new_look changes
+ch_size:    ds.w    1
+ch_step:    ds.w    1
+menu_look:  ds.w    1                           ; the look its menus have ticked
+lk_key:     ds.w    1                           ; the letters measured and drawn (use_key)
+lk_pt:      ds.w    1
+lk_fat:     ds.w    1
+fam_names:  ds.b    (NFAM-3)*FAM_NAME           ; the text's own fonts
+fam_have:   ds.b    NFAM                        ; … and which are read (or looked for)
+look_buf:   ds.b    8+((NFAM-3)*FAM_NAME)
+font_path:  ds.b    PATH
+        even
+font_mem:   ds.l    1
+fmem_at:    ds.l    1
+fonts:      ds.b    2*NFAM*FN_SIZE              ; each font's upright and its bold
+fl_n:       ds.w    1                           ; the fonts there are (list_fonts)
+fl_names:   ds.b    FL_MAX*FAM_NAME
+sym_ent:    ds.b    128
+fm_menu:    ds.l    1                           ; the menu of them
+fm_items:   ds.b    ((3+FL_MAX)*6)+2
+; the letters drawn (outline.s)
+pool:       ds.l    1
+pool_at:    ds.l    1
+lay_font:   ds.l    1
+gl_em:      ds.l    1
+cv_base:    ds.l    1
+cv_bpl:     ds.l    1
+ramp_at:    ds.l    1
+sx:         ds.l    1
+sy:         ds.l    1
+cx:         ds.l    1
+cy:         ds.l    1
+qx:         ds.l    1
+qy:         ds.l    1
+ex:         ds.l    1
+ey:         ds.l    1
+lx:         ds.l    1
+ly:         ds.l    1
+q_n:        ds.l    1
+e_top:      ds.l    1
+e_bot:      ds.l    1
+e_left:     ds.l    1
+e_right:    ds.l    1
+edge_at:    ds.l    1
+ras_dest:   ds.l    1
+ras_end:    ds.l    1
+ras_row:    ds.l    1
+pic_bm:     ds.l    1
+lay_slant:  ds.w    1
+gl_font:    ds.w    1
+gl_hol:     ds.w    1
+gl_rot:     ds.w    1
+gl_cos:     ds.w    1
+gl_sin:     ds.w    1
+clip_l:     ds.w    1
+clip_t:     ds.w    1
+clip_r:     ds.w    1
+clip_b:     ds.w    1
+base_px:    ds.w    1
+under_max:  ds.w    1
+ac_n:       ds.w    1
+gb_left:    ds.w    1
+gb_top:     ds.w    1
+gb_w:       ds.w    1
+gb_h:       ds.w    1
+nedges:     ds.w    1
+nflats:     ds.w    1
+flat_keep:  ds.w    1
+open_c:     ds.w    1
+ras_x0:     ds.w    1
+ras_y0:     ds.w    1
+ras_w:      ds.w    1
+ras_h:      ds.w    1
+ras_mode:   ds.w    1
+acc_min:    ds.w    1
+acc_max:    ds.w    1
+pic_dw:     ds.w    1
+pic_colour: ds.w    1
+under_rev:  ds.b    256
+slots:      ds.b    SLOTS*SL_SIZE
+edges:      ds.b    MAX_EDGES*E_SIZE
+cross:      ds.b    (MAX_CROSS+1)*8
+eorder:     ds.l    MAX_EDGES
+active:     ds.l    MAX_ACTIVE
+acc:        ds.b    ACC_MAX+8
+flats:      ds.l    3
 title:      ds.b    80
 name_buf:   ds.b    80
 new_path:   ds.b    PATH
