@@ -7,6 +7,12 @@ namespace Nova68.Tests;
 /// <summary>A port here that leads to another one here, as if it were far away: everything takes a while each way.</summary>
 internal static class LongWay
 {
+    private static long _late;
+
+    /// <summary>How many milliseconds after its time something has gone out at most: next to nothing, but on a computer
+    /// with more to do than it can.</summary>
+    public static int Late => (int)Interlocked.Read(ref _late);
+
     public static TcpListener To(int port, int milliseconds)
     {
         var far = new TcpListener(IPAddress.Loopback, 0);
@@ -21,8 +27,8 @@ internal static class LongWay
                     var to = new TcpClient { NoDelay = true };
                     from.NoDelay = true;
                     await to.ConnectAsync(IPAddress.Loopback, port);
-                    _ = Late(from.GetStream(), to.GetStream(), milliseconds);
-                    _ = Late(to.GetStream(), from.GetStream(), milliseconds);
+                    _ = Carry(from.GetStream(), to.GetStream(), milliseconds);
+                    _ = Carry(to.GetStream(), from.GetStream(), milliseconds);
                 }
             }
             catch (Exception e) when (e is SocketException or ObjectDisposedException) { }
@@ -30,7 +36,7 @@ internal static class LongWay
         return far;
     }
 
-    private static async Task Late(NetworkStream from, NetworkStream to, int milliseconds)
+    private static async Task Carry(NetworkStream from, NetworkStream to, int milliseconds)
     {
         var on = Channel.CreateUnbounded<(DateTime At, byte[] Bytes)>();
         _ = Task.Run(async () =>
@@ -41,6 +47,8 @@ internal static class LongWay
                 {
                     var left = at - DateTime.UtcNow;
                     if (left > TimeSpan.Zero) await Task.Delay(left);
+                    var late = (long)(DateTime.UtcNow - at).TotalMilliseconds;
+                    for (long was; late > (was = Interlocked.Read(ref _late)) && Interlocked.CompareExchange(ref _late, late, was) != was;) { }
                     await to.WriteAsync(bytes);
                 }
                 to.Socket.Shutdown(SocketShutdown.Send);

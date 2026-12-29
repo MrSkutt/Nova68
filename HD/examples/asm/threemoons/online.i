@@ -1142,6 +1142,8 @@ net_begin:
 .delay: move.l  d0,net_delay
         move.l  d0,d2                           ; D2: the delay
         move.b  (a2)+,net_matchno
+        move.b  #1,net_mine                     ; (in it from now: told with this number that you are in the room, the
+                                                ; others would think you had left it)
         moveq   #3,d1
 .seed:  lsl.l   #8,d0
         move.b  (a2)+,d0

@@ -49,6 +49,7 @@ The machines that play together need the same version.
 
 - The ROM's own screen said System ROM 0.12, and it is 0.21.
 - Write: Backspace in the text lost count of how long the text was, and could take all of it away. It takes the letter before the cursor again.
+- Grand Slide online: about one race in thirty was stopped soon after its start, a player taken for having left who had not.
 - NovaOS: the app a start opened first was given memory that NovaOS could give away again. It is kept for the app now.
 - Deep Field: a field charted in less than a second was not kept as the best time.
 - A program that goes astray and reads across the end of the system's registers gets a zero, instead of stopping the machine.

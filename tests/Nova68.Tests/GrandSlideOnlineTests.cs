@@ -173,6 +173,24 @@ public class GrandSlideOnlineTests
         }
     }
 
+    /// <summary>Each half second in the room a player says where they are. Said in the very frame a race is begun, with
+    /// its number, it must not be that they are in the room: the others would let the computer have their car.</summary>
+    [Fact]
+    public void Where_you_are_said_in_the_frame_a_race_begins_does_not_put_you_out_of_it()
+    {
+        var players = Meet(2);
+        try
+        {
+            players[0].Hold(Space, true);
+            Run(players, 400, () => players.All(p => p.W("state") == 1), "at the lights", p => { if (p.W("state") != 1) p.Speak(); });
+            players[0].Hold(Space, false);
+            Run(players, 2000, () => players.All(p => p.W("state") == 2), "racing");
+            Race(players, [], 150);
+            Assert.All(players, p => Assert.Equal((0, 0), ((int)p.W("net_off"), (int)p.B("net_gone") & 3)));
+        }
+        finally { foreach (var p in players) p.Dispose(); }
+    }
+
     [Fact]
     public void One_who_does_not_drive_has_half_a_minute_when_the_other_is_over_the_line()
     {
@@ -313,6 +331,7 @@ public sealed class GrandSlidePlayer : IDisposable
     public int W(string name, uint at = 0) => (short)M.Bus.Read16(At(name) + at);
     public int L(string name, uint at = 0) => (int)M.Bus.Read32(At(name) + at);
     public int B(string name, uint at = 0) => M.Bus.Read8(At(name) + at);
+    public void Speak() => M.Bus.Write16(At("net_clock"), 31);              // in the room: its half second is up in the next frame
     public void Frames(int n) { for (var i = 0; i < n; i++) M.RunFrame(); }
     public void Tap(int key) { M.Input.KeyDown(key); Frames(1); M.Input.KeyUp(key); Frames(4); }
     public void Type(string text) { foreach (var c in text) M.Input.Char(c); Frames(2); }
