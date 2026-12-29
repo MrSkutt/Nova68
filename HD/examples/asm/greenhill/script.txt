@@ -7,15 +7,15 @@
 #   use      … and when she goes there and tries it (the left button)
 #
 # More than one line of a kind are said one at a time, the next each time, and then from the first again. The other kinds
-# belong to something that has happened. For what she carries in her pocket there are lines for what she tries it on, by
-# the name in [ ], and else for everything else.
+# belong to something that has happened (then: what she says when she looks at it after that). For what she carries in her
+# pocket there are lines for what she tries it on, by the name in [ ], and else for everything else.
 #
 # When somebody talks with somebody the lines are said one after the other, by the one whose name is before the =
 
 [title]
 say = Click to begin
 go on = < Go on where you were          Begin again >
-end = The evening goes on. To be continued...
+end = The hill is green.
 
 [start]
 say = Everyone is asleep. Everyone except me, and the pipes.
@@ -339,6 +339,243 @@ name = Sixten
 look = Sixten is the night watchman. He's the oldest one there is. He was grown up when the sky burned.
 look = His hands are blue. Not night blue. Cold blue.
 
+# ---- Level two: the hall ----
+
+[up]
+name = the stairs up
+look = Up there it's five past ten.
+notyet = Not yet. Somebody is sitting in number four in the dark.
+
+[cells]
+name = a door
+look = It says CELLS. I know about cells. Mushrooms are made of them.
+
+[fusebox]
+name = the fuse box
+look = Five small lamps, and one thing that hums. It hums the same note as the pink one in my song.
+look = If one puts one's hand on it one can feel it in one's teeth.
+then = There's only the hole left. It doesn't hum.
+use = It says DO NOT. It doesn't say what, so I suppose it means everything.
+wait = If that one goes, the doors shut. Not before there's something in number four's gap.
+gone = I've got it in my pocket. It can't hum there.
+
+[quiet]
+name = a padded door
+look = It's padded, like a winter jacket. Somebody has drawn an ear on the note. That's how Tomas draws ears.
+shut = Clunk. I'd only wake him. And he's sleeping, I think. I can't hear a thing.
+
+[office]
+name = Director Hale's door
+look = HALE, in brass. He's got one upstairs, too. That one hasn't got a lock.
+use = Locked. I knocked three times. Nobody said four.
+
+[tank]
+name = the big glass
+look = Something is asleep in there. It's got its back to us. Either that's polite, or it isn't.
+look = It's green, but that's only the glass. I checked.
+use = I said good evening. It blew a bubble.
+
+[plan]
+name = a plan
+look = That's all of level two, seen from above. No mole ever sees it like that.
+look = Somebody has put a red dot in number four.
+use = We're here. No. We're there. It doesn't matter, it's all under the ground.
+
+[glasses]
+name = glasses for the lamps
+look = White is work, blue is sleep, red is the one I'm not to ask about. So they're only glasses! It's the same lamp.
+then = White and red. The blue one is mine now.
+take = I'll take the blue one. Nobody sleeps down here anyway.
+use = I don't need more work. And I'm not to ask about the other one.
+
+[shoes]
+name = Mara's shoes
+look = Mara's shoes. So she's near, and in her socks.
+use = They're too big. I'd be a very small doctor.
+
+[white]
+name = the white lamps
+look = White means work. It's after ten, and they're still working.
+then = They're out. So now it means neither work nor sleep.
+use = I'd have to be four of me.
+
+[voice]
+name = the horn
+look = That's where Director Hale comes out when he has something to say. He's smaller in there.
+use = Hello? ... He only goes in one direction.
+
+# ---- Level two: the cells ----
+
+[hallway]
+name = the hall
+look = Out there is where it hums.
+
+[four]
+name = number four
+look = It says four on it. So that's why he says four.
+look = It has a little door in the big door. For soup, I suppose.
+then = Now I know what to draw. Next time he gets a face.
+
+[redpipe]
+name = the red pipe
+look = There you are. This is your other end.
+use = There's nobody at the top just now. She's down here.
+
+[tray]
+name = somebody's supper
+look = Mushroom soup, and nobody has eaten it. That makes two of us.
+then = Now it's soup without a spoon. It wasn't much of a soup before, either.
+take = I'll borrow the spoon. Nobody needs it for that soup.
+use = The soup can stay where it is.
+
+[vent]
+name = a grating
+look = Four screws. There's a draught from it, and it smells of pudding.
+then = It goes in behind the wall, and round a corner. One has to be small, or a mole.
+use = Four screws, and my nails are too short. It wants something flat.
+dark = I've been in there. It won't be nicer in the dark.
+
+[set]
+name = a radio
+look = It's bigger than Sixten's. There's a hole in it, the size of two thumbs, where something ought to be glowing.
+then = It's glowing. It wasn't broken. It was only resting.
+use = It's quite dead. No. It's resting. One must say yet.
+shhh = Shhh, it says. It's got a hundred numbers on it, and I don't know which one they're at.
+
+[three]
+name = number three
+look = There's nobody in number three. There's a blanket. Somebody folded it, a long time ago.
+use = Locked. I don't know what one would steal.
+
+[ill]
+name = a notice
+look = "ILL. Do not speak to it." - Hale, director.
+look = One doesn't say IT about somebody who can count to four.
+use = I've already spoken. It's too late to stop now.
+
+[drain]
+name = a drain
+look = That's where the water goes when the floor has been washed. Nobody has asked it where.
+use = I listened. It says the same as Sixten's radio.
+
+[bench]
+name = a bench
+look = It's for waiting on. It's worn in one place. One person, very often.
+use = I haven't got time to wait. I'm not even supposed to be up.
+
+# ---- Level two: the quiet room ----
+
+[glass]
+name = the glass
+look = There's something on the other side. When I lean to the left, it leans, too.
+use = It's cold. And then, after a while, it isn't.
+
+[loudlamp]
+name = the lamp
+look = It's yellow, and it's turned so that it shines right on him.
+then = Blue on top of yellow. I'm getting good at it.
+use = Mara wants it on. It's the only thing they can't agree about.
+
+[tomas]
+name = Tomas
+look = Tomas. He's got his back to me, and he knows exactly where I am.
+look = He's thinner. His hair looks tired.
+
+[table]
+name = his table
+look = Paper, and more paper. He writes down everything he hears. The last one says "June, on the stairs".
+use = I'm not to mix them up. They're in the order he heard them.
+
+[move]
+name = a game
+look = It's the same game as the one upstairs. So he has been thinking about his move, after all.
+use = I'm not to move anything here, either.
+
+[dishes]
+name = the plates
+look = Hers is empty. His isn't.
+use = I'm not hungry. That's the second time I've had to say so.
+
+[mints]
+name = peppermints
+look = That's what he smells of. That, and solder.
+use = I took one. He heard which one.
+
+[cables]
+name = the cables
+look = They go in under the wall, to whatever it is that listens.
+use = I'm not to step on them. It's like stepping on somebody's sentence.
+
+[soft]
+name = the wall
+look = It's padded all over, so that nothing gets out. Or in.
+use = I whispered something to it. It didn't tell anybody.
+
+[stool]
+name = Mara's stool
+look = It has been moved closer and closer. One can see it on the floor.
+use = It's taken. She's only standing up.
+
+# ---- Level two: Director Hale's office ----
+
+[hisdoor]
+name = the door
+look = He carries the key round his neck, under his tie. I've seen the string.
+use = It doesn't open from in here, either. He must be afraid of his own things getting out.
+
+[grating]
+name = the hole in the wall
+look = That's how I came in. It's how the pudding smell gets out.
+
+[boots]
+name = a box with boots in it
+look = It says four on the box. They're good boots. They've been walked in, and not on concrete.
+use = They're not mine to take. And they'd stand there without anybody in them.
+
+[jar]
+name = a jar
+look = "Off the boots", it says on the label. It's grass. It's still a bit green.
+then = There's a ring in the dust where the jar was. He'll notice. He notices dust.
+take = It was somebody's before it was his.
+use = There are more jars. They're only mushrooms.
+
+[dome]
+name = something under glass
+look = It's a valve, for a radio. He keeps it like other people keep cheese.
+then = Now there's nothing under the glass. One could put a cheese there.
+take = One must say yet.
+use = It's empty. I put the glass back, so that it looks like something.
+
+[desk]
+name = his desk
+look = It's very tidy. It looks as if nothing had ever happened on it.
+use = The drawers are locked. All of them. Even the one with the biscuits.
+
+[curtains]
+name = the curtains
+look = So he has a window, too.
+use = There's only a wall behind them. He hasn't even drawn anything on it.
+
+[book]
+name = a book
+look = He writes in it every night. "21.00. The valley calls again. Nobody is to know."
+use = There's one line for every night, and it's always the same one. For eleven years.
+
+[pudding]
+name = a pudding
+look = So that's where the pudding went.
+use = I had one spoonful. I didn't have a spoon.
+
+[hook]
+name = a hook
+look = His torch hangs here when he's in. It isn't here.
+use = I don't want to hang anything here.
+
+[himself]
+name = Director Hale
+look = It's him again. The eyes don't follow one in here. I suppose they're off duty.
+use = I put my tongue out. There can't be less pudding than none.
+
 # ---- What she carries ----
 
 [knocker]
@@ -357,6 +594,7 @@ mole = Digby can't read. He only pretends.
 pipe = Too loud. Everybody would wake up.
 mara = She has enough letters after her name.
 door = There's no gap to put it in.
+four = It's shut. An A needs a gap.
 watched = Not while she's standing there.
 placed = A is for ajar.
 maindoor = A is for all right, I'll stop asking.
@@ -403,9 +641,66 @@ window = That one hangs here already. This one is Sixten's.
 leaf = There. That's what you used to look like.
 else = It's for somebody who has forgotten.
 
+[mycrayons]
+name = my crayons
+look = All of them, and the little green one from behind my ear. That one's for something important.
+four = There's nothing to draw yet. Only a door.
+bench = It's a good place to draw. But there's nothing to tell yet.
+mara = I can't draw her now. She doesn't stand still.
+tomas = He'd hear what I drew. I'd rather he saw it.
+glass = It's too smooth. And it would see.
+else = I don't draw on things. I draw for people.
+
+[spoon]
+name = a spoon
+look = It's bent already. Everybody bends that sort, in the end.
+tray = There. Now it's supper again. No, I need it.
+four = It isn't a key. It's only a spoon.
+fusebox = It says DO NOT, and I think that's exactly what it means.
+pudding = That would leave marks.
+else = One can't eat that.
+
+[blueglass]
+name = the blue glass
+look = Everything's asleep if one looks through it.
+white = They're too high up. And they're not the ones that hurt.
+tomas = Not on him. It isn't him that's too loud.
+glass = There's glass enough there.
+else = It's for a lamp.
+
+[grass]
+name = a jar of grass
+look = I took the lid off, just a little. It smells of something. I know that smell. I dreamed it.
+tomas = He says that it smells loud.
+mara = She'd ask me where I got it.
+glass = It mustn't have it. It isn't its.
+else = It's for somebody whose boots it was on.
+
+[valve]
+name = a valve
+look = It isn't broken. One can hear that, if one shakes it. Or rather, one can't.
+fusebox = That's another sort of hole.
+tomas = He smiled. He knew what it was from the sound of my pocket.
+else = It wants to be in a radio.
+
+[fuse]
+name = the fuse
+look = It's still warm. It's stopped humming.
+fusebox = No. It's only just gone quiet.
+four = It isn't that he needs.
+else = It isn't going in anywhere. That's the whole idea.
+
+[ours]
+name = the drawing
+look = Tomas, Mara, Sixten and me. And him, behind us. He hasn't got any eyes yet, only shut ones.
+four = He can't see it yet. I've told him what's on it.
+fusebox = It isn't that sort of box.
+else = It's for him, when he can see.
+
 # ---- Talk ----
 #
-# june, mara and sixten say things themselves. tomas is a voice on a tape.
+# june, mara and sixten say things themselves. tomas is a voice on a tape, or has his back to us; four is who is in number
+# four; valley is a voice on the radio, and hale one in the horn on the wall.
 
 [mara comes]
 mara = June. It's after ten.
@@ -625,3 +920,318 @@ sixten = Zzz... five letters... zzz... green...
 
 [she goes down]
 june = Blue means sleep. But somebody down there is awake.
+
+# ---- The second chapter: level two ----
+
+[level two]
+june = White. White means work.
+june = It's just as well that I brought my crayons. One never knows what there'll be to tell.
+
+[level two near]
+june = That didn't come out of a pipe.
+june = That came out of a door.
+
+[cells first]
+june = I'm supposed to say three first. But I'll be quiet, and then we'll see.
+
+[cells there]
+june = It isn't in the pipe at all. He's at the end of it.
+
+[four first]
+june = Hello?
+four = ...
+june = I'm June. I'm the one who says three.
+four = Then I'm the one who says four.
+june = You've got your eyes shut.
+four = It's the light. It has hurt ever since he gave me something to drink.
+june = What's your name?
+four = I don't know. That went, too.
+june = How can one not know?
+four = It's like a room that somebody has emptied. I can see on the floor where things have been.
+
+[four talk 1]
+june = Why did you always say four?
+four = It's the only thing I know about myself. "Number four hasn't eaten. Number four hasn't slept."
+june = I'm number forty-one, I think. But they say June.
+
+[four talk 2]
+june = Where do you come from?
+four = From outside. They say it as if it were an illness.
+june = There's nothing outside. Director Hale says so.
+four = Then I come from nothing. It was a long walk.
+
+[four talk 3]
+june = What's it like, outside?
+four = It had a smell. I've got it on the tip of my tongue. If I had the smell, I think I'd have the rest.
+june = Where did you last have it?
+four = On my boots. He took them. He had soft shoes, and he smelled of pudding.
+
+[four talk 4]
+four = I'm still here. It's what I'm best at.
+june = I'll come back. I'm good at that.
+
+[four grass]
+june = Here. It was on your boots. Breathe in.
+four = ...
+four = Grass. It has been cut, and it has been raining on it.
+four = There's a hill. One can see the whole valley from it, and in the evening all the lamps.
+june = Is it green?
+four = It's so green that it's silly.
+june = I KNEW it.
+four = We've got a camp there. And a radio. We call this mountain, every evening, and nobody ever answers.
+four = So I walked here. I was going to knock on the door.
+june = You did knock. I heard you. They said that it was nobody.
+four = We're all the way to the left. Where there's nothing written on the dial.
+
+[four left]
+four = All the way to the left on the dial. Where there's nothing written.
+
+[four key]
+four = They're still calling. I know that voice, I just don't know who has it.
+june = I need somebody with a key. Somebody who can hear it for herself.
+
+[four draw]
+four = When I smell it, I've got it. Then it goes again. I'd need something to hold on to.
+june = I'm better at drawing than at saying.
+
+[four wedge]
+four = You said that you knew something about doors that say clunk.
+june = I do. I had a very good teacher. It was the first letter there is.
+
+[four good]
+four = I can feel it with my foot. It's an A.
+june = Everything begins with it. Except most things.
+
+[vent open]
+june = One, two, three, four.
+june = The spoon's finished. It had a short life, but it got to be a screwdriver.
+
+[radio lit]
+june = It fits. There. It was only resting.
+
+[valley first]
+june = All the way to the left...
+valley = ...tain station, this is Valley Camp. Over.
+june = Is that us? Are we a mountain station?
+valley = Mountain station, this is Valley Camp. The air up here is clean. It has been for years. Over.
+june = Years?
+valley = Our runner went to your door. Are they with you? Over.
+june = Yes! In number four!
+june = ... It only goes in one direction, too.
+june = Somebody has to hear this. Somebody big.
+
+[valley 1]
+valley = Director Hale. We know that you hear us. Open up. Over.
+
+[valley 2]
+valley = The old mine comes out on the green hillside. Over.
+
+[valley 3]
+valley = Valley Camp. Food and doctors. Follow the river. Over.
+
+[tomas first]
+tomas = Eleven steps, and the third one twice. Good evening, June.
+june = You didn't even turn round.
+mara = June! How did you get... No. I don't want to know.
+june = You were only going to count that everybody's breathing.
+mara = I am. He's the one I count.
+tomas = I hear everything now, little ears. The lamp's the worst. It screams.
+june = Then put it out.
+mara = It has to be on. If I can't see him, I don't know how he is.
+tomas = And there's something behind it. Far away. Somebody's calling. But I can't get past the light.
+
+[tomas talk 1]
+june = You said a week.
+tomas = I did. It has been a very long week.
+
+[tomas talk 2]
+june = What's that behind the glass?
+tomas = Something that listens. I play it a tone, and it plays it back. We're both very good at it. That's the trouble.
+
+[tomas talk 3]
+june = What does light sound like?
+tomas = White is a plate that breaks. Yellow is a kettle that never gets done.
+june = Is there one that's quiet?
+tomas = Green. Do you remember the line on the wall, at night? That was quiet. But there's no green one down here.
+
+[tomas talk 4]
+tomas = Softly, little ears. It's shouting again.
+
+[tomas green]
+june = Blue, on top of yellow.
+tomas = Oh.
+tomas = Who did that?
+june = I did. It's only a glass. It's the same as with the line on the wall.
+tomas = It's quiet. I can hear my own watch. It's slow.
+mara = And I can still see you. You're green.
+tomas = So are you. It suits you.
+
+[tomas valve]
+tomas = Now I ought to hear them, whoever it is that calls. But the radio in the cells is dead.
+tomas = It wants its valve. Hale took it. He keeps it in his office, under glass, like a cheese.
+
+[tomas shhh]
+tomas = I can hear the radio in the cells. It says shhh. You have to turn it to where they are.
+june = Where's that?
+tomas = I don't know. Ask somebody who has been there.
+
+[tomas hears]
+tomas = Hush. There.
+tomas = "Mountain station, this is Valley Camp."
+tomas = Mara. It's the radio in the cells. They're calling us.
+mara = There's nobody left who can call.
+tomas = That's what he told us, yes. Go and listen. You've got the keys.
+mara = And you?
+tomas = I've got company.
+
+[tomas told]
+june = Tomas? Somebody told me once that hills are green. I can't remember who.
+tomas = You were four, and you had a fever. I sat with you, and mended a radio meanwhile.
+tomas = It worked for one sentence. "It's spring here, and the hill is green." Then Hale came and took the valve.
+tomas = I said it to you, so that there'd be two of us who knew. I thought you were asleep.
+june = I was. I heard it anyway.
+tomas = Little ears.
+
+[tomas go]
+tomas = Go after her, June. She walks faster when she's frightened.
+
+[tomas asks]
+tomas = June. There's one thing more. It's in the box out there, and it hums.
+june = Like the pink lamp.
+tomas = You can hear it, too? Good. That's what keeps them awake, all of them behind the glass. As long as it hums, they listen.
+mara = If it goes, it's dark on the whole level. And then the doors shut.
+tomas = It's only dark. We're moles.
+tomas = I'd like to sleep, June. Only that. I'd like it to be quiet.
+
+[tomas door]
+mara = The doors shut when the power goes, June. All of them. Number four as well.
+june = Not if there's something in the way.
+
+[tomas again]
+tomas = The one that hums, little ears. I won't hear you do it.
+
+[mara quiet 1]
+june = Are you angry?
+mara = Yes. No. Ask me tomorrow.
+
+[mara quiet 2]
+june = There's somebody in number four.
+mara = I know. I'm the one who takes the soup in.
+june = It doesn't get eaten.
+mara = I know that, too.
+june = Have you got the key?
+mara = I've got all the keys. It isn't the key that's missing.
+
+[mara quiet 3]
+mara = I used to think that we were the last ones. It was easier, in a way.
+
+[mara minutes]
+mara = Four minutes from when it goes dark, June. Then they shut. Up to bed with you before that.
+june = It's only eleven steps.
+
+[mara doctors]
+valley = Valley Camp. Food and doctors. Follow the river. Over.
+mara = Doctors.
+mara = He's sat and listened to this. Every night. And come to breakfast and told us that we're what is left.
+june = Director Hale says a lot of things.
+mara = Yes. And I've nodded.
+
+[mara unlocks]
+mara = There. I should have done that the first day.
+four = Is it open?
+june = It's open. Mind your toes.
+
+[hale calls]
+hale = Dr Lind. There's a lamp on my desk that says that a door is open on level two.
+hale = I'm coming down. When I get there, it's shut.
+
+[mara doors]
+june = He only goes in one direction.
+mara = We've got ten minutes. He'll want his tie.
+four = I can't go yet. I can't see. And I don't know what it is I'm to walk to.
+mara = Not tonight. In a few days it's gone out of you, what he gave you. But by then that door is shut again.
+mara = He'll take my keys. And if the power goes they shut by themselves. Four minutes, and then clunk.
+june = I know something about doors that say clunk.
+four = If I only had something to remember it by.
+june = ... Then I need to sit down with my crayons.
+
+[mara draw]
+mara = He needs something to remember it by, June. You're better at that than I am.
+
+[she draws ours]
+june = A sun. There has to be one.
+june = And now the green one. This is what it was for.
+june = That's Tomas, and Mara, and Sixten, and me. We're holding hands, so that nobody gets lost.
+june = And that's you, behind us. You haven't got any eyes yet. They're shut, but it's only for now.
+
+[mara who]
+mara = June. Who told you that the hill is green?
+june = I was asleep.
+mara = Give it to me a moment.
+
+[mara writes]
+june = What did you write on the back?
+mara = Something I want to go on wondering about.
+four = What's on it? I can't see it.
+june = It's four of us, and you. On a hill. It's green.
+four = Then I know where I'm going.
+mara = I have to go back to Tomas. Come in to him, June. He's got something to ask you.
+
+[she wedges]
+june = A is for ajar. It's done this before.
+four = And if somebody asks?
+june = Then it was only the pipes.
+
+[office first]
+june = So this is where the pudding goes.
+
+[she takes the fuse]
+june = DO NOT, it says. It doesn't say please.
+
+[no hum]
+june = ...
+june = It has hummed all my life. I thought that was what quiet sounded like.
+
+[three doors]
+june = One. Two. Three.
+june = And not four.
+
+[the torch]
+four = June? Is it dark?
+june = Quite dark. And quiet. Does it hurt?
+four = No. It's the first time that it doesn't. I think I could open them, in a day or two.
+june = Then you'll need something to see with. Here. Hold out your hand.
+four = And you?
+june = I was born down here. I can do it by heart.
+june = Point it at the floor first. The walls look worse than they are.
+four = How will you know if I get there?
+june = Come and knock on the big door. Three times. Then I'll say four.
+
+[in the dark]
+june = Eleven steps. There are more of them in the dark.
+june = Somebody went past me on his way down. He smelled of pudding. He didn't say good evening, so I didn't, either.
+june = I hid the fuse. And the drawing I put where one finds it, if one looks for things.
+june = Good night, Digby. Good night, everybody. That's five.
+
+[the third night]
+june = It's the third night. Sixten has lent me his torch. It's bigger than I am.
+june = And the lamps are blue again. Somebody has found the fuse, and put it back where it belongs.
+june = Somebody with a torch.
+
+[three knocks]
+june = Three.
+june = Nobody else has heard it. Or they say that they haven't.
+
+[somebody waits]
+say = Not now. Somebody has said three.
+
+[she says four]
+june = Four.
+
+[light round it]
+june = It's light. All the way round. It isn't blue, and it isn't white.
+four = June? I've got your torch.
+june = Have you got eyes now?
+four = Two.
+june = And is it green?
+four = It's so green that it's silly. Come and see.

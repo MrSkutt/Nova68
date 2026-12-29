@@ -10,6 +10,7 @@ public class GreenHillTests
 {
     private const int Things = 11, Crayons = 3, Lamp = 4, Door = 5, Pipe = 8, Blocks = 11, Mara = 12, Drawing = 16, Block = 17;
     private const int HerRoom = 1, Corridor = 2, Canteen = 3, Workshop = 4, Gate = 5, Sixten = 12, Cup = 18, Leaves = 19, Tea = 20, Aid = 21, Hill = 22;
+    private const int Hall = 6, Cells = 7, Quiet = 8, Office = 9, Crayon = 23, Spoon = 24, Blue = 25, Jar = 26, Valve = 27, Fuse = 28, Ours = 29;
     private const int Away = 0, InTheDoor = 1, AtThePipe = 2, Gone = 3;
 
     [Fact]
@@ -152,12 +153,179 @@ public class GreenHillTests
         g.Click((120, 200));
         g.Frames(150);
         Assert.Equal((Gate, 1, Block), (g.Word("room"), g.Word("gate_open"), g.Word("pocket")));
-        g.Use(2);
-        Assert.Equal((1, 1), (g.Word("title"), g.Word("ended")));
+        g.Through(2, Hall);
+        Assert.Equal((Block, Crayon), (g.Word("pocket"), g.Word("pocket", 2)));
         g.Restart();                                                            // and from the beginning (the right one)
         g.Click((520, 200));
         g.Frames(300);
         Assert.Equal((HerRoom, 0, 0), (g.Word("room"), g.Word("gate_open"), g.Word("pocket")));
+    }
+
+    [Fact]
+    public void On_level_two_somebody_is_let_out_and_it_goes_dark_and_the_hill_is_green()
+    {
+        using var g = new Bunker();
+        g.Down();
+        g.Through(4, Quiet);                                                    // Tomas, and the lamp that is too loud
+        Assert.Equal(1, g.MaraHere);
+        g.Use(4);
+        g.Use(Mara);
+        g.Through(1, Hall);
+        g.Use(8);
+        Assert.Equal(Blue, g.Word("pocket", 4));
+        g.Use(3);                                                               // the fuse is not to be touched yet
+        Assert.Equal(0, g.Word("dark_is"));
+
+        g.Through(2, Cells);
+        g.Use(2);                                                               // a hatch, and somebody behind it
+        Assert.Equal(1, g.Word("four_is"));
+        for (var i = 0; i < 5; i++) g.Use(2);
+        g.Use(Block, 2);
+        Assert.Equal("It's shut. An A needs a gap.", g.LastSaid);
+        g.Use(Crayon, 2);
+        Assert.StartsWith("There's nothing to draw yet.", g.LastSaid);
+        g.Use(5);
+        Assert.StartsWith("Four screws", g.LastSaid);
+        g.Use(4);
+        g.Use(Spoon, 5);
+        Assert.Equal((1, 0), (g.Word("vent_is"), g.Word("pocket", 6)));
+        g.Through(5, Office);
+        g.Use(4);
+        g.Use(5);
+        Assert.Equal((Jar, Valve), (g.Word("pocket", 6), g.Word("pocket", 8)));
+        g.Through(2, Cells);
+
+        g.Use(6);                                                               // the radio: dead, then shhh, then the valley
+        Assert.Equal(0, g.Word("radio_is"));
+        g.Use(Valve, 6);
+        g.Use(6);
+        Assert.Equal(1, g.Word("radio_is"));
+        Assert.StartsWith("Shhh, it says.", g.LastSaid);
+        g.Use(Jar, 2);
+        Assert.Equal((2, 0), (g.Word("jar_is"), g.Word("pocket", 6)));
+        Assert.StartsWith("We're all the way to the left.", g.LastSaid);
+        g.Use(6);
+        Assert.Equal((2, "Somebody has to hear this. Somebody big."), (g.Word("radio_is"), g.LastSaid));
+        g.Use(6);
+        Assert.StartsWith("Director Hale. We know that you hear us.", g.LastSaid);
+
+        g.Through(1, Hall);
+        g.Through(4, Quiet);
+        g.Use(Blue, 3);                                                         // blue on top of yellow, and he can hear them
+        g.Until(() => g.Word("mara_at") == 1);
+        Assert.Equal((1, 0, "Little ears."), (g.Word("loud_is"), g.MaraHere, g.LastSaid));
+        g.Restart();                                                            // (saved, and on from there)
+        g.Click((120, 200));
+        g.Frames(150);
+        Assert.Equal((Quiet, 1, 0), (g.Word("room"), g.Word("loud_is"), g.MaraHere));
+
+        g.Through(1, Hall);
+        g.Through(2, Cells);
+        g.Until(() => g.Word("four_is") == 2);                                  // Mara unlocks it
+        Assert.Equal((1, Block, Crayon), (g.MaraHere, g.Word("pocket"), g.Word("pocket", 2)));
+        Assert.StartsWith("... Then I need to sit down", g.LastSaid);
+        g.Use(Mara);
+        g.Use(2);
+        g.Use(Crayon, 11);
+        Assert.Equal((1, 2, 0), (g.Word("ours_is"), g.Word("mara_at"), g.MaraHere));
+        Assert.Equal((Block, Ours), (g.Word("pocket"), g.Word("pocket", 2)));
+
+        g.Through(1, Hall);
+        g.Through(4, Quiet);
+        g.Until(() => g.Word("fuse_wanted") == 1);
+        g.Use(4);
+        Assert.Equal("Not if there's something in the way.", g.LastSaid);
+        g.Through(1, Hall);
+        g.Use(3);                                                               // not before there is something in the gap
+        Assert.Equal(0, g.Word("dark_is"));
+        g.Through(2, Cells);
+        g.Use(Block, 2);
+        Assert.Equal((3, Ours, 0), (g.Word("block_is"), g.Word("pocket"), g.Word("pocket", 2)));
+        g.Through(1, Hall);
+        g.Use(3);
+        Assert.Equal((1, Fuse, 0, "And not four."), (g.Word("dark_is"), g.Word("pocket", 2), g.Word("lamp_here"), g.LastSaid));
+        g.Use(1);                                                               // nobody goes up yet, and Tomas sleeps
+        g.Use(4);
+        Assert.Equal(Hall, g.Word("room"));
+        g.Through(2, Cells);
+        g.Use(5);
+        Assert.Equal(Cells, g.Word("room"));
+
+        g.Click(g.Find(2));                                                     // the torch is given away; and the third night
+        g.Until(() => g.Word("room") == Corridor && g.Word("fade") == 0);
+        Assert.Equal((1, 0, 0), (g.Word("end_is"), g.Word("dark_is"), g.Word("pocket")));
+        g.Use(3);
+        Assert.Equal((Corridor, "Not now. Somebody has said three."), (g.Word("room"), g.LastSaid));
+        g.Restart();
+        g.Click((120, 200));
+        g.Frames(150);
+        Assert.Equal((Corridor, 1), (g.Word("room"), g.Word("end_is")));
+        g.Click(g.Find(1));
+        for (var i = 0; g.Word("title") == 0; i++) { Assert.True(i < 3000, "it does not end"); g.Frames(1); g.Skip(); }
+        Assert.Equal((1, "It's so green that it's silly. Come and see."), (g.Word("ended"), g.LastSaid));
+
+        g.Restart();                                                            // it is over, and is so the next time too
+        Assert.Equal((1, 0), (g.Word("ended"), g.Word("saved")));
+        g.Click((120, 200));
+        g.Frames(300);
+        Assert.Equal((HerRoom, 0, 0), (g.Word("room"), g.Word("end_is"), g.Word("pocket")));
+    }
+
+    [Fact]
+    public void Level_two_can_be_done_the_other_way_round()
+    {
+        using var g = new Bunker();
+        g.Down();
+        g.Use(8);
+        g.Through(4, Quiet);
+        g.Use(Blue, 3);                                                         // the glass first: he says what is missing
+        g.Until(() => g.Word("hears_not") == 1);
+        Assert.Contains("under glass, like a cheese", g.LastSaid);
+        g.Through(1, Hall);
+        g.Through(2, Cells);
+        g.Use(4);
+        g.Use(Spoon, 5);
+        g.Through(5, Office);
+        g.Use(4);
+        g.Use(5);
+        g.Through(2, Cells);
+        g.Use(Jar, 2);                                                          // (the hatch is shut)
+        Assert.Equal((1, 1), (g.Word("four_is"), g.Word("jar_is")));
+        g.Use(Jar, 2);
+        g.Use(2);
+        Assert.StartsWith("All the way to the left", g.LastSaid);
+        g.Use(Valve, 6);                                                        // she knows where to turn it: at once
+        Assert.Equal((2, 2), (g.Word("radio_is"), g.Word("valve_is")));
+        g.Through(1, Hall);
+        g.Through(4, Quiet);
+        g.Until(() => g.Word("mara_at") == 1);
+        g.Through(1, Hall);
+        g.Through(2, Cells);
+        g.Until(() => g.Word("four_is") == 2);
+        g.Use(Block, 2);                                                        // the block before the drawing
+        Assert.Equal(3, g.Word("block_is"));
+        g.Use(Crayon, 2);
+        Assert.Equal((1, 2, Ours), (g.Word("ours_is"), g.Word("mara_at"), g.Word("pocket")));
+    }
+
+    [Fact]
+    public void An_evening_saved_when_there_was_only_the_first_chapter_goes_on()
+    {
+        using var g = new Bunker();
+        g.Hush();
+        g.Out();
+        g.Through(10, Gate);
+        g.OlderSave();
+        g.Restart();
+        Assert.Equal(1, g.Word("saved"));
+        g.Click((120, 200));
+        g.Frames(150);
+        Assert.Equal((Gate, Block, 0), (g.Word("room"), g.Word("pocket"), g.Word("pocket", 2)));
+        Assert.Equal((0, 0, 0), (g.Word("hall_seen"), g.Word("dark_is"), g.Word("end_is")));
+        g.LastSaid = "";
+        g.Click(g.Find(3), 1);
+        g.Calm();
+        Assert.StartsWith("It's always five past ten here.", g.LastSaid);
     }
 
     [Fact]
@@ -170,16 +338,20 @@ public class GreenHillTests
         foreach (var (way, room) in new[] { (0, Corridor), (3, Canteen), (4, Workshop), (10, Gate) })
         {
             if (way != 0) g.Through(way, room);
-            foreach (var thing in g.All())
-            {
-                g.LastSaid = "";
-                g.Click(g.Find(thing), 1);
-                g.Calm();
-                Assert.True(g.LastSaid != "", $"room {room}: nothing about thing {thing}");
-            }
+            g.Everything(room);
             if (way != 0) g.Through(1, Corridor);
         }
-        Assert.True(g.Late < 260, $"{g.Late} frames late");
+        g.Through(10, Gate);
+        g.Down();
+        g.SetWord("vent_is", 1);
+        foreach (var (way, room, back, from) in new[] { (0, Hall, 0, 0), (2, Cells, 1, Hall), (4, Quiet, 1, Hall) })
+        {
+            if (way != 0) g.Through(way, room);
+            g.Everything(room);
+            if (room == Cells) { g.Through(5, Office); g.Everything(Office); g.Through(2, Cells); }
+            if (back != 0) g.Through(back, from);
+        }
+        Assert.True(g.Late < 420, $"{g.Late} frames late");
     }
 
     [Fact]
@@ -250,6 +422,38 @@ public class GreenHillTests
             foreach (var (name, value) in new[] { ("mara_is", Gone), ("block_is", 1), ("door_is", 1), ("pocket", Block), ("answers", 1), ("drawn", 1) }) SetWord(name, value);
             Through(Door, Corridor);
         }
+        /// <summary>Down to level two, as if Sixten slept</summary>
+        public void Down()
+        {
+            Hush();
+            if (Word("room") == HerRoom) { Out(); Through(10, Gate); }
+            SetWord("gate_open", 1);
+            Through(2, Hall);
+            Until(() => Word("hall_seen") == 1);
+        }
+        /// <summary>All there is to see here is looked at, and tried (but for what goes somewhere)</summary>
+        public void Everything(int room)
+        {
+            foreach (var thing in All())
+            {
+                LastSaid = "";
+                Click(Find(thing), 1);
+                Calm();
+                Assert.True(LastSaid != "", $"room {room}: nothing about thing {thing}");
+            }
+        }
+        /// <summary>The file as the game wrote it when there was only the first chapter: four pockets, and less said</summary>
+        public void OlderSave()
+        {
+            var path = Path.Combine(_dir, "greenhill.sav");
+            var now = File.ReadAllBytes(path);
+            var at = (int)(_symbols["pocket"] - _symbols["story_vars"]);
+            var said = (int)(_symbols["said"] - _symbols["story_vars"]);
+            byte[] old = [.. now[..at], .. now[at..(at + 8)], .. now[said..(said + 384)]];
+            Assert.Equal(448, old.Length);
+            (old[2], old[3]) = (448 >> 8, 448 & 255);
+            File.WriteAllBytes(path, old);
+        }
         /// <summary>A click on a door, and into the room behind it</summary>
         public void Through(int door, int room)
         {
@@ -272,7 +476,7 @@ public class GreenHillTests
                 Frames(1); Skip();
             }
         }
-        private void Skip()
+        public void Skip()
         {
             if (Word("speech_time") == 0 || Word("speech_age") < 9 || Word("showing") != 0) return;
             _m.Input.MouseButton(0, true); Frames(2); _m.Input.MouseButton(0, false); Frames(2);
@@ -300,7 +504,7 @@ public class GreenHillTests
         public (int X, int Y) Find(int thing)
         {
             if (thing == Mara) return ((Other("p_rect") + Other("p_rect", 4)) / 2, Other("p_rect", 2) + (Other("p_rect", 6) - Other("p_rect", 2)) / 3);
-            if (thing >= Drawing) return (36 + 54 * Enumerable.Range(0, 4).First(i => Word("pocket", i * 2) == thing), 290);
+            if (thing >= Drawing) return (36 + 54 * Enumerable.Range(0, 6).First(i => Word("pocket", i * 2) == thing), 290);
             var all = Enumerable.Range(0, 160 * 90).Where(k => _m.Bus.Read8(At("room_things", k)) == thing).ToList();
             var k = all[all.Count / 2];
             return (k % 160 * 4 + 2, k / 160 * 4 + 2);

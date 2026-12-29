@@ -22,6 +22,8 @@
 ;                 beam's middle they are, how they face it, and whether something stands between
 ;   the shadows   a ray from the torch to each cube (10 units a side) in the beam, through those that are solid
 ;
+; Level two, where some lamps go out: a room's two lights are then that with power and that without (room_light).
+;
 ; The rooms (.room), June (june.bin) and the words are files beside the program, read when they are needed.
 ;
 ; Build:  dotnet run -c Release tools/assets/examples/asm/greenhill/make_graphics.cs     (all but the words, already made)
@@ -92,7 +94,10 @@ R_CORRIDOR      equ     2
 R_CANTEEN       equ     3
 R_WORKSHOP      equ     4
 R_GATE          equ     5
-ROOMS           equ     6
+R_HALL          equ     6                       ; (from here on: level two)
+R_CELLS         equ     7
+R_QUIET         equ     8
+R_OFFICE        equ     9
 
 ; A thing (RO_STANDS)
 TH_X            equ     0                       ; W  where she stands for it
@@ -106,6 +111,18 @@ PIPE            equ     8
 STRIPE          equ     11                      ; (in the corridor)
 TIN             equ     4                       ; (in the canteen)
 STOVE           equ     7
+FUSEBOX         equ     3                       ; (in the hall)
+GLASSES         equ     8
+WHITE_HALL      equ     10
+FOUR            equ     2                       ; (in the cells)
+TRAY            equ     4
+VENT            equ     5
+WIRELESS        equ     6
+WHITE_CELLS     equ     9
+BENCH           equ     11
+LOUD_LAMP       equ     3                       ; (in the quiet room)
+JAR             equ     4                       ; (in Hale's)
+DOME            equ     5
 SOMEBODY        equ     12                      ; whoever is there, in every room
 ITEMS           equ     16                      ; from here: what can be in her pocket
 IT_KNOCKER      equ     16
@@ -115,11 +132,27 @@ IT_LEAVES       equ     19
 IT_TEA          equ     20
 IT_AID          equ     21
 IT_HILL         equ     22
+IT_CRAYONS      equ     23
+IT_SPOON        equ     24
+IT_BLUE         equ     25
+IT_JAR          equ     26
+IT_VALVE        equ     27
+IT_FUSE         equ     28
+IT_OURS         equ     29
 
 ; The rooms' places that change (RO_PLACES), and how they can look
 PL_DOOR         equ     0                       ; June's: 0 shut, 1 open, 2 open with the block in the gap, 3 ajar
 PL_PILE         equ     1                       ; 0 all the blocks, 1 without the uppermost
-PL_ONLY         equ     0                       ; the canteen's mug, what is on Tomas's tray, Sixten's gate: 0, 1 gone or open
+PL_ONLY         equ     0                       ; the canteen's mug, what is on Tomas's tray, Sixten's gate: 0, 1 gone or open;
+                                                ; … the light round the big door, the glass before the yellow lamp, the title's end
+PL_FUSE         equ     0                       ; the hall's: 1 gone
+PL_BLUE         equ     1
+PL_FOUR         equ     0                       ; the cells': 0 shut, 1 the hatch open, 2 open, 3 with the block in the gap, 4 asleep
+PL_TRAY         equ     1                       ; (1 no spoon, 1 the grating down, 1 lit)
+PL_VENT         equ     2
+PL_SET          equ     3
+PL_JAR          equ     0                       ; the office's: 1 gone
+PL_VALVE        equ     1
 
 ; Sprites
 SPR_BEAM        equ     0
@@ -135,9 +168,9 @@ WORDS_N         equ     24
 SPR_LABEL       equ     (SPR_WORDS+WORDS_N)     ; what is pointed at
 LABEL_N         equ     8
 SPR_ITEMS       equ     (SPR_LABEL+LABEL_N)     ; what is in her pocket, …
-POCKET_N        equ     4
+POCKET_N        equ     6
 SPR_POCKET      equ     (SPR_ITEMS+POCKET_N)    ; … the pocket, …
-SPR_HELD        equ     (SPR_POCKET+2)          ; … (there are two) … and what is in her hand
+SPR_HELD        equ     (SPR_POCKET+(POCKET_N/2)) ; … (there are three) … and what is in her hand
 SPR_POINTER     equ     (SPR_HELD+1)
 SPRITES         equ     (SPR_POINTER+1)
 
@@ -219,12 +252,15 @@ start:  lea     VID,a6
         tst.l   d0
         ble     bye
         bsr     look_for_save
-        lea     palette,a0
-        move.w  #256,room_share
+        lea     palettes,a5                     ; the darkness's colours, one lot for each kind of light
+.light: move.l  (a5)+,d0
+        beq.s   .lights
+        move.l  d0,a0
+        move.l  (a5)+,a2
+        move.w  (a5)+,room_share
         bsr     make_palette
-        lea     palette_title,a0                ; (on the title it is darker still)
-        move.w  #92,room_share
-        bsr     make_palette
+        bra.s   .light
+.lights:
         bsr     fixed_colours
         bsr     make_bulbs
         lea     torch,a0
@@ -271,6 +307,7 @@ loop:   rom     ROM_WAITVBL
         bsr     sprites
         bsr     pockets
         bsr     sounds
+        bsr     hum
         addq.w  #1,clock
         bra     loop
 
@@ -284,6 +321,7 @@ on_title:
         bsr     halo
         bsr     pointer
         bsr     sounds
+        bsr     hum
         addq.w  #1,clock
         cmp.w   #260,clock                      ; (what to do, for who has only looked)
         bne.s   .click
@@ -347,6 +385,7 @@ bye:    rom     ROM_MUSICSTOP
 .quiet: move.l  #CMD_CUT,AUD_CMD(a0)
         lea     AUD_VOICE(a0),a0
         dbf     d0,.quiet
+        move.l  #CMD_CUT,AUD+(HUM_VOICE*AUD_VOICE)+AUD_CMD
         lea     VID+VID_SPRITE,a0
         move.w  #SPRITES-1,d0
 .off:   clr.w   SPR_CTRL(a0)
@@ -552,7 +591,7 @@ act:    tst.w   start_wait                      ; the first words, by themselves
         cmp.w   #R_CORRIDOR,room
         bne.s   .seen
         move.w  #1,stripe_seen
-.seen:  lea     key_look,a2
+.seen:  bsr     look_key
         moveq   #0,d6
         bra     say_thing
 .goes:  tst.w   d7
@@ -584,6 +623,23 @@ act:    tst.w   start_wait                      ; the first words, by themselves
         bra     go_to
 .done:  rts
 
+; → A2 = which kind of line there is when thing D7 is looked at: another, for some, when something has happened to them
+look_key:
+        lea     key_then,a2
+        lea     changes,a0
+.each:  move.w  (a0)+,d0
+        bmi.s   .as_ever
+        move.w  (a0)+,d1
+        move.l  (a0)+,a1
+        cmp.w   room,d0
+        bne.s   .each
+        cmp.w   d1,d7
+        bne.s   .each
+        tst.w   (a1)
+        bne.s   .is
+.as_ever: lea   key_look,a2
+.is:    rts
+
 ; → A1 = thing D7: one of the room's, somebody, or what is in the pocket
 thing_at:
         cmp.w   #ITEMS,d7
@@ -603,8 +659,8 @@ thing_at:
         add.l   d0,a1
         rts
 .mara:  lea     mara_stand,a1
-        cmp.w   #R_JUNE,room                    ; (Sixten sits)
-        beq.s   .hers
+        cmp.w   #R_GATE,room                    ; (Sixten sits)
+        bne.s   .hers
         move.w  #226,TH_X(a1)
         move.w  #92,TH_Y(a1)
         clr.w   TH_WAY(a1)
@@ -639,6 +695,11 @@ arrived:
         bsr     thing_at
         move.w  TH_WAY(a1),facing
         move.w  #30,facing_held
+        moveq   #1,d0                           ; (is it Mara, or something else?)
+        cmp.w   #SOMEBODY,d7
+        bne.s   .else
+        moveq   #0,d0
+.else:  move.w  d0,not_her
         move.w  with,d0
         bne     use_with
         move.w  room,d0                         ; by the room, and then by the thing
@@ -656,6 +717,8 @@ use_says:
 
 ; Through a door (doors)
 use_way:
+        tst.w   end_is                          ; (somebody is at the big door)
+        bne     waits_there
         lea     doors,a0
 .look:  move.w  (a0),d0
         bmi     use_says
@@ -730,12 +793,40 @@ look_for_save:
         lea     saved_story,a1
         move.l  #(story_end-story_vars),d1
         rom     ROM_LOAD
+        lea     saved_story,a1
         cmp.l   #(story_end-story_vars),d0
+        bne.s   .older
+        cmp.l   #SAVE_IS+(story_end-story_vars),(a1)
         bne.s   .none
-        cmp.l   #SAVE_IS+(story_end-story_vars),saved_story
+.is:    move.w  #1,saved
+        cmp.w   #2,end_is-story_vars(a1)        ; (it had come to its end: the title is as it was then)
         bne.s   .none
-        move.w  #1,saved
+        clr.w   saved
+        move.w  #1,ended
 .none:  rts
+; (one from when there was only the first chapter: four pockets, and less had been said. The rest is as when nothing has
+; happened)
+FIRST_SIZE      equ     448
+FIRST_POCKETS   equ     4
+FIRST_SAID      equ     (128*3)
+.older: cmp.l   #FIRST_SIZE,d0
+        bne.s   .none
+        cmp.l   #SAVE_IS+FIRST_SIZE,(a1)
+        bne.s   .none
+        lea     FIRST_SIZE(a1),a0
+        lea     said-story_vars+FIRST_SAID(a1),a2
+        move.w  #(FIRST_SAID/2)-1,d0
+.said:  move.w  -(a0),-(a2)
+        dbf     d0,.said
+        lea     pocket-story_vars+(FIRST_POCKETS*2)(a1),a0
+        moveq   #POCKET_N-FIRST_POCKETS-1,d0
+.empty: clr.w   (a0)+
+        dbf     d0,.empty
+        lea     said-story_vars+FIRST_SAID(a1),a0
+        move.w  #((story_end-said-FIRST_SAID)/2)-1,d0
+.rest:  clr.w   (a0)+
+        dbf     d0,.rest
+        bra.s   .is
 
 ; --- June's room ---
 
@@ -1026,12 +1117,399 @@ with_hill:
 use_bars:
         lea     sq_down,a0
         tst.w   gate_open
-        bne     play
+        beq.s   .shut
+        tst.w   hall_seen                       ; (the first time)
+        beq     play
+        lea     way_down,a0
+        bra     go_through
+.shut:
         lea     sq_bars,a0
         tst.w   aid_given
         bne     play
         lea     sq_bars_deaf,a0
         bra     play
+
+; --- Level two ----------------------------------------------------------------------------------------
+
+; A talk and nothing more: the words under [A1]
+talk_of:
+        lea     just_talk,a0
+        move.l  a1,2(a0)
+        bra     play
+; … the next of some, that are gone through once and then from a certain one again: A0 = W how many, W from which, L each;
+; A2 = where it is kept how far one has come
+next_talk:
+        move.w  (a2),d0
+        move.w  d0,d1
+        addq.w  #1,d1
+        cmp.w   (a0),d1
+        blo.s   .more
+        move.w  2(a0),d1
+.more:  move.w  d1,(a2)
+        move.l  4(a0,d0.w*4),a1
+        bra.s   talk_of
+
+; Into the pocket: item D0, and place D1 of the room without it
+picks:  move.w  d1,-(sp)
+        bsr     give
+        move.w  (sp)+,d0
+        moveq   #1,d1
+        bsr     look_so
+        moveq   #SFX_WOOD,d0
+        bsr     sfx
+        lea     key_take,a2
+        moveq   #2,d6
+        bra     say_thing
+; … or a line of the kind A2 about thing D7
+says_kind:
+        moveq   #2,d6
+        bra     say_thing
+
+; --- The hall ---
+
+use_up: lea     key_not_yet,a2
+        tst.w   dark_is
+        bne.s   says_kind
+        bra     use_way
+use_quiet:
+        lea     key_shut,a2
+        tst.w   dark_is
+        bne.s   says_kind
+        bra     use_way
+use_glasses:
+        tst.w   blue_is
+        bne     use_says
+        move.w  #1,blue_is
+        moveq   #IT_BLUE,d0
+        moveq   #PL_BLUE,d1
+        bra.s   picks
+; What hums: not till somebody has asked for it, and there is something in the gap of number four's door
+use_fuse:
+        lea     key_gone,a2
+        tst.w   dark_is
+        bne.s   says_kind
+        tst.w   fuse_wanted
+        beq     use_says
+        lea     key_wait,a2
+        cmp.w   #3,block_is
+        bne.s   says_kind
+        lea     sq_fuse,a0
+        bra     play
+
+; --- The cells ---
+
+; Number four: a hatch, and somebody behind it; and then an open door
+use_four:
+        lea     sq_hatch,a0
+        move.w  four_is,d0
+        beq     play
+        cmp.w   #2,d0
+        beq.s   .open
+        cmp.w   #2,jar_is
+        bne.s   .lost
+        lea     id_left,a1
+        cmp.w   #2,radio_is
+        bne     talk_of
+        lea     id_needs_key,a1
+        bra     talk_of
+.lost:  lea     four_ids,a0
+        lea     four_talks,a2
+        bra     next_talk
+.open:  lea     sq_torch,a0
+        tst.w   dark_is
+        bne     play
+        lea     id_to_draw,a1
+        tst.w   ours_is
+        beq     talk_of
+        lea     id_to_wedge,a1
+        cmp.w   #3,block_is
+        bne     talk_of
+        lea     id_good,a1
+        bra     talk_of
+with_jar:
+        lea     sq_hatch,a0
+        tst.w   four_is
+        beq     play
+        lea     sq_grass,a0
+        bra     play
+with_crayons:
+        cmp.w   #2,four_is
+        bne     with_words
+        tst.w   ours_is
+        bne     with_words
+        lea     sq_ours,a0
+        bra     play
+with_wedge:
+        cmp.w   #2,four_is
+        bne     with_words
+        lea     sq_wedge,a0
+        bra     play
+
+use_tray:
+        tst.w   spoon_is
+        bne     use_says
+        move.w  #1,spoon_is
+        moveq   #IT_SPOON,d0
+        moveq   #PL_TRAY,d1
+        bra     picks
+use_vent:
+        tst.w   vent_is
+        beq     use_says
+        lea     key_dark,a2
+        tst.w   dark_is
+        bne     says_kind
+        lea     way_vent,a0
+        bra     go_through
+with_spoon:
+        lea     sq_vent,a0
+        bra     play
+
+; The radio: it says nothing without its valve, and only shhh till somebody knows where on it they are
+use_wireless:
+        move.w  radio_is,d0
+        beq     use_says
+        cmp.w   #2,d0
+        beq.s   .calls
+        lea     key_shhh,a2
+        cmp.w   #2,jar_is
+        bne     says_kind
+        lea     sq_calls,a0
+        bra     play
+.calls: lea     call_ids,a0
+        lea     calls,a2
+        bra     next_talk
+with_valve:
+        lea     sq_valve,a0
+        cmp.w   #2,jar_is
+        bne     play
+        lea     sq_valve_calls,a0
+        bra     play
+
+; Mara, when she has unlocked it
+use_mara_here:
+        lea     id_mara_draw,a1
+        bra     talk_of
+
+; --- The quiet room ---
+
+use_tomas:
+        move.w  mara_at,d0
+        beq.s   .both
+        lea     id_go_after,a1
+        cmp.w   #1,d0
+        beq     talk_of
+        lea     sq_asks,a0
+        tst.w   fuse_wanted
+        beq     play
+        lea     id_asks_door,a1
+        cmp.w   #3,block_is
+        bne     talk_of
+        lea     id_asks_again,a1
+        bra     talk_of
+.both:  tst.w   loud_is
+        bne.s   .quiet
+        lea     tomas_ids,a0
+        lea     tomas_talks,a2
+        bra     next_talk
+.quiet: lea     id_no_valve,a1                  ; what he hears now that it is quiet, and what he does not
+        tst.w   radio_is
+        beq     talk_of
+        lea     id_no_wave,a1
+        bra     talk_of
+use_mara_there:
+        lea     id_four_minutes,a1
+        cmp.w   #2,mara_at
+        beq     talk_of
+        lea     quiet_ids,a0
+        lea     quiet_talks,a2
+        bra     next_talk
+with_blue:
+        lea     sq_green,a0
+        bra     play
+
+; --- Director Hale's ---
+
+use_jar:
+        tst.w   jar_is
+        bne     use_says
+        move.w  #1,jar_is
+        moveq   #IT_JAR,d0
+        moveq   #PL_JAR,d1
+        bra     picks
+use_dome:
+        tst.w   valve_is
+        bne     use_says
+        move.w  #1,valve_is
+        moveq   #IT_VALVE,d0
+        moveq   #PL_VALVE,d1
+        bra     picks
+
+; --- The big door, at the end ---
+
+use_big_door:
+        cmp.w   #1,end_is
+        bne     use_says
+        lea     sq_end,a0
+        bra     play
+waits_there:
+        lea     id_waits,a1
+        lea     key_say,a2
+        moveq   #0,d0
+        bra     say_line
+
+; What happens by itself outside June's room (D0: where), when nothing else does
+BANGS           equ     640                     ; frames from one time somebody knocks on the big door to the next
+story_below:
+        tst.l   seq
+        bne     .none
+        move.w  speech_time,d1
+        or.w    walking,d1
+        or.w    to_do,d1
+        or.w    fade,d1
+        or.w    fading,d1
+        bne     .none
+        tst.l   leaving
+        bne     .none
+        cmp.w   #R_CORRIDOR,d0
+        beq     .bangs
+        cmp.w   #R_HALL,d0
+        blo     .none
+        move.w  d0,d1                           ; the first time she comes there
+        sub.w   #R_HALL,d1
+        lsl.w   #3,d1
+        lea     first_times,a1
+        move.l  (a1,d1.w),a2
+        move.l  4(a1,d1.w),a0
+        tst.w   (a2)
+        bne.s   .been
+        move.w  #1,(a2)
+        bra     play
+.been:  cmp.w   #R_CELLS,d0
+        bne.s   .quiet
+        cmp.w   #1,mara_at                      ; Mara is there, and has heard it
+        bne.s   .none
+        cmp.w   #2,four_is
+        beq.s   .none
+        lea     sq_unlocks,a0
+        bra     play
+.quiet: cmp.w   #R_QUIET,d0
+        bne.s   .none
+        lea     sq_asks,a0                      ; Tomas has one more thing to ask for
+        cmp.w   #2,mara_at
+        bne.s   .hears
+        tst.w   fuse_wanted
+        beq     play
+        rts
+.hears: tst.w   mara_at
+        bne.s   .none
+        tst.w   loud_is
+        beq.s   .none
+        lea     sq_hears,a0                     ; he hears them call, now that the lamp is quiet
+        cmp.w   #2,radio_is
+        beq     play
+        tst.w   hears_not                       ; … or would, if the radio worked
+        bne.s   .none
+        move.w  #1,hears_not
+        bra     use_tomas
+.none:  rts
+.bangs: cmp.w   #1,end_is
+        bne.s   .none
+        addq.w  #1,bang_time
+        moveq   #SFX_BANG,d0
+        cmp.w   #BANGS,bang_time
+        beq     sfx
+        cmp.w   #BANGS+30,bang_time
+        beq     sfx
+        cmp.w   #BANGS+60,bang_time
+        bne.s   .none
+        clr.w   bang_time
+        bra     sfx
+
+; A room as it has become (D2: which)
+title_is:
+        move.w  ended,d1                        ; (the last of them has eyes)
+        moveq   #PL_ONLY,d0
+; (place D0, if D1)
+looks_gone:
+        tst.w   d1
+        beq.s   .no
+        moveq   #1,d1
+        bra     look_so
+.no:    rts
+below_is:
+        cmp.w   #R_HALL,d2
+        bne.s   .cells
+        moveq   #PL_FUSE,d0
+        move.w  dark_is,d1
+        bsr.s   looks_gone
+        moveq   #PL_BLUE,d0
+        move.w  blue_is,d1
+        bra.s   looks_gone
+.cells: cmp.w   #R_CELLS,d2
+        bne.s   .quiet
+        moveq   #PL_TRAY,d0
+        move.w  spoon_is,d1
+        bsr.s   looks_gone
+        moveq   #PL_VENT,d0
+        move.w  vent_is,d1
+        bsr.s   looks_gone
+        moveq   #PL_SET,d0
+        move.w  radio_is,d1
+        bsr.s   looks_gone
+        move.w  four_is,d1
+        beq.s   .door
+        cmp.w   #2,d1
+        bne.s   .hatch
+        cmp.w   #3,block_is
+        bne.s   .hatch
+        moveq   #3,d1
+        tst.w   dark_is
+        beq.s   .hatch
+        moveq   #4,d1
+.hatch: moveq   #PL_FOUR,d0
+        bsr     look_so
+.door:  cmp.w   #1,mara_at
+        bne.s   .no
+        move.w  #436,d0                         ; Mara: by the radio, or by the door
+        moveq   #118,d1
+        moveq   #2,d2
+        cmp.w   #2,four_is
+        bne.s   mara_stands
+        move.w  #384,d0
+        moveq   #100,d1
+        moveq   #3,d2
+        bra.s   mara_stands
+.quiet: cmp.w   #R_QUIET,d2
+        bne.s   .office
+        moveq   #PL_ONLY,d0
+        move.w  loud_is,d1
+        bsr     looks_gone
+        cmp.w   #1,mara_at
+        beq.s   .no
+        move.w  #206,d0
+        moveq   #104,d1
+        moveq   #0,d2
+        bra.s   mara_stands
+.office: moveq  #PL_JAR,d0
+        move.w  jar_is,d1
+        bsr     looks_gone
+        moveq   #PL_VALVE,d0
+        move.w  valve_is,d1
+        bra     looks_gone
+.no:    rts
+; Mara stands at D0, D1, turned D2
+mara_stands:
+        move.w  #1,other+(p_here-who)
+        ext.l   d0
+        lsl.l   #8,d0
+        move.l  d0,other+(june_x-who)
+        ext.l   d1
+        lsl.l   #8,d1
+        move.l  d1,other+(june_y-who)
+        move.w  d2,other+(facing-who)
+        move.w  #90,other+(blink-who)
+        move.w  #1,other+(p_moved-who)
+        rts
 
 ; --- What is in her hand, D0, with thing D7 ---
 
@@ -1039,7 +1517,7 @@ use_with:
         clr.w   with
         lea     withs,a0                        ; something that happens
 .look:  move.w  (a0),d1
-        bmi.s   .words
+        bmi.s   with_words
         cmp.w   d1,d0
         bne.s   .not
         move.w  room,d1
@@ -1051,7 +1529,8 @@ use_with:
         jmp     (a0)
 .not:   lea     10(a0),a0
         bra.s   .look
-.words: move.w  d0,-(sp)                        ; or a line of its own for that thing, or for everything else
+with_words:
+        move.w  d0,-(sp)                        ; or a line of its own for that thing, or for everything else
         bsr     thing_at
         lea     TH_NAME(a1),a2
         move.w  (sp)+,d7
@@ -1151,8 +1630,9 @@ knocks: move.w  knock_time,d0
 ; she stays till the block is in the gap
 LIGHT_SEEN      equ     1100                    ; frames of light till she comes, …
 SOONER          equ     200                     ; … when there is a drawing to show her
-story:  cmp.w   #R_JUNE,room
-        bne.s   .none
+story:  move.w  room,d0
+        cmp.w   #R_JUNE,d0
+        bne     story_below
         tst.l   seq
         bne.s   .none
         move.w  speech_time,d0
@@ -1220,6 +1700,8 @@ SQ_GO           equ     18                      ; L  through that door (doors)
 SQ_NOTE         equ     19                      ; W  one of the five lamps, and its note
 SQ_MORE         equ     20                      ; as SQ_DRAW, but the drawing stays, for the next to go on with
 SQ_LIFT         equ     21                      ; W  June so high over the floor
+SQ_LIGHT        equ     22                      ; the room's light as it is now
+SQ_ROOM         equ     23                      ; W  a room, x, y, which way: it goes on there, and it is dark at first
 
 ; Scene A0 begins
 play:   move.l  a0,seq
@@ -1245,6 +1727,7 @@ scene:  move.l  seq,d0
 .waits: addq.w  #1,seq_time                     ; … not yet
         rts
 .does:  dc.l    .end,.talk,.wait,.here,.walk,.turn,.pose,.sfx,.look,.set,.give,.take,.june,.lead,.draw,.lamp,.fade,.title,.go,.note,.more,.lift
+        dc.l    .light,.room
 .end:   clr.l   seq
         clr.w   idle
         clr.w   lamp_since
@@ -1262,6 +1745,22 @@ scene:  move.l  seq,d0
         bra     .done
 .more:  move.w  #1,keeps
         bra     .draw
+.light: bsr     room_light
+        bra     .done
+.room:  move.w  (a5)+,room
+        moveq   #0,d0
+        move.w  (a5)+,d0
+        lsl.l   #8,d0
+        move.l  d0,at_x
+        moveq   #0,d0
+        move.w  (a5)+,d0
+        lsl.l   #8,d0
+        move.l  d0,at_y
+        move.w  (a5)+,at_way
+        move.l  a5,-(sp)
+        bsr     enter_room
+        move.l  (sp)+,a5
+        bra     .done
 .lift:  move.w  (a5)+,d0
         fmove.w d0,fp0
         fmove.s fp0,june_fz
@@ -1362,6 +1861,7 @@ scene:  move.l  seq,d0
         bne     .waits
         bra     .done
 .title: clr.l   seq                             ; the title again
+        bsr     save
         move.w  #1,title
         move.w  #1,ended
         clr.w   clock
@@ -1386,10 +1886,14 @@ talk:   movem.l d1-d7/a0-a4,-(sp)
         moveq   #0,d0
         cmp.b   #'j',d1
         beq.s   .junes
+        lea     voices,a1                       ; (tomas, four, valley and hale are heard from somewhere: 2 …)
+        moveq   #2,d0
+.voice: cmp.b   (a1),d1
+        beq.s   .junes
+        addq.w  #1,d0
+        tst.b   (a1)+
+        bne.s   .voice
         moveq   #1,d0                           ; (mara, sixten)
-        cmp.b   #'t',d1
-        bne.s   .junes
-        moveq   #2,d0                           ; (tomas, on his tape)
 .junes: move.w  d0,speaker
 .equals: move.b (a0)+,d1                        ; past the =, and what is empty after it
         beq.s   .no
@@ -1472,7 +1976,11 @@ to_each_other:
         beq     .alone
         tst.w   showing
         bne     .alone
-        tst.w   walking
+        cmp.w   #R_HALL,room                    ; (on level two there are others to talk to)
+        blo.s   .hers2
+        tst.w   not_her
+        bne     .alone
+.hers2: tst.w   walking
         bne.s   .hers
         move.w  other+(june_x+1-who),d0
         sub.w   june_x+1,d0
@@ -1486,8 +1994,8 @@ to_each_other:
         move.w  #1,p_moved
 .hers:  tst.w   mara_walks
         bne.s   .alone
-        cmp.w   #R_JUNE,room                    ; (Sixten sits)
-        bne.s   .alone
+        cmp.w   #R_GATE,room                    ; (Sixten sits)
+        beq.s   .alone
         cmp.w   #1,mara_pose                    ; (not from the pipe)
         beq.s   .alone
         move.w  june_x+1,d0
@@ -1544,7 +2052,9 @@ mara:   tst.w   other+(p_here-who)
         tst.w   mara_pose
         beq.s   .faced
 .still: moveq   #0,d0
-.faced: tst.w   gate_open                       ; (Sixten rests his eyes)
+.faced: cmp.w   #R_GATE,room                    ; (Sixten rests his eyes)
+        bne.s   .looks
+        tst.w   gate_open
         beq.s   .looks
         moveq   #POSE_BLINK,d0
 .looks: cmp.w   face,d0
@@ -3297,8 +3807,8 @@ june_light:
         fcmp.s  #3.3,fp7
         fble    .cold
         fmove.s #3.3,fp7
-.cold:  cmp.w   #R_JUNE,room                    ; (her lamp is out)
-        beq.s   .nolamp
+.cold:  tst.w   switched                        ; (the lamp is out)
+        bne.s   .nolamp
 .warm:  lea     from_lamp,a2
         fmove.s warm_much,fp6
         bsr     .shines
@@ -3961,14 +4471,10 @@ enter_room:
         clr.w   mara_walks
         clr.w   mara_pose
         move.l  #mara_file,other+(p_file-who)
-        move.l  #$FF9CE0D0,VID+VID_PALETTE+(C_MARA*4)
+        clr.w   not_her
         lea     name_mara,a0
-        cmp.w   #R_WORKSHOP,room                ; (Tomas's voice)
-        bne.s   .sits
-        move.l  #$FF90E890,VID+VID_PALETTE+(C_MARA*4)
-.sits:  cmp.w   #R_GATE,room
+        cmp.w   #R_GATE,room
         bne.s   .named
-        move.l  #$FFF4B478,VID+VID_PALETTE+(C_MARA*4)
         move.l  #sixten_file,other+(p_file-who)
         move.w  #1,other+(p_here-who)
         move.l  #286<<8,other+(june_x-who)
@@ -3988,6 +4494,9 @@ enter_room:
         bsr     room_light
         ; what has changed in it
         move.w  room,d2
+        beq     title_is
+        cmp.w   #R_HALL,d2
+        bhs     below_is
         cmp.w   #R_JUNE,d2
         bne.s   .cup
         tst.w   block_is
@@ -4218,12 +4727,45 @@ look_so:
         bne.s   .each
 .changed: rts
 
-; The room's light as the lamp is now, and all of it drawn anew
+; The room's light as the lamp is now, and all of it drawn anew. (June's lamp is only in June's room; on level two there are
+; those that go out with the power; and the others are what they are)
 room_light:
-        clr.w   lamp_here                       ; (June's lamp is only in June's room)
-        cmp.w   #R_JUNE,room
-        bne.s   .there
+        clr.w   lamp_here
+        clr.w   switched
+        clr.w   coloured
+        move.w  room,d0
+        lea     room_lights,a0                  ; what colour the light is, …
+        move.w  d0,d1
+        lsl.w   #2,d1
+        move.l  (a0,d1.w),palette_now
+        tst.w   d0
+        bne.s   .evening
+        tst.w   ended                           ; (it is day on the title, at the end)
+        beq.s   .there
+        move.l  #palette_day,palette_now
+        bra.s   .there
+.evening:
+        cmp.w   #R_JUNE,d0
+        bne.s   .below
+        move.w  #1,switched
         move.w  lamp_on,lamp_here
+        bra.s   .there
+.below: cmp.w   #R_HALL,d0
+        blo.s   .there
+        cmp.w   #R_OFFICE,d0
+        bhs.s   .there
+        move.w  #1,switched
+        move.w  #1,lamp_here
+        tst.w   dark_is                         ; … if there is any
+        beq.s   .power
+        clr.w   lamp_here
+        move.l  #palette_dark,palette_now
+        bra.s   .there
+.power: cmp.w   #R_QUIET,d0
+        bne.s   .there
+        tst.w   loud_is                         ; (the blue glass before the yellow lamp)
+        beq.s   .there
+        move.l  #palette_green,palette_now
 .there: lea     shade_off,a0
         tst.w   lamp_here
         beq.s   .off
@@ -4262,8 +4804,7 @@ room_light:
 ; --- Colours -----------------------------------------------------------------------------------------------------------
 
 ; The darkness's: for each of the room's 8 levels each of the torch's 24
-make_palette:                                   ; (to A0; so much of the room's own light, of 256)
-        lea     room_colours,a2
+make_palette:                                   ; (to A0, from the colours at A2; so much of the room's own light, of 256)
         moveq   #7,d4
 .level: moveq   #0,d3
 .torch: movem.l d4,-(sp)
@@ -4420,27 +4961,30 @@ colours:
         bne.s   .same
 .dims:  move.w  #1,coloured
         move.w  d2,dim_was
-.dark:  lea     palette,a0
-        tst.w   title
-        beq.s   .room
-        lea     palette_title,a0
-.room:  lea     VID+VID_PALETTE+4,a1
+.dark:  move.l  palette_now,a0
+        lea     VID+VID_PALETTE+4,a1
         moveq   #16,d3
         sub.w   d2,d3
         move.w  #(LEVELS*8)-1,d7
 .one:   move.b  (a0)+,d0                        ; its cover: up to all
         and.w   #255,d0
+        move.w  d0,d4                           ; (its haze is as much less, whatever covers now)
+        mulu.w  d3,d4
         move.w  #255,d1
         sub.w   d0,d1
         mulu.w  d2,d1
         lsr.w   #4,d1
         add.w   d1,d0
-        moveq   #2,d6
+        move.w  d0,d5
+        bne.s   .covers
+        moveq   #1,d5
+.covers: moveq  #2,d6
 .part:  lsl.l   #8,d0
         moveq   #0,d1
         move.b  (a0)+,d1
-        mulu.w  d3,d1
-        lsr.w   #4,d1
+        mulu.w  d4,d1
+        lsr.l   #4,d1
+        divu.w  d5,d1
         move.b  d1,d0
         dbf     d6,.part
         move.l  d0,(a1)+
@@ -4621,10 +5165,14 @@ sprites_on:
         add.w   d0,a1
         tst.w   (a1)
         beq     .nolamp
-        cmp.w   #R_JUNE,room
-        bne.s   .lamp
+        tst.w   switched
+        beq.s   .lamp
         tst.w   lamp_here
         beq     .nolamp
+        cmp.w   #R_QUIET,room                   ; (it is not warm when it is green)
+        bne.s   .lamp
+        tst.w   loud_is
+        bne     .nolamp
 .lamp:  move.w  (a1)+,d0
         sub.w   #32,d0
         swap    d0
@@ -4929,8 +5477,8 @@ pockets:
         move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
 .bare:  lea     VID_SPRITE_SIZE(a0),a0
         addq.w  #1,d7
-        cmp.w   #2,d7
-        bne.s   .bib
+        cmp.w   #POCKET_N/2,d7
+        bne     .bib
 .hand:  clr.w   SPR_CTRL(a0)
         move.w  held,d0
         beq.s   .free
@@ -5181,6 +5729,14 @@ say:    movem.l d0-d7/a0-a5,-(sp)
         cmp.w   #ROWS_MOST,d5
         blo.s   .row
 .all:   move.w  d5,speech_n
+        move.w  speaker,d0                      ; (Sixten's are his, and all the others' their own)
+        cmp.w   #1,d0
+        bne.s   .whose
+        cmp.w   #R_GATE,room
+        bne.s   .whose
+        moveq   #0,d0
+.whose: lea     voice_colours,a1
+        move.l  (a1,d0.w*4),VID+VID_PALETTE+(C_MARA*4)
         move.w  d6,d0                           ; four frames a letter and a little more
         lsl.w   #2,d0
         add.w   #70,d0
@@ -5235,10 +5791,9 @@ speech: tst.w   speech_time
         bne.s   .under
         tst.w   speaker
         beq.s   .june
-        cmp.w   #2,speaker
-        bne.s   .somebody
-        move.w  #232,d6                         ; (the tape recorder)
-        move.w  #118,d5
+        cmp.w   #1,speaker
+        beq.s   .somebody
+        bsr     from_where
         bra.s   .under
 .somebody: tst.w other+(p_here-who)
         beq.s   .june
@@ -5276,7 +5831,7 @@ speech: tst.w   speech_time
         ble.s   .place
         move.w  #SW-8,d0
         sub.w   d2,d0
-.place: bsr.s   place_words
+.place: bsr     place_words
         add.w   #ROW_HIGH,d5
         addq.w  #1,d7
         bra.s   .row
@@ -5292,6 +5847,42 @@ speech: tst.w   speech_time
         sub.w   d0,d5
         move.w  feet_x,d6
         rts
+
+; → D6, D5 = where a voice is heard from: Tomas's tape, or his back; the hatch in number four, the one who stands there, or
+; the big door; the radio; the horn on the wall
+from_where:
+        move.w  speaker,d0
+        move.w  #322,d6
+        move.w  #100,d5                         ; (over Mara, too)
+        cmp.w   #2,d0
+        bne.s   .four
+        cmp.w   #R_WORKSHOP,room
+        bne.s   .is
+        move.w  #232,d6
+        move.w  #118,d5
+        rts
+.four:  cmp.w   #3,d0
+        bne.s   .valley
+        move.w  #112,d6
+        move.w  #80,d5
+        cmp.w   #R_CORRIDOR,room
+        beq.s   .is
+        move.w  #331,d6
+        move.w  #138,d5
+        cmp.w   #2,four_is
+        blo.s   .is
+        move.w  #92,d5
+        rts
+.valley: cmp.w  #4,d0
+        bne.s   .horn
+        move.w  #462,d6
+        move.w  #102,d5
+        rts
+.horn:  move.w  #273,d6
+        move.w  speech_n,d5                     ; (under it)
+        mulu.w  #ROW_HIGH,d5
+        add.w   #42,d5
+.is:    rts
 
 ; The sprites from A0 on, for words D2 pixels wide, put at D0, D5 → A0 = the next
 place_words:
@@ -5378,7 +5969,25 @@ show_row:
         lsr.w   #1,d0
         neg.w   d0
         add.w   #SW/2,d0
-        move.w  #330,d5
+        lea     pocket,a0                       ; (to the right of her pockets, if there are many)
+        moveq   #12,d1
+        moveq   #(POCKET_N/2)-1,d5
+.pocket: tst.w  (a0)
+        beq.s   .bare
+        add.w   #ITEM_WIDE*2,d1
+        addq.l  #4,a0
+        dbf     d5,.pocket
+.bare:  tst.w   title
+        bne.s   .there
+        cmp.w   d1,d0
+        bge.s   .there
+        move.w  d1,d0
+        add.w   d2,d1
+        cmp.w   #SW-8,d1
+        ble.s   .there
+        move.w  #SW-8,d0
+        sub.w   d2,d0
+.there: move.w  #330,d5
         lea     VID+VID_SPRITE+(SPR_LABEL*VID_SPRITE_SIZE),a0
         bra     place_words
 
@@ -5474,7 +6083,8 @@ SFX_PAPER       equ     10
 SFX_STEAM       equ     11
 SFX_NOTE        equ     12
 SFX_KEYS        equ     13
-SFX_VOICES      equ     14
+SFX_BANG        equ     14                      ; (on the big door, from outside)
+SFX_VOICES      equ     15
 SFX_VOICE       equ     16
 X_WAVE          equ     0                       ; W
 X_FRAMES        equ     2                       ; W  how long until it is let go
@@ -5535,6 +6145,47 @@ sfx:    movem.l d0-d2/a0-a2,-(sp)
         movem.l (sp)+,d0-d2/a0-a2
         rts
 
+; What hums on level two, as long as there is power: louder in the hall, where it is
+HUM_VOICE       equ     31
+hum:    moveq   #0,d0
+        tst.w   title
+        bne.s   .so
+        tst.w   dark_is
+        bne.s   .so
+        move.w  room,d1
+        cmp.w   #R_HALL,d1
+        blo.s   .so
+        moveq   #2,d0
+        cmp.w   #R_HALL,d1
+        bne.s   .so
+        moveq   #5,d0
+.so:    move.w  hum_is,d1
+        cmp.w   d0,d1
+        beq.s   .same
+        move.w  d0,hum_is
+        lea     AUD+(HUM_VOICE*AUD_VOICE),a0
+        tst.w   d0
+        bne.s   .hums
+        move.l  #CMD_KEYOFF,AUD_CMD(a0)
+.same:  rts
+.hums:  swap    d0                              ; (percent)
+        clr.w   d0
+        move.l  d0,AUD_VOLUME(a0)
+        tst.w   d1
+        bne.s   .same
+        clr.l   AUD_PAN(a0)
+        move.l  #WAVE_SAWTRI,AUD_WAVE(a0)
+        move.l  #43<<16,AUD_PITCH(a0)           ; (the pink lamp's note, three octaves down)
+        move.l  #600<<16,AUD_ATTACK(a0)
+        move.l  #100<<16,AUD_DECAY(a0)
+        move.l  #100<<16,AUD_SUSTAIN(a0)
+        move.l  #60<<16,AUD_RELEASE(a0)
+        move.l  #FILTER_LOW,AUD_FILTER(a0)
+        move.l  #420<<16,AUD_CUTOFF(a0)
+        move.l  #30<<16,AUD_REVERB_SEND(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+        rts
+
 ; Every frame: the pitch of those that sound goes on sliding
 sounds: lea     AUD+(SFX_VOICE*AUD_VOICE),a0
         lea     effects,a1
@@ -5558,6 +6209,7 @@ sounds: lea     AUD+(SFX_VOICE*AUD_VOICE),a0
 
             even
 rooms:      dc.l    title_name,bedroom_name,corridor_name,canteen_name,workshop_name,gate_name
+            dc.l    hall_name,cells_name,quiet_name,office_name
 ; What a room is made of goes where, and how much of it, longs
 room_parts: dc.l    room_far,(SW*SH/4),way0,(SW/2*SH/2/4),room_cubes,(SW/2*SH/2/2),room_solid,(CUBES_N/4)
             dc.l    room_list,(LIST_MOST/4),room_things,(SW/4*SH/4/4),room_walk,(WALK_N/4),0
@@ -5567,6 +6219,10 @@ corridor_name: dc.b "corridor.room",0
 canteen_name: dc.b  "canteen.room",0
 workshop_name: dc.b "workshop.room",0
 gate_name:  dc.b    "gate.room",0
+hall_name:  dc.b    "hall.room",0
+cells_name: dc.b    "cells.room",0
+quiet_name: dc.b    "quiet.room",0
+office_name: dc.b   "office.room",0
 sixten_name: dc.b   "sixten.bin",0
 save_name:  dc.b    "greenhill.sav",0
 name_mara:  dc.b    "mara",0,0,0,0,0,0
@@ -5616,6 +6272,72 @@ id_bars_deaf: dc.b  "sixten bars deaf",0
 id_yellow:  dc.b    "she draws yellow",0
 id_blue:    dc.b    "she draws blue",0
 id_down:    dc.b    "she goes down",0
+key_then:   dc.b    "then",0
+key_not_yet: dc.b   "notyet",0
+key_shut:   dc.b    "shut",0
+key_gone:   dc.b    "gone",0
+key_wait:   dc.b    "wait",0
+key_shhh:   dc.b    "shhh",0
+id_white:   dc.b    "level two",0
+id_near:    dc.b    "level two near",0
+id_first_cells: dc.b "cells first",0
+id_there:   dc.b    "cells there",0
+id_hatch:   dc.b    "four first",0
+id_four1:   dc.b    "four talk 1",0
+id_four2:   dc.b    "four talk 2",0
+id_four3:   dc.b    "four talk 3",0
+id_four4:   dc.b    "four talk 4",0
+id_grass:   dc.b    "four grass",0
+id_left:    dc.b    "four left",0
+id_needs_key: dc.b  "four key",0
+id_to_draw: dc.b    "four draw",0
+id_to_wedge: dc.b   "four wedge",0
+id_good:    dc.b    "four good",0
+id_vent:    dc.b    "vent open",0
+id_valve:   dc.b    "radio lit",0
+id_call1:   dc.b    "valley first",0
+id_call2:   dc.b    "valley 1",0
+id_call3:   dc.b    "valley 2",0
+id_call4:   dc.b    "valley 3",0
+id_first_quiet: dc.b "tomas first",0
+id_tomas1:  dc.b    "tomas talk 1",0
+id_tomas2:  dc.b    "tomas talk 2",0
+id_tomas3:  dc.b    "tomas talk 3",0
+id_tomas4:  dc.b    "tomas talk 4",0
+id_green:   dc.b    "tomas green",0
+id_no_valve: dc.b   "tomas valve",0
+id_no_wave: dc.b    "tomas shhh",0
+id_calling: dc.b    "tomas hears",0
+id_told:    dc.b    "tomas told",0
+id_go_after: dc.b   "tomas go",0
+id_asks:    dc.b    "tomas asks",0
+id_asks_door: dc.b  "tomas door",0
+id_asks_again: dc.b "tomas again",0
+id_quiet1:  dc.b    "mara quiet 1",0
+id_quiet2:  dc.b    "mara quiet 2",0
+id_quiet3:  dc.b    "mara quiet 3",0
+id_four_minutes: dc.b "mara minutes",0
+id_doctors: dc.b    "mara doctors",0
+id_open:    dc.b    "mara unlocks",0
+id_hale:    dc.b    "hale calls",0
+id_shuts:   dc.b    "mara doors",0
+id_mara_draw: dc.b  "mara draw",0
+id_ours:    dc.b    "she draws ours",0
+id_who:     dc.b    "mara who",0
+id_back:    dc.b    "mara writes",0
+id_wedge:   dc.b    "she wedges",0
+id_office:  dc.b    "office first",0
+id_do_not:  dc.b    "she takes the fuse",0
+id_hummed:  dc.b    "no hum",0
+id_not_four: dc.b   "three doors",0
+id_torch:   dc.b    "the torch",0
+id_dark:    dc.b    "in the dark",0
+id_third:   dc.b    "the third night",0
+id_three:   dc.b    "three knocks",0
+id_waits:   dc.b    "somebody waits",0
+id_says_four: dc.b  "she says four",0
+id_light:   dc.b    "light round it",0
+file_ours:  dc.b    "ours.drawing",0
 file_hill1: dc.b    "hill1.drawing",0
 file_hill2: dc.b    "hill2.drawing",0
 id_title:   dc.b    "title",0
@@ -5675,12 +6397,52 @@ items:      dc.w    0,0,0
             dc.b    "hearing",0,0,0
             dc.w    0,0,0
             dc.b    "hill",0,0,0,0,0,0
+            dc.w    0,0,0
+            dc.b    "mycrayons",0
+            dc.w    0,0,0
+            dc.b    "spoon",0,0,0,0,0
+            dc.w    0,0,0
+            dc.b    "blueglass",0
+            dc.w    0,0,0
+            dc.b    "grass",0,0,0,0,0
+            dc.w    0,0,0
+            dc.b    "valve",0,0,0,0,0
+            dc.w    0,0,0
+            dc.b    "fuse",0,0,0,0,0,0
+            dc.w    0,0,0
+            dc.b    "ours",0,0,0,0,0,0
+
+; What looks another way when something has happened to it: room, thing, L what has
+changes:    dc.w    R_HALL,FUSEBOX
+            dc.l    dark_is
+            dc.w    R_HALL,GLASSES
+            dc.l    blue_is
+            dc.w    R_HALL,WHITE_HALL
+            dc.l    dark_is
+            dc.w    R_CELLS,FOUR
+            dc.l    four_is
+            dc.w    R_CELLS,TRAY
+            dc.l    spoon_is
+            dc.w    R_CELLS,VENT
+            dc.l    vent_is
+            dc.w    R_CELLS,WIRELESS
+            dc.l    radio_is
+            dc.w    R_CELLS,WHITE_CELLS
+            dc.l    dark_is
+            dc.w    R_QUIET,LOUD_LAMP
+            dc.l    loud_is
+            dc.w    R_OFFICE,JAR
+            dc.l    jar_is
+            dc.w    R_OFFICE,DOME
+            dc.l    valve_is
+            dc.w    -1
 
 ; What comes of trying each thing, by room: 0 nothing, 1 - 11 the room's, 12 whoever is there, 13 - 15
 uses:       dc.l    uses_june,uses_june,uses_corridor,uses_canteen,uses_workshop,uses_gate
+            dc.l    uses_hall,uses_cells,uses_quiet,uses_office
 uses_june:  dc.l    use_says,use_says,use_says,use_crayons,use_lamp,use_door,use_says,use_mole
             dc.l    use_pipe,use_says,use_says,use_blocks,use_mara,use_says,use_says,use_says
-uses_corridor: dc.l use_says,use_says,use_way,use_way,use_shop,use_key,use_key,use_key
+uses_corridor: dc.l use_says,use_big_door,use_way,use_way,use_shop,use_key,use_key,use_key
             dc.l    use_key,use_key,use_way,use_says,use_says,use_says,use_says,use_says
 uses_canteen: dc.l  use_says,use_way,use_says,use_cup,use_says,use_says,use_says,use_says
             dc.l    use_says,use_says,use_says,use_says,use_says,use_says,use_says,use_says
@@ -5688,6 +6450,14 @@ uses_workshop: dc.l use_says,use_way,use_recorder,use_says,use_aid,use_says,use_
             dc.l    use_says,use_says,use_says,use_says,use_says,use_says,use_says,use_says
 uses_gate:  dc.l    use_says,use_way,use_bars,use_says,use_says,use_says,use_says,use_says
             dc.l    use_says,use_says,use_bars,use_says,use_sixten,use_says,use_says,use_says
+uses_hall:  dc.l    use_says,use_up,use_way,use_fuse,use_quiet,use_says,use_says,use_says
+            dc.l    use_glasses,use_says,use_says,use_says,use_says,use_says,use_says,use_says
+uses_cells: dc.l    use_says,use_way,use_four,use_says,use_tray,use_vent,use_wireless,use_says
+            dc.l    use_says,use_says,use_says,use_says,use_mara_here,use_says,use_says,use_says
+uses_quiet: dc.l    use_says,use_way,use_says,use_says,use_tomas,use_says,use_says,use_says
+            dc.l    use_says,use_says,use_says,use_says,use_mara_there,use_says,use_says,use_says
+uses_office: dc.l   use_says,use_says,use_way,use_says,use_jar,use_dome,use_says,use_says
+            dc.l    use_says,use_says,use_says,use_says,use_says,use_says,use_says,use_says
 ; … and what happens when she tries something she carries on one: item, room, thing; then the routine
 withs:      dc.w    IT_KNOCKER,R_JUNE,SOMEBODY
             dc.l    with_mara
@@ -5703,6 +6473,22 @@ withs:      dc.w    IT_KNOCKER,R_JUNE,SOMEBODY
             dc.l    with_tea
             dc.w    IT_HILL,R_GATE,SOMEBODY
             dc.l    with_hill
+            dc.w    IT_SPOON,R_CELLS,VENT
+            dc.l    with_spoon
+            dc.w    IT_JAR,R_CELLS,FOUR
+            dc.l    with_jar
+            dc.w    IT_VALVE,R_CELLS,WIRELESS
+            dc.l    with_valve
+            dc.w    IT_BLUE,R_QUIET,LOUD_LAMP
+            dc.l    with_blue
+            dc.w    IT_CRAYONS,R_CELLS,FOUR
+            dc.l    with_crayons
+            dc.w    IT_CRAYONS,R_CELLS,BENCH
+            dc.l    with_crayons
+            dc.w    IT_CRAYONS,R_CELLS,SOMEBODY
+            dc.l    with_crayons
+            dc.w    IT_BLOCK,R_CELLS,FOUR
+            dc.l    with_wedge
             dc.w    -1
 ; The ways between the rooms: from, the thing there that is a door, to, and where she stands there
 WY_TO           equ     4
@@ -5719,6 +6505,14 @@ way_out:    dc.w    R_JUNE,DOOR,R_CORRIDOR,212,140,6
             dc.w    R_WORKSHOP,1,R_CORRIDOR,440,140,6
             dc.w    R_CORRIDOR,10,R_GATE,72,140,6
             dc.w    R_GATE,1,R_CORRIDOR,550,140,6
+way_down:   dc.w    R_GATE,2,R_HALL,72,140,6
+            dc.w    R_HALL,1,R_GATE,478,130,6
+            dc.w    R_HALL,2,R_CELLS,72,140,6
+            dc.w    R_CELLS,1,R_HALL,186,140,6
+            dc.w    R_HALL,4,R_QUIET,72,140,6
+            dc.w    R_QUIET,1,R_HALL,388,130,6
+way_vent:   dc.w    R_CELLS,VENT,R_OFFICE,62,130,6
+            dc.w    R_OFFICE,2,R_CELLS,530,120,6
             dc.w    -1
 ; The lock of the workshop: five lamps from the left, blue, red, yellow, green, pink; what each plays (semitones), which of
 ; the small lamps' colours it has, and the order in his song, the same as on June's wall
@@ -5733,6 +6527,32 @@ glows:      dc.w    0,0,0,0,0,0
             dc.w    542,212,$180,$140,70,1
             dc.w    310,40,$580,$180,160,0
             dc.w    369,170,$240,$1C0,90,0
+            dc.w    0,0,0,0,0,0
+            dc.w    0,0,0,0,0,0
+            dc.w    438,112,$280,$200,120,0
+            dc.w    270,166,$280,$1C0,110,0
+; Which of the darkness's colours a room has; and how they are made: to where, from which, and how much of them
+room_lights: dc.l   palette_title,palette,palette,palette,palette,palette
+            dc.l    palette_white,palette_white,palette_yellow,palette
+palettes:   dc.l    palette,room_colours
+            dc.w    256
+            dc.l    palette_title,room_colours
+            dc.w    92                          ; (on the title it is darker still)
+            dc.l    palette_white,white_colours
+            dc.w    256
+            dc.l    palette_yellow,yellow_colours
+            dc.w    256
+            dc.l    palette_green,green_colours
+            dc.w    256
+            dc.l    palette_dark,room_colours
+            dc.w    120
+            dc.l    palette_day,day_colours
+            dc.w    256
+            dc.l    0
+; Who is heard from somewhere and not seen to speak, by the first letter of their name; and everybody's colour (Sixten's
+; first, then Mara's)
+voices:     dc.b    "tfvh",0,0
+voice_colours: dc.l $FFF4B478,$FF9CE0D0,$FF90E890,$FFD8C4F4,$FFA8D0FF,$FFFF9080
 
 ; The scenes
 sq_comes:   dc.w    SQ_SET
@@ -5918,9 +6738,165 @@ sq_bars_deaf: dc.w  SQ_SFX,SFX_DOOR, SQ_WAIT,20, SQ_TALK
             dc.w    SQ_END
 sq_down:    dc.w    SQ_LEAD,530,170, SQ_TALK
             dc.l    id_down
-            dc.w    SQ_LEAD,528,222, SQ_LEAD,520,300, SQ_FADE, SQ_WAIT,50, SQ_TITLE
+            dc.w    SQ_LEAD,528,222, SQ_LEAD,520,300, SQ_GO
+            dc.l    way_down
+; ── Level two ──
+just_talk:  dc.w    SQ_TALK
+            dc.l    0
+            dc.w    SQ_END
+four_ids:   dc.w    4,2
+            dc.l    id_four1,id_four2,id_four3,id_four4
+call_ids:   dc.w    3,0
+            dc.l    id_call2,id_call3,id_call4
+tomas_ids:  dc.w    4,2
+            dc.l    id_tomas1,id_tomas2,id_tomas3,id_tomas4
+quiet_ids:  dc.w    3,1
+            dc.l    id_quiet1,id_quiet2,id_quiet3
+; (whether she has been there; and what comes of it the first time)
+first_times: dc.l   hall_seen,sq_white, cells_seen,sq_first_cells, quiet_seen,sq_first_quiet, office_seen,sq_office
+sq_white:   dc.w    SQ_WAIT,30, SQ_JUNE,150,90, SQ_TALK
+            dc.l    id_white
+            dc.w    SQ_GIVE,IT_CRAYONS, SQ_WAIT,40
+            dc.w    SQ_SFX,SFX_ANSWER, SQ_WAIT,26, SQ_SFX,SFX_ANSWER, SQ_WAIT,26, SQ_SFX,SFX_ANSWER, SQ_WAIT,42
+            dc.w    SQ_SFX,SFX_ANSWER, SQ_WAIT,60, SQ_TALK
+            dc.l    id_near
+            dc.w    SQ_END
+sq_first_cells: dc.w SQ_WAIT,30, SQ_TALK
+            dc.l    id_first_cells
+            dc.w    SQ_SFX,SFX_KNOCK, SQ_WAIT,26, SQ_SFX,SFX_KNOCK, SQ_WAIT,26, SQ_SFX,SFX_KNOCK, SQ_WAIT,42
+            dc.w    SQ_SFX,SFX_KNOCK, SQ_WAIT,50, SQ_TALK
+            dc.l    id_there
+            dc.w    SQ_END
+sq_office:  dc.w    SQ_WAIT,20, SQ_TALK
+            dc.l    id_office
+            dc.w    SQ_END
+sq_hatch:   dc.w    SQ_SFX,SFX_CLICK, SQ_WAIT,20, SQ_SFX,SFX_WHEEL, SQ_LOOK,PL_FOUR,1, SQ_SET
+            dc.l    four_is
+            dc.w    1, SQ_WAIT,50, SQ_TALK
+            dc.l    id_hatch
+            dc.w    SQ_END
+sq_vent:    dc.w    SQ_SFX,SFX_KEYS, SQ_WAIT,30, SQ_SFX,SFX_KEYS, SQ_WAIT,30, SQ_SFX,SFX_KEYS, SQ_WAIT,30
+            dc.w    SQ_SFX,SFX_DOOR, SQ_LOOK,PL_VENT,1, SQ_TAKE,IT_SPOON, SQ_SET
+            dc.l    vent_is
+            dc.w    1, SQ_WAIT,30, SQ_TALK
+            dc.l    id_vent
+            dc.w    SQ_END
+; The jar with the grass from their boots, in through the hatch
+sq_grass:   dc.w    SQ_TAKE,IT_JAR, SQ_SET
+            dc.l    jar_is
+            dc.w    2, SQ_SFX,SFX_WOOD, SQ_WAIT,20, SQ_TALK
+            dc.l    id_grass
+            dc.w    SQ_END
+sq_valve:   dc.w    SQ_TAKE,IT_VALVE, SQ_SET
+            dc.l    valve_is
+            dc.w    2, SQ_SFX,SFX_CLICK, SQ_WAIT,20, SQ_LOOK,PL_SET,1, SQ_SET
+            dc.l    radio_is
+            dc.w    1, SQ_SFX,SFX_STEAM, SQ_WAIT,50, SQ_TALK
+            dc.l    id_valve
+            dc.w    SQ_END
+sq_valve_calls: dc.w SQ_TAKE,IT_VALVE, SQ_SET
+            dc.l    valve_is
+            dc.w    2, SQ_SFX,SFX_CLICK, SQ_WAIT,20, SQ_LOOK,PL_SET,1, SQ_SET
+            dc.l    radio_is
+            dc.w    1, SQ_SFX,SFX_STEAM, SQ_WAIT,50, SQ_TALK
+            dc.l    id_valve                    ; (and on)
+sq_calls:   dc.w    SQ_SFX,SFX_CLICK, SQ_SFX,SFX_STEAM, SQ_WAIT,60, SQ_SET
+            dc.l    radio_is
+            dc.w    2, SQ_TALK
+            dc.l    id_call1
+            dc.w    SQ_END
+sq_first_quiet: dc.w SQ_WAIT,20, SQ_JUNE,130,70, SQ_TALK
+            dc.l    id_first_quiet
+            dc.w    SQ_END
+; Blue on top of yellow
+sq_green:   dc.w    SQ_TAKE,IT_BLUE, SQ_SFX,SFX_CLICK, SQ_SET
+            dc.l    loud_is
+            dc.w    1, SQ_LOOK,PL_ONLY,1, SQ_LIGHT, SQ_WAIT,70, SQ_TALK
+            dc.l    id_green
+            dc.w    SQ_END
+sq_hears:   dc.w    SQ_WAIT,40, SQ_TALK
+            dc.l    id_calling
+            dc.w    SQ_WALK,206,122, SQ_WALK,110,122, SQ_WALK,72,150, SQ_SFX,SFX_OPEN, SQ_HERE,0,72,150,2, SQ_SET
+            dc.l    mara_at
+            dc.w    1, SQ_WAIT,60, SQ_TALK
+            dc.l    id_told
+            dc.w    SQ_END
+; She has heard it, and has the keys
+sq_unlocks: dc.w    SQ_JUNE,250,60, SQ_WAIT,40, SQ_TALK
+            dc.l    id_doctors
+            dc.w    SQ_WALK,384,100, SQ_TURN,3, SQ_WAIT,20, SQ_SFX,SFX_KEYS, SQ_WAIT,40, SQ_SFX,SFX_WHEEL, SQ_WAIT,44
+            dc.w    SQ_SFX,SFX_OPEN, SQ_SET
+            dc.l    four_is
+            dc.w    2, SQ_LOOK,PL_FOUR,2, SQ_WAIT,50, SQ_TALK
+            dc.l    id_open
+            dc.w    SQ_SFX,SFX_CLICK, SQ_WAIT,30, SQ_TALK
+            dc.l    id_hale
+            dc.w    SQ_SFX,SFX_CLICK, SQ_WAIT,30, SQ_TALK
+            dc.l    id_shuts
+            dc.w    SQ_END
+; All of them, with the green one
+sq_ours:    dc.w    SQ_SFX,SFX_PAPER, SQ_DRAW
+            dc.l    file_ours,id_ours
+            dc.w    SQ_SFX,SFX_PAPER, SQ_TAKE,IT_CRAYONS, SQ_SET
+            dc.l    ours_is
+            dc.w    1, SQ_TALK
+            dc.l    id_who
+            dc.w    SQ_SFX,SFX_CRAYON, SQ_WAIT,20, SQ_SFX,SFX_CRAYON, SQ_WAIT,24, SQ_SFX,SFX_CRAYON, SQ_WAIT,40, SQ_TALK
+            dc.l    id_back
+            dc.w    SQ_SFX,SFX_PAPER, SQ_GIVE,IT_OURS, SQ_WALK,250,50, SQ_WALK,100,90, SQ_WALK,72,150, SQ_SFX,SFX_OPEN
+            dc.w    SQ_HERE,0,72,150,2, SQ_SET
+            dc.l    mara_at
+            dc.w    2, SQ_END
+sq_wedge:   dc.w    SQ_SFX,SFX_WOOD, SQ_TAKE,IT_BLOCK, SQ_LOOK,PL_FOUR,3, SQ_SET
+            dc.l    block_is
+            dc.w    3, SQ_WAIT,30, SQ_TALK
+            dc.l    id_wedge
+            dc.w    SQ_END
+sq_asks:    dc.w    SQ_WAIT,20, SQ_TALK
+            dc.l    id_asks
+            dc.w    SQ_SET
+            dc.l    fuse_wanted
+            dc.w    1, SQ_END
+; It goes dark; and four minutes later three doors shut, and not four
+sq_fuse:    dc.w    SQ_TALK
+            dc.l    id_do_not
+            dc.w    SQ_SFX,SFX_CLICK, SQ_SET
+            dc.l    dark_is
+            dc.w    1, SQ_LOOK,PL_FUSE,1, SQ_LIGHT, SQ_GIVE,IT_FUSE, SQ_WAIT,110, SQ_TALK
+            dc.l    id_hummed
+            dc.w    SQ_WAIT,60, SQ_SFX,SFX_SHUT, SQ_WAIT,50, SQ_SFX,SFX_SHUT, SQ_WAIT,50, SQ_SFX,SFX_SHUT, SQ_WAIT,110, SQ_TALK
+            dc.l    id_not_four
+            dc.w    SQ_END
+; Her torch is somebody else's now; and up in the dark
+sq_torch:   dc.w    SQ_TALK
+            dc.l    id_torch
+            dc.w    SQ_SFX,SFX_CLICK, SQ_FADE, SQ_WAIT,60, SQ_TALK
+            dc.l    id_dark
+            dc.w    SQ_WAIT,80, SQ_TAKE,IT_FUSE, SQ_TAKE,IT_OURS, SQ_SET
+            dc.l    dark_is
+            dc.w    0, SQ_SET
+            dc.l    end_is
+            dc.w    1, SQ_ROOM,R_CORRIDOR,250,90,4, SQ_WAIT,70, SQ_TALK
+            dc.l    id_third
+            dc.w    SQ_WAIT,50, SQ_SFX,SFX_BANG, SQ_WAIT,30, SQ_SFX,SFX_BANG, SQ_WAIT,30, SQ_SFX,SFX_BANG, SQ_WAIT,70, SQ_TALK
+            dc.l    id_three
+            dc.w    SQ_END
+sq_end:     dc.w    SQ_WAIT,20, SQ_SFX,SFX_BANG, SQ_WAIT,30, SQ_SFX,SFX_BANG, SQ_WAIT,30, SQ_SFX,SFX_BANG, SQ_WAIT,46
+            dc.w    SQ_SFX,SFX_BANG, SQ_WAIT,60, SQ_TALK
+            dc.l    id_says_four
+            dc.w    SQ_WAIT,90, SQ_SFX,SFX_STEAM, SQ_SFX,SFX_WHEEL, SQ_LOOK,PL_ONLY,1, SQ_WAIT,110, SQ_TALK
+            dc.l    id_light
+            dc.w    SQ_WAIT,90, SQ_FADE, SQ_WAIT,60, SQ_SET
+            dc.l    end_is
+            dc.w    2, SQ_TITLE
 ; The room's light, the night's and then the lamp's: red, green, blue of 256; and the torch's
 room_colours: dc.w  26,31,54, 44,54,86, 70,88,130, 104,118,146, 140,118,98, 186,144,98, 230,178,112, 276,216,134
+; … the white lamps' on level two, the yellow one's in the quiet room, and with the blue glass before it
+white_colours: dc.w 24,30,48, 42,54,74, 66,82,102, 96,114,130, 132,150,162, 172,190,198, 214,230,232, 256,272,268
+yellow_colours: dc.w 24,27,46, 44,48,66, 74,72,74, 112,100,76, 152,128,78, 198,166,88, 240,202,100, 276,236,124
+green_colours: dc.w 22,30,42, 34,52,58, 46,78,66, 58,106,72, 74,138,82, 96,176,96, 120,216,114, 148,262,138
+; … and the day's
+day_colours: dc.w   150,160,172, 180,188,196, 204,210,212, 222,226,222, 236,238,230, 250,248,238, 264,260,246, 280,272,254
 torch_colour: dc.w  276,252,204
 light_numbers: dc.b 1,25,49,73,97,121,145,169,AS_IT_IS,0,0,0,0,0,0,0
 a_third:    dc.w    $0000,$0000,$0000,$0000,$0101,$0101,$0101,$0202,$0202,$0202,$0303,$0303,$0303,$0404,$0404,$0404,$0505,$0505,$0505,$0505,$0606,$0606,$0606,$0707
@@ -5962,6 +6938,8 @@ effects:    dc.w    WAVE_NOISE,4                ; a step: a boot on concrete
             dc.l    0,0,20<<16,2<<16,900<<16,9000<<16,56<<16
             dc.w    WAVE_SINE,3                 ; keys
             dc.l    103<<16,-$3000,14<<16,0,150<<16,9000<<16,50<<16
+            dc.w    WAVE_TRIANGLE,20            ; on the big door, from the other side
+            dc.l    34<<16,-$1800,64<<16,0,620<<16,900<<16,100<<16
 sines:      dc.b    0,12,25,37,49,60,71,81,90,98,106,112,117,122,125,126,127,126,125,122,117,112,106,98,90,81,71,60,49,37,25,12
             dc.b    0,-12,-25,-37,-49,-60,-71,-81,-90,-98,-106,-112,-117,-122,-125,-126,-127,-126,-125,-122,-117,-112,-106,-98,-90,-81,-71,-60,-49,-37,-25,-12
 ring1:
@@ -6112,12 +7090,40 @@ told_cold:  ds.w    1
 hill_is:    ds.w    1                           ; 0 nothing, 1 he would like to remember it, 2 drawn, 3 he has it
 gate_open:  ds.w    1
 pocket:     ds.w    POCKET_N
-said:       ds.b    128*3
+said:       ds.b    192*3
+; (from here: level two)
+hall_seen:  ds.w    1                           ; she has been there
+cells_seen: ds.w    1
+quiet_seen: ds.w    1
+office_seen: ds.w   1
+blue_is:    ds.w    1                           ; the blue glass: 0 on its trolley, 1 in the pocket
+spoon_is:   ds.w    1
+vent_is:    ds.w    1                           ; 1 the grating is down
+jar_is:     ds.w    1                           ; 0 on Hale's shelf, 1 in the pocket, 2 number four has smelled it, and remembers
+valve_is:   ds.w    1                           ; 0 under its glass, 1 in the pocket, 2 in the radio
+radio_is:   ds.w    1                           ; 0 dead, 1 it says shhh, 2 the valley is heard
+four_is:    ds.w    1                           ; 0 shut, 1 the hatch is open, 2 the door is
+four_talks: ds.w    1
+loud_is:    ds.w    1                           ; the yellow lamp: 1 the blue glass is before it, and it is green, and quiet
+tomas_talks: ds.w   1
+quiet_talks: ds.w   1
+mara_at:    ds.w    1                           ; 0 with Tomas, 1 in the cells, 2 with Tomas again
+ours_is:    ds.w    1                           ; 1 all of them are drawn, on their hill
+fuse_wanted: ds.w   1
+dark_is:    ds.w    1                           ; 1 the fuse is in her pocket
+calls:      ds.w    1
+hears_not:  ds.w    1
+end_is:     ds.w    1                           ; 1 somebody knocks on the big door, 2 it is over
 story_end:
 saved_story: ds.b   story_end-story_vars
 saved:      ds.w    1                           ; there is one
 goes_on:    ds.w    1
-lamp_here:  ds.w    1                           ; June's lamp is on, and this is June's room
+lamp_here:  ds.w    1                           ; the lamp here is on (June's in June's room; those on level two), …
+switched:   ds.w    1                           ; … and this is a room with one that can go out
+palette_now: ds.l   1                           ; which of the darkness's colours
+not_her:    ds.w    1                           ; what goes on is not with Mara, though she is here
+bang_time:  ds.w    1
+hum_is:     ds.w    1                           ; how loud, percent
 cold_place: ds.l    3                           ; the light on people here: from where, how much
 cold_much:  ds.l    1
 warm_place: ds.l    3
@@ -6179,6 +7185,11 @@ june_shade: ds.b    256                         ; which light on what faces whic
 motes:      ds.b    DUST*16
 palette:    ds.l    LEVELS*8
 palette_title: ds.l LEVELS*8
+palette_white: ds.l LEVELS*8
+palette_yellow: ds.l LEVELS*8
+palette_green: ds.l LEVELS*8
+palette_dark: ds.l  LEVELS*8
+palette_day: ds.l   LEVELS*8
 room_share: ds.w    1
 cookie:     ds.w    128*128                     ; (torch, here so that the next is a known way from it)
 torch_on:   ds.w    1024*3                      ; no light, half of it, all: how strong x which way

@@ -2,6 +2,7 @@
 #:property AllowUnsafeBlocks=true
 #:include ../../../shared/solids.cs
 #:include rooms.cs
+#:include below.cs
 #:include people.cs
 #:include drawings.cs
 // Makes the graphics of The Hill Is Green:  dotnet run -c Release tools/assets/examples/asm/greenhill/make_graphics.cs [preview folder]
@@ -24,7 +25,7 @@ var preview = args.Length > 0 ? args[0] : null;
 var wanted = args.Skip(1).ToHashSet(); bool Wants(string name) => wanted.Count == 0 || wanted.Contains(name);
 var june = June.Person(); var ways = Baker.Directions(june, output);
 foreach (var make in new Func<Person>[] { () => june, Mara.Person, Sixten.Person }) { var p = make(); if (!Wants(p.Name)) continue; Baker.WritePerson(output, p, ways); if (preview is not null) Baker.Preview(preview, p); }
-foreach (var make in new Func<Room>[] { Title.Make, Bedroom.Make, Corridor.Make, Canteen.Make, Workshop.Make, Gate.Make })
+foreach (var make in new Func<Room>[] { Title.Make, Bedroom.Make, Corridor.Make, Canteen.Make, Workshop.Make, Gate.Make, Hall.Make, Cells.Make, Quiet.Make, Office.Make })
 {
     var r = make(); if (!Wants(r.Name)) continue; Console.WriteLine(r.Name); var baked = Baker.Bake(r); baked.Write(output, r, ways); if (preview is null) continue; baked.Preview(Path.Combine(preview, r.Name), r);
     foreach (var (part, i) in r.Parts.Select((q, i) => (q, i))) for (var k = 1; k < part.Ways.Length; k++) Baker.Bake(part.Ways[k], (part.X, part.Y, part.W, part.H)).Preview(Path.Combine(preview, r.Name, $"look{i}{k}"), part.Ways[k]);
