@@ -1,6 +1,4 @@
 using System.Net;
-using System.Net.Sockets;
-using System.Threading.Channels;
 using Nova68.Basic;
 using Nova68.Assembler;
 using Nova68.Core;
@@ -76,48 +74,8 @@ public class TrailsTests
     {
         await using var relay = new RelayServer(new RelayOptions { Listen = new IPEndPoint(IPAddress.Loopback, 0), Connect = false });
         relay.Start();
-        using var far = new TcpListener(IPAddress.Loopback, 0);     // before it: 50 ms each way
-        far.Start();
-        _ = Task.Run(async () =>
-        {
-            while (true)
-            {
-                var from = await far.AcceptTcpClientAsync();
-                var to = new TcpClient { NoDelay = true };
-                from.NoDelay = true;
-                await to.ConnectAsync(IPAddress.Loopback, relay.Port);
-                _ = Late(from.GetStream(), to.GetStream());
-                _ = Late(to.GetStream(), from.GetStream());
-            }
-        });
+        using var far = LongWay.To(relay.Port, 50);             // 50 ms each way
         Play($"127.0.0.1:{((IPEndPoint)far.LocalEndpoint).Port}", ahead: 6);
-
-        static async Task Late(NetworkStream from, NetworkStream to)
-        {
-            var on = Channel.CreateUnbounded<(DateTime At, byte[] Bytes)>();
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await foreach (var (at, bytes) in on.Reader.ReadAllAsync())
-                    {
-                        var left = at - DateTime.UtcNow;
-                        if (left > TimeSpan.Zero) await Task.Delay(left);
-                        await to.WriteAsync(bytes);
-                    }
-                    to.Socket.Shutdown(SocketShutdown.Send);
-                }
-                catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
-            });
-            var buffer = new byte[4096];
-            try
-            {
-                for (int n; (n = await from.ReadAsync(buffer)) > 0;)
-                    on.Writer.TryWrite((DateTime.UtcNow.AddMilliseconds(50), buffer[..n]));
-            }
-            catch (Exception e) when (e is IOException or ObjectDisposedException) { }
-            on.Writer.Complete();
-        }
     }
 
     [Fact]

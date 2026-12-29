@@ -406,7 +406,8 @@ def markdown_to_html(md, book, name):
                 rows.append([c.strip().replace("\\|", "|") for c in cells])
                 i += 1
             head, body = rows[0], [r for r in rows[1:] if not all(re.match(r"^:?-+:?$", c) for c in r)]
-            t = ["<table><thead><tr>"] + [f"<th>{inline(c, book, name)}</th>" for c in head] + ["</tr></thead><tbody>"]
+            many = ' class="many"' if len(head) >= 6 else ""       # (many columns: code may break in them)
+            t = [f"<table{many}><thead><tr>"] + [f"<th>{inline(c, book, name)}</th>" for c in head] + ["</tr></thead><tbody>"]
             for r in body:
                 t += ["<tr>"] + [f"<td>{inline(c, book, name)}</td>" for c in r] + ["</tr>"]
             t.append("</tbody></table>")
@@ -485,6 +486,8 @@ tbody tr:nth-child(even) td { background: #f7f8fc; }
 tr { break-inside: avoid; }
 td code, th code { white-space: nowrap; font-size: 8.2pt; }
 td code.w, th code.w { white-space: normal; }
+/* Nothing may be wider than the page: Chrome prints the whole book smaller for its sake */
+.many td code { white-space: normal; overflow-wrap: anywhere; }
 table { max-width: 100%; } body { overflow-wrap: break-word; }
 ul, ol { margin: 0 0 3mm; padding-left: 6mm; }
 li { margin: 0.6mm 0; }
