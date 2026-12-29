@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Eclipse, a game of suns and moons
+
+- *Apps: Games: Eclipse*: the old board game of turning the other's discs, in space. A row of moons between two suns is eclipsed, each disc's moon sliding over its sun and its corona shining, and is suns; and the other way round.
+- Against the computer at four levels (Cadet, Pilot, Captain, Admiral), as the suns or the moons, or two at the same machine. Where you can go is shown; a hint, moves taken back, the game kept when its window is closed.
+- The computer thinks a little in each frame, on a stack of its own, so that the other windows go on: how it is done is in `system/apps/eclipse.s`.
+
+### The Apps menu has all the games
+
+- *Games* also has the games that take the whole screen (Dark Corners, The Hill Is Green, Grand Slide, Greenwood, Neon Drive, Nova Blaster, Updraft, Wick, Trails), which were among the demos or not there at all.
+- *Assembler Programs*, a new submenu, has the 17 examples in assembler, one for each part of the machine.
+- `/examples/demos.txt` takes headings, `[Games]` or another submenu's title, for where the programs under it go.
+- Fixed: the menu had room for 64 programs, and the drive has more: the last ones fell away without a word. It has room for 128.
+
 ### Grand Slide: up to four over the internet
 
 - *Online* on the title (Up and Down: one player, two, online): give a name, a room and a server, and up to four meet there, each on a machine of their own, with a screen of their own. Those that are missing are driven by the computer. Blank as the server means the Nova 68s on the same computer, or on the web the page's own server.

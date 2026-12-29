@@ -1,20 +1,40 @@
-# The Apps menu's Demos: a line each, Name=/its/path.n68 (or only the path: its file's name).
-# Chosen, each runs as a double-click on it runs it.
+# Programs the Apps menu lists: a line each, Name=/its/path.n68 (or only the path: its file's name).
+# Chosen, each runs as a double-click on it runs it. A heading is the submenu they are in: [Games]
+# (after the games that are apps), [Assembler Programs], [Demos] or another of the menu's.
+[Games]
+Dark Corners=/examples/asm/darkcorners/darkcorners.n68
+The Hill Is Green=/examples/asm/greenhill/greenhill.n68
+Grand Slide=/examples/asm/grandslide/grandslide.n68
+Greenwood=/examples/asm/greenwood/greenwood.n68
+Neon Drive=/examples/asm/neondrive/neondrive.n68
+Nova Blaster=/examples/basic/blaster/blaster.n68
+Updraft=/examples/asm/updraft/updraft.n68
+Wick=/examples/asm/wick/wick.n68
+Trails (Two Machines)=/examples/basic/trails.n68
+[Assembler Programs]
+Hello=/examples/asm/hello/hello.n68
+Sprites=/examples/asm/sprites/sprites.n68
+Blitter=/examples/asm/blitter/blitter.n68
+Line List=/examples/asm/copper/copper.n68
+Bitplanes=/examples/asm/planes/planes.n68
+Raster Timing=/examples/asm/raster/raster.n68
+Spectrum 512=/examples/asm/spectrum/spectrum.n68
+Copper Chunky=/examples/asm/chunky/chunky.n68
+Sunset in True Colour=/examples/asm/truecolour/truecolour.n68
+Input=/examples/asm/input/input.n68
+Synth=/examples/asm/synth/synth.n68
+Reverb and Delay=/examples/asm/effects/effects.n68
+YM2149=/examples/asm/ym/ym.n68
+Bytebeat=/examples/asm/stream/stream.n68
+A Tracker Song=/examples/asm/music/music.n68
+Printer=/examples/asm/printer/printer.n68
+Testing=/examples/asm/testing/testing.n68
+[Demos]
 Overdrive=/examples/asm/overdrive/overdrive.n68
 Echo Valley=/examples/asm/echovalley/echovalley.n68
 Silver Box=/examples/asm/silverbox/silverbox.n68
 Acid Box=/examples/asm/acidbox/acidbox.n68
 Christmas=/examples/asm/christmas/christmas.n68
 Oldskool Demo=/examples/asm/demo/demo.n68
-Greenwood=/examples/asm/greenwood/greenwood.n68
-Neon Drive=/examples/asm/neondrive/neondrive.n68
-Grand Slide=/examples/asm/grandslide/grandslide.n68
-Dark Corners=/examples/asm/darkcorners/darkcorners.n68
-Updraft=/examples/asm/updraft/updraft.n68
-Wick=/examples/asm/wick/wick.n68
-Bean Walks=/examples/basic/walk.n68
 Little Hours=/examples/asm/littlehours/littlehours.n68
-Spectrum 512=/examples/asm/spectrum/spectrum.n68
-Copper Chunky=/examples/asm/chunky/chunky.n68
-Sunset in True Colour=/examples/asm/truecolour/truecolour.n68
-Bytebeat=/examples/asm/stream/stream.n68
+Bean Walks=/examples/basic/walk.n68

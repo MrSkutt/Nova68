@@ -115,7 +115,7 @@ Its apps, each in windows of its own beside the others ([HD/system/apps](HD/syst
 | Browser, Term, IRC | Gemini and Gopher pages, FTP and SFTP folders; a VT100 and ANSI terminal over telnet, TLS or SSH, for BBSes; chat on IRC |
 | Find, Help | Files found by their names or by the words in them; the manual, read in NovaOS |
 | To Do, Calendar, Calculator, Activity monitor | A task list kept as Markdown; a month in weeks with its events; decimal numbers on the FPU, and for who writes programs hex, decimal and binary at once with AND, OR and shifts; the CPU's share and each app's memory |
-| Games | Deep Field, Stardust, Pulsar, Comet Trail and Constellations, each an app in assembler with its source beside it |
+| Games | Deep Field, Stardust, Pulsar, Comet Trail, Constellations and Eclipse (suns and moons turned on a board, against the computer or two), each an app in assembler with its source beside it |
 
 ![Folio in NovaOS: a page with a headline, a text in two columns whose first letter is large, a picture of Greenwood, a line of text along an arch and a frame turned](docs/images/folio.png)
 

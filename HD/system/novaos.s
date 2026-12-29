@@ -304,13 +304,14 @@ APP_SLOT        equ     6                       ; (the app's first: there when b
 APP_MENUS       equ     4                       ; the menus an app has in the bar, at most
 FOLD_MAX        equ     64                      ; the items of its first menu kept when the others are folded into it
 APP_GAP         equ     16                      ; the room between NovaOS's menus and the app's
-APPS_MAX        equ     64                      ; the apps the Apps menu lists, at most
+APPS_MAX        equ     128                     ; the apps the Apps menu lists, at most
 KINDS           equ     8                       ; the kinds it sorts them into (APPF_KIND: 1–8) …
 KIND_BASIC      equ     9                       ; … and Basic's apps (/examples/apps/) …
 KIND_BASICPRG   equ     10                      ; … Basic's programs (/examples/basic/) …
-KIND_DEMOS      equ     11                      ; … and the demos (/examples/demos.txt)
-KINDS_ALL       equ     11
-DEMOS_MAX       equ     2048                    ; demos.txt, at most
+KIND_DEMOS      equ     11                      ; … and the demos (/examples/demos.txt, which may put …
+KIND_ASM        equ     12                      ; … programs in the other kinds too: [Games], [Assembler Programs])
+KINDS_ALL       equ     12
+DEMOS_MAX       equ     8192                    ; demos.txt, at most
 ACT_NOAPPS      equ     99                      ; (its item when there are none)
 ACT_APP0        equ     100                     ; its items: an app opened
 

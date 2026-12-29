@@ -6,7 +6,8 @@
 ; APP_TITLE, when its file has it, else its file's name without .app, with a capital), in submenus
 ; by their kind (APPF_KIND); then Basic Apps, the
 ; app in each of /examples/apps/'s folders named as it (notes/notes.app), Basic Programs, those in
-; /examples/basic/ (chosen, built if they must be and run), and Demos, the programs /examples/demos.txt lists
+; /examples/basic/ (chosen, built if they must be and run), and the programs /examples/demos.txt lists:
+; the games that take the whole screen (in Games, after the apps), Assembler Programs and Demos
 read_apps:
         movem.l d0-d7/a0-a4,-(sp)
         moveq   #0,d3                           ; the apps found
@@ -246,7 +247,8 @@ add_app:
         rts
 
 ; /examples/demos.txt's programs listed, of the kind Demos: a line each, "Name=/its/path.n68"
-; (or only the path: its file's name), # a note; D3 the apps listed so far, on
+; (or only the path: its file's name), # a note; after a line "[Games]", or another kind's title, those
+; of that kind; D3 the apps listed so far, on
 read_demos:
         movem.l d0-d2/d5/a0-a4,-(sp)
         lea     txt_demos_file,a0
@@ -276,7 +278,12 @@ read_demos:
         subq.l  #1,a0                           ; (the text's end: stays there)
 .next:  move.l  a0,-(sp)                        ; (the next line's start)
         cmp.b   #'#',(a2)
-        beq.s   .skip
+        beq     .skip
+        cmp.b   #'[',(a2)
+        bne.s   .program
+        bsr     demos_kind                      ; → D5
+        bra     .skip
+.program:
         sub.l   a4,a4                           ; Name= before the path?
         move.l  a2,a0
 .eq:    move.b  (a0)+,d0
@@ -313,6 +320,27 @@ read_demos:
 .skip:  move.l  (sp)+,a2
         bra     .line
 .done:  movem.l (sp)+,d0-d2/d5/a0-a4
+        rts
+
+; A2 "[a kind's title]" → D5 its kind (one that is none: Demos)
+demos_kind:
+        movem.l d0/a0-a3,-(sp)
+        lea     kind_titles,a3
+        moveq   #1,d5
+.kind:  move.l  (a3)+,a0
+        lea     1(a2),a1
+.char:  move.b  (a0)+,d0
+        beq.s   .end
+        cmp.b   (a1)+,d0
+        beq.s   .char
+.next:  addq.w  #1,d5
+        cmp.w   #KINDS_ALL,d5
+        bls.s   .kind
+        moveq   #KIND_DEMOS,d5
+        bra.s   .done
+.end:   cmp.b   #']',(a1)
+        bne.s   .next
+.done:  movem.l (sp)+,d0/a0-a3
         rts
 
 ; App D1 of the Apps menu as an item at A0 (A0 after it)

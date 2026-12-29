@@ -1904,6 +1904,59 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_Apps_menu_has_room_for_every_app_and_program_of_the_drive_the_games_in_Games()
+    {
+        var hd = Path.Combine(Root(), "HD");
+        var listed = new List<(string Name, string Path, string Kind)>();   // what examples/demos.txt lists, under its headings
+        var heading = "Demos";
+        foreach (var line in File.ReadAllLines(Path.Combine(hd, "examples", "demos.txt")).Where(l => l.Length > 0 && l[0] != '#'))
+            if (line[0] == '[') heading = line.Trim('[', ']');
+            else listed.Add((line.Split('=')[0], line.Split('=')[1], heading));
+        Assert.All(listed, l => Assert.True(File.Exists(hd + l.Path), l.Path));
+        Assert.Equal(["Games", "Assembler Programs", "Demos"], listed.Select(l => l.Kind).Distinct());
+
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        try
+        {
+            foreach (var app in Directory.GetFiles(Path.Combine(hd, "system", "apps"), "*.app"))
+                File.Copy(app, Path.Combine(dir, "system", "apps", Path.GetFileName(app)), true);
+            Directory.CreateDirectory(Path.Combine(dir, "examples", "basic"));
+            foreach (var bas in Directory.GetFiles(Path.Combine(hd, "examples", "basic"), "*.bas"))
+                File.WriteAllText(Path.Combine(dir, "examples", "basic", Path.GetFileName(bas)), "");
+            foreach (var app in Directory.GetDirectories(Path.Combine(hd, "examples", "apps")).Select(d => Path.GetFileName(d)!))
+            {
+                if (!File.Exists(Path.Combine(hd, "examples", "apps", app, app + ".app"))) continue;
+                Directory.CreateDirectory(Path.Combine(dir, "examples", "apps", app));
+                File.WriteAllText(Path.Combine(dir, "examples", "apps", app, app + ".app"), "");
+            }
+            File.Copy(Path.Combine(hd, "examples", "demos.txt"), Path.Combine(dir, "examples", "demos.txt"));
+            var all = Directory.GetFiles(Path.Combine(dir, "system", "apps"), "*.app").Length
+                + Directory.GetFiles(Path.Combine(dir, "examples", "basic")).Length
+                + Directory.GetDirectories(Path.Combine(dir, "examples", "apps")).Length + listed.Count;
+
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            m.Input.MouseMove(250, 8); Frames(30); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(20);
+            var sym = NovaSymbols.Value;
+            string Name(int i)
+            {
+                var at = 0x100000 + (uint)sym["apps_names"] + (uint)i * 32;
+                var text = new List<byte>();
+                for (byte c; (c = m.Bus.Read8(at++)) != 0;) text.Add(c);
+                return System.Text.Encoding.UTF8.GetString(text.ToArray());
+            }
+            Assert.True(all < (int)sym["APPS_MAX"], $"{all} apps and programs, room for {sym["APPS_MAX"]}");
+            var kinds = new Dictionary<string, int> { ["Games"] = 5, ["Assembler Programs"] = (int)sym["KIND_ASM"], ["Demos"] = (int)sym["KIND_DEMOS"] };
+            var menu = Enumerable.Range(0, all).Select(i => (Name: Name(i), Kind: (int)m.Bus.Read8(0x100000 + (uint)sym["apps_kinds"] + (uint)i))).ToList();
+            Assert.All(menu, e => Assert.NotEqual("", e.Name));
+            Assert.Equal("", Name(all));                                    // (and no more)
+            Assert.Equal(listed.Select(l => (l.Name, kinds[l.Kind])), menu.TakeLast(listed.Count));
+            Assert.Contains(("Eclipse", 5), menu);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_Dock_icon_dragged_over_another_of_its_kind_changes_places_with_it()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());
