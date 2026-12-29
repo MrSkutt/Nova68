@@ -405,6 +405,10 @@ TRK_PLAYFLAGS   equ     30              ; W  bit 0: in place, over the song in t
 TRK_TITLE       equ     $20             ; 64 B: the song's title (UTF-8, ending with 0)
 TRK_TRYLINE     equ     $60             ; L  a 303's line tried (TMB_…): heard in HOST_TRACKSONG's, though not in the image; 0 none
 TRK_TRYDRUMS    equ     $64             ; L  a drum groove tried, the same
+TRK_LOOPFROM    equ     $68             ; W  a loop: TRK_PLAYSONG plays only the positions from this one, + 1 (0: no loop) …
+TRK_LOOPTO      equ     $6A             ; W  … to this one, + 1, round and round (started outside it: from its first)
+TRK_LOOPROW     equ     $6C             ; W  a loop of one position: from this row …
+TRK_LOOPROWS    equ     $6E             ; W  … so many rows of it (0: all of them)
 TRK_PATH        equ     $100            ; 256 B: its file on the drive ("/Music/a.amostrk"), "" none yet
 TRK_ORDER       equ     $200            ; 256 × W: the order list, each a pattern
 TRK_ROWS        equ     $400            ; 256 × W: each pattern's rows, 1–256

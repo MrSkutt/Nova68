@@ -16,7 +16,8 @@
 ; Follow) whether the cursor goes with the song as it plays, Edit on or off.
 ; A channel can have a pattern of its own at a position (its number is said over it): Alt+N gives it one, a copy of what
 ; it plays there, Alt+Up and Alt+Down have it play another.
-; F9 (its menu's Arrange) shows the song as clips and the one chosen as a piano roll (tracker_arrange.i).
+; F9 (its menu's Arrange) shows the song as clips and the one chosen as a piano roll (tracker_arrange.i, tracker_notes.i).
+; Cmd+L has Play the Song go round the cursor's position (or the loop made on that page's rulers), and again: all of it.
 ; Its menu's 303 Line... and Drum Groove... open windows of their own (tracker_make.i), Effects... one that says
 ; what each effect does (tracker_fx.i).
 ; Cmd+Z, Shift+Cmd+Z undo and redo, Cmd+X, C, V and A the block, Cmd+Up and Down transpose (Shift:
@@ -114,6 +115,7 @@ KEY_F7          equ     $40
 KEY_F8          equ     $41
 KEY_F9          equ     $42
 KEY_I           equ     $0C
+KEY_L           equ     $0F
 KEY_HOME        equ     $4A
 KEY_PAGEUP      equ     $4B
 KEY_END         equ     $4D
@@ -191,6 +193,7 @@ M_DRUMS         equ     23
 M_ARRANGE       equ     24
 M_FX            equ     25
 M_OWN           equ     26
+M_LOOP          equ     27
 
 ; what the file sheet is for, and what comes after the question about changes
 S_OPEN          equ     1
@@ -238,13 +241,17 @@ event:  bsr     ticks
 .which: cmp.l   #WIN_FX,d4                      ; in Effects, a window of its own (tracker_fx.i)
         beq     fx_event
         tst.l   d4                              ; in 303 Line or Drum Groove, theirs (tracker_make.i)
-        bne     mk_event
+        beq.s   .own
+        jmp     mk_event
+.own:
         tst.w   fs_on                           ; the file sheet open: it first (files.s)
         bne     fs_event
 fs_app: cmp.l   #EV_DRAW,d0
         beq     draw
         cmp.l   #EV_TICK,d0
-        beq     mk_tick
+        bne.s   .notick
+        jmp     mk_tick
+.notick:
         cmp.l   #EV_KEY,d0
         beq     key
         cmp.l   #EV_PRESS,d0
@@ -281,7 +288,7 @@ open:   move.l  d1,d7
         add.l   #(UNDO_N*UNDO_SLOT),a0
         move.l  a0,clip
         add.l   #TRK_PATSIZE,a0
-        bsr     mk_open_app
+        jsr     mk_open_app
         move.w  #W,win_w
         move.w  #H,win_h
         move.w  #3,octave
@@ -348,7 +355,7 @@ read_song:
         clr.w   iblock_for
         bsr     own_clear
         bsr     tidy
-        bsr     mk_newsong
+        jsr     mk_newsong
         moveq   #0,d0
         bra.s   .done
 .no:    moveq   #-1,d0
@@ -1707,7 +1714,7 @@ drag:   tst.w   dragging
         beq     env_drag
         cmp.w   #3,dragging
         beq     sample_drag
-        bhi     arr_drag                        ; (4, 5: a note, 6 a clip)
+        bhi     arr_drag                        ; (4 and up: the Arrange page's, DR_…)
         move.l  d1,d5
         move.l  d2,d6
         bsr     grid_at
@@ -2340,7 +2347,11 @@ ticks:  and.w   #$FFFF-MENU_CHECKED,mi_edit
         cmp.w   #VIEW_ARR,view
         bne.s   .noarr
         or.w    #MENU_CHECKED,mi_arr
-.noarr:
+.noarr: and.w   #$FFFF-MENU_CHECKED,mi_loop
+        bsr     loop_now
+        beq.s   .noloop
+        or.w    #MENU_CHECKED,mi_loop
+.noloop:
         and.w   #$FFFF-MENU_CHECKED,mi_follow
         tst.w   edit
         beq.s   .follow
@@ -2380,6 +2391,12 @@ cmd_keys:
         bra     undo_edit
 .redo:  cmp.w   #KEY_Y,d0
         beq     redo
+        cmp.w   #KEY_L,d0
+        beq     loop_toggle
+        cmp.w   #VIEW_ARR,view                  ; (there it is the notes chosen)
+        bne.s   .copy
+        bsr     arr_cmd
+.copy:
         cmp.w   #KEY_C,d0
         beq     copy_block
         cmp.w   #KEY_X,d0
@@ -2472,8 +2489,6 @@ block:  move.w  row,d0
         rts
 
 select_all:
-        cmp.w   #VIEW_ARR,view                  ; (no block is shown there)
-        beq     none
         clr.w   sel_row
         clr.w   sel_chan
         bsr     cur_rows
@@ -2492,6 +2507,7 @@ copy_block:
 
 ; The block into the clipboard
 copy_clip:
+        clr.w   rl_nclip                        ; (what Cmd+V puts: what was copied last, a block or notes)
         movem.l d0-d7/a0-a2,-(sp)
         bsr     block
         move.w  d1,d6
@@ -2547,7 +2563,9 @@ empty_cell:
         rts
 
 ; The clipboard at the cursor (as much as fits)
-paste:  tst.w   clip_rows
+paste:  tst.w   rl_nclip
+        bne     paste_notes
+        tst.w   clip_rows
         beq     none
         bsr     cur_pat
         bsr     keep_undo
@@ -3053,6 +3071,7 @@ undo_kept:
 .full:  clr.w   rcount
         clr.l   last_cell
         clr.w   last_order
+        clr.w   rl_nudge
         tst.w   relive                          ; (heard while it plays)
         bne.s   .heard
         move.w  #1,relive
@@ -3084,6 +3103,7 @@ redo:   tst.w   rcount
         addq.w  #1,ucount
 undone: clr.l   last_cell
         clr.w   last_order
+        clr.w   rl_nudge
         clr.w   sel_on
         bsr     changed
         tst.w   relive
@@ -3249,6 +3269,7 @@ start:  movem.l d0-d3/a0,-(sp)
         move.w  d1,playpat
         move.w  #-1,playrow
         clr.w   relive
+        bsr     loop_played
         moveq   #0,d0
         bra.s   .done
 .cannot:
@@ -3256,6 +3277,25 @@ start:  movem.l d0-d3/a0,-(sp)
         moveq   #-1,d0
 .done:  movem.l (sp)+,d0-d3/a0
         tst.l   d0
+        rts
+
+; What plays now (D3) is counted from: the loop's first position and row, if it is the song and there is one
+loop_played:
+        movem.l d0-d1/a0,-(sp)
+        clr.w   lp_first
+        clr.w   lp_row
+        cmp.w   #PL_SONG,d3
+        bne.s   .done
+        bsr     loop_now
+        beq.s   .done
+        move.l  image,a0
+        move.w  TRK_LOOPFROM(a0),d0
+        subq.w  #1,d0
+        move.w  d0,lp_first
+        bsr     loop_rows
+        beq.s   .done
+        move.w  d0,lp_row
+.done:  movem.l (sp)+,d0-d1/a0
         rts
 
 ; Note D0 heard with the instrument chosen, unless a song or a pattern plays
@@ -3287,10 +3327,10 @@ stop:   tst.w   playing
 .done:  rts
 
 ; Each frame: what was changed heard, where the song is; the cursor follows it while following
-tick:   cmp.w   #DR_CLIP,dragging               ; a clip dragged: let go when it is dragged no more
-        bne.s   .live
+tick:   cmp.w   #DR_CLIP,dragging               ; a clip, the loop, a band dragged: let go when it is dragged no more
+        blo.s   .live
         subq.w  #1,dc_held
-        beq     clip_drop
+        beq     drag_drop
 .live:  tst.w   relive
         beq.s   .where
         bsr     live
@@ -3303,6 +3343,8 @@ tick:   cmp.w   #DR_CLIP,dragging               ; a clip dragged: let go when it
         beq     none
         move.l  d0,d1
         swap    d1                              ; the position heard (one alone: which it is)
+        add.w   lp_first,d1                     ; (in a loop: counted from its first position and row)
+        add.w   lp_row,d0
         cmp.w   #PL_PATTERN,playing
         bne.s   .row
         move.w  playpat,d1
@@ -3375,7 +3417,11 @@ live:   movem.l d0-d3/a0,-(sp)
         move.l  image,a0
         btst    #0,TRK_FLAGS+1(a0)
         bne.s   .place
-        bsr     cur_pat
+        cmp.w   #PL_SONG,playing                ; (a loop of some rows: a pattern made of them plays)
+        bne.s   .pat
+        bsr     loop_rows
+        bne     .place
+.pat:   bsr     cur_pat
         bsr     patch_pattern
         beq.s   .done
 .again: moveq   #0,d2
@@ -5455,6 +5501,8 @@ menu_chosen:
         beq     open_fx
         cmp.w   #M_OWN,d1
         beq     own_new
+        cmp.w   #M_LOOP,d1
+        beq     loop_toggle
         bra     none
 
 ; ── The question about changes ──────────────────────────────────────────────
@@ -5581,6 +5629,7 @@ hex_at: movem.l d0-d1/a1,-(sp)
         rts
 
         include "tracker_arrange.i"
+        include "tracker_notes.i"
         include "tracker_fx.i"
         include "../files.s"
         include "tracker_make.i"
@@ -5816,6 +5865,9 @@ menu_pos:
         dc.l    txt_m_clone
         dc.w    M_OWN
         dc.l    txt_m_own
+mi_loop:
+        dc.w    M_LOOP
+        dc.l    txt_m_loop
         dc.w    -1
 menu_rows:
         dc.l    txt_m_rows
@@ -5932,6 +5984,7 @@ txt_m_delpos:   dc.b    "Delete the Position",0
 txt_m_newpat:   dc.b    "New Pattern",0
 txt_m_clone:    dc.b    "Copy the Pattern as New",0
 txt_m_own:      dc.b    "One of the Channel's Own",9,"Alt+N",0
+txt_m_loop:     dc.b    "Loop the Position",9,"Cmd+L",0
 txt_m_up:       dc.b    "Transpose Up",9,"Cmd+Up",0
 txt_m_down:     dc.b    "Transpose Down",9,"Cmd+Down",0
 txt_m_insrow:   dc.b    "Insert a Row",9,"Cmd+I",0
@@ -6115,7 +6168,35 @@ rl_from:    ds.w    1                           ; … its row, length, note, ins
 rl_len:     ds.w    1
 rl_note:    ds.w    1
 rl_inst:    ds.w    1
-rl_vol:     ds.w    1
+rl_note0:   ds.w    1                           ; … (what they were)
+rl_len0:    ds.w    1
+rl_set:     ds.w    1                           ; the notes handled (rl_notes) are the ones chosen …
+rl_n:       ds.w    1                           ; … so many …
+rl_by:      ds.w    1                           ; … and go so many rows on, semitones up and rows longer …
+rl_up:      ds.w    1
+rl_more:    ds.w    1
+rl_stay:    ds.w    1                           ; (… they are on their own rows)
+rl_by0:     ds.w    1                           ; … as far as they have room for (these four in a row)
+rl_by1:     ds.w    1
+rl_up0:     ds.w    1
+rl_up1:     ds.w    1
+rl_nudge:   ds.w    1                           ; the last change was an arrow's: the next is the same step to undo
+rl_lost:    ds.w    1                           ; a note's effect had no room
+rl_edges:   ds.w    1                           ; the notes chosen are drawn with an edge
+rl_nclip:   ds.w    1                           ; the notes copied (rl_clip)
+np_fx1:     ds.w    1                           ; the effects of the note put
+np_fx2:     ds.w    1
+bd_row:     ds.w    1                           ; a band: from this row and note …
+bd_note:    ds.w    1
+bd_row2:    ds.w    1                           ; … to these
+bd_note2:   ds.w    1
+lp_npos:    ds.w    1                           ; the loop: how many positions there were when it was made …
+lp_first:   ds.w    1                           ; … its first position and row, as it plays …
+lp_row:     ds.w    1
+lp_x:       ds.w    1                           ; … being made: where it was pressed, from what, begun, by rows
+lp_from:    ds.w    1
+lp_on:      ds.w    1
+lp_fine:    ds.w    1
 ac_x:       ds.w    1                           ; a clip being drawn: where, its channel, rows and notes
 ac_y:       ds.w    1
 ac_chan:    ds.w    1
@@ -6131,7 +6212,12 @@ fx_lines_now: ds.w  1
 fx_grab:    ds.w    1                           ; where on its scroll bar's thumb it is held (−1 not)
         even
 rl_for:     ds.l    1                           ; the clip the roll's keys were chosen for
-rl_was:     ds.l    256                         ; the clip's column as it was before the drag
+rl_was:     ds.l    512                         ; the clip's column as it was before the drag
+rl_on:      ds.b    256                         ; the notes chosen, by the rows they start on …
+rl_on0:     ds.b    256                         ; … and as they were before a band
+rl_notes:   ds.b    256*NT_SIZE                 ; notes being handled …
+rl_clip:    ds.b    256*NT_SIZE                 ; … and copied (NT_…)
+rl_says:    ds.b    32
 ip_sel:     ds.w    1                           ; its parameter chosen
 iblock_for: ds.w    1                           ; the instrument whose parameters iblock has (0 none)
 naming:     ds.w    1                           ; its name being typed

@@ -107,7 +107,7 @@ mk_event:
         beq.s   .menu
         cmp.l   #EV_FILE,d0
         bne     mk_none
-        bsr     file
+        jsr     file
         bra.s   mk_sheet
 .menu:  bsr     menu_chosen
 ; The first window's file sheet or its question asked for in another: it comes to the front with it
@@ -290,7 +290,7 @@ mk_do:  move.l  image,HOST+HOST_ARG0
 ; The pattern it is for is the one shown; the other window's channels are not for it
 mk_where:
         movem.l d0/a0,-(sp)
-        bsr     cur_pat
+        jsr     cur_pat
         move.w  d0,TMB_PATTERN(a4)
         move.w  pos,TMB_PLACE(a4)               ; (each channel's own there)
         addq.w  #1,TMB_PLACE(a4)
@@ -376,15 +376,17 @@ mk_look:
 ; What is shown → D0: the pattern, or, where channels have their own, the position (+ 256)
 mk_shown:
         move.w  pos,d0
-        bsr     place_own
-        beq     main_of
+        jsr     place_own
+        bne.s   .far380
+        jmp     main_of
+.far380:
         add.w   #256,d0
         rts
 
 ; Each frame, before the tracker's own. The step that plays is drawn in the windows by itself: all of them drawn again at each
 ; row takes longer than a frame
 mk_tick:
-        bsr     noted
+        jsr     noted
         move.w  mctx+MX_OPEN,d0
         or.w    mctx+MX_SIZE+MX_OPEN,d0
         beq     tick
@@ -798,7 +800,7 @@ mk_play:
 ; Write It: into the pattern shown, one step to undo in the tracker
 mk_commit:
         bsr     mk_where
-        bsr     cur_pat
+        jsr     cur_pat
         bsr     keep_undo
         moveq   #TMK_WRITE,d1
         moveq   #0,d2
@@ -809,7 +811,7 @@ mk_commit:
         tst.w   TMB_KIND(a4)
         bne.s   .drums
         move.w  TMB_INST(a4),inst
-.drums: bsr     changed
+.drums: jsr     changed
         bsr     mk_state
         bsr     restructured
         moveq   #APP_REDRAW,d0
@@ -1340,10 +1342,10 @@ mk_playing:
         bne.s   .done
 .which: move.w  TMB_CHANNEL(a4),d1
         move.w  playpos,d0
-        bsr     pat_of
+        jsr     pat_of
         move.w  d0,d2
         move.w  pos,d0
-        bsr     pat_of
+        jsr     pat_of
         cmp.w   d0,d2
         beq.s   .plays
         moveq   #-1,d0
@@ -2105,7 +2107,7 @@ mk_key: tst.w   MX_TYPING(a5)
         bra     mk_sheet
 .plain: btst    #2,d4
         beq.s   .noalt
-        bsr     alt_keys
+        jsr     alt_keys
         bra     mk_sheet
 .noalt: cmp.w   #KEY_SPACE,d0
         beq     mk_play

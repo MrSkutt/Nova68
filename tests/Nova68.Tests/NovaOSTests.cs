@@ -4524,7 +4524,9 @@ public class NovaOSTests
             Assert.Equal("8:56 12:56 16:255 20:52 26:255", Notes());
             t.RightClick(X(13), Y(56));
             Assert.Equal("8:56 12:255 20:52 26:255", Notes());
-            t.Key(Cmd, A);                                                  // no block is chosen here, so Delete is a note's
+            t.Key(Cmd, A);                                                  // no block is chosen here but notes, and Esc: none
+            Assert.Equal((0, 2), (t.W("sel_on"), t.W("rl_n")));
+            t.Key(0x29);
             t.Click(X(22), t.W("ar_ry") + 5);                               // the ruler: the cursor's row, in the second note
             Assert.Equal(22, t.W("row"));
             t.Key(Delete);
@@ -4542,6 +4544,202 @@ public class NovaOSTests
             t.Key(F9);
             t.Key(F9);
             Assert.Equal(0, t.W("view"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // Several notes chosen in the piano roll (a band, Cmd+click, Cmd+A) go together, and a note's own effects go with it
+    [Fact]
+    public void The_trackers_piano_roll_chooses_several_notes_and_moves_stretches_copies_and_takes_them_away_with_their_effects()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            string Cell(string c) => c + "|--- .. .. ...|--- .. .. ...|--- .. .. ...";
+            var rows = Enumerable.Range(0, 64).Select(r => r switch
+            {
+                0 => Cell("C-4 01 40 G80 X00"), 4 => Cell("E-4 01 30 305"), 8 => Cell("=== .. .. ..."), 12 => Cell("G-4 01 .. F06 A04"),
+                14 => Cell("=== .. .. ..."), 20 => Cell("--- .. .. H20"), 21 => Cell("--- .. .. G40 F06"), _ => Cell("--- .. .. ..."),
+            });
+            File.WriteAllText(Path.Combine(dir, "Music", "neon.amostrk"), "{\"Format\":\"AmosTracker\",\"Version\":1,\"Title\":\"Many\",\"Speed\":6,\"Tempo\":125,\"Channels\":4,"
+                + "\"Instruments\":[{\"Name\":\"Lead\",\"Wave\":\"Pulse\"}],\"Order\":[0,0],\"Patterns\":[[" + string.Join(",", rows.Select(r => $"\"{r}\"")) + "]]}");
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            var t = new TrackerApp(m);
+            const int Cmd = 0xE3, Shift = 0xE1, O = 0x12, Z = 0x1D, A = 0x04, C = 0x06, V = 0x19, XKey = 0x1B, Return = 0x28, Esc = 0x29, Delete = 0x4C,
+                Right = 0x4F, Left = 0x50, Up = 0x52, Down = 0x51, F9 = 0x42;
+            t.Key(Cmd, O);
+            m.Input.Char('M'); t.Frames(4); t.Key(Return); t.Frames(10);
+            m.Input.Char('n'); t.Frames(4); t.Key(Return); t.Frames(20);
+            t.Key(F9);
+            int X(int row) => 79 + row * 8 + 2;
+            int Y(int note) => t.W("ar_ry") + 11 + (t.W("rl_high") - note) * 6 + 3;
+            string Fx(uint at) => m.Bus.Read8(at) is var letter and not 0 ? $"{(char)letter}{m.Bus.Read8(at + 1):X2}" : "";
+            string Notes(int channel = 0) => string.Join(" ", Enumerable.Range(0, 64).Select(r =>
+            {
+                var at = t.Image + 0x2800 + (uint)(r * 256 + channel * 8);
+                var note = m.Bus.Read8(at) switch { 0 => "", 255 => "off", var n => $"{n}" };
+                var all = note + (m.Bus.Read8(at + 2) is var v and not 255 ? $"v{v}" : "") + Fx(at + 3) + Fx(at + 5);
+                return all == "" ? "" : $"{r}:{all}";
+            }).Where(x => x != ""));
+            string Chosen() => string.Join(" ", Enumerable.Range(0, 256).Where(r => m.Bus.Read8(t.At("rl_on") + (uint)r) != 0));
+            const string first = "0:60v64G80X00 4:64v48305 8:off 12:67F06A04 14:off 20:H20 21:G40F06";
+            Assert.Equal(first, Notes());
+
+            // One moved: its slide goes with it (the accent of the one before stays), and to a row whose own effect makes room
+            t.Drag(X(5), Y(64), X(22), Y(65));
+            Assert.Equal("0:60v64G80X00 4:off 12:67F06A04 14:off 20:H20 21:65v48G40F06 25:off", Notes());       // (it had no room there)
+            Assert.StartsWith("An effect", t.Text(m.Bus.Read32(t.At("msg"))));
+            t.Key(Cmd, Z);
+            Assert.Equal(first, Notes());
+            t.Drag(X(5), Y(64), X(21), Y(65));
+            Assert.Equal("0:60v64G80X00 4:off 12:67F06A04 14:off 20:65v48305H20 21:G40F06 24:off", Notes());
+            t.Key(Cmd, Z);
+
+            // A band over two of them: they go together, as far as both have room for, and one arrow after another is one step to undo
+            m.Input.KeyDown(Shift);
+            t.Drag(X(2), Y(68), X(12), Y(63));
+            m.Input.KeyUp(Shift); t.Frames(3);
+            Assert.Equal(("4 12", 0), (Chosen(), t.W("dragging")));
+            Assert.Equal("2 notes chosen", t.Text(m.Bus.Read32(t.At("msg"))));
+            t.Drag(X(12), Y(67), X(14), Y(69));
+            Assert.Equal("0:60v64G80X00 4:off 6:66v48305 10:off 12:F06 14:69A04 16:off 20:H20 21:G40F06", Notes());
+            Assert.Equal("6 14", Chosen());
+            t.Key(Left); t.Key(Left); t.Key(Down); t.Key(Down);
+            Assert.Equal(first.Replace("F06A04", "A04F06"), Notes());       // (only a cell's first effect slides its volume)
+            t.Key(Shift, Left); t.Key(Shift, Left);
+            Assert.Equal(("0 8", 0), (Chosen(), t.W("row")));
+            t.Key(Cmd, Z);
+            Assert.Equal("6 14", string.Join(" ", Enumerable.Range(0, 64).Where(r => t.Cell(0, r, 0).Note is > 60 and < 128)));
+            t.Key(Cmd, Z);
+            Assert.Equal((first, 0), (Notes(), t.W("ucount")));
+
+            // Cmd+click: one more, one less; by the end of one of them, all as much longer; all away; the arrows are the cursor's again
+            t.Key(Esc);
+            void CmdClick(int row, int note) { m.Input.KeyDown(Cmd); t.Click(X(row), Y(note)); m.Input.KeyUp(Cmd); t.Frames(3); }
+            CmdClick(1, 60); CmdClick(5, 64); CmdClick(13, 67); CmdClick(1, 60);
+            Assert.Equal("4 12", Chosen());
+            t.Drag(X(13) + 4, Y(67), X(15), Y(67));
+            Assert.Equal("0:60v64G80X00 4:64v48305 10:off 12:67F06A04 16:off 20:H20 21:G40F06", Notes());
+            t.Key(Delete);
+            Assert.Equal(("0:60v64G80X00 4:off 12:F06 20:H20 21:G40F06", ""), (Notes(), Chosen()));
+            t.Key(Cmd, Z); t.Key(Cmd, Z);
+            Assert.Equal(first, Notes());
+            t.Key(Esc);
+            t.Click(X(30), t.W("ar_ry") + 5);
+            t.Key(Right); t.Key(Up);
+            Assert.Equal((31, 3), (t.W("row"), t.W("chan")));
+            t.Key(Down);
+
+            // Copied, put at the cursor's row, chosen there; cut, put in another channel and on the pattern page; a block copied since is put again
+            t.Key(Cmd, A);
+            Assert.Equal("0 4 12", Chosen());
+            t.Key(Cmd, C);
+            t.Click(X(40), t.W("ar_ry") + 5);
+            t.Key(Cmd, V);
+            Assert.Equal(("40 44 52", first + " 40:60v64X00 44:64v48305 48:off 52:67A04 54:off"), (Chosen(), Notes()));
+            t.Key(Cmd, XKey);
+            Assert.Equal(first, Notes());
+            t.Key(Down);
+            t.Key(Cmd, V);
+            Assert.Equal("40:60v64X00 44:64v48305 48:off 52:67A04 54:off", Notes(1));
+            t.Key(Esc);
+            t.Key(Down);
+            t.Click(X(56), t.W("ar_ry") + 5);
+            t.Key(F9);
+            t.Key(Cmd, V);
+            Assert.Equal("56:60v64X00 60:64v48305", Notes(2));
+            t.Key(Cmd, C);                                                  // (a block: the cell at the cursor)
+            t.Key(Down);
+            t.Key(Cmd, V);
+            Assert.Equal("56:60v64X00 57:60v64X00 60:64v48305", Notes(2));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // The loop: a drag along the clips' ruler, or along the piano roll's; the song goes round it, and what is told of it is the song's
+    [Fact]
+    public void The_trackers_song_goes_round_a_loop_of_positions_or_of_a_positions_rows()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Music", "neon.amostrk"), TrackFilesTests.OwnSong().Replace("\"Order\":[0,1,0]", "\"Order\":[0,1,0,1]"));
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            var t = new TrackerApp(m);
+            const int Cmd = 0xE3, Shift = 0xE1, O = 0x12, L = 0x0F, Return = 0x28, Esc = 0x29, F9 = 0x42, F6 = 0x3F, Z = 0x1D;
+            t.Key(Cmd, O);
+            m.Input.Char('M'); t.Frames(4); t.Key(Return); t.Frames(10);
+            m.Input.Char('n'); t.Frames(4); t.Key(Return); t.Frames(20);
+            t.Key(F9);
+            (int, int, int, int) Loop() => (m.Bus.Read16(t.Image + 0x68), m.Bus.Read16(t.Image + 0x6A), m.Bus.Read16(t.Image + 0x6C), m.Bus.Read16(t.Image + 0x6E));
+            int P(int position) => 79 + position * 40 + 12;
+            int R(int row) => 79 + row * 16 + 5;
+            HashSet<(int, int)> Heard(int frames)
+            {
+                var heard = new HashSet<(int, int)>();
+                for (var i = 0; i < frames; i++) { t.Frames(1); if (t.W("playrow") >= 0) heard.Add((t.W("playpos"), t.W("playrow"))); }
+                return heard;
+            }
+            Assert.Equal(16, t.W("ar_rw"));
+
+            // A click on the ruler is the cursor's; a drag, either way, the loop's
+            t.Click(P(3), 55);
+            Assert.Equal(((0, 0, 0, 0), 3), (Loop(), t.W("pos")));
+            t.Drag(P(2), 55, P(1), 55);
+            Assert.Equal(((2, 3, 0, 0), 0), (Loop(), t.W("dragging")));
+            t.Click(P(0), 61 + 5);
+            t.Key(Return);                                                  // (from outside it: at its beginning)
+            var heard = Heard(16 * 6 * 5 / 2 + 200);
+            Assert.Equal([1, 2], heard.Select(h => h.Item1).Distinct().Order());
+            Assert.Equal(32, heard.Count);
+            Assert.Contains(t.W("pos"), new[] { 1, 2 });                    // (the cursor goes with it)
+
+            // While it plays: some rows of a position, whole beats of them, or with Shift the very ones
+            t.Click(P(1), 61 + 5);
+            t.Key(0x3D);                                                    // (F4: no longer following)
+            t.Click(P(1), 61 + 11 + 5);                                     // (quick clicks on two clips are no double-click)
+            t.Drag(R(5), t.W("ar_ry") + 5, R(9), t.W("ar_ry") + 5);
+            Assert.Equal((2, 2, 4, 8), Loop());
+            t.Frames(10);
+            Assert.Equal(Enumerable.Range(4, 8).Select(r => (1, r)), Heard(200).Order());
+            m.Input.KeyDown(Shift);
+            t.Drag(R(2), t.W("ar_ry") + 5, R(3), t.W("ar_ry") + 5);
+            m.Input.KeyUp(Shift);
+            Assert.Equal((2, 2, 2, 2), Loop());
+            t.Frames(10);
+            Assert.Equal([(1, 2), (1, 3)], Heard(100).Order());
+            // A note put there meanwhile is heard: the pattern made of the rows is made again
+            t.Click(R(2), t.W("ar_ry") + 11 + 20);
+            Assert.Equal(1, t.W("playing"));
+            var part = m.Bus.Read32(t.At("song"));
+            var cells = part + m.Bus.Read32(part + m.Bus.Read32(part + 0x18)) + 2;
+            t.Frames(8);
+            Assert.Equal(2, (int)m.Bus.Read16(cells - 2));
+            Assert.NotEqual(67, t.Cell(1, 2, 1).Note);
+            Assert.Equal(t.Cell(1, 2, 1).Note, m.Bus.Read8(cells + 8));
+            t.Key(Cmd, Z);
+            // The pattern alone is all of it; the right button on a ruler ends the loop, and so does a position put in
+            t.Key(F6);
+            Assert.Equal(16, Heard(200).Count);
+            t.Key(Return);
+            t.RightClick(R(5), t.W("ar_ry") + 5);
+            Assert.Equal(0, Loop().Item1);
+            Assert.Equal([0, 1, 2, 3], Heard(16 * 6 * 4 + 200).Select(h => h.Item1).Distinct().Order());
+            t.Key(Esc);
+            t.Key(Cmd, L);
+            Assert.Equal((t.W("pos") + 1, t.W("pos") + 1, 0, 0), Loop());
+            t.Key(Cmd, L);
+            Assert.Equal(0, Loop().Item1);
+            t.Key(Cmd, L);
+            t.Drag(P(0), 55, P(2), 55);
+            Assert.Equal((1, 3, 0, 0), Loop());
+            t.RightClick(P(3), 55);
+            Assert.Equal(0, Loop().Item1);
+            t.Key(Cmd, L);
+            t.Key(F9);
+            for (var at = t.At("ctls"); (short)m.Bus.Read16(at) >= 0; at += 12)
+                if (m.Bus.Read16(at + 10) == t.Symbol("ID_INSPOS")) t.Click(m.Bus.Read16(at + 2) + m.Bus.Read16(at + 6) / 2, m.Bus.Read16(at + 4) + m.Bus.Read16(at + 8) / 2);
+            Assert.Equal((5, 0), ((int)m.Bus.Read16(t.Image + 12), Loop().Item1));
         }
         finally { Directory.Delete(dir, true); }
     }

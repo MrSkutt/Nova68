@@ -20,6 +20,7 @@
 //   drag x0 y0 x1 y1
 //   key 0x28 [0xE3 ...]        a key by its USB code (0x28 Return, 0x2B Tab, 0x29 Esc), held with those after it
 //                              (0xE3 Cmd, 0xE1 Shift, 0xE2 Alt)
+//   hold 0xE1 | release 0xE1   a key held while other things are done (the pointer moved, say), and let go
 //   type some text
 //   pad n [off]                controller n (0 to 3) connected, nothing pressed, or taken away
 //   size                       prints the screen's size
@@ -116,6 +117,8 @@ foreach (var raw in File.ReadAllLines(args[0]))
             for (var i = 2; i < p.Length; i++) { m.Input.KeyUp(N(i)); Frames(1); }
             Frames(6);
             break;
+        case "hold": m!.Input.KeyDown(N(1)); Frames(3); break;
+        case "release": m!.Input.KeyUp(N(1)); Frames(3); break;
         case "type":
             var text = line[5..];
             for (var i = 0; i < text.Length; i += 7) { m!.Input.Text(text.Substring(i, Math.Min(7, text.Length - i))); Frames(12); }

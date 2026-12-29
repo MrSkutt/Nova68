@@ -203,6 +203,64 @@ public class TrackFilesTests
     }
 
     [Fact]
+    public void A_loop_in_the_image_plays_some_positions_or_some_rows_of_one_and_the_file_has_none_of_it()
+    {
+        var (file, saved) = (Temp(), Temp());
+        try
+        {
+            File.WriteAllText(file, OwnSong());
+            var tracks = new TrackFiles();
+            var image = tracks.Read(file, "/x.amostrk")!;
+            void Ask(int from, int to, int row, int rows, int position, int startRow)
+            {
+                foreach (var (at, value) in new[] { (0x68, from), (0x6A, to), (0x6C, row), (0x6E, rows), (TrackFiles.HPlay, 0), (TrackFiles.HPlayA, position), (TrackFiles.HPlayB, startRow) })
+                    BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(at), (ushort)value);
+            }
+            byte[] Song(Action<TrackerSong> change, int position, int row)
+            {
+                var song = TrackerSong.Load(file);
+                change(song);
+                var n68s = SongWriter.Write(song, _ => null!);
+                BinaryPrimitives.WriteUInt16BigEndian(n68s.AsSpan(0x2C), (ushort)position);
+                BinaryPrimitives.WriteUInt16BigEndian(n68s.AsSpan(0x2E), (ushort)row);
+                return n68s;
+            }
+            var whole = tracks.Compile(image, null);
+
+            // Two positions, the channels' own patterns with them: from inside it where it is, from outside at its beginning
+            void Two(TrackerSong s) { s.Order = [1, 0]; s.ChannelOrder = [[-1, -1, 2, -1], [-1, 1, -1, -1]]; }
+            Ask(2, 3, 0, 0, 2, 5);
+            Assert.Equal(Song(Two, 1, 5), tracks.Compile(image, null));
+            Ask(2, 3, 0, 0, 0, 5);
+            Assert.Equal(Song(Two, 0, 0), tracks.Compile(image, null));
+            Ask(2, 9, 0, 0, 0, 0);                                          // (past the last: to it)
+            Assert.Equal(Song(Two, 0, 0), tracks.Compile(image, null));
+
+            // Four rows of the second position, each channel its own pattern's
+            void Rows(TrackerSong s)
+            {
+                s.ChannelOrder = [null, [-1, -1, 2, -1]];
+                var (full, part) = (s.Composed(1), new TrackerCell[4, s.Composed(1).GetLength(1)]);
+                for (var r = 0; r < 4; r++) for (var c = 0; c < part.GetLength(1); c++) part[r, c] = full[r + 4, c];
+                (s.Patterns, s.Order, s.ChannelOrder) = ([part], [0], []);
+            }
+            Ask(2, 2, 4, 4, 1, 6);
+            Assert.Equal(Song(Rows, 0, 2), tracks.Compile(image, null));
+            Ask(2, 2, 4, 4, 1, 12);
+            Assert.Equal(Song(Rows, 0, 0), tracks.Compile(image, null));
+            Ask(2, 2, 40, 4, 1, 3);                                         // (rows it does not have: all of it)
+            Assert.Equal(Song(s => { s.Order = [1]; s.ChannelOrder = [[-1, -1, 2, -1]]; }, 0, 3), tracks.Compile(image, null));
+
+            // None, and the file never has it
+            tracks.Write(image, saved);
+            Assert.Equal(whole, SongFiles.ToN68s(saved));
+            Ask(0, 0, 0, 0, 0, 0);
+            Assert.Equal(whole, tracks.Compile(image, null));
+        }
+        finally { File.Delete(file); File.Delete(saved); File.Delete(Path.ChangeExtension(saved, ".n68s")); }
+    }
+
+    [Fact]
     public void A_new_song_takes_another_songs_instruments_and_one_is_changed_where_it_was_changed()
     {
         var tracks = new TrackFiles();

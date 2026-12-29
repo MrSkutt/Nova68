@@ -764,6 +764,10 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `TRK_TITLE` | `$20` | 64 B: the song's title (UTF-8, ending with 0) |
 | `TRK_TRYLINE` | `$60` | L  a 303's line tried (TMB_…): heard in HOST_TRACKSONG's, though not in the image; 0 none |
 | `TRK_TRYDRUMS` | `$64` | L  a drum groove tried, the same |
+| `TRK_LOOPFROM` | `$68` | W  a loop: TRK_PLAYSONG plays only the positions from this one, + 1 (0: no loop) … |
+| `TRK_LOOPTO` | `$6A` | W  … to this one, + 1, round and round (started outside it: from its first) |
+| `TRK_LOOPROW` | `$6C` | W  a loop of one position: from this row … |
+| `TRK_LOOPROWS` | `$6E` | W  … so many rows of it (0: all of them) |
 | `TRK_PATH` | `$100` | 256 B: its file on the drive ("/Music/a.amostrk"), "" none yet |
 | `TRK_ORDER` | `$200` | 256 × W: the order list, each a pattern |
 | `TRK_ROWS` | `$400` | 256 × W: each pattern's rows, 1–256 |

@@ -13,7 +13,10 @@
 
 ### NovaOS's tracker: Arrange and Effects
 
-- *Song: Arrange* (F9) shows the song as clips and the one chosen as a piano roll, as the editor's tracker does: clips are chosen, channels muted, and notes put in, moved, made longer and taken away with the mouse. The curves and the loop are the editor's only so far.
+- *Song: Arrange* (F9) shows the song as clips and the one chosen as a piano roll, as the editor's tracker does: clips are chosen, channels muted, and notes put in, moved, made longer and taken away with the mouse. The curves are the editor's only so far.
+- Several notes at once in its piano roll: a band (Shift or Cmd and a drag from an empty place), Cmd and a click, Cmd+A; they are moved (with the mouse or the arrows), made longer, copied, cut, pasted and taken away together. A note's own effects go with it, as in the editor's tracker.
+- A loop: a drag along the ruler over the clips marks the positions *Play the Song* goes round, one along the roll's ruler some beats of a position; the right button there ends it, and Cmd+L loops the cursor's position. For programs of your own: `TRK_LOOPFROM`, `TRK_LOOPTO`, `TRK_LOOPROW` and `TRK_LOOPROWS` in the image.
+- Quick clicks on two clips no longer open the pattern page: only a double-click on one does.
 - Clips are dragged to another position or channel (Alt: a copy), and a song arranged in the editor is shown as it is played: the pattern page and the clips show each channel's own pattern (`P09` beside its number, a `+` in the order list), and what is typed goes into it. Alt+Up, Alt+Down and Alt+N choose and make one, as in the editor.
 - Undo takes back changes to the order list too. A position put in or taken out takes the channels' own patterns with it: before, they stayed at their old positions.
 - *Song: Effects...* shows what every effect does, in a window beside the pattern.

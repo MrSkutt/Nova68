@@ -29,7 +29,8 @@ public sealed partial class TrackFiles : ITrackFiles
 
     // The header's fields
     public const int HVersion = 4, HChannels = 6, HSpeed = 8, HTempo = 10, HPositions = 12, HPatterns = 14,
-        HInstruments = 16, HFlags = 18, HRestLength = 20, HPlay = 24, HPlayA = 26, HPlayB = 28;
+        HInstruments = 16, HFlags = 18, HRestLength = 20, HPlay = 24, HPlayA = 26, HPlayB = 28,
+        HLoopFrom = 0x68, HLoopTo = 0x6A, HLoopRow = 0x6C, HLoopRows = 0x6E;
     // Where the parts are
     public const int TitleAt = 0x20, PathAt = 0x100, OrderAt = 0x200, RowsAt = 0x400, NamesAt = 0x600,
         PatternsAt = 0x2800, RestAt = PatternsAt + MaxPatterns * PatternSize;
@@ -307,6 +308,30 @@ public sealed partial class TrackFiles : ITrackFiles
 
     // ── What the tracker asks to hear → an .n68s ─────────────────────────
 
+    // The song cut to the image's loop, if it has one: some positions (TRK_LOOPFROM, TRK_LOOPTO), or of one position some rows
+    // (TRK_LOOPROW, TRK_LOOPROWS), played round. Where it starts then: outside the loop, at its beginning
+    private static (int Position, int Row) Loop(ReadOnlySpan<byte> image, TrackerSong song, int position, int row)
+    {
+        var (from, to) = (R16(image, HLoopFrom) - 1, Math.Min(R16(image, HLoopTo), song.Order.Count) - 1);
+        if (from < 0 || from > to) return (position, row);
+        if (position < from || position > to) (position, row) = (from, 0);
+        var (first, count) = (R16(image, HLoopRow), R16(image, HLoopRows));
+        if (from == to && count > 0 && song.Composed(from) is var whole && first < whole.GetLength(0))
+        {
+            var part = new TrackerCell[Math.Min(count, whole.GetLength(0) - first), whole.GetLength(1)];
+            for (var r = 0; r < part.GetLength(0); r++)
+            for (var c = 0; c < part.GetLength(1); c++)
+                part[r, c] = whole[first + r, c];
+            song.Patterns = [part];
+            song.Order = [0];
+            song.ChannelOrder = [];
+            return (0, row >= first && row < first + part.GetLength(0) ? row - first : 0);
+        }
+        song.Order = song.Order.GetRange(from, to - from + 1);
+        song.ChannelOrder = [.. Enumerable.Range(from, to - from + 1).Select(p => p < song.ChannelOrder.Count ? song.ChannelOrder[p] : null)];
+        return (position - from, row);
+    }
+
     public byte[]? Compile(ReadOnlySpan<byte> image, string? songFolder, ReadOnlySpan<byte> line = default, ReadOnlySpan<byte> drums = default)
     {
         if (image.Length < RestAt || BinaryPrimitives.ReadUInt32BigEndian(image) != Magic)
@@ -351,7 +376,7 @@ public sealed partial class TrackFiles : ITrackFiles
         switch (R16(image, HPlay))
         {
             case PlaySong:                                      // all of it, from a position and a row
-                start = (Math.Clamp(a, 0, song.Order.Count - 1), b);
+                start = Loop(image, song, Math.Clamp(a, 0, song.Order.Count - 1), b);
                 break;
             case PlayPattern:                                   // the one, from a row, again and again
                 song.Order = [Math.Clamp(a, 0, song.Patterns.Count - 1)];
