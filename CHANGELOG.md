@@ -9,6 +9,10 @@
 - The computer thinks a little in each frame, on a stack of its own, so that the other windows go on: how it is done is in `system/apps/eclipse.s`.
 - *Game: Over the Net...*: for two at a machine each, on one computer or over the internet (a room of `link://`, as Grand Slide's). They meet by giving the same room; the suns change sides with each game; one whose link broke comes back to the game as it stands.
 
+### Trails over the internet
+
+- `HD/examples/basic/trails.bas`, the game for two on two machines, asks for a room and a server: the two who give the same meet, on one computer or anywhere. They measure how long a line is on its way and send their keys that far ahead, so the trails run as smoothly far apart. It is written to be read: how a game in Basic is played over the net, in under 300 lines.
+
 ### The Apps menu has all the games
 
 - *Games* also has the games that take the whole screen (Dark Corners, The Hill Is Green, Grand Slide, Greenwood, Neon Drive, Nova Blaster, Updraft, Wick, Trails), which were among the demos or not there at all.
