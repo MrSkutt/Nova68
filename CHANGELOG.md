@@ -34,6 +34,13 @@
 - A new app, *Apps → Graphics → Solid*: it opens an object, Nova's own `.n68m` or a `.3D2` of the Atari ST's CAD-3D 2.0, and turns it with the mouse, the arrows or by itself, from any side, near or far, solid, with its edges, or as lines. The first step of a workshop for them.
 - `/examples/models` has a ship, a goblet, three linked rings and a castle, and the manual describes the `.n68m` file.
 
+### Draft, drawings to scale
+
+- A new app, *Apps → Graphics → Draft*: lines, rectangles, circles and arcs on an A4 or A3, in millimetres, 1:1 to 1:100, in thick, thin, dashed and centre lines. The pointer goes to the grid and to the ends, middles, centres and crossings of what is drawn, or the next point is typed: `120`, `120,50`, `120<45`.
+- Measures with their arrows say how far it is along, up or from point to point.
+- What is drawn is chosen, moved, dragged by its points, doubled and taken away, a hundred changes back. The first step of a drawing board; printing, layers and text are to come.
+- `/examples/drawings` has a bracket and a bookshelf, and the manual describes the `.n68d` file.
+
 ### Small things put right
 
 - The ROM's own screen said System ROM 0.12, and it is 0.21.

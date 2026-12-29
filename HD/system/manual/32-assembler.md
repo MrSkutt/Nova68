@@ -109,6 +109,25 @@ NovaOS's Solid shows objects from `.n68m` files. The numbers are big endian:
 
 A flat face with more corners is several of three, whose edges in between are not lines. `system/mesh.s` reads, turns and draws them, for an app that includes it: its beginning says how. `tools/assets/examples/models/make_models.py` makes the examples in `/examples/models`, and shows how a program of your own can write one.
 
+## Drawings: the .n68d file
+
+NovaOS's Draft keeps its drawings in `.n68d` files. The numbers are big endian, and every length and place is in hundredths of a millimetre, as large as in reality, x to the right and y up from the sheet's bottom left:
+
+| What | Size | |
+|---|---|---|
+| The header | 32 bytes | `"N68D"`, a word 1 (the version), a word for the sheet (0 A4 on its side, 1 A4 upright, 2 A3 on its side, 3 A3 upright), a word n for the scale 1:n, a word 0, a long for the grid's step, a long how many items (at most 4000), 12 bytes 0 |
+| For each item | 32 bytes | a byte for its kind, a byte for its line (0 thick, 1 thin, 2 dashed, 3 centre line), a word 0, six longs, a long 0 |
+
+| Kind | The six longs |
+|---|---|
+| 1, a line | its ends: x1, y1, x2, y2, 0, 0 |
+| 2, a rectangle | two corners across from each other: x1, y1, x2, y2, 0, 0 |
+| 3, a circle | its centre and its radius: x, y, r, 0, 0, 0 |
+| 4, an arc | its two ends, and a point it goes through |
+| 5, a measure | the two points it is between, and one that its line goes through |
+
+`tools/assets/examples/drawings/make_drawings.py` makes the examples in `/examples/drawings`.
+
 ## The same bytes as rmac
 
 The assembler makes the same choices as rmac with its default optimisations, so the ROM and all the examples come out byte for byte the same. The tests check this.
