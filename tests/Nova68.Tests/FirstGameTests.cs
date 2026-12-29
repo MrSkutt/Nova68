@@ -6,8 +6,9 @@ using Nova68.Core;
 
 namespace Nova68.Tests;
 
-/// <summary>The manual's Your First Game (docs/manual/12-first-game.md): each step is a program in
-/// HD/examples/basic/firstgame that does what the chapter says, and what the chapter shows of it is what is in it.</summary>
+/// <summary>The manual's Your First Game (docs/manual/12-first-game.md) and Make It Your Own (13-make-it-your-own.md): each
+/// step is a program in HD/examples/basic/firstgame that does what the chapter says, and what the chapter shows of it is
+/// what is in it. Steps 1–8 are the first chapter's (step1 … step8), 9–13 the second's (your1 … your5).</summary>
 [Collection(nameof(CpuCollection))]
 public class FirstGameTests
 {
@@ -21,7 +22,10 @@ public class FirstGameTests
     }
 
     private static string Folder => Path.Combine(Root(), "HD", "examples", "basic", "firstgame");
-    private static string[] Steps => Directory.GetFiles(Folder, "step*.bas").Order().ToArray();
+    private const int Ship = 9, Sounds = 10, Song = 11, Shots = 12, Cliffs = 13;
+    private static string[] First => Directory.GetFiles(Folder, "step*.bas").Order().ToArray();
+    private static string[] Own => Directory.GetFiles(Folder, "your*.bas").Order().ToArray();
+    private static string[] Steps => [.. First, .. Own];
 
     [Fact]
     public void A_ship_is_on_the_screen()
@@ -78,7 +82,7 @@ public class FirstGameTests
     }
 
     [Theory]
-    [InlineData(5), InlineData(6), InlineData(7), InlineData(8)]
+    [InlineData(5), InlineData(6), InlineData(7), InlineData(8), InlineData(Ship), InlineData(Song), InlineData(Shots), InlineData(Cliffs)]
     public void A_star_caught_gives_its_points_once(int step)
     {
         using var g = new Game(step);
@@ -86,6 +90,7 @@ public class FirstGameTests
         for (var n = 1; n <= 3; n++)
         {
             for (var i = 1; i <= 4; i++) { g.Put("STARY", -300 - 40 * i, i); if (step > 5) g.Put("ROCKY", -900, i); }
+            if (step >= Shots) g["SAUCERY"] = -900;
             g.Frames(3);
             g.Put("STARX", g["X"], 2); g.Put("STARY", g["Y"] - 30, 2);
             g.Frames(60);
@@ -95,7 +100,7 @@ public class FirstGameTests
     }
 
     [Theory]
-    [InlineData(6), InlineData(7), InlineData(8)]
+    [InlineData(6), InlineData(7), InlineData(8), InlineData(Sounds), InlineData(Shots), InlineData(Cliffs)]
     public void A_rock_costs_a_ship_and_then_the_ship_is_safe_a_while(int step)
     {
         using var g = new Game(step);
@@ -103,6 +108,7 @@ public class FirstGameTests
         void Rock()
         {
             for (var i = 1; i <= 4; i++) { g.Put("STARY", -900, i); g.Put("ROCKY", -900, i); }
+            if (step >= Shots) g["SAUCERY"] = -900;
             g.Put("ROCKX", g["X"], 3); g.Put("ROCKY", g["Y"] - 20, 3);
         }
         Rock(); g.Frames(20);
@@ -160,10 +166,11 @@ public class FirstGameTests
     [Fact]
     public void All_the_steps_keep_sixty_frames_a_second()
     {
-        foreach (var step in Enumerable.Range(2, 7))
+        foreach (var step in Enumerable.Range(2, Steps.Length - 1))
         {
             using var g = new Game(step);
             if (step > 6) g.Begin();
+            if (step >= Shots) g.Down(Space);                               // as many shots as there are, all the time
             var t = g["T"];
             g.Frames(120);
             Assert.True(g["T"] - t >= 120, $"step {step}: {g["T"] - t} of 120 frames");
@@ -171,24 +178,121 @@ public class FirstGameTests
     }
 
     [Fact]
-    public void The_chapter_shows_what_is_in_the_programs()
+    public void The_song_plays_while_the_game_does_and_the_sounds_are_heard()
     {
-        var chapter = File.ReadAllText(Path.Combine(Root(), "docs", "manual", "12-first-game.md"));
-        var parts = Regex.Split(chapter, @"^## Step (\d+)[^\n]*\n", RegexOptions.Multiline);
-        Assert.Equal(1 + 2 * Steps.Length, parts.Length);
-        var before = new List<string>();
-        for (var n = 1; n <= Steps.Length; n++)
+        using (var g = new Game(Song))
         {
-            Assert.Equal(n.ToString(), parts[2 * n - 1]);
-            var part = Regex.Split(parts[2 * n], @"^## ", RegexOptions.Multiline)[0];
-            Assert.Contains(Path.GetFileName(Steps[n - 1]), part);
-            var program = File.ReadAllLines(Steps[n - 1]).Select(l => l.Trim()).ToList();
+            Assert.True(g.Loudest(30) < 0.001);                             // the title is silent
+            g.Begin();
+            g.Frames(60);
+            Assert.InRange(g.Loudest(240), 0.05, 0.999);
+            g["LIVES"] = 0;
+            g.Frames(120);
+            Assert.True(g.Loudest(30) < 0.001);                             // and so is game over
+        }
+        using var quiet = new Game(Sounds);
+        quiet.Begin();
+        quiet.Frames(60);
+        for (var i = 1; i <= 4; i++) { quiet.Put("STARY", -900, i); quiet.Put("ROCKY", -900, i); }
+        quiet.Frames(60);
+        Assert.True(quiet.Loudest(30) < 0.001);
+        quiet.Put("STARX", quiet["X"], 1); quiet.Put("STARY", quiet["Y"], 1);
+        Assert.InRange(quiet.Loudest(20), 0.05, 0.999);                     // the bank's Catch
+    }
+
+    [Theory]
+    [InlineData(Shots), InlineData(Cliffs)]
+    public void Space_shoots_rocks_and_the_saucer(int step)
+    {
+        using var g = new Game(step);
+        g.Begin();
+        void Away() { for (var i = 1; i <= 4; i++) { g.Put("STARY", -900, i); g.Put("ROCKY", -900, i); } g["SAUCERY"] = -900; }
+        Away(); g.Frames(60); Away();
+        g.Down(Space);
+        var most = 0;
+        for (var i = 0; i < 40; i++) { g.Frames(1); most = Math.Max(most, Enumerable.Range(1, 3).Count(n => g.Of("SHOTY", n) > 0 && g.Sprite(40 + n).On)); }
+        Assert.Equal(3, most);
+        g.Up(Space); g.Frames(60);
+        Assert.DoesNotContain(Enumerable.Range(1, 3), i => g.Of("SHOTY", i) > 0 || g.Sprite(40 + i).On);
+        Assert.Equal(0.0, g["SCORE"]);
+
+        g.Put("ROCKX", g["X"], 2); g.Put("ROCKY", 60, 2);
+        var others = new[] { 1, 3, 4 }.Select(i => g.Of("ROCKX", i)).ToArray();
+        g.Hold(Space, 2); g.Frames(20);
+        Assert.Equal(5.0, g["SCORE"]);
+        Assert.True(g.Of("ROCKY", 2) < 0);                                  // that rock comes anew, and no other
+        Assert.Equal(others, new[] { 1, 3, 4 }.Select(i => g.Of("ROCKX", i)).ToArray());
+        Assert.True(g.Sprite(30).On);
+
+        Away(); g.Frames(40);
+        g["SAUCERY"] = 100;
+        g["X"] = 160 + Math.Sin((g["T"] + 8) * 2 * Math.PI / 180) * 90;     // the shot is aimed where the saucer is going
+        g.Hold(Space, 2); g.Frames(20);
+        Assert.Equal(55.0, g["SCORE"]);
+        Assert.InRange(g["SAUCERY"], -401, -60);
+        Assert.Equal(3.0, g["LIVES"]);
+
+        g["SAFE"] = 0;                                                      // and it is as hard as a rock
+        g["SAUCERY"] = g["Y"] - 2; g["X"] = 160 + Math.Sin(g["T"] * 2 * Math.PI / 180) * 90;
+        g.Frames(3);
+        Assert.Equal(2.0, g["LIVES"]);
+        Assert.True(g["SAUCERY"] < 0);
+    }
+
+    [Fact]
+    public void The_cliffs_go_by_and_cost_a_ship()
+    {
+        using var g = new Game(Cliffs);
+        g.Begin();
+        var way = g["WAY"];
+        g.Frames(10);
+        Assert.Equal(10.0, (way - g["WAY"] + 512) % 512, 6);
+        var lit = 0;
+        for (var i = 0; i < 512; i += 8)
+        {
+            for (var n = 1; n <= 4; n++) { g.Put("STARY", -900, n); g.Put("ROCKY", -900, n); }
+            g["SAUCERY"] = -900;
+            g.Frames(8);
+            if (g.Coloured(0x8C7CC8) > 100) lit++;                          // the cliffs' edges, at both sides all the way
+            Assert.True(g.White(40, 4, 60, 8) > 60, $"the score is covered at {g["WAY"]}");
+        }
+        Assert.Equal(64, lit);
+        Assert.Equal(3.0, g["LIVES"]);                                      // in the middle nothing is hit
+        g["X"] = 8;
+        g.Frames(3);
+        Assert.Equal(2.0, g["LIVES"]);
+        g.Frames(60);
+        Assert.Equal(2.0, g["LIVES"]);                                      // time to get away
+        g["X"] = 312; g["SAFE"] = 0;
+        g.Frames(3);
+        Assert.Equal(1.0, g["LIVES"]);
+    }
+
+    [Fact]
+    public void Your_First_Game_shows_what_is_in_the_programs() => Shown("12-first-game.md", @"^## Step \d+[^\n]*\n", First, []);
+
+    [Fact]
+    public void Make_It_Your_Own_shows_what_is_in_the_programs() => Shown("13-make-it-your-own.md", @"^## \d+: [^\n]*\n", Own, File.ReadAllLines(First[^1]));
+
+    // A chapter, a part for each program: what it shows is in the program, and what is new in the program is shown
+    private static void Shown(string file, string headings, string[] programs, IEnumerable<string> first)
+    {
+        var chapter = File.ReadAllText(Path.Combine(Root(), "docs", "manual", file));
+        var parts = Regex.Split(chapter, headings, RegexOptions.Multiline);
+        Assert.InRange(parts.Length, 1 + programs.Length, 2 + programs.Length);     // (the last part of the second is about no program)
+        var before = first.Select(l => l.Trim()).ToList();
+        for (var n = 1; n <= programs.Length; n++)
+        {
+            var name = Path.GetFileName(programs[n - 1]);
+            var part = Regex.Split(parts[n], @"^## ", RegexOptions.Multiline)[0];
+            Assert.Contains(name, part);
+            var program = File.ReadAllLines(programs[n - 1]).Select(l => l.Trim()).ToList();
             var blocks = Regex.Matches(part, @"^```basic\n(.*?)^```", RegexOptions.Multiline | RegexOptions.Singleline);
             Assert.NotEmpty(blocks);
             // What is new since the step before is all shown (but for its first line, a comment)
             var shown = blocks.SelectMany(b => b.Groups[1].Value.Split('\n')).Select(l => l.Trim()).ToHashSet();
             foreach (var line in program.Skip(1).Where(l => l.Length > 0))
-                if (!before.Remove(line)) Assert.True(shown.Contains(line), $"step {n}: the chapter does not show \"{line}\"");
+                if (!before.Remove(line)) Assert.True(shown.Contains(line), $"{name}: the chapter does not show \"{line}\"");
             before = [.. program];
             foreach (Match block in blocks)
             {
@@ -196,7 +300,7 @@ public class FirstGameTests
                 foreach (var line in block.Groups[1].Value.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0))
                 {
                     var next = program.FindIndex(at + 1, l => l == line);
-                    Assert.True(next >= 0, $"step {n}: \"{line}\" is not in {Path.GetFileName(Steps[n - 1])}, or not there");
+                    Assert.True(next >= 0, $"\"{line}\" is not in {name}, or not there");
                     at = next;
                 }
             }
@@ -206,18 +310,25 @@ public class FirstGameTests
     /// <summary>One step, built and running.</summary>
     private sealed class Game : IDisposable
     {
-        private readonly Machine _m = new();
+        private static readonly Dictionary<int, (byte[] Program, IReadOnlyDictionary<string, long> Symbols)> s_built = [];
+        private readonly Machine _m;
         private readonly string _dir = Directory.CreateTempSubdirectory("firstgame").FullName;
         private readonly IReadOnlyDictionary<string, long> _symbols;
 
         public Game(int step, string? best = null)
         {
-            var options = new AssemblerOptions();
-            options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
-            var r = BasicCompiler.CompileFile(Steps[step - 1], options);
-            Assert.True(r.Success, string.Join("\n", r.Errors));
-            _symbols = r.Assembly.Symbols.ToDictionary(s => s.Key, s => (long)s.Value);
-            System.IO.File.WriteAllBytes(Path.Combine(_dir, "game.n68"), r.Assembly.Output);
+            if (!s_built.TryGetValue(step, out var built))                  // (before the machine: a sound bank is recorded with one)
+            {
+                var options = new AssemblerOptions();
+                options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+                var r = BasicCompiler.CompileFile(Steps[step - 1], options);
+                Assert.True(r.Success, string.Join("\n", r.Errors));
+                s_built[step] = built = (r.Assembly.Output, r.Assembly.Symbols.ToDictionary(s => s.Key, s => (long)s.Value));
+            }
+            _symbols = built.Symbols;
+            _m = new Machine();
+            System.IO.File.WriteAllBytes(Path.Combine(_dir, "game.n68"), built.Program);
+            System.IO.File.Copy(Path.Combine(Folder, "mysong.n68s"), Path.Combine(_dir, "mysong.n68s"));
             if (best is not null) System.IO.File.WriteAllText(Path.Combine(_dir, "best.txt"), best);
             _m.LoadRom(SystemRom.Load());
             _m.Host.Mount(_dir);
@@ -230,6 +341,8 @@ public class FirstGameTests
         public void Dispose() { _m.Dispose(); Directory.Delete(_dir, true); }
         public void Frames(int n) { for (; n > 0; n--) _m.RunFrame(); }
         public string File(string name) => System.IO.File.ReadAllText(Path.Combine(_dir, name));
+        public void Down(int key) => _m.Input.KeyDown(key);
+        public void Up(int key) => _m.Input.KeyUp(key);
         public void Hold(int key, int frames) { _m.Input.KeyDown(key); Frames(frames); _m.Input.KeyUp(key); Frames(1); }
 
         /// <summary>From the title, or from game over through it, into a game.</summary>
@@ -256,6 +369,23 @@ public class FirstGameTests
         {
             var at = 0xFF012000 + (uint)n * 0x20;
             return ((_m.Bus.Read16(at) & 1) != 0, ((int)_m.Bus.Read32(at + 4) >> 16) + 8, ((int)_m.Bus.Read32(at + 8) >> 16) + 8);
+        }
+
+        /// <summary>The loudest sample of so many frames.</summary>
+        public float Loudest(int frames)
+        {
+            var most = 0f;
+            for (; frames > 0; frames--) { _m.RunFrame(); foreach (var v in _m.Audio.FrameSamples) most = Math.Max(most, Math.Abs(v)); }
+            return most;
+        }
+
+        /// <summary>How many white dots there are in a part of the screen.</summary>
+        public int White(int x, int y, int w, int h)
+        {
+            var n = 0;
+            for (var i = y; i < y + h; i++)
+                for (var j = x; j < x + w; j++) if (((uint)_m.Screen[i * _m.Video.ScreenWidth + j] & 0xFFFFFF) == 0xFFFFFF) n++;
+            return n;
         }
 
         public int Coloured(uint rgb) { var n = 0; foreach (var p in _m.Screen) if (((uint)p & 0xFFFFFF) == rgb) n++; return n; }

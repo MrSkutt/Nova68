@@ -592,7 +592,7 @@ A Basic program is compiled to 68k code and runs on the machine like any other p
 
 ## A game to start from
 
-[Your first game](12-first-game.md), the next chapter, makes such a game from an empty file, a step at a time.
+[Your first game](12-first-game.md), the next chapter, makes such a game from an empty file, a step at a time, and [Make it your own](13-make-it-your-own.md) gives it pictures, sounds, a song and a landscape made with the editor's tools.
 
 **File → New Basic Game** or **New Assembler Game** in the editor (or on its start page), and **New → Basic Game** or **Assembler Game** in NovaOS, make a whole game that runs as it is, to make your own. It is the same game in both languages: a title screen with the game's name and the best score; a ship flown with the arrows (or a controller's d-pad or left stick) through falling stars, caught for points, and rocks that cost a ship, with sound effects and an explosion; a new level, everything faster, every 100 points; game over, and the best score kept in `best.txt` beside the game. Space (or a controller's A) starts, Esc on the title leaves.
 

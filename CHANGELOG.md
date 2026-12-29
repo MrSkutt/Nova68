@@ -15,6 +15,7 @@
 
 - A game made from an empty file in eight small steps, in Basic, for one who has not programmed before: a ship, the keys, a star, many stars, points, rocks, a title, and a sky, levels and the best score. A picture and something to try after each.
 - Each step is a program of its own: *File → Open Example → First Game* in the editor, `/examples/basic/firstgame` in NovaOS.
+- *Make it your own*, the chapter after it, goes on with the tools: a ship drawn in the sprite editor, sounds from the sound workshop, a song from the tracker, shots and a saucer to shoot at, cliffs from the map editor, and how to give the game to a friend. Five more programs, with their pictures, sounds, song and map.
 
 ### Curves: an example with what is copied
 

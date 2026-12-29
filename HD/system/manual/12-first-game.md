@@ -598,4 +598,6 @@ The program is `step8_best.bas`: about 240 lines with its comments, and you know
 
 It is, in all that matters, the game *New Basic Game* made for you at the beginning. Open that one again: its names are others here and there, but you will find your way in it.
 
+The ship and the sounds are still ours, though. [The next chapter](13-make-it-your-own.md) is about making them yours, with a song, shots and a landscape, and about giving the game to a friend.
+
 You have used what nearly every game is made of: a loop that runs once a frame, variables for where things are, arrays for many of the same kind, sprites that touch each other, counters that count down, and a title around it all. What else Basic can do is in [Part 4](41-basic.md): [graphics, sprites and tiles](42-basic-graphics.md), [sound and music](43-basic-sound.md), and [input and files](44-basic-input-files.md).

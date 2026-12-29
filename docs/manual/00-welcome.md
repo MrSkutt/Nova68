@@ -16,7 +16,7 @@ Everything a game or a demo needs is made here, from the first line to the versi
 - **NovaOS:** the machine's own desktop, in 68040 assembler, with windows, a Dock and its own apps: an editor with Devpac's keys, Paint, a tracker, the sound effects and fonts, a terminal, a music player and more. Programs are written, built and run in the machine itself.
 - **In the browser:** the same machine on a web page, with every example; a program goes to someone as a link that builds it and runs it.
 - **The tools:** `nova68-asm`, an assembler that gives the same bytes as rmac, and `nova68-convert`, which converts songs from the tracker to `.n68s` and PNG pictures to `.n68i`. *File → Export as App* makes a program an app of its own, to give to someone who has no Nova 68, and *Export for the Web* a web page of its own, for itch.io.
-- **Examples:** twenty-one in assembler, fifteen in Basic and eight apps, from "Hello, world!" to an oldskool demo, a racing game, a platform game and Spectrum 512; and *New Game* makes a whole game to start from. [Your first game](12-first-game.md) makes one from an empty file, in eight small steps.
+- **Examples:** twenty-one in assembler, fifteen in Basic and eight apps, from "Hello, world!" to an oldskool demo, a racing game, a platform game and Spectrum 512; and *New Game* makes a whole game to start from. [Your first game](12-first-game.md) makes one from an empty file, in eight small steps, and [Make it your own](13-make-it-your-own.md) goes on with your own pictures, sounds and music.
 
 ## How this book works
 

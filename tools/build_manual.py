@@ -131,7 +131,7 @@ def highlight_asm(code):
 
 TOKEN = re.compile(r'''
     (?P<str>"[^"\n]*"?)
-  | (?P<comment>;.*$|(?<![\w$])REM(?![\w$]).*$)
+  | (?P<comment>(?:^|(?<=\s));.*$|(?<![\w$])REM(?![\w$]).*$)
   | (?P<num>(?<![\w$])\d+(?:\.\d+)?)
   | (?P<word>[A-Za-z_][\w]*\$?)
 ''', re.X | re.M | re.I)
@@ -496,7 +496,8 @@ img { max-width: 100%; }
 figure { margin: 3mm 0 5mm; break-inside: avoid; text-align: center; }
 figure img { max-width: 100%; max-height: 105mm; border: 0.6px solid #c5cde6; }
 figure.wide img { border: 0; max-height: 150mm; }
-figure img[src*="/first-"] { max-height: 58mm; }      /* (a small picture after each step of Your First Game) */
+figure img[src*="/first-"], figure img[src*="/own-"] { max-height: 58mm; }      /* (a small picture after each step of Your First Game) */
+figure img[src*="/tool-"] { max-height: 92mm; }                                 /* (the tools' windows in Make It Your Own) */
 figcaption { font: 8.6pt/1.35 "Avenir Next", "Helvetica Neue", Arial, sans-serif; color: #4a557a; margin-top: 1.5mm;
              text-align: center; }
 .fig-no { font-weight: 700; color: #0b2a9b; margin-right: 1.5mm; }

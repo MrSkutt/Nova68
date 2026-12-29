@@ -7,6 +7,7 @@ The chapters of the manual, which `tools/build_manual.py` builds into `docs/Nova
 
 - [Getting started](11-getting-started.md)
 - [Your first game](12-first-game.md)
+- [Make it your own](13-make-it-your-own.md)
 
 **Part 2 – The machine**
 
