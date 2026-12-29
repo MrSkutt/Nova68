@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using Nova68.Assembler;
 using Nova68.Core;
 using Nova68.Relay;
@@ -138,10 +140,38 @@ public class EclipseNetTests
             Run([both[1]], 600, () => both[1].W("net_other") == 0, "alone");
             await relay.DisposeAsync();                         // … and the server gone: said in the form, one's own game back
             Run([both[1]], 600, () => both[1].W("form") == 1, "told");
-            Assert.NotEqual(0, (int)both[1].L("net_msg"));
+            Assert.Contains((string)both[1].Said, new[] { "The link was closed", "The link broke" });
             Assert.Equal(0, (int)both[1].W("mode"));
         }
         finally { foreach (var p in both) p.Dispose(); }
+    }
+
+    [Theory]
+    [InlineData(null, "No answer from that server")]            // (nobody there at all)
+    [InlineData("400 Bad Request", "No links there (WebSockets?)")]     // (a proxy that lets no WebSockets through)
+    public async Task The_form_says_why_there_is_no_link(string? answer, string said)
+    {
+        using var server = new TcpListener(IPAddress.Loopback, 0);
+        server.Start();
+        var port = ((IPEndPoint)server.LocalEndpoint).Port;
+        if (answer is null) server.Stop();
+        var serving = answer is null ? Task.CompletedTask : Task.Run(async () =>
+        {
+            using var client = await server.AcceptTcpClientAsync();
+            var stream = client.GetStream();
+            await stream.ReadAtLeastAsync(new byte[4096], 16);
+            await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {answer}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+        });
+        dynamic p = EclipsePlayer.Make();
+        try
+        {
+            p.Join("Ann", "why", $"127.0.0.1:{port}");
+            Run([p], 3000, () => p.W("form") == 1, "told");
+            Assert.Equal(said, (string)p.Said);
+            Assert.Equal(EclipsePlayer.Fresh, (string)p.Board);  // (one's own game back)
+            await serving;
+        }
+        finally { p.Dispose(); }
     }
 
     [Fact]
@@ -227,10 +257,15 @@ public sealed class EclipsePlayer : IDisposable
     public string State => string.Join(' ', new[] { "mode", "state", "form", "net_me", "net_other", "net_side", "net_ready", "net_game", "net_owe", "net_move", "turn", "moving", "wait_t", "net_no" }
         .Select(n => $"{n} {W(n)}")) + $" err {L("net_err")} {Text("net_addr")} {Board}";
 
-    public string Text(string name, uint at = 0)
+    public string Text(string name, uint at = 0) => TextAt(At(name) + at);
+
+    /// <summary>What went wrong, as the form says it.</summary>
+    public string Said => L("net_msg") is var at and not 0 ? TextAt((uint)at) : "";
+
+    private string TextAt(uint at)
     {
         var text = "";
-        for (byte c; (c = _m.Bus.Read8(At(name) + at++)) != 0;) text += (char)c;
+        for (byte c; (c = _m.Bus.Read8(at++)) != 0;) text += (char)c;
         return text;
     }
 

@@ -336,10 +336,11 @@ net_leave:
 
 ; The link broke: the game from before it back, and the form with what happened
 net_lost:
-        move.l  net_err,d0
+        move.l  net_err,-(sp)
         bsr     net_leave
         bsr     restore
         bsr     open_form
+        move.l  (sp)+,d0
         bra     net_why
 
 ; D0 = an error of the link's (or NET_OTHERS) → net_msg: its words
@@ -853,7 +854,7 @@ txt_n_waves:    dc.b    " waves",0
 txt_w_none:     dc.b    "No answer from that server",0
 txt_w_access:   dc.b    "It was not allowed",0
 txt_w_many:     dc.b    "Too many there now",0
-txt_w_nonet:    dc.b    "There are no links to be had",0
+txt_w_nonet:    dc.b    "No links there (WebSockets?)",0
 txt_w_bad:      dc.b    "That is not a server",0
 txt_w_closed:   dc.b    "The link was closed",0
 txt_w_version:  dc.b    "Another Eclipse there: update",0

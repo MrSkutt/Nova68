@@ -69,7 +69,8 @@ Over the Net...). It reaches nothing but the machines that came for it, and keep
 machines at once (400; 16 from one address).
 
 A proxy of your own before the container must let WebSockets through, for the relay and for
-links. In Nginx Proxy Manager: the host's "Websockets Support" on. In nginx:
+links. In Nginx Proxy Manager: the host's "Websockets Support" on. On a Synology: Control Panel,
+Login Portal, Advanced, Reverse Proxy, the rule's Custom Header: Create, WebSocket. In nginx:
 
     location / {
         proxy_pass http://127.0.0.1:8068;

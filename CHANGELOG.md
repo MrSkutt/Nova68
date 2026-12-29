@@ -7,7 +7,7 @@
 - *Apps: Games: Eclipse*: the old board game of turning the other's discs, in space. A row of moons between two suns is eclipsed, each disc's moon sliding over its sun and its corona shining, and is suns; and the other way round.
 - Against the computer at four levels (Cadet, Pilot, Captain, Admiral), as the suns or the moons, or two at the same machine. Where you can go is shown; a hint, moves taken back, the game kept when its window is closed.
 - The computer thinks a little in each frame, on a stack of its own, so that the other windows go on: how it is done is in `system/apps/eclipse.s`.
-- *Game: Over the Net...*: for two at a machine each, on one computer or over the internet (a room of `link://`, as Grand Slide's). They meet by giving the same room; the suns change sides with each game; one whose link broke comes back to the game as it stands.
+- *Game: Over the Net...*: for two at a machine each, on one computer or over the internet (a room of `link://`, as Grand Slide's). They meet by giving the same room; the suns change sides with each game; one whose link broke comes back to the game as it stands. The form says why when there is no link: nobody answers, or a proxy lets no WebSockets through.
 
 ### Trails over the internet
 

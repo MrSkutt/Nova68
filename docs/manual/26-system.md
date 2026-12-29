@@ -188,7 +188,7 @@ A number is the lowest that is free, and when somebody has gone the next to come
 
 #### A server for links
 
-`nova68-relay`, which is in the Docker image beside the page, is where the machines on the internet meet. It needs nothing set: `docker compose up -d`, and `link://<the server>/name` works. A proxy in front of it must let WebSockets through ([SERVING.txt](https://github.com/MrSkutt/Nova68/blob/main/src/Nova68.Web/SERVING.txt) says how with nginx). It keeps nothing, only passes on what is written, to the machines that gave the same name; whoever knows the name can come in, so a name that is hard to guess is a room of one's own. `NOVA68_LINK: "off"` turns it off, and `NOVA68_LINK_MAX` is how many machines there may be at once (400; 16 from one address).
+`nova68-relay`, which is in the Docker image beside the page, is where the machines on the internet meet. It needs nothing set: `docker compose up -d`, and `link://<the server>/name` works. A name alone is reached as a web page is, encrypted on port 443; a server at home, with no proxy before it, by its address and the container's port: `link://192.168.1.10:8068/name` (not encrypted). A proxy in front of it must let WebSockets through ([SERVING.txt](https://github.com/MrSkutt/Nova68/blob/main/src/Nova68.Web/SERVING.txt) says how with nginx). It keeps nothing, only passes on what is written, to the machines that gave the same name; whoever knows the name can come in, so a name that is hard to guess is a room of one's own. `NOVA68_LINK: "off"` turns it off, and `NOVA68_LINK_MAX` is how many machines there may be at once (400; 16 from one address).
 
 #### The same game on every machine
 
