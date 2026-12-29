@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.17.0 (preview)
+
+Nova 68s meet over the internet. `link://` links machines anywhere through a server with Nova 68's relay, which the Docker image has: Grand Slide is raced by up to four, Trails and the new Eclipse, a board game of suns and moons, are played by two. NovaOS's Apps menu has all the games. The tracker's arrangement takes several clips at once, and NovaOS's own tracker has an arrangement, a piano roll, curves and loops too. Folio has what Calamus had: shapes, paragraphs of their own, find and replace, frames turned with the mouse and text typed along an arc or a curve; Print's sheet has paper, landscape and a preview. Curves are drawn by hand and saved, pictures go between Paint and Folio, PNGs are read twice as fast, and the pointer says when to wait.
+
+The machines that play together need the same version, and pages of Folio's saved by this one are not opened by 0.16.1.
 
 ### Eclipse, a game of suns and moons
 
@@ -84,6 +88,16 @@
 
 - *Info* tells a picture's dimensions, and the size of all that is in a folder (`HOST_DIRSIZE`).
 - Calc finds (*Cells: Find...*, Cmd+F): the next or the previous cell with what is typed, in its formula or in what it shows.
+
+### Curves: drawn by hand, a second wave, files
+
+- A curve is drawn in the diagram with the mouse; *Edit: Smooth* rounds its corners, and *Undo* takes back sixteen changes.
+- New shapes: a ball's bounce, a drop that comes to rest, and an ease in, out, or both, which end exactly where they are going.
+- *2nd wave* adds a sine to the shape, so many waves and so high, for a swaying way.
+- Any number of entries (2 to 4096), any height and any quarter of a wave: a click on the number types it, and Tab goes on to the next.
+- *Each frame* lets X and Y go on by so many entries a frame, each its own, in *Test*.
+- The two are saved with their settings (`.curves`), and exported as a source (`.s`, `.bas`) or as bare numbers for `incbin` (`.bin`).
+- It has an icon of its own. Fixed: *Test* counted 50 frames to the second, and the machine makes 60.
 
 ### Pictures: copied between Paint and Folio, and PNGs read twice as fast
 

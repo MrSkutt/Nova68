@@ -7,6 +7,9 @@ ID_WAVES        equ     3
 ID_HEIGHT       equ     4
 ID_RANGE        equ     5
 ID_PHASE        equ     6
+ID_WAVES2       equ     13
+ID_HEIGHT2      equ     14
+ID_STEP         equ     15
 ID_SIZE         equ     7
 ID_AS           equ     8
 ID_TEST         equ     11

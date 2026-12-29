@@ -1,9 +1,12 @@
+using System.Buffers.Binary;
+using System.Text;
+using Nova68.Assembler;
 using Nova68.Core;
 
 namespace Nova68.Tests;
 
 /// <summary>Curves (HD/system/apps/curves.s): tables of numbers for a program, made by eye and copied as a source
-/// reads them: two of them, X and Y, drawn together and tried as a ball's way.</summary>
+/// reads them: two of them, X and Y, drawn together and tried as a ball's way; drawn by hand, typed, kept in a file.</summary>
 [Collection(nameof(CpuCollection))]
 public class CurvesTests
 {
@@ -15,6 +18,15 @@ public class CurvesTests
     }
 
     private const int Cmd = 0xE3, Shift = 0xE1, KeyC = 0x06;
+
+    private static readonly Lazy<IReadOnlyDictionary<string, long>> Symbols = new(() =>
+    {
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        var r = M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "curves.s"), options);
+        Assert.True(r.Success, string.Join("\n", r.Errors));
+        return r.Symbols;
+    });
 
     private static string Drive()
     {
@@ -29,15 +41,75 @@ public class CurvesTests
     private sealed class Session : IDisposable
     {
         public readonly Machine M = new();
-        public Session(string dir)
+        private uint _app;
+        /// <summary>NovaOS with Curves open (or, <paramref name="again"/>, with what it had when it was shut down).</summary>
+        public Session(string dir, bool again = false)
         {
+            M.Host.AppLoaded += (_, a) => _app = a;
             M.LoadRom(SystemRom.Load());
             M.Host.Mount(dir);
-            M.Host.BootPath = "system/apps/curves.app";
+            if (!again) M.Host.BootPath = "system/apps/curves.app";
             M.Reset();
             Frames(90);
         }
         public void Frames(int n) { for (var i = 0; i < n; i++) M.RunFrame(); }
+        private uint At(string name) => _app + (uint)Symbols.Value[name];
+        public int Long(string name) => (int)M.Bus.Read32(At(name));
+        public int Word(string name) => (short)M.Bus.Read16(At(name));
+        /// <summary>What the line under the diagram says was done, or null while it says what the curve is.</summary>
+        public string? Said => Long("said") is var at and not 0 ? Text((uint)at) : null;
+        public string Title => Text(At("title"));
+        private string Text(uint at) { var e = at; while (M.Bus.Read8(e) != 0) e++; return Encoding.UTF8.GetString(M.Bus.Ram, (int)at, (int)(e - at)); }
+        public void Key(int code, params int[] held)
+        {
+            foreach (var h in held) { M.Input.KeyDown(h); Frames(1); }
+            M.Input.KeyDown(code); Frames(2); M.Input.KeyUp(code); Frames(3);
+            foreach (var h in held) M.Input.KeyUp(h);
+            Frames(4);
+        }
+        /// <summary>A number typed in a stepper's place: a click on it, the number, Return.</summary>
+        public void Type((int X, int Y) at, string number)
+        {
+            Press(at.X, at.Y);
+            M.Input.Text(number); Frames(10);
+            Key(0x28);
+        }
+        /// <summary>A shape chosen from the popup's menu.</summary>
+        public void Choose(int shape)
+        {
+            Press(Popup.X, Popup.Y);
+            Press(Popup.X, 45 + shape * 16 + 8);
+        }
+        /// <summary>The button pressed in the diagram and drawn along these places of it (from its inside's top left).</summary>
+        public void Draw(params (int X, int Y)[] way)
+        {
+            var (top, left) = NovaOSTests.FrontOrigin(M);
+            M.Input.MouseMove(left + InX + way[0].X, top + InY + way[0].Y); Frames(3);
+            M.Input.MouseButton(0, true); Frames(3);
+            foreach (var (x, y) in way.Skip(1)) { M.Input.MouseMove(left + InX + x, top + InY + y); Frames(5); }
+            M.Input.MouseButton(0, false); Frames(5);
+        }
+        /// <summary>A menu of its own opened (its name at <paramref name="menu"/> in the bar) and an item of it chosen.</summary>
+        private void Item(int menu, int y)
+        {
+            foreach (var (mx, my) in new[] { (menu, 8), (menu + 20, y) })
+            {
+                M.Input.MouseMove(mx, my); Frames(8);
+                M.Input.MouseButton(0, true); Frames(3);
+                M.Input.MouseButton(0, false); Frames(10);
+            }
+        }
+        public void Smooth() => Item(341, 94);
+        public void ExportTable() => Item(307, 128);
+        /// <summary>NovaOS shut down: it makes way as it does for a program, and what is open is kept.</summary>
+        public void ShutDown()
+        {
+            Assert.True(M.Host.PressPower()); Frames(30);
+            Key(0x28); Frames(60);
+            Assert.True(M.Host.PoweredOff);
+        }
+        /// <summary>The file sheet's name typed (it replaces the one given) and saved.</summary>
+        public void SaveAs(string name) { M.Input.Text(name); Frames(12); Key(0x28); Frames(10); }
         // Pressed in its window's contents
         public void Press(int x, int y)
         {
@@ -92,16 +164,19 @@ public class CurvesTests
         public void Dispose() => M.Dispose();
     }
 
-    // Its controls' places: at the top of the right side the curve chosen (X, Y), the shapes under it; then a row
-    // each, a stepper's < at its left and > at its right, the segments of a row sharing it; Test, Copy and Copy Both
-    // at the bottom
-    private static (int X, int Y) Curve(int n) => (432 + n * 158 / 2 + 40, 18);
-    private static (int X, int Y) Shape(int n) => (352 + n * 238 / 4 + 20, 44);
-    private static (int X, int Y) Less(int row) => (432 + 8, 60 + row * 24 + 10);
-    private static (int X, int Y) More(int row) => (432 + 158 - 8, 60 + row * 24 + 10);
-    private static (int X, int Y) Segment(int row, int n, int of) => (432 + n * 158 / of + 158 / of / 2, 60 + row * 24 + 10);
-    private const int Entries = 0, Waves = 1, Height = 2, Range = 3, Begins = 4, Entry = 5, For = 6;
-    private static readonly (int X, int Y) Test = (352 + 36, 247), Both = (508 + 41, 247);
+    // Its controls' places, a row each 21 apart: the curve (X, Y), its shape (a popup), then a stepper's < at its left
+    // and > at its right, the segments of a row sharing it; Test, Copy and Copy Both at the bottom
+    private static int Row(int row) => 6 + row * 21 + 9;
+    private static (int X, int Y) Curve(int n) => (432 + n * 158 / 2 + 40, Row(0));
+    private static readonly (int X, int Y) Popup = (500, Row(1));
+    private static (int X, int Y) Less(int row) => (432 + 8, Row(row));
+    private static (int X, int Y) More(int row) => (432 + 158 - 8, Row(row));
+    private static (int X, int Y) Middle(int row) => (432 + 79, Row(row));
+    private static (int X, int Y) Segment(int row, int n, int of) => (432 + n * 158 / of + 158 / of / 2, Row(row));
+    private const int Entries = 2, Waves = 3, Height = 4, Range = 5, Begins = 6, Second = 7, Each = 8, Entry = 9, For = 10;
+    private static readonly (int X, int Y) SecondWaves = (432 + 38, Row(Second)), SecondHeight = (513 + 38, Row(Second));
+    private static readonly (int X, int Y) Test = (352 + 36, 250), Both = (508 + 41, 250);
+    private const int Sine = 0, Triangle = 1, Saw = 2, Square = 3, Bounce = 4, Drop = 5, EaseIn = 6, EaseOut = 7, EaseBoth = 8, Drawn = 9;
     // The diagram: its inside, and its middle (the ball's, when both curves are at theirs)
     private const int InX = 12, InY = 16, InW = 326, InH = 191, MidX = InX + InW / 2, MidY = InY + InH / 2;
     private const uint Orange = 0xFF9900;
@@ -131,8 +206,8 @@ public class CurvesTests
         try
         {
             using var s = new Session(dir);
-            var (x, y) = Shape(1);                              // a triangle …
-            s.Press(x, y);
+            int x, y;
+            s.Choose(Triangle);                                 // a triangle …
             for (var i = 0; i < 4; i++)                         // … of 16 entries …
             {
                 (x, y) = Less(Entries);
@@ -154,23 +229,20 @@ public class CurvesTests
             Assert.Equal("; X: Triangle: 16 entries, 1 wave, 0 to 200, 32 bytes", remark);
             Assert.Equal(new[] { 100, 125, 150, 175, 200, 175, 150, 125, 100, 75, 50, 25, 0, 25, 50, 75 }, numbers);
 
-            (x, y) = Shape(3);                                  // a square, two waves of it
-            s.Press(x, y);
+            s.Choose(Square);                                     // a square, two waves of it
             (x, y) = More(Waves);
             s.Press(x, y);
             (remark, _, numbers) = s.Copied();
             Assert.Equal("; X: Square: 16 entries, 2 waves, 0 to 200, 32 bytes", remark);
             Assert.Equal(new[] { 200, 200, 200, 200, 0, 0, 0, 0, 200, 200, 200, 200, 0, 0, 0, 0 }, numbers);
 
-            (x, y) = Shape(2);                                  // a saw: a ramp from the bottom to the top
-            s.Press(x, y);
+            s.Choose(Saw);                                     // a saw: a ramp from the bottom to the top
             (x, y) = Less(Waves);
             s.Press(x, y);
             numbers = s.Copied().Numbers;
             Assert.Equal(Enumerable.Range(0, 16).Select(i => (int)Math.Round(i * 12.5 - 100, MidpointRounding.ToEven) + 100), numbers);
 
-            (x, y) = Shape(0);                                  // a quarter of a sine: up to its top, not reached
-            s.Press(x, y);
+            s.Choose(Sine);                                     // a quarter of a sine: up to its top, not reached
             (x, y) = Segment(Range, 0, 2);
             s.Press(x, y);
             (x, y) = Less(Waves);
@@ -213,7 +285,7 @@ public class CurvesTests
             Assert.StartsWith("DATA ", lines[31]);
             Assert.Equal(32, lines.Length);
             Assert.Equal(256, numbers.Length);
-            (x, y) = (432 + 158 / 4, 60 + Begins * 24 + 10);    // begins a quarter of a wave on: a cosine
+            (x, y) = (432 + 158 / 4, Row(Begins));    // begins a quarter of a wave on: a cosine
             s.Press(x, y);
             numbers = s.Copied().Numbers;
             Assert.InRange(numbers[0], 240, 255);
@@ -238,8 +310,7 @@ public class CurvesTests
             Assert.Equal(Enumerable.Range(0, 256).Select(i => (int)Math.Round(63 * Math.Cos(2 * Math.PI * i / 256), MidpointRounding.ToEven)), numbers);
             (x, y) = More(Waves);                               // two waves of it, a triangle: Y's alone
             s.Press(x, y);
-            (x, y) = Shape(1);
-            s.Press(x, y);
+            s.Choose(Triangle);
             Assert.Equal("; Y: Triangle: 256 entries, 2 waves, -63 to 63, 512 bytes", s.Copied().Remark);
             (x, y) = Curve(0);                                  // X is as it was, and its controls show it
             s.Press(x, y);
@@ -284,7 +355,7 @@ public class CurvesTests
         try
         {
             using var s = new Session(dir);
-            var accent = s.Pixel(436, 247);                     // (the look's accent: the default button's face)
+            var accent = s.Pixel(436, 250);                     // (the look's accent: the default button's face)
             // the ball's (or a curve's) pixels in the diagram, by colour: how many, and their middle from the diagram's
             (int N, double X, double Y) Inked(uint colour)
             {
@@ -333,6 +404,390 @@ public class CurvesTests
             s.M.Input.Text(" "); s.Frames(12);                  // Space starts it too
             Assert.Equal(0, Inked(Orange).N);
             Assert.InRange(Inked(accent).N, 40, 90);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>The table a curve is, worked out here once more.</summary>
+    private static int[] Table(Func<double, double> shape, int n, double waves, int height, bool once = false, double waves2 = 0, int height2 = 0) =>
+        [.. Enumerable.Range(0, n).Select(i =>
+        {
+            var t = waves * i / (once ? n - 1 : n);
+            t = once && i == n - 1 && t == Math.Floor(t) ? 1 : t - Math.Floor(t);
+            return (int)Math.Round(height * shape(t) + height2 * Math.Sin(2 * Math.PI * waves2 * i / n), MidpointRounding.ToEven);
+        })];
+
+    private static void Near(int[] wanted, int[] got)           // (a last digit's rounding apart, at a half)
+    {
+        Assert.Equal(wanted.Length, got.Length);
+        for (var i = 0; i < wanted.Length; i++) Assert.InRange(got[i], wanted[i] - 1, wanted[i] + 1);
+    }
+
+    [Fact]
+    public void A_ball_bounces_or_falls_to_rest_and_an_ease_ends_where_it_is_going()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            var (x, y) = Less(Height);                          // 100 high
+            s.Press(x, y);
+            s.Choose(Bounce);                                   // on the floor (the largest number) at first, up, and down
+            var (remark, _, n) = s.Copied();
+            Assert.Equal("; X: Bounce: 256 entries, 1 wave, -100 to 100, 512 bytes", remark);
+            Near(Table(t => 1 - 8 * t * (1 - t), 256, 1, 100), n);
+            Assert.Equal((100, -100), (n[0], n[128]));
+
+            s.Choose(Drop);                                     // from the top to the floor, three bounces, at rest there
+            (remark, _, n) = s.Copied();
+            Assert.Equal("; X: Drop: 256 entries, 1 wave, -100 to 100, 512 bytes", remark);
+            Assert.Equal((-100, 100), (n[0], n[255]));
+            static double Fall(double t)                        // (down, and up again a quarter, a sixteenth and a 64th of the way)
+            {
+                foreach (var (until, middle, top) in new[] { (1.0, 0.0, 0.0), (2, 1.5, 0.75), (2.5, 2.25, 0.9375) })
+                    if (t * 2.75 < until) return 2 * (Math.Pow(t * 2.75 - middle, 2) + top) - 1;
+                return 2 * (Math.Pow(t * 2.75 - 2.625, 2) + 0.984375) - 1;
+            }
+            Near(Table(Fall, 256, 1, 100, once: true), n);
+
+            s.Choose(EaseIn);
+            Near(Table(t => 2 * t * t * t - 1, 256, 1, 100, once: true), n = s.Copied().Numbers);
+            Assert.Equal((-100, -100, 100), (n[0], n[10], n[255]));
+            s.Choose(EaseOut);
+            Near(Table(t => 1 - 2 * Math.Pow(1 - t, 3), 256, 1, 100, once: true), n = s.Copied().Numbers);
+            Assert.Equal((-100, 100, 100), (n[0], n[245], n[255]));
+            s.Choose(EaseBoth);
+            (remark, _, n) = s.Copied();
+            Assert.Equal("; X: Ease in and out: 256 entries, 1 wave, -100 to 100, 512 bytes", remark);
+            Near(Table(t => t < 0.5 ? 8 * t * t * t - 1 : 1 - 8 * Math.Pow(1 - t, 3), 256, 1, 100, once: true), n);
+            Assert.Equal((-100, 100), (n[0], n[255]));
+
+            s.Press(Popup.X, Popup.Y);                          // the menu open, and closed by a press beside it: as it was
+            Assert.NotEqual(0, s.Word("shape"));
+            s.Press(100, 100);
+            Assert.Equal(0, s.Word("shape"));
+            Assert.Equal(remark, s.Copied().Remark);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_second_wave_is_added_on_and_numbers_are_typed_in_a_steppers_place()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Type(Middle(Entries), "200");                     // any number, not the steppers' choices alone
+            s.Type(Middle(Height), "90");
+            Assert.Equal(Table(t => Math.Sin(2 * Math.PI * t), 200, 1, 90), s.Copied().Numbers);
+            s.Type(SecondHeight, "20");                         // three waves 20 high on it
+            var (remark, _, n) = s.Copied();
+            Assert.Equal("; X: Sine: 200 entries, 1 wave, 3 waves 20 high, -110 to 110, 400 bytes", remark);
+            Assert.Equal(Table(t => Math.Sin(2 * Math.PI * t), 200, 1, 90, waves2: 3, height2: 20), n);
+
+            s.Press(SecondWaves.X, SecondWaves.Y);              // Tab goes on: its waves, its height, the entries a frame
+            s.M.Input.Text("2.5"); s.Frames(8);
+            s.Key(0x2B);
+            s.M.Input.Text("7"); s.Frames(6);
+            s.Key(0x2B);
+            Assert.Equal(15, s.Word("editing"));
+            s.Key(0x29);                                        // (Esc: as it was)
+            Assert.Equal(0, s.Word("editing"));
+            Assert.Equal("; X: Sine: 200 entries, 1 wave, 2.5 waves 7 high, -97 to 97, 400 bytes", s.Copied().Remark);
+
+            s.Type(Middle(Waves), "1/4");                       // parts of a wave: quarters
+            Assert.Contains(" 1/4 wave, ", s.Copied().Remark);
+            s.Type(Middle(Waves), "1.3");
+            Assert.Contains(" 1.25 waves, ", s.Copied().Remark);
+            s.Type(Middle(Waves), "x");                         // no number: as it was
+            Assert.Contains(" 1.25 waves, ", s.Copied().Remark);
+            s.Type(Middle(Entries), "99999");                   // no more, and no fewer, than there may be
+            Assert.Equal(4096, s.Copied().Numbers.Length);
+            s.Type(Middle(Entries), "0");
+            Assert.Equal(2, s.Copied().Numbers.Length);
+            s.Type(Middle(Entries), "200");
+            var (x, y) = More(Entries);                         // the choice after 200, and the one before that
+            s.Press(x, y);
+            Assert.Equal(256, s.Copied().Numbers.Length);
+            (x, y) = Less(Entries);
+            s.Press(x, y);
+            Assert.Equal(128, s.Copied().Numbers.Length);
+
+            s.Type(Middle(Height), "120");                      // a byte holds 127: the second wave is cut first
+            (x, y) = Segment(Entry, 0, 3);
+            s.Press(x, y);
+            s.Type(SecondHeight, "50");
+            Assert.EndsWith(" 50 high, -127 to 127, 128 bytes, cut to fit a byte", s.Copied().Remark);
+            (x, y) = Segment(Entry, 2, 3);
+            s.Press(x, y);
+            s.Type(Middle(Height), "1000000");                  // (a long: as high as it is typed)
+            s.Type(SecondHeight, "0");
+            s.Type(Middle(Waves), "1");
+            (remark, _, n) = s.Copied();
+            Assert.Equal("; X: Sine: 128 entries, 1 wave, -1000000 to 1000000, 512 bytes", remark);
+            Assert.Equal((1000000, -1000000), (n[32], n[96]));
+
+            s.Press(Middle(Height).X, Middle(Height).Y);        // a number typed and a press somewhere else: that is it
+            s.M.Input.Text("60"); s.Frames(6);
+            (x, y) = Segment(Range, 1, 2);
+            s.Press(x, y);
+            Assert.Equal("; X: Sine: 128 entries, 1 wave, 0 to 120, 512 bytes", s.Copied().Remark);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_curve_is_drawn_by_hand_smoothed_and_taken_back()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            var sine = s.Copied().Numbers;
+            Assert.Equal("Copied: paste it into a source", s.Said);
+            // a straight line drawn from the diagram's lower left to its upper middle: the rest of the sine stays
+            s.Draw((0, InH - 1), (80, 95), (InW / 2, 0));
+            Assert.Equal(Drawn, s.Long("shape"));
+            var (remark, _, n) = s.Copied();
+            Assert.Equal("; X: Drawn: 256 entries, 1 wave, -127 to 127, 512 bytes", remark);
+            for (var i = 0; i <= 128; i++) Assert.InRange(n[i], -127 + i * 254 / 128.0 - 5, -127 + i * 254 / 128.0 + 5);
+            Assert.True(Enumerable.Range(1, 126).All(i => n[i] >= n[i - 1]));
+            for (var i = 130; i < 256; i++) Assert.InRange(n[i], sine[i] - 1, sine[i] + 1);
+
+            s.Draw((InW - 1, InH + 40));                        // past the diagram: not drawn there (a press outside it)
+            Assert.Equal(n, s.Copied().Numbers);
+            s.Draw((InW - 60, 20), (InW + 50, -30));            // begun in it and held past its corner: no further than its edge
+            var edge = s.Copied().Numbers;
+            Assert.Equal(127, edge[255]);
+            Assert.Equal(n[..200], edge[..200]);
+
+            var smoothed = n;                                   // Smooth: the leap where the line ends is a slope
+            s.Key(0x1D, Cmd);                                   // (Cmd+Z: that stroke taken back)
+            Assert.Equal(n, s.Copied().Numbers);
+            int Leap(int[] t) => Enumerable.Range(1, 255).Max(i => Math.Abs(t[i] - t[i - 1]));
+            Assert.InRange(Leap(n), 100, 254);
+            s.Smooth();  
+            smoothed = s.Copied().Numbers;
+            Assert.InRange(Leap(smoothed), 10, 70);
+            Assert.Equal(n[0], smoothed[0]);                    // (its ends stay; the last entry is a point from the end)
+            Assert.InRange(smoothed[255], n[255] - 8, n[255] + 8);
+
+            s.Choose(Triangle);                                 // another shape, and Drawn again: as it was drawn
+            s.Choose(Drawn);
+            Assert.Equal(smoothed, s.Copied().Numbers);
+            for (var i = 0; i < 4; i++) s.Key(0x1D, Cmd);       // all of it taken back: the sine
+            Assert.Equal(sine, s.Copied().Numbers);
+            s.Key(0x1D, Cmd);
+            Assert.Equal("Nothing to take back", s.Said);
+            Assert.Equal(sine, s.Copied().Numbers);
+            s.Smooth();                                         // (Smooth is a drawn one's)
+            Assert.Equal("Smooth is for a curve drawn by hand", s.Said);
+            Assert.Equal(sine, s.Copied().Numbers);
+
+            // a curve with a second wave drawn on: its points are the two together, as high as both
+            s.Type(SecondHeight, "31");
+            var both = s.Copied().Numbers;
+            s.Draw((10, 100));
+            var (is158, _, on) = s.Copied();
+            Assert.Equal("; X: Drawn: 256 entries, 1 wave, -158 to 158, 512 bytes", is158);
+            for (var i = 12; i < 256; i++) Assert.InRange(on[i], both[i] - 1, both[i] + 1);
+
+            // Y drawn on, four times as many entries as X has: X stays
+            var (x, y) = Curve(1);
+            s.Press(x, y);
+            s.Type(Middle(Entries), "64");                      // (the diagram four times over: drawn at the third)
+            s.Draw((InW * 5 / 8, InH / 2));
+            var third = s.Copied().Numbers;
+            Assert.Equal(64, third.Length);
+            Assert.InRange(third[32], -2, 2);
+            (x, y) = Curve(0);
+            s.Press(x, y);
+            Assert.Equal(on, s.Copied().Numbers);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_two_are_saved_opened_and_exported_as_a_source_and_as_a_table_for_incbin()
+    {
+        var dir = Drive();
+        try
+        {
+            int[] x0, y0; string xr, yr;
+            using (var s = new Session(dir))
+            {
+                Assert.Equal("Curves", s.Title);
+                s.Draw((20, 30), (90, 160), (200, 80));
+                var (x, y) = Curve(1);
+                s.Press(x, y);
+                s.Choose(Bounce);
+                s.Type(Middle(Entries), "100");
+                s.Type(Middle(Each), "2");
+                var both = s.CopiedBoth();
+                (xr, x0, yr, y0) = (both[0].Remark, both[0].Numbers, both[1].Remark, both[1].Numbers);
+                s.Key(0x16, Cmd);                               // Cmd+S: no name yet, the file sheet
+                Assert.NotEqual(0, s.Word("fs_on"));
+                s.SaveAs("swing");
+                Assert.Equal("Saved", s.Said);
+                Assert.Equal("swing.curves", s.Title);
+                var file = File.ReadAllBytes(Path.Combine(dir, "swing.curves"));
+                Assert.Equal(16 + 2 * 40 + 2 * 1024, file.Length);
+                Assert.Equal("CRVS"u8.ToArray(), file[..4]);
+                s.Type(Middle(Entries), "50");                  // changed: a star, until it is saved again
+                Assert.Equal("* swing.curves", s.Title);
+                s.Type(Middle(Entries), "100");
+                s.Key(0x16, Cmd);
+                Assert.Equal("swing.curves", s.Title);
+                Assert.Equal(file, File.ReadAllBytes(Path.Combine(dir, "swing.curves")));
+
+                s.Key(0x08, Cmd);                               // Cmd+E: the source, beside it under its name
+                s.Key(0x28); s.Frames(10);
+                Assert.Equal("Saved: swing.s", s.Said);
+                s.ExportTable();                                 // the table of the curve chosen (Y), for incbin
+                s.Key(0x28); s.Frames(10);
+                Assert.Equal("Saved: swing_y.bin", s.Said);
+                (x, y) = Segment(For, 1, 2);
+                s.Press(x, y);
+                s.Key(0x08, Cmd);
+                s.Key(0x28); s.Frames(10);
+                Assert.Equal("Saved: swing.bas", s.Said);
+            }
+            // the source is one an assembler takes, and the table the same numbers
+            var options = new AssemblerOptions { Format = OutputFormat.Raw };
+            var text = "        org 0\n" + File.ReadAllText(Path.Combine(dir, "swing.s"));
+            var r = M68kAssembler.AssembleText(text, Path.Combine(dir, "t.s"), options);
+            Assert.True(r.Success, string.Join("\n", r.Errors));
+            int[] Words(byte[] b) => [.. Enumerable.Range(0, b.Length / 2).Select(i => (int)BinaryPrimitives.ReadInt16BigEndian(b.AsSpan(i * 2)))];
+            Assert.Equal([.. x0, .. y0], Words(r.Output));
+            Assert.Equal(y0, Words(File.ReadAllBytes(Path.Combine(dir, "swing_y.bin"))));
+            var basic = File.ReadAllLines(Path.Combine(dir, "swing.bas"));
+            Assert.StartsWith("' X: Drawn: ", basic[0]);
+            Assert.Equal(2 + 32 + 13, basic.Length);
+
+            using (var s = new Session(dir))                    // opened: both as they were
+            {
+                s.Key(0x12, Cmd);
+                s.M.Input.Text("sw"); s.Frames(6);
+                s.Key(0x28); s.Frames(10);
+                Assert.Equal("swing.curves", s.Title);
+                var both = s.CopiedBoth();
+                Assert.Equal((xr, yr), (both[0].Remark, both[1].Remark));
+                Assert.Equal(x0, both[0].Numbers);
+                Assert.Equal(y0, both[1].Numbers);
+                s.Press(Test.X, Test.Y);                        // (Y two entries a frame: its 100 are round in 50)
+                Assert.Equal(256 * 50 / 2, s.Long("period"));
+            }
+
+            // a file that is not one, or whose numbers cannot be, is said not to be; what is there stays
+            var good = File.ReadAllBytes(Path.Combine(dir, "swing.curves"));
+            foreach (var (name, bad) in new (string, byte[])[]
+                     {
+                         ("short", good[..100]), ("long", [.. good, 0]), ("magic", [.. "CRVX"u8, .. good[4..]]),
+                         ("entries", Put(good, 16 + 12, 5000)), ("none", Put(good, 16 + 12, 0)), ("shape", Put(good, 16 + 40, 10)),
+                         ("height", Put(good, 16 + 40 + 20, -1)), ("size", Put(good, 8, 3)),
+                     })
+            {
+                File.WriteAllBytes(Path.Combine(dir, "a.curves"), bad);
+                using var s = new Session(dir);
+                s.Key(0x12, Cmd);
+                s.M.Input.Text("a."); s.Frames(6);
+                s.Key(0x28); s.Frames(10);
+                Assert.True(s.Said == "That is not a file of curves", name);
+                Assert.Equal("; X: Sine: 256 entries, 1 wave, -127 to 127, 512 bytes", s.Copied().Remark);
+            }
+            static byte[] Put(byte[] b, int at, int v)
+            {
+                var c = (byte[])b.Clone();
+                BinaryPrimitives.WriteInt32BigEndian(c.AsSpan(at), v);
+                return c;
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void What_is_drawn_and_not_saved_is_asked_about_and_kept_when_NovaOS_makes_way()
+    {
+        var dir = Drive();
+        try
+        {
+            int[] drawn, saw;
+            using (var s = new Session(dir))
+            {
+                s.Type(Middle(Entries), "100");                 // made by the controls alone: soon made again, not asked about
+                s.Key(0x11, Cmd);                               // Cmd+N
+                Assert.Equal(256, s.Copied().Numbers.Length);
+                s.Draw((20, 30), (90, 160), (200, 80));         // drawn by hand: asked about
+                drawn = s.Copied().Numbers;
+                s.Key(0x11, Cmd);
+                s.Frames(10);
+                s.Key(0x29); s.Frames(10);                      // (Esc: Cancel)
+                Assert.Equal(drawn, s.Copied().Numbers);
+                s.ShutDown();
+            }
+            using (var s = new Session(dir, again: true))       // there again, still with no file
+            {
+                Assert.Equal(drawn, s.Copied().Numbers);
+                Assert.Equal("Curves", s.Title);
+                Assert.Equal(1, s.Word("modified"));
+                Assert.False(File.Exists(Path.Combine(dir, "system", "curves.kept")));
+                s.Key(0x16, Cmd);                               // with a file: a change is saved in it, and it is opened
+                s.SaveAs("mine");
+                s.Choose(Saw);
+                saw = s.Copied().Numbers;
+                s.ShutDown();
+            }
+            using (var s = new Session(dir, again: true))
+            {
+                Assert.Equal("mine.curves", s.Title);
+                Assert.Equal(saw, s.Copied().Numbers);
+                s.Key(0x11, Cmd);                               // (saved: a new one at once)
+                Assert.Equal("Curves", s.Title);
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_test_takes_so_many_entries_a_frame_and_keeps_up_with_the_largest_tables()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Type(Middle(Each), "3");                          // X three entries a frame, Y one
+            s.Press(Test.X, Test.Y);
+            Assert.Equal(256, s.Long("period"));
+            var from = s.Long("step");
+            s.Frames(100);
+            Assert.InRange((s.Long("step") - from + 256) % 256, 98, 102);
+            var (x, y) = Curve(1);
+            s.Press(x, y);
+            s.Type(Middle(Each), "3");                          // both three: 256 is not a number of threes, 128 of twos
+            Assert.Equal(256, s.Long("period"));
+            s.Type(Middle(Each), "2");
+            (x, y) = Curve(0);
+            s.Press(x, y);
+            s.Type(Middle(Each), "4");
+            Assert.Equal(128, s.Long("period"));
+
+            foreach (var n in new[] { 1, 0 })                   // 4096 entries each, longs: a step a frame still, and the pen
+            {                                                   // where the pointer is
+                (x, y) = Curve(n);
+                s.Press(x, y);
+                s.Type(Middle(Entries), "4096");
+            }
+            from = s.Long("step");
+            s.Frames(120);
+            Assert.InRange((s.Long("step") - from + 1024) % 1024, 100, 124);
+            s.Press(Test.X, Test.Y);
+            var (top, left) = NovaOSTests.FrontOrigin(s.M);
+            s.M.Input.MouseMove(left + InX + 20, top + InY + 50); s.Frames(4);
+            s.M.Input.MouseButton(0, true); s.Frames(6);
+            s.M.Input.MouseMove(left + InX + 220, top + InY + 90); s.Frames(6);
+            Assert.Equal(InX + 220, s.Long("pen_x"));
+            s.M.Input.MouseButton(0, false); s.Frames(6);
         }
         finally { Directory.Delete(dir, true); }
     }

@@ -202,24 +202,30 @@ def wave():
 def curves():
     """Curves' form: at the right of the curves it draws (10, 10 to 340, 214): which of the two the rest is of, then
     what makes it, a row each; under them Test, Copy and Copy Both"""
-    rows = [('Entries', dict(kind='stepper', id=2, name='Entries', text='256', h=20)),
-            ('Waves', dict(kind='stepper', id=3, name='Waves', text='1', h=20)),
-            ('Height', dict(kind='stepper', id=4, name='Height', text='127', h=20)),
-            ('Range', dict(kind='segments', id=5, name='Range', text=['Round 0', 'From 0'], h=20)),
+    stepper = dict(kind='stepper', h=18)
+    rows = [('Curve', dict(kind='segments', id=10, name='Which', text=['X', 'Y'], h=18)),
+            ('Shape', dict(kind='popup', id=1, name='Shape', h=18,
+                           text=['Sine', 'Triangle', 'Saw', 'Square', 'Bounce', 'Drop', 'Ease In', 'Ease Out',
+                                 'Ease In and Out', 'Drawn'])),
+            ('Entries', dict(stepper, id=2, name='Entries', text='256')),
+            ('Waves', dict(stepper, id=3, name='Waves', text='1')),
+            ('Height', dict(stepper, id=4, name='Height', text='127')),
+            ('Range', dict(kind='segments', id=5, name='Range', text=['Round 0', 'From 0'], h=18)),
             ('Begins', dict(kind='slider', id=6, name='Phase', h=14)),
-            ('Entry', dict(kind='segments', id=7, name='Size', text=['Byte', 'Word', 'Long'], h=20)),
-            ('For', dict(kind='segments', id=8, name='As', text=['Assembler', 'Basic'], h=20))]
-    controls = [dict(kind='label', text='Curve', x=352, y=13, w=76, h=10),
-                dict(kind='segments', id=10, name='Which', text=['X', 'Y'], x=432, y=8, w=158, h=20),
-                dict(kind='segments', id=1, name='Shape', text=['Sine', 'Triangle', 'Saw', 'Square'],
-                     x=352, y=34, w=238, h=20)]
+            ('2nd wave', dict(stepper, id=13, name='Waves2', text='3', w=77)),
+            ('Each frame', dict(stepper, id=15, name='Step', text='1 entry')),
+            ('Entry', dict(kind='segments', id=7, name='Size', text=['Byte', 'Word', 'Long'], h=18)),
+            ('For', dict(kind='segments', id=8, name='As', text=['Assembler', 'Basic'], h=18))]
+    controls = []
     for r, (label, control) in enumerate(rows):
-        y = 60 + r * 24
-        controls.append(dict(kind='label', text=label, x=352, y=y + 5, w=76, h=10))
-        controls.append(dict(control, x=432, y=y + (20 - control['h']) // 2, w=158))
-    controls.append(dict(kind='button', id=11, name='Test', text='Test', x=352, y=236, w=72, h=22))
-    controls.append(dict(kind='button', id=9, name='Copy', text='Copy', flags=['default'], x=430, y=236, w=72, h=22))
-    controls.append(dict(kind='button', id=12, name='Both', text='Copy Both', x=508, y=236, w=82, h=22))
+        y = 6 + r * 21
+        controls.append(dict(kind='label', text=label, x=352, y=y + 4, w=76, h=10))
+        controls.append(dict(dict(w=158), **control, x=432, y=y + (18 - control['h']) // 2))
+        if control['id'] == 13:                         # the second wave's height, beside how many of it
+            controls.append(dict(stepper, id=14, name='Height2', text='none', x=513, y=y, w=77))
+    controls.append(dict(kind='button', id=11, name='Test', text='Test', x=352, y=240, w=72, h=20))
+    controls.append(dict(kind='button', id=9, name='Copy', text='Copy', flags=['default'], x=430, y=240, w=72, h=20))
+    controls.append(dict(kind='button', id=12, name='Both', text='Copy Both', x=508, y=240, w=82, h=20))
     return build('Curves', 600, 264, controls)
 
 
