@@ -20,6 +20,9 @@
 ; printer (Folio's page for pins, shown by the laser printer; its page for the laser printer, on
 ; pins), the line under it says so, as printing it again from its program does it better.
 ;
+; A preview (Print's sheet, Preview: a .prn in the hidden /system/.preview) is shown all printed at once, from its
+; first sheet, to be read through; Print then prints it (HOST_PRNPRINT: a printout in /Printouts as any other).
+;
 ; Build:  rmac -p -m68040 -i../../../sdk -o printer.app printer.s
 
         include "nova68.i"
@@ -142,11 +145,37 @@ load:   move.l  d0,-(sp)
         clr.w   printing
         clr.l   back
         clr.l   now
-        move.l  (sp)+,d0
+        bsr     is_preview
+        beq.s   .done
+        clr.w   ready                           ; a preview: all of it at once, its first sheet's top in sight
+        move.l  length,now
+        move.l  #$100000,HOST+HOST_ARG0
+        move.l  #(VIEW_W<<16)|VIEW_H,HOST+HOST_ARG1
+        move.l  now,HOST+HOST_ARG2
+        move.l  #HOST_PRNSCROLL,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .done
+        move.l  d0,back
+.done:  move.l  (sp)+,d0
         rts
 .fail:  clr.w   loaded
         clr.w   ready
         move.l  (sp)+,d0
+        rts
+
+; Is the printout (path) a preview, not printed yet? → Z clear if it is
+is_preview:
+        movem.l d0/a0-a1,-(sp)
+        lea     path,a0
+        lea     txt_previews,a1
+.each:  move.b  (a1)+,d0
+        beq.s   .is
+        cmp.b   (a0)+,d0
+        beq.s   .each
+        moveq   #0,d0
+        bra.s   .done
+.is:    moveq   #1,d0
+.done:  movem.l (sp)+,d0/a0-a1
         rts
 
 ; The window closed, or NovaOS making way: its sound stopped
@@ -382,8 +411,14 @@ draw_status:
         bhs.s   .other
         lea     txt_forlaser,a0
 .other: bsr     copy_str
-        bra.s   .say
-.ours:  lea     txt_printed,a0
+        bra     .say
+.ours:  bsr     is_preview                      ; a preview: its name alone
+        beq.s   .made
+        lea     txt_preview,a0
+        bsr     copy_str
+        lea     path+PREVIEWS,a0
+        bra.s   .named
+.made:  lea     txt_printed,a0
         tst.w   ready
         beq.s   .what
         lea     txt_ready,a0
@@ -392,7 +427,7 @@ draw_status:
         lea     txt_readyl,a0
 .what:  bsr     copy_str
         lea     path,a0
-        bsr     copy_str
+.named: bsr     copy_str
         lea     txt_sheet,a0
         bsr     copy_str
         move.l  sheet,d0
@@ -469,6 +504,17 @@ press:  move.l  d1,d5
         bne.s   .notagain
         tst.b   path                            ; Print: from its start
         beq     none
+        bsr     is_preview                      ; (a preview: printed now, for the first time)
+        beq.s   .again
+        move.l  #path,HOST+HOST_ARG0
+        move.l  #new_path,HOST+HOST_ARG1
+        move.l  #HOST_PRNPRINT,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi     none
+        lea     new_path,a0
+        lea     path,a1
+        bsr     copy_str
+.again:
         bsr     start
         bra     redraw
 .notagain:
@@ -603,6 +649,9 @@ txt_printing:   dc.b    "Printing ",0
 txt_printed:    dc.b    "Printed ",0
 txt_ready:      dc.b    "Ready (choose the paper, then Print): ",0
 txt_readyl:     dc.b    "Ready (Print prints it): ",0
+txt_preview:    dc.b    "Preview, not printed yet (Print prints it): ",0
+txt_previews:   dc.b    "/system/.preview/",0
+PREVIEWS        equ     17                      ; (that long)
 txt_sheet:      dc.b    "  -  sheet ",0
 txt_forpins:    dc.b    "Made for pins: print it again from its app to have the laser printer's dots",0
 txt_forlaser:   dc.b    "Made for the laser printer: print it again from its app to have the pins' dots",0
@@ -633,6 +682,7 @@ loaded:         ds.w    1
 other:          ds.w    1                       ; its pictures were made for another kind of printer (HOST_PRNVIEW's $4000); its second
                                                 ;   byte: a colour laser printer's toners, on one with black alone ($2000)
 path:           ds.b    PATH
+new_path:       ds.b    256                     ; … a preview's, once it is printed
 num_buf:        ds.b    16
 line_buf:       ds.b    PATH+64
         even

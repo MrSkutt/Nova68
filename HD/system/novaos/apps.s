@@ -1065,7 +1065,7 @@ nos_alert:
         clr.w   dirty
         bsr     compose
         jsr     draw_pointer
-        clr.w   buttons                         ; (the click was the alert's)
+        jsr     let_go                          ; (the click was the alert's)
 .none:  move.l  calling,d0                      ; the app's canvas as it was
         beq.s   .out
         move.l  d0,a3

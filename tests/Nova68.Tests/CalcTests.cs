@@ -32,8 +32,10 @@ public class CalcTests
     private sealed class Session : IDisposable
     {
         public readonly Machine M = new();
+        public uint App;                                                // where it is loaded
         public Session(string dir)
         {
+            M.Host.AppLoaded += (_, at) => { if (App == 0) App = at; };
             M.LoadRom(SystemRom.Load());
             M.Host.Mount(dir);
             M.Host.Printer = new Nova68.Printer.DotMatrixPrinter();
@@ -591,6 +593,79 @@ public class CalcTests
             Assert.InRange(dots, 3000, 60000);                                  // the bars as greys, the letters
             Assert.True(dark > 20, $"{dark} columns all dark");                // (the black frame and lines)
             Assert.EndsWith("\f", System.Text.Encoding.ASCII.GetString(prn));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // Cmd+F: what is typed in the field at the foot is found in what was typed in a cell or in what it shows, case aside
+    // (å too), a row at a time and round again; Shift+Return the one before. Esc closes it: the keys are the sheet's again
+    [Fact]
+    public void Find_goes_to_the_next_cell_that_has_what_is_typed_in_it_or_in_what_it_shows()
+    {
+        const int KeyF = 0x09, Esc = 0x29, Backspace = 0x2A;
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            var options = new Nova68.Assembler.AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+            var sym = Nova68.Assembler.M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "calc.s"), options).Symbols;
+            int Word(string name) => s.M.Bus.Read16(s.App + (uint)sym[name]);
+            string At() => $"{(char)('A' + Word("cur_c"))}{Word("cur_r") + 1}";
+            s.Row("Ål", "12", "=B1*3", "x");                            // (C1 shows 36)
+            s.Row("salt", "36", "'=B1", "Blål");
+            s.Row("=1/0");                                              // (#DIV/0)
+            Assert.Equal("A4", At());
+            string Found(string what, params int[] held)               // (typed over what is in the field, and Return)
+            {
+                if (what != "") { for (var i = 0; i < 12; i++) s.Key(Backspace); s.Type(what); }
+                s.Key(Return, held);
+                return At();
+            }
+            s.Key(KeyF, Cmd);
+            Assert.Equal("A1", Found("åL"));                            // (round from the first)
+            Assert.Equal("D2", Found(""));
+            Assert.Equal("A1", Found(""));
+            Assert.Equal("D2", Found("", Shift));                       // (back, round from the last)
+            Assert.Equal("C1", Found("36"));                            // what it shows
+            Assert.Equal("B2", Found(""));
+            Assert.Equal("C2", Found("=b1"));                           // what was typed
+            Assert.Equal("C1", Found(""));
+            Assert.Equal("A3", Found("div"));
+            Assert.Equal("A3", Found(""));                              // (the only one: itself)
+            Assert.Equal(0u, s.M.Bus.Read32(s.App + (uint)sym["msg"]));
+            Assert.Equal("A3", Found("nowhere"));
+            Assert.NotEqual(0u, s.M.Bus.Read32(s.App + (uint)sym["msg"]));
+            s.Key(Backspace); s.Key(0x4C);                              // (the field's, not the cell's)
+            s.Key(Down);                                                // … but Down goes down in the sheet
+            Assert.Equal("A4", At());
+            s.Key(Esc);
+            Assert.Equal(0, Word("finding"));
+            s.Type("end"); s.Key(Return);
+            s.SaveAs("found");
+            Assert.Equal("N68C 1\nA1\tÅl\nB1\t12\nC1\t=B1*3\nD1\tx\nA2\tsalt\nB2\t36\nC2\t'=B1\nD2\tBlål\nA3\t=1/0\nA4\tend\n",
+                File.ReadAllText(Path.Combine(dir, "found.n68c")));
+
+            // the buttons: Next and Previous, and a press in the sheet gives it the keys, the bar still there
+            var (top, left) = NovaOSTests.FrontOrigin(s.M);
+            void Press(int x, int y)
+            {
+                s.M.Input.MouseMove(left + x, top + y); s.Frames(3);
+                s.M.Input.MouseButton(0, true); s.Frames(2); s.M.Input.MouseButton(0, false); s.Frames(40);
+            }
+            s.Key(KeyF, Cmd);
+            Found("36");
+            Assert.Equal("C1", At());
+            var foot = Word("grid_y1") + 9;
+            Press(200, foot);
+            Assert.Equal("B2", At());
+            Press(250, foot);
+            Assert.Equal("C1", At());
+            Press(60, 60);
+            Assert.Equal(1, Word("finding"));
+            Assert.Equal(0, Word("ffocus"));
+            Press(100, foot);
+            Assert.Equal(1, Word("ffocus"));
         }
         finally { Directory.Delete(dir, true); }
     }

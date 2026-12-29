@@ -102,6 +102,37 @@ public class SafeFilesTests : IDisposable
     }
 
     [Fact]
+    public void A_program_is_told_how_much_a_folder_holds_in_its_folders_too()
+    {
+        Directory.CreateDirectory(At("a/b/c"));
+        File.WriteAllBytes(At("a/one"), new byte[1000]);
+        File.WriteAllBytes(At("a/b/c/two"), new byte[2500]);
+        File.WriteAllBytes(At("a/.hidden"), new byte[99]);              // (what DIRINFO does not tell of is not counted)
+        foreach (var hidden in new[] { "a/.git", "a/bin", "a/b/obj" })
+        {
+            Directory.CreateDirectory(At(hidden));
+            File.WriteAllBytes(At(hidden + "/x"), new byte[99]);
+        }
+        if (!OperatingSystem.IsWindows()) Directory.CreateSymbolicLink(At("a/b/round"), At("a"));      // (a link back is not gone round)
+        var ram = new byte[1 << 12];
+        using var h = new HostInterface(ram);
+        h.Mount(_dir);
+        (int Result, int Files, int Folders, int Bytes, int Kilobytes) Ask(string path)
+        {
+            Encoding.UTF8.GetBytes(path + "\0").CopyTo(ram, 0x100);
+            int Long(int at) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(ram.AsSpan(at));
+            return (Do(h, HostInterface.CmdDirSize, 0x100, 0x200), Long(0x200), Long(0x204), Long(0x208), Long(0x20C));
+        }
+        int links = OperatingSystem.IsWindows() ? 0 : 1;
+        Assert.Equal((0, 2, 2 + links, 3500, 4), Ask("/a"));
+        Assert.Equal((0, 1, 0, 2500, 3), Ask("a/b/c/"));
+        Assert.Equal((0, 2, 3 + links, 3500, 4), Ask(""));
+        Assert.Equal(HostInterface.ErrNotFound, Ask("none").Result);
+        Assert.Equal(0, Ask("a").Result);
+        Assert.Equal(HostInterface.ErrBadArgument, Do(h, HostInterface.CmdDirSize, 0x100, (1 << 12) - 8));
+    }
+
+    [Fact]
     public void A_name_too_long_for_a_program_has_a_short_one_that_opens_it()
     {
         const string one = "I_Wish_There_Was_a_Girl_in_Radom_Which_Would_Like_Chiptunes.sid", two = "I_Wish_There_Was_a_Girl_in_Radom_Which_Would_Like_Chiptunes_2.sid";

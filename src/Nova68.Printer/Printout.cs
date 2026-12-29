@@ -62,11 +62,19 @@ public sealed class Printout(PrintJob job) : IPrintout
     /// <summary>How far the paper is pulled back to look at what was printed before (inches; 0 none).</summary>
     public double Scroll { get; set; }
 
+    /// <summary>A preview: the paper alone, all the view's height, to its last sheet's end; no printer.</summary>
+    public bool PaperOnly { get; set; }
+
     // Where the paper is in a view W × H at a moment: the paper's place at the pins' line (inches),
     // and the view's top (before it is pulled back)
     private (float Y, float Top, bool Done) Place(int w, int h, double seconds)
     {
         var dpi = w / ViewInches;
+        if (PaperOnly)
+        {
+            var end = Pages * PrintJob.PageHeight;
+            return (end, Math.Max(-0.25f, end - h / dpi), true);
+        }
         var headLine = h * 0.7f;                                    // the pins' line on the screen
         // printed: the last lines in sight above the printer (not the paper fed on after them)
         var done = seconds >= Duration - 0.005;                    // (the app's clock in whole milliseconds)
@@ -111,6 +119,7 @@ public sealed class Printout(PrintJob job) : IPrintout
         // A laser printer's sheets lie in its tray as they come out: the one before stays where it came to rest (its
         // foot at the slot), and the next comes up out of the slot over it, a thin shadow before its edge, as a real
         // printer lays them on each other. (Pulled back to be read, they are one after the other again.)
+        if (PaperOnly) { ToNovaColours(rgb, pixels, w, h); return; }
         if (Job.Laser && Scroll == 0)
         {
             var sheet = (int)((done ? _lastY : PaperY(seconds)) / PrintJob.PageHeight);

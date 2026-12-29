@@ -1,6 +1,6 @@
 ; Info: what the file or folder chosen in the window in front is, in a box (the right button's menu
 ; on it, File → Info, Cmd+I): its name the box's title, then its kind, its size (a folder: how many
-; things are in it), when it was changed and where it is. The box is an alert, NovaOS's as the others.
+; things are in it, and the size of all of it), a picture's width and height, when it was changed and where it is. The box is an alert, NovaOS's as the others.
 ; At the end of the code with Print's sheet and Shut Down: what is before it stays within a bsr's reach.
 
 INFO_APP        equ     11                      ; (an app's kind: after the icons')
@@ -44,13 +44,24 @@ file_info:
         jsr     format_size
         bsr     .toend
         cmp.l   #1024,d0
-        blo.s   .when
+        blo.s   .picture
         move.b  #' ',(a1)+
         move.b  #'(',(a1)+
         jsr     put_number
         lea     txt_info_bytes,a0
         jsr     copy_str
-        bra.s   .when
+.picture:
+        bsr     picture_dims                    ; a picture: how large
+        beq     .when
+        move.b  #10,(a1)+
+        lea     txt_info_dims,a0
+        jsr     copy_str
+        jsr     put_number
+        lea     txt_info_by,a0
+        jsr     copy_str
+        move.l  d1,d0
+        jsr     put_number
+        bra     .when
 .folder:
         lea     txt_info_holds,a0               ; a folder: how many things are in it
         jsr     copy_str
@@ -72,6 +83,47 @@ file_info:
         bne.s   .many
         lea     txt_info_item,a0
 .many:  jsr     copy_str
+        move.l  #src_buf,HOST+HOST_ARG0         ; … and all that is in it, in its folders too
+        move.l  #info_buf,HOST+HOST_ARG1
+        move.l  #HOST_DIRSIZE,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d4
+        bmi   .when
+        move.b  #10,(a1)+
+        lea     txt_info_size,a0
+        jsr     copy_str
+        tst.l   d4
+        beq.s   .all
+        lea     txt_info_over,a0
+        jsr     copy_str
+.all:   move.l  info_buf+8,d0
+        cmp.l   #$7FFFFFFF,d0
+        beq.s   .large
+        jsr     format_size
+        bsr     .toend
+        bra.s   .files
+.large: move.l  info_buf+12,d1                  ; (gigabytes, and a tenth)
+        moveq   #20,d2
+        move.l  d1,d0
+        lsr.l   d2,d0
+        jsr     put_number
+        and.l   #$FFFFF,d1
+        mulu.l  #10,d1
+        lsr.l   d2,d1
+        move.b  #'.',(a1)+
+        add.b   #'0',d1
+        move.b  d1,(a1)+
+        lea     txt_info_gb,a0
+        jsr     copy_str
+.files: move.b  #' ',(a1)+
+        move.b  #'(',(a1)+
+        move.l  info_buf,d0
+        jsr     put_number
+        lea     txt_info_files,a0
+        subq.l  #1,d0
+        bne.s   .several
+        lea     txt_info_file,a0
+.several:
+        jsr     copy_str
 .when:  move.b  #10,(a1)+
         lea     txt_info_changed,a0
         jsr     copy_str
@@ -106,11 +158,61 @@ file_info:
         subq.l  #1,a1
         rts
 
+; The picture A2 (its name; its path in src_buf): its width → D0, its height → D1; Z set: it is not one, or not to be read
+picture_dims:
+        move.l  a0,-(sp)
+        move.l  a2,a0
+        jsr     is_picture
+        bne   .no
+        lea     info_buf,a0
+        clr.l   (a0)
+        move.l  #src_buf,HOST+HOST_ARG0         ; one of the old computers': the host makes a PNG of it, its start is enough
+        move.l  a0,HOST+HOST_ARG1
+        move.l  #32,HOST+HOST_ARG2
+        clr.l   HOST+HOST_ARG3
+        move.l  #HOST_PICREAD,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        bpl.s   .read
+        cmp.l   #ERR_NOT_PICTURE,HOST+HOST_RESULT
+        bne.s   .no
+        clr.l   HOST+HOST_ARG1                  ; … another: its own start
+        move.l  #HOST_OPEN,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d1
+        bmi.s   .no
+        move.l  d1,HOST+HOST_ARG0
+        move.l  a0,HOST+HOST_ARG1
+        move.l  #32,HOST+HOST_ARG2
+        move.l  #HOST_READ,HOST+HOST_CMD
+        move.l  d1,HOST+HOST_ARG0
+        move.l  #HOST_CLOSE,HOST+HOST_CMD
+.read:  moveq   #0,d0
+        moveq   #0,d1
+        cmp.l   #"N68I",(a0)
+        beq.s   .n68i
+        cmp.l   #$89504E47,(a0)
+        bne.s   .no
+        move.l  16(a0),d0
+        move.l  20(a0),d1
+        bra.s   .done
+.n68i:  move.w  IMG_W(a0),d0
+        move.w  IMG_H(a0),d1
+        bra.s   .done
+.no:    moveq   #0,d0
+.done:  move.l  (sp)+,a0
+        tst.l   d0
+        rts
+
 txt_info_kind:  dc.b    "Kind: ",0
 txt_info_size:  dc.b    "Size: ",0
 txt_info_bytes: dc.b    " bytes)",0
 txt_info_holds: dc.b    "Contains: ",0
 txt_info_items: dc.b    " items",0
+txt_info_dims:  dc.b    "Dimensions: ",0
+txt_info_by:    dc.b    " x ",0
+txt_info_over:  dc.b    "over ",0
+txt_info_gb:    dc.b    " GB",0
+txt_info_files: dc.b    " files)",0
+txt_info_file:  dc.b    " file)",0
 txt_info_item:  dc.b    " item",0
 txt_info_changed:
                 dc.b    "Modified: ",0

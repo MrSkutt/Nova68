@@ -494,7 +494,16 @@ HOST_PRNPAGES   equ     63              ; ARG0 = the first page (from 1), ARG1 =
                                         ;   = copies (1–99) → 0: of the printout ended next (HOST_PRNEND) the
                                         ;   printer prints those pages, that many times (its bytes cut where
                                         ;   it begins its pages, what set it before them sent first); all of
-                                        ;   it once again after that. What Print's sheet asks (ROM_PRINTASK)
+                                        ;   it once again after that. What Print's sheet asks (ROM_PRINTASK).
+                                        ;   ARG2 + $100 (PRN_PREVIEW): that printout is only looked at: nothing
+                                        ;   in /Printouts, its .prn in a hidden folder (HOST_PRNPRINT prints it)
+HOST_PRNPRINT   equ     66              ; ARG0 = a preview's .prn (HOST_PRNPAGES with PRN_PREVIEW, HOST_PRNEND), ARG1
+                                        ;   = a buffer (256) or 0 → its pages: printed after all, as any printout
+                                        ;   (/Printouts), the path of its .prn there written into the buffer
+HOST_DIRSIZE    equ     65              ; ARG0 = folder, ARG1 = buffer (16 bytes) → how much is in it, and in the
+                                        ;   folders in it, of what HOST_DIRINFO tells of: files.l, folders.l,
+                                        ;   bytes.l (2 GB - 1 if there are more), kilobytes.l. The result 0, or 1
+                                        ;   if there is more than was counted (it stops at 200 000 of them)
 HOST_POWER      equ     64              ; The machine's power button: closing its window. ARG0 = POWER_BUTTON
                                         ;   → 1 if it was pressed since this was last asked (once), else 0. A
                                         ;   program that asks each frame sees to the button itself: the window
@@ -615,6 +624,7 @@ PRN_COLOUR      equ     96              ; (HOST_PRNPAPER: a colour laser printer
                                         ;   dots of it: 0 black, 1 magenta, 2 cyan, 4 yellow; ESC < takes the sheet back to
                                         ;   its top, for the next toner over what is on it. A program that tests PRN_LASER's
                                         ;   bit prints on it as on a laser printer.)
+PRN_PREVIEW     equ     $100            ; (HOST_PRNPAGES, with the copies: the printout is only to be looked at)
 PRN_SOUND       equ     (64+(8192*4))
 ARC_ENTRY       equ     128             ; an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l,
 ARC_SIZE        equ     0               ;   0.l, its path from 16 (UTF-8, "/" between its folders)

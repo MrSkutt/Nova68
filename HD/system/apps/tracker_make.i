@@ -2136,7 +2136,7 @@ mk_key: tst.w   MX_TYPING(a5)
         bra     mk_take
 .f8:    cmp.w   #KEY_F8,d0
         bne.s   .f6
-        bsr     play_song
+        jsr     play_song
         bra     mk_all
 .f6:    cmp.w   #KEY_F6,d0
         beq     mk_play

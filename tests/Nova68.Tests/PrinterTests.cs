@@ -763,6 +763,100 @@ public class PrinterTests
     }
 
     [Fact]
+    public void Prints_sheet_has_the_paper_and_which_way_the_page_lies_and_a_preview_that_is_printed_from_the_Printer_or_not_at_all()
+    {
+        var dir = Drive(["todo", "printer"], ("To Do.todo", "# Next\n- [ ] Print\n"));
+        try
+        {
+            var loaded = new List<string>();
+            var outs = Path.Combine(dir, "Printouts");
+            var cfg = Path.Combine(dir, "system", "printer.cfg");
+            var previews = Path.Combine(dir, "system", ".preview");
+            static void Frames(Machine m, int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            static void Click(Machine m, (int X, int Y) at) { m.Input.MouseMove(at.X, at.Y); Frames(m, 20); m.Input.MouseButton(0, true); Frames(m, 2); m.Input.MouseButton(0, false); Frames(m, 8); }
+            static void AskPrint(Machine m) { m.Input.KeyDown(0xE3); Frames(m, 2); m.Input.KeyDown(0x13); Frames(m, 3); m.Input.KeyUp(0x13); Frames(m, 2); m.Input.KeyUp(0xE3); Frames(m, 10); }
+            using var m = Boot(dir, "system/apps/todo.app", loaded);
+            AskPrint(m);
+            Assert.Equal((0, 0), (NovaOSTests.NovaWord(m, "ps_paper"), NovaOSTests.NovaWord(m, "ps_land")));
+            Click(m, PrintSheet.Paper(m, 1));
+            Click(m, PrintSheet.Way(m, 1));
+            Assert.Equal((1, 1), (NovaOSTests.NovaWord(m, "ps_paper"), NovaOSTests.NovaWord(m, "ps_land")));
+            Click(m, PrintSheet.Printer(m)); Click(m, PrintSheet.PrinterRow(m, 2));     // a laser printer has its own sheets: none to choose
+            Click(m, PrintSheet.Paper(m, 0));
+            Assert.Equal(1, NovaOSTests.NovaWord(m, "ps_paper"));
+            Click(m, PrintSheet.Printer(m)); Click(m, PrintSheet.PrinterRow(m, 1));     // 24 pins: the white paper is still chosen
+            Click(m, PrintSheet.CopiesMore(m));
+            Click(m, PrintSheet.Preview(m));                                // looked at first
+            Frames(m, 60);
+            Assert.Equal((1 + 16 + 32).ToString(), File.ReadAllText(cfg));
+            Assert.Contains("/system/apps/printer.app", loaded);
+            Assert.False(Directory.Exists(outs));                           // nothing printed
+            var preview = Assert.Single(Directory.GetFiles(previews));
+            Assert.Equal("To Do.prn", Path.GetFileName(preview));
+            var bytes = File.ReadAllBytes(preview);
+            Assert.Equal(2, Encoding.Latin1.GetString(bytes).Split("  [ ] Print\r\n").Length - 1);    // (its copies in it)
+
+            var (top, left) = NovaOSTests.FrontOrigin(m);                   // the Printer: its paper alone, no printer under it
+            int Case() { var n = 0; for (var x = left + 60; x < left + 500; x++) if ((m.Screen[(top + 32 + 220) * m.Video.ScreenWidth + x] & 0xFFFFFF) != 0xFFFFFF) n++; return n; }
+            Assert.InRange(Case(), 0, 60);
+            Click(m, (left + 8 + 24, top + 16));                            // its Print: printed now
+            Frames(m, 60);
+            Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(outs, "To Do.prn")));
+            Assert.True(File.Exists(Path.Combine(outs, "To Do.pdf")));
+            Assert.InRange(Case(), 200, 440);                               // (the printer's case is there)
+            Click(m, (left + 8 + 24, top + 16)); Frames(m, 20);             // Print again: watched again, not another printout
+            Assert.Equal(2, Directory.GetFiles(outs).Length);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_preview_is_kept_from_the_printouts_one_at_a_time_and_only_a_preview_is_printed_by_its_path()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-preview-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system"));
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.Printer = new DotMatrixPrinter();
+            const uint At = 0x100000, Name = 0x110000, Back = 0x120000;
+            int Do(uint command, uint a0 = 0, uint a1 = 0, uint a2 = 0)
+            {
+                m.Host.Write(HostInterface.Arg0, a0, 4); m.Host.Write(HostInterface.Arg1, a1, 4);
+                m.Host.Write(HostInterface.Arg2, a2, 4); m.Host.Write(HostInterface.Command, command, 4);
+                return (int)m.Host.Read(HostInterface.Result, 4);
+            }
+            void Put(uint at, string text) { foreach (var b in Encoding.UTF8.GetBytes(text + "\0")) m.Bus.Write8(at++, b); }
+            string Got() { var s = new StringBuilder(); for (var i = Back; m.Bus.Read8(i) is var c && c != 0; i++) s.Append((char)c); return s.ToString(); }
+            int Send(string name, string text) { Put(At, text); Do(HostInterface.CmdPrnWrite, At, (uint)text.Length); Put(Name, name); return Do(HostInterface.CmdPrnEnd, Name, Back); }
+
+            Assert.Equal(0, Do(HostInterface.CmdPrnPages, 2, 2, 1 + HostInterface.PrnPreview));
+            Assert.Equal(1, Send("One", "First\n\fSecond\n\f"));
+            Assert.Equal("/system/.preview/One.pdf", Got());
+            Assert.Equal("Second\n\f", File.ReadAllText(Path.Combine(dir, "system", ".preview", "One.prn")));
+            Assert.Equal(0, Do(HostInterface.CmdPrnPages, 1, 0, 1 + HostInterface.PrnPreview));
+            Send("Two", "Other\n\f");
+            Assert.Equal(["Two.prn"], Directory.GetFiles(Path.Combine(dir, "system", ".preview")).Select(Path.GetFileName));  // the one before gone
+            Assert.False(Directory.Exists(Path.Combine(dir, "Printouts")));
+            Send("Three", "Printed\n\f");                                 // the next is a printout again
+            Assert.Equal("/Printouts/Three.pdf", Got());
+
+            Put(Name, "/system/.preview/Two.prn");
+            Assert.Equal(1, Do(HostInterface.CmdPrnPrint, Name, Back));
+            Assert.Equal("/Printouts/Two.prn", Got());
+            Assert.Equal("Other\n\f", File.ReadAllText(Path.Combine(dir, "Printouts", "Two.prn")));
+            Assert.True(File.Exists(Path.Combine(dir, "Printouts", "Two.pdf")));
+            Put(Name, "/Printouts/Three.prn");
+            Assert.True(Do(HostInterface.CmdPrnPrint, Name, Back) < 0);     // (a printout is not a preview)
+            Put(Name, "/system/.preview/None.prn");
+            Assert.True(Do(HostInterface.CmdPrnPrint, Name, Back) < 0);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_laser_printers_dots_beside_each_other_in_a_row_are_one_mark()
     {
         // ESC * 30: five columns of all eight rows, a column without, two more of the top row
@@ -976,5 +1070,10 @@ internal static class PrintSheet
     public static (int X, int Y) FromMore(Machine m, bool shown) => At(m, 96 + (shown ? 3 : 2) * 52 + 12 + 48 + 10, 46 + 10);
     public static (int X, int Y) ToMore(Machine m, bool shown) => At(m, 96 + (shown ? 3 : 2) * 52 + 12 + 96 + 48 + 10, 46 + 10);
     public static (int X, int Y) CopiesMore(Machine m) => At(m, 96 + 48 + 10, 76 + 10);
-    public static (int X, int Y) Print(Machine m) => At(m, 444 - 2 * 90 - 8 + 41, 150 - 22 - 12 + 11);
+    public static (int X, int Y) Print(Machine m) => At(m, 444 - 2 * 90 - 8 + 41, 210 - 22 - 12 + 11);
+    public static (int X, int Y) Preview(Machine m) => At(m, 16 + 41, 210 - 22 - 12 + 11);
+    /// <summary>The paper, for pins (0 green-bar, 1 white, 2 sheets).</summary>
+    public static (int X, int Y) Paper(Machine m, int which) => At(m, 96 + 70 * which + 35, 106 + 10);
+    /// <summary>Which way the page lies (0 portrait, 1 landscape), where the app leaves it to the printer.</summary>
+    public static (int X, int Y) Way(Machine m, int which) => At(m, 96 + 80 * which + 40, 136 + 10);
 }

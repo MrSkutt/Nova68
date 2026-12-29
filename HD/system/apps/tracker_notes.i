@@ -10,6 +10,7 @@ NT_LEN          equ     2                       ; W  … and how many it sounds
 NT_NOTE         equ     4                       ; B
 NT_INST         equ     5                       ; B
 NT_VOL          equ     6                       ; B
+NT_OPEN         equ     7                       ; B  it is to be let go nowhere (notes_between)
 NT_FX1          equ     8                       ; W  the effects that are its own: their letter and value, 0 none
 NT_FX2          equ     10
 NT_WAS          equ     12                      ; L  its row's effects as they were, both
@@ -211,6 +212,7 @@ note_take:
         move.b  (a0),NT_NOTE(a1)
         move.b  1(a0),NT_INST(a1)
         move.b  2(a0),NT_VOL(a1)
+        clr.b   NT_OPEN(a1)
         bsr     own_of
         move.w  d5,NT_FX1(a1)
         move.w  d6,NT_FX2(a1)
@@ -339,15 +341,17 @@ band_sides:
 
 ; Cmd+A: all of the clip's
 choose_all:
-        bsr     arr_layout
+        bsr.s   all_on
+        bsr     chosen_say
+        bra     redraw
+all_on: bsr     arr_layout
         bsr     sel_none
         lea     rl_on,a0
         move.w  ar_rows,d0
         subq.w  #1,d0
 .each:  st      (a0)+                           ; (chosen_notes leaves out the rows without one)
         dbf     d0,.each
-        bsr     chosen_say
-        bra     redraw
+        rts
 
 ; How far the notes of rl_notes can go, all of them: rl_by0 to rl_by1 rows, rl_up0 to rl_up1 semitones
 notes_room:
@@ -462,6 +466,53 @@ notes_put:
         move.l  #txt_fx_lost,msg
 .room:  movem.l (sp)+,d0-d4/d7/a0/a3
         rts
+
+; The same, but over none that is there: each is as long as it was up to the next one. One with NT_OPEN is let go nowhere
+notes_between:
+        movem.l d0/d2/d7/a0-a1,-(sp)
+        lea     rl_notes,a1
+        move.w  rl_n,d7
+        subq.w  #1,d7
+        bmi.s   .done
+.short: move.w  NT_LEN(a1),NT_WAS(a1)           ; put a row long …
+        move.w  #1,NT_LEN(a1)
+        lea     NT_SIZE(a1),a1
+        dbf     d7,.short
+        bsr     notes_put
+        lea     rl_notes,a1
+        move.w  rl_n,d7
+        subq.w  #1,d7
+.long:  tst.b   NT_OPEN(a1)
+        bne.s   .next
+        moveq   #0,d0
+        move.w  NT_ROW(a1),d0
+        add.w   rl_by,d0
+        cmp.w   ar_rows,d0
+        bhs.s   .next
+        bsr.s   note_open                       ; … and let go where they are to be
+        add.w   NT_WAS(a1),d0
+        cmp.w   d2,d0
+        bhs.s   .next
+        bsr     note_cell
+        move.b  #$FF,(a0)
+.next:  lea     NT_SIZE(a1),a1
+        dbf     d7,.long
+.done:  movem.l (sp)+,d0/d2/d7/a0-a1
+        rts
+
+; The note at row D0 of the column A2 let go nowhere: it sounds till row D2, the next one's (or after the last)
+note_open:
+        bsr     note_end
+        cmp.w   ar_rows,d2
+        bhs.s   .done
+        exg     d0,d2
+        bsr     note_cell
+        exg     d0,d2
+        tst.b   (a0)
+        bpl.s   .done
+        clr.b   (a0)
+        bra.s   note_open
+.done:  rts
 
 ; The chosen ones moved D1 rows on and D2 semitones up, as far as all of them have room for: an arrow. One after another of them
 ; is one step to undo
@@ -593,10 +644,253 @@ paste_notes:
         clr.w   rl_up
         clr.w   rl_more
         move.w  #1,rl_set
-        bsr     notes_put
+        bsr     notes_between
         bsr     roll_heard
         clr.w   sel_on
         bra     redraw
+
+; Cmd+D: the chosen ones copied to after themselves, as many whole beats on as they fill (one alone that is let go: right after
+; itself). The copies are the chosen ones then: again, and there is one more
+double_notes:
+        tst.w   edit
+        beq     none
+        bsr     chosen_notes
+        bne.s   .some
+        move.l  #txt_pick,msg
+        bra     redraw
+.some:  lea     rl_notes,a1
+        moveq   #0,d1
+        move.w  NT_ROW(a1),d1                   ; from the first's row …
+        move.w  d1,d4
+        addq.w  #1,d4
+        move.w  rl_n,d5
+        subq.w  #1,d5
+.each:  move.w  NT_ROW(a1),d0
+        move.w  d0,d2
+        add.w   NT_LEN(a1),d2
+        cmp.w   ar_rows,d2
+        blo.s   .ends
+        move.w  d0,d2                           ; (one that sounds to the last row counts for one)
+        addq.w  #1,d2
+.ends:  cmp.w   d4,d2
+        bls.s   .next
+        move.w  d2,d4                           ; … to where the last one ends
+.next:  lea     NT_SIZE(a1),a1
+        dbf     d5,.each
+        moveq   #0,d3
+        move.w  d4,d3
+        sub.w   d1,d3
+        cmp.w   #1,rl_n
+        bne.s   .beats
+        move.w  rl_notes+NT_ROW,d0
+        add.w   rl_notes+NT_LEN,d0
+        cmp.w   ar_rows,d0
+        bhs.s   .beats
+        bsr     note_cell
+        tst.b   (a0)
+        bmi.s   .far
+.beats: addq.w  #3,d3
+        and.w   #$FFFC,d3
+.far:   add.w   d3,d1
+        move.l  #txt_noafter,msg
+        cmp.w   ar_rows,d1
+        bhs     redraw
+        bsr     roll_keep
+        move.w  d3,rl_by
+        clr.w   rl_stay
+        clr.w   rl_up
+        clr.w   rl_more
+        move.w  #1,rl_set
+        move.w  d1,row
+        bsr     notes_between
+        bsr     roll_heard
+        tst.w   rl_lost
+        bne     redraw
+        bsr     chosen_notes
+        lea     txt_copied2,a0
+        bsr     notes_say
+        bra     redraw
+
+; Cmd+U: the chosen ones (none is: all of the clip's) each on the nearest row of the grid, half way the later. None is lost by it: of
+; several nearest to one row the nearest goes there, and the others stay, as does one whose row another note has
+quantise_notes:
+        tst.w   edit
+        beq     none
+        clr.w   rq_all
+        bsr     chosen_notes
+        bne.s   .some
+        move.w  #1,rq_all
+        bsr     all_on
+        bsr     chosen_notes
+        beq     redraw
+.some:  lea     rq_open,a1                      ; the notes that sound till the next one, or to the last row: they are to do so still
+        lea     rq_to,a3
+        moveq   #(256/4)-1,d0
+.none:  clr.l   (a1)+
+        clr.l   (a3)+
+        clr.l   (a3)+
+        dbf     d0,.none
+        moveq   #0,d0
+.open:  bsr     note_cell
+        tst.b   (a0)
+        ble.s   .shut
+        bsr     note_end
+        cmp.w   ar_rows,d2
+        bhs.s   .opened
+        exg     d0,d2
+        bsr     note_cell
+        exg     d0,d2
+        tst.b   (a0)
+        bmi.s   .shut
+.opened:
+        lea     rq_open,a1
+        st      (a1,d0.w)
+.shut:  addq.w  #1,d0
+        cmp.w   ar_rows,d0
+        blo.s   .open
+        lea     rl_notes,a1                     ; which of them goes to each row of the grid
+        lea     rq_to,a3
+        clr.w   rq_off
+        moveq   #1,d7
+.each:  bsr     .line                           ; → D0 its row, D1 the grid's
+        beq.s   .next
+        addq.w  #1,rq_off
+        cmp.w   ar_rows,d1
+        bhs.s   .next
+        exg     d0,d1
+        bsr     note_cell
+        exg     d0,d1
+        tst.b   (a0)
+        bgt.s   .next                           ; (another note is there)
+        move.w  (a3,d1.w*2),d2
+        beq.s   .goes
+        move.w  d2,d3                           ; (another is to go there: the nearer of the two)
+        subq.w  #1,d3
+        mulu.w  #NT_SIZE,d3
+        lea     rl_notes,a0
+        move.w  NT_ROW(a0,d3.l),d3
+        sub.w   d1,d3
+        bpl.s   .away
+        neg.w   d3
+.away:  move.w  d0,d2
+        sub.w   d1,d2
+        bpl.s   .near
+        neg.w   d2
+.near:  cmp.w   d3,d2
+        bhs.s   .next
+.goes:  move.w  d7,(a3,d1.w*2)
+.next:  lea     NT_SIZE(a1),a1
+        addq.w  #1,d7
+        cmp.w   rl_n,d7
+        bls.s   .each
+        lea     rl_notes,a1                     ; only those in the list
+        lea     rl_notes,a0
+        lea     rq_new,a4
+        moveq   #1,d7
+        moveq   #0,d6
+.keep:  bsr     .line
+        beq.s   .stays
+        cmp.w   ar_rows,d1
+        bhs.s   .stays
+        cmp.w   (a3,d1.w*2),d7
+        bne.s   .stays
+        move.w  d1,(a4)+
+        move.l  (a1),(a0)
+        move.l  4(a1),4(a0)
+        move.l  8(a1),8(a0)
+        move.l  12(a1),12(a0)
+        lea     NT_SIZE(a0),a0
+        addq.w  #1,d6
+.stays: lea     NT_SIZE(a1),a1
+        addq.w  #1,d7
+        cmp.w   rl_n,d7
+        bls.s   .keep
+        move.w  d6,rl_n
+        beq     .nothing
+        bsr     roll_keep
+        bsr     notes_lift
+        move.w  d6,d7                           ; their rows, and what goes with those, are the new ones
+        subq.w  #1,d7
+        lea     rl_notes,a1
+.off:   move.w  NT_ROW(a1),d0
+        lea     rq_open,a0
+        move.b  (a0,d0.w),NT_OPEN(a1)
+        clr.b   (a0,d0.w)
+        lea     rl_on,a0
+        clr.b   (a0,d0.w)
+        lea     NT_SIZE(a1),a1
+        dbf     d7,.off
+        move.w  d6,d7
+        subq.w  #1,d7
+        lea     rl_notes,a1
+        lea     rq_new,a4
+.on:    move.w  (a4)+,d0
+        move.w  d0,NT_ROW(a1)
+        lea     rq_open,a0
+        move.b  NT_OPEN(a1),(a0,d0.w)
+        lea     rl_on,a0
+        st      (a0,d0.w)
+        lea     NT_SIZE(a1),a1
+        dbf     d7,.on
+        clr.w   rl_by
+        clr.w   rl_up
+        clr.w   rl_more
+        clr.w   rl_stay
+        clr.w   rl_set
+        clr.w   rl_nudge
+        bsr     notes_between
+        moveq   #0,d0
+.sound: lea     rq_open,a0                      ; those let go nowhere: to the next one again
+        tst.b   (a0,d0.w)
+        beq.s   .let
+        bsr     note_cell
+        tst.b   (a0)
+        ble.s   .let
+        bsr     note_open
+.let:   addq.w  #1,d0
+        cmp.w   ar_rows,d0
+        blo.s   .sound
+        bsr     roll_heard
+        move.l  msg,-(sp)                       ; (an effect that had no room: said)
+        move.w  rl_n,d0
+        lea     txt_intime,a0
+        cmp.w   rq_off,d0
+        beq.s   .all
+        lea     txt_intime2,a0
+.all:   bsr     notes_say
+        move.l  (sp)+,d0
+        tst.w   rl_lost
+        beq.s   .told
+        move.l  d0,msg
+        bra.s   .told
+.nothing:
+        move.l  #txt_ontime,msg
+        tst.w   rq_off
+        beq.s   .told
+        move.l  #txt_notime,msg
+.told:  tst.w   rq_all
+        beq     redraw
+        bsr     sel_none
+        bra     redraw
+; The note A1's row → D0, the grid's nearest → D1 (Z set: the same)
+.line:  moveq   #0,d0
+        move.w  NT_ROW(a1),d0
+        bsr.s   grid_now
+        move.l  d1,d2
+        lsr.w   #1,d1
+        add.w   d0,d1
+        divu.w  d2,d1
+        mulu.w  d2,d1
+        cmp.w   d0,d1
+        rts
+
+; The grid chosen (every second row, if none was) → D1
+grid_now:
+        moveq   #0,d1
+        move.w  rq_grid,d1
+        bne.s   .set
+        moveq   #2,d1
+.set:   rts
 
 fx_rows:
         dc.b    "GHI8PFBDSVW",0                 ; the row's effects, not its note's
@@ -612,6 +906,18 @@ txt_copied2:
         dc.b    "copied",0
 txt_cut:
         dc.b    "cut",0
+txt_pick:
+        dc.b    "Choose the notes first: Cmd and a drag round them, or Cmd+A",0
+txt_noafter:
+        dc.b    "There is no room for them after themselves",0
+txt_intime:
+        dc.b    "put in time",0
+txt_intime2:
+        dc.b    "put in time, not the others: their rows are taken",0
+txt_ontime:
+        dc.b    "The notes are in time already",0
+txt_notime:
+        dc.b    "Their rows are taken by other notes: nothing moved",0
 txt_fx_lost:
         dc.b    "An effect of a note's had no room there",0
         even

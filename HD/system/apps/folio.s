@@ -45,7 +45,11 @@
 ; round in a square one. Left, Centre and Right place the line along it (a text set left is centred
 ; when it is put on one), Justify spreads its letters along all of it; a frame turned turns its arc
 ; too. Its letters are drawn by the FPU, each turned to the nearest 3 degrees and kept in a list of
-; their own (arc_list); it is typed in as any other frame.
+; their own (arc_list). It is typed in where it lies: the cursor stands on the arc.
+;
+; Along a Curve lays its line along a curve of its own (FR_CURVE 3): from the first of its four points
+; (FR_PATH) to the last, the two between pulling it. The points of the frame chosen are dragged (path_press,
+; path_drag), and follow the frame as it is moved, sized and turned.
 ;
 ; Letters have a size and a font of their own (the bar's size and font button with letters chosen
 ; while typing, or for what is typed next; with a frame chosen and not typed in, the frame's own): a
@@ -90,8 +94,8 @@
 ; after the page's frames (see Pictures of pixels); Place Symbol the same, from the
 ; symbols in system/symbols (made by tools/assets/system/make_symbols.py), as do a picture or a text dropped on
 ; the window. Cmd+S saves, Shift+Cmd+S saves as, Cmd+O opens: a .folio keeps the frames with their
-; texts (and after one, if FR_STYLED, its letters' styles) and pictures (version 7: a frame's record
-; is 128 bytes, with its paragraphs' formats; version 6: 96, with a rectangle's shape, its lines' dashes, its lock and its group; version 5: 80, with
+; texts (and after one, if FR_STYLED, its letters' styles) and pictures (version 8: a frame's record
+; is 144 bytes, with its curve's points; version 7: 128, with its paragraphs' formats; version 6: 96, with a rectangle's shape, its lines' dashes, its lock and its group; version 5: 80, with
 ; its letters' own sizes and fonts; version 3: 64, with its angle and its text's tab stops; before it,
 ; its first 32).
 ;
@@ -129,7 +133,8 @@ FR_FLIP         equ     27                      ; B a line: 1 from its bottom le
 FR_WRAP         equ     28                      ; B a picture or rectangle: 1 text flows around it
 FR_ITALIC       equ     29                      ; B 1 italic (its letters slanted)
 FR_STYLED       equ     30                      ; B in a file: 1, a byte for each of its text's follows it
-FR_CURVE        equ     31                      ; B a text frame's line along an arc: 1 an arch (over the top), 2 a bowl (under)
+FR_CURVE        equ     31                      ; B a text frame's line along an arc: 1 an arch (over the top), 2 a bowl (under),
+                                                ;   or 3 a curve of its own (FR_PATH)
 FR_ANGLE        equ     32                      ; W a text frame turned about its middle: tenths of a degree anticlockwise (0–3599)
 FR_TABN         equ     34                      ; B its text's (its first frame's) tab stops: how many
 FR_TABS         equ     36                      ; MAX_TABS W: each from its column's left (tenths of a mm), the lowest first
@@ -145,7 +150,16 @@ FR_GROUP        equ     83                      ; B the group it is of (0: none)
 FR_PARS         equ     84                      ; NPARS × PF_SIZE B: its text's (its first frame's) paragraphs' formats: its own
                                                 ;   (every paragraph's that names no other), then seven more
 FR_PAR0         equ     124                     ; B its text's first paragraph's format (0–7)
-FR_SIZE         equ     128
+FR_PATH         equ     128                     ; 4 × 2 W: the curve's four points, across and down, signed: PATH_ONE the
+                                                ;   frame's width and height
+FR_SIZE         equ     144
+FR_SIZE7        equ     128                     ; (in a file before version 8: no curve of its own)
+PATH_ONE        equ     16384
+CV_N            equ     64                      ; the curve in so many pieces (cv_tab: CV_N + 1 of CV_SIZE bytes)
+CV_X            equ     0                       ; D where it is (tenths of a mm)
+CV_Y            equ     8
+CV_S            equ     16                      ; D how long it is up to there
+CV_SIZE         equ     24
 NPARS           equ     8
 PF_FLAGS        equ     0                       ; B bits 0–1 how its lines are set (the frame's own: FR_ALIGN), and
 PF_HOLLOW       equ     4                       ;   its letters hollow,
@@ -466,6 +480,7 @@ M_SETUP         equ     25
 M_ADDFONT       equ     26
 M_ARCH          equ     27
 M_BOWL          equ     28
+M_CURVE         equ     32
 M_UNDER         equ     29
 M_SUPER         equ     30
 M_SUB           equ     31
@@ -2396,7 +2411,8 @@ draw_frame:
         tst.b   FR_LOCK(a2)                     ; turned by
         beq.s   .hcol
         move.l  #C_TEXTDIM,hd_col
-.hcol:  jsr     draw_turner
+.hcol:  jsr     path_draw                       ; (and the points of the curve its text lies along)
+        jsr     draw_turner
         bsr     is_turned                       ; (turned: its edge whole, as it is turned)
         beq.s   .corners
         moveq   #C_ACCENT,d5
@@ -3851,6 +3867,7 @@ tabs_give:
 ; Line A1 of frame A2, text A4: D2 a byte in it → D0 its place across (tenths of a mm, 16.16)
 pos_x:  movem.l d1-d4/a0,-(sp)
         bsr     line_origin
+        jsr     arc_even                        ; (justified along an arc: a gap after each letter)
         move.l  d0,d3
         move.l  d1,d4
         moveq   #0,d1
@@ -3871,7 +3888,10 @@ pos_x:  movem.l d1-d4/a0,-(sp)
 .space: cmp.l   #32,d0
         bne.s   .adv
         add.l   d4,d3
-.adv:   bsr     char_adv
+.adv:   cmp.l   #2,d0
+        bls.s   .num
+        add.l   pos_gap,d3
+.num:   bsr     char_adv
 .add:   add.l   d0,d3
         move.l  a0,d1
         sub.l   a4,d1
@@ -3883,6 +3903,7 @@ pos_x:  movem.l d1-d4/a0,-(sp)
 ; Line A1 of frame A2, text A4: D2 a place across (tenths of a mm, 16.16) → D0 the byte nearest it
 x_pos:  movem.l d1-d6/a0,-(sp)
         bsr     line_origin
+        jsr     arc_even
         move.l  d0,d3
         move.l  d1,d4
         moveq   #0,d1
@@ -3900,6 +3921,9 @@ x_pos:  movem.l d1-d6/a0,-(sp)
         bsr     tab_adv
         bra.s   .half
 .let:   bsr     char_adv
+        cmp.l   #2,d5
+        bls.s   .half
+        add.l   pos_gap,d0
         cmp.l   #32,d5
         bne.s   .half
         add.l   d4,d0
@@ -4104,6 +4128,11 @@ draw_text_frame:
         bne     .done
         moveq   #0,d2
         move.w  cur,d2
+        tst.w   arc_on
+        beq.s   .upright
+        jsr     arc_cursor                      ; (along an arc: across it)
+        bra.s   .done
+.upright:
         bsr     pos_x
         bsr     px_x
         move.l  d0,d5                           ; across
@@ -4398,7 +4427,11 @@ sel_bar:
         move.l  d0,d5                           ; D5 the first
 .first: cmp.l   d6,d5
         bhs     .done
-        move.l  d5,d2
+        tst.w   arc_on
+        beq.s   .level
+        jsr     arc_ground                      ; (along an arc: along it)
+        bra     .done
+.level: move.l  d5,d2
         bsr     pos_x
         bsr     px_x
         move.l  d0,d5                           ; D5 its left
@@ -6210,7 +6243,7 @@ n68i_pixels:
         movem.l d0-d7/a0-a6,-(sp)
         move.l  d1,px_w
         move.l  d2,px_h
-        bsr     png_nears                       ; (NovaOS's colours by their RGB: png_exact)
+        jsr     png_nears                       ; (NovaOS's colours by their RGB: png_exact)
         lea     VID+VID_PALETTE,a0              ; each colour's RGB: NovaOS's own …
         lea     px_rgb,a3
         move.w  #255,d0
@@ -6256,7 +6289,7 @@ n68i_pixels:
         lsr.l   #8,d3
         moveq   #0,d0
         move.b  d3,d0
-        bsr     png_exact
+        jsr     png_exact
         bne.s   .mput
 .mnone: moveq   #0,d3
 .mput:  move.b  d3,(a4)+
@@ -7083,6 +7116,8 @@ press:  clr.l   msg
         bne     new_frame_press
         move.w  sel,d0                          ; the handle the frame chosen is turned by, or a corner
         bmi.s   .frames                         ; of it
+        jsr     path_press                      ; (or a point of the curve its text lies along)
+        bne     redraw
         jsr     turner_press
         bne     redraw
         bsr     corner_hit
@@ -7407,7 +7442,16 @@ guide_snap:
 ; Whether the point D1, D2 on the page is in frame A2 → D0 = 1 (Z clear) if it is: in a frame turned,
 ; where it is seen (the point turned back about its middle)
 in_frame:
-        movem.l d1-d2/d5,-(sp)
+        movem.l d1-d2,-(sp)
+        bsr.s   unturned
+        bsr     in_level
+        movem.l (sp)+,d1-d2
+        tst.l   d0
+        rts
+
+; The point D1, D2 on the page → where it would be if frame A2 were not turned
+unturned:
+        movem.l d0/d5,-(sp)
         move.l  d1,d5
         bsr     turn_of
         beq.s   .asis
@@ -7434,9 +7478,7 @@ in_frame:
         move.l  d0,d5
         move.l  d1,d2
 .asis:  move.l  d5,d1
-        bsr     in_level
-        movem.l (sp)+,d1-d2/d5
-        tst.l   d0
+        movem.l (sp)+,d0/d5
         rts
 in_level:
         movem.l d3-d4,-(sp)
@@ -7571,6 +7613,8 @@ place_cursor:
         clr.w   d1
         swap    d2
         clr.w   d2
+        jsr     arc_place                       ; (along an arc: → D6 its line, D1 how far across it)
+        bne.s   .line
         moveq   #-1,d6                          ; D6 the nearest line, D5 how near
         move.l  #$7FFFFFFF,d5
         lea     lines,a1
@@ -7606,7 +7650,7 @@ place_cursor:
 .chosen:
         tst.l   d6
         bmi.s   .end
-        move.l  d6,d0
+.line:  move.l  d6,d0
         bsr     line_at
         move.l  d1,d2
         bsr     x_pos
@@ -7886,6 +7930,10 @@ drag:   move.w  drag_mode,d0
         bne.s   .notturn
         jmp     turner_drag
 .notturn:
+        cmp.w   #9,d0
+        bne.s   .notpath
+        jmp     path_drag
+.notpath:
         cmp.w   #7,d0
         beq     tab_drag
         cmp.w   #5,d0
@@ -9641,6 +9689,7 @@ edit_key:
         move.w  cur,d2
         bsr     pos_x
         move.l  d0,d2
+        jsr     arc_across                      ; (along an arc: as far round it)
         move.l  d5,d0
         bsr     line_at
         bsr     x_pos
@@ -10371,7 +10420,12 @@ menu_chosen:
         bne.s   .narch
         moveq   #1,d1
         jmp     curve_set
-.narch: cmp.w   #M_BOWL,d1
+.narch: cmp.w   #M_CURVE,d1
+        bne.s   .ncurve
+        moveq   #3,d1
+        jmp     curve_set
+.ncurve:
+        cmp.w   #M_BOWL,d1
         beq.s   .bowl
         jmp     none                            ; (far)
 .bowl:  moveq   #2,d1
@@ -11690,10 +11744,13 @@ parse_doc:
         moveq   #0,d6
 .frame: cmp.w   d7,d6
         bhs     .read
-        moveq   #FR_SIZE/2,d2                   ; its record (before version 7: without its paragraphs'
-        add.l   d2,d2                           ; formats; before version 6: without its shape; before
-        cmp.w   #7,d5                           ; version 5: without its letters' own sizes and fonts;
-        bhs.s   .whole                          ; before version 3: the first half of it)
+        moveq   #FR_SIZE/2,d2                   ; its record (before version 8: without its curve's points;
+        add.l   d2,d2                           ; before version 7: without its paragraphs' formats; before
+        cmp.w   #8,d5                           ; version 6: without its shape; before version 5: without
+        bhs.s   .whole                          ; its letters' own sizes and fonts; before version 3: the
+        move.l  #FR_SIZE7,d2                    ; first 32 bytes of it)
+        cmp.w   #7,d5
+        bhs.s   .whole
         moveq   #FR_SIZE6,d2
         cmp.w   #6,d5
         bhs.s   .whole
@@ -11752,6 +11809,7 @@ parse_doc:
         bls.s   .pthigh
         move.w  #PT_MAX,FR_PT(a2)
 .pthigh:
+        jsr     path_valid
         jsr     looks_valid
         jsr     pars_valid
         move.l  d6,d0
@@ -11918,7 +11976,7 @@ make_doc:
         move.l  fbuf,a1
         move.l  #"FOLI",(a1)+
         move.w  #$4F31,(a1)+
-        move.w  #7,(a1)+
+        move.w  #8,(a1)+
         move.w  nz,(a1)+
         move.w  npages,(a1)+
         move.w  nguides,(a1)+
@@ -12047,6 +12105,7 @@ ticks:  jsr     more_ticks
         and.w   #$FFFF-MENU_CHECKED,mi_wrap
         and.w   #$FFFF-MENU_CHECKED,mi_arch
         and.w   #$FFFF-MENU_CHECKED,mi_bowl
+        and.w   #$FFFF-MENU_CHECKED,mi_curve
         tst.w   sel
         bmi.s   .done
         movem.l d0/a2,-(sp)
@@ -12065,7 +12124,10 @@ ticks:  jsr     more_ticks
 .na:    cmp.b   #2,FR_CURVE(a2)
         bne.s   .nb
         or.w    #MENU_CHECKED,mi_bowl
-.nb:    movem.l (sp)+,d0/a2
+.nb:    cmp.b   #3,FR_CURVE(a2)
+        bne.s   .nc
+        or.w    #MENU_CHECKED,mi_curve
+.nc:    movem.l (sp)+,d0/a2
 .done:  rts
 
 ; The Text menu's ticks: Bold and Italic as the bar shows them, Underline, Superscript and Subscript
@@ -14134,31 +14196,16 @@ fs_app: pea     app_event
 ; ---- A text frame's lines along an arc ----
 ; FR_CURVE: its lines lie along an arch (1: over the top of a circle) or a bowl (2: under it), each letter
 ; standing on the arc where its middle is; more lines than one, on arcs of the same centre. A frame whose
-; text goes on in another has one line. While its text is typed in it is a frame as any other
+; text goes on in another has one line. Its text is typed in there too: the cursor stands on the arc, a
+; press finds the letter it is on, and those chosen have their ground along it
 
-; Frame A2 → D1 its arc as it is drawn (1, 2; 0 and Z set: none): as turn_of, none while its text is
-; typed in
+; Frame A2 → D1 its arc (1, 2, or 3 a curve of its own; 0 and Z set: none)
 curve_of:
-        move.l  d0,-(sp)
         moveq   #0,d1
         cmp.b   #K_TEXT,FR_KIND(a2)
         bne.s   .done
-        tst.b   FR_CURVE(a2)
-        beq.s   .done
-        tst.w   printing
-        bne.s   .curved
-        tst.w   editing
-        bmi.s   .curved
-        move.l  a2,d0                           ; (its slot)
-        sub.l   #frame_tab,d0
-        divu.l  #FR_SIZE,d0
-        jsr     head_of
-        cmp.w   editing,d0
-        beq.s   .done
-.curved:
         move.b  FR_CURVE(a2),d1
-.done:  move.l  (sp)+,d0
-        tst.l   d1
+.done:  tst.l   d1
         rts
 
 ; Frame A2 about to be drawn: arc_on its arc
@@ -14200,11 +14247,21 @@ arc_line:
         bsr     arc_use
         addq.w  #1,arc_i
         move.l  LN_X(a1),arc_x0
-        cmp.b   #3,FR_ALIGN(a2)
+        cmp.b   #3,par_al
         bne.s   .done
         move.l  LN_X(a1),d3                     ; (from the arc's start)
         moveq   #0,d4
-        movem.l d0/d2/a0,-(sp)
+        move.l  d0,-(sp)
+        bsr.s   arc_spread
+        move.l  d0,arc_gap
+        lsr.l   #1,d0
+        add.l   d0,d3
+        move.l  (sp)+,d0
+.done:  rts
+
+; Line A1 of the text A4, spread along all of its arc → D0 the gap after each of its letters
+arc_spread:
+        movem.l d1-d3/d5/a0,-(sp)
         move.l  LN_COLW(a1),d0
         sub.l   LN_WIDTH(a1),d0                 ; D0 what is left over
         ble.s   .none
@@ -14225,11 +14282,287 @@ arc_line:
         tst.l   d2
         beq.s   .none
         divu.l  d2,d0
-        move.l  d0,arc_gap
+        bra.s   .done
+.none:  moveq   #0,d0
+.done:  movem.l (sp)+,d1-d3/d5/a0
+        rts
+
+; A line a place is looked for in (pos_x, x_pos: line A1, the text A4), D0 where it starts and D1 what its spaces
+; grow, as line_origin gives them: justified along an arc, as arc_line has it instead, and pos_gap the gap
+; after each of its letters (0: none)
+arc_even:
+        clr.l   pos_gap
+        cmp.b   #3,par_al
+        bne.s   .flat
+        movem.l d2/a2,-(sp)
+        move.l  d0,d2
+        moveq   #0,d0
+        move.w  LN_FRAME(a1),d0
+        jsr     frame_at
+        tst.b   FR_CURVE(a2)
+        beq.s   .level
+        bsr.s   arc_spread
+        move.l  d0,pos_gap
         lsr.l   #1,d0
-        add.l   d0,d3
-.none:  movem.l (sp)+,d0/d2/a0
+        add.l   LN_X(a1),d0
+        moveq   #0,d1
+        bra.s   .done
+.level: move.l  d2,d0
+.done:  movem.l (sp)+,d2/a2
+.flat:  rts
+
+; Line A1 → D1 which of its frame's lines it is (0 the first)
+arc_index:
+        movem.l d0/a0,-(sp)
+        moveq   #0,d1
+        move.l  a1,a0
+.back:  cmp.l   #lines,a0
+        bls.s   .done
+        move.w  LN_FRAME-LN_SIZE(a0),d0
+        cmp.w   LN_FRAME(a1),d0
+        bne.s   .done
+        lea     -LN_SIZE(a0),a0
+        addq.l  #1,d1
+        bra.s   .back
+.done:  movem.l (sp)+,d0/a0
+        rts
+
+; The place D0 along the arc arc_use made ready (from its line's start) and D1 over it (tenths of a mm,
+; 16.16) → D0 its pixel across, D1 its pixel down
+arc_at: bsr     arc_where                       ; → FP0, FP1, FP2
+        fmove.l d1,fp4
+        fdiv.l  #65536,fp4
+        fsin.x  fp0,fp3
+        fmul.x  fp4,fp3
+        fadd.x  fp3,fp1
+        fcos.x  fp0,fp3
+        fmul.x  fp4,fp3
+        fsub.x  fp3,fp2
+        fmul.l  #65536,fp1
+        fmul.l  #65536,fp2
+        fmove.l fp2,d0
+        jsr     px_y
+        move.l  d0,d1
+        fmove.l fp1,d0
+        jmp     px_x
+
+; The cursor at byte D2 of line A1 (frame A2, text A4, along an arc): across the line there, from its
+; letters' tops to under them
+arc_cursor:
+        movem.l d0-d6,-(sp)
+        bsr.s   arc_index
+        bsr     arc_use
+        jsr     pos_x
+        sub.l   LN_X(a1),d0
+        move.l  d0,d6
+        move.l  LN_ASC(a1),d1
+        bsr.s   arc_at
+        move.l  d0,d3
+        move.l  d1,d4
+        move.l  d6,d0
+        move.l  LN_ASC(a1),d1
+        sub.l   LN_AD(a1),d1
+        bsr.s   arc_at
+        exg     d1,d2
+        move.l  d0,d1
+        moveq   #C_BLACK,d5
+        jsr     line_px
+        movem.l (sp)+,d0-d6
+        rts
+
+; The ground of the letters chosen, bytes D5 up to D6 of line A1 (the next to be drawn; frame A2, text
+; A4), along their arc: in pieces, each a 64th of the arc
+arc_ground:
+        movem.l d0-d7/a0,-(sp)
+        moveq   #0,d1
+        move.w  arc_i,d1
+        bsr     arc_use
+        move.l  d5,d2
+        jsr     pos_x
+        sub.l   LN_X(a1),d0
+        move.l  d0,d7                           ; D7 from here
+        move.l  d6,d2
+        jsr     pos_x
+        sub.l   LN_X(a1),d0
+        move.l  d0,d6                           ; D6 to here
+        bsr.s   .across
+.piece: cmp.l   d6,d7
+        bge.s   .done
+        move.l  tr_pts+4,tr_pts                 ; the last one's end: its start (and the ring closed there)
+        move.l  tr_pts+8,tr_pts+12
+        move.l  tr_pts,tr_pts+16
+        move.l  arc_len,d0
+        lsr.l   #6,d0
+        addq.l  #1,d0
+        add.l   d0,d7
+        cmp.l   d6,d7
+        ble.s   .on
+        move.l  d6,d7
+.on:    bsr.s   .across
+        move.l  #SEL_COL,d5
+        jsr     quad_fill
+        bra.s   .piece
+.done:  movem.l (sp)+,d0-d7/a0
+        rts
+.across:                                        ; (at D7: over the letters, and under them)
+        move.l  d7,d0
+        move.l  LN_ASC(a1),d1
+        bsr     arc_at
+        move.w  d0,tr_pts+4
+        move.w  d1,tr_pts+6
+        move.l  d7,d0
+        move.l  LN_ASC(a1),d1
+        sub.l   LN_AD(a1),d1
+        bsr     arc_at
+        move.w  d0,tr_pts+8
+        move.w  d1,tr_pts+10
+        rts
+
+; The point D1, D2 on the page (tenths of a mm, 16.16) in frame D7, its text (A4) laid out: along an arc,
+; D6 the line nearest it and D1 how far across that is where it is nearest → Z clear; Z set (and nothing
+; changed): not along an arc, or no line in it
+arc_place:
+        movem.l d0/d2-d5/a1-a2,-(sp)
+        move.l  d1,d4
+        move.l  d2,d5
+        move.l  d7,d0
+        jsr     frame_at
+        bsr     curve_of
+        beq     .flat
+        lea     lines,a1
+        move.w  nlines,d3
+.first: subq.w  #1,d3
+        bmi     .flat
+        cmp.w   LN_FRAME(a1),d7
+        beq.s   .here
+        lea     LN_SIZE(a1),a1
+        bra.s   .first
+.here:  move.l  a1,a2                           ; (its frame's record is done with once the arc is set)
+        movem.l a1,-(sp)
+        move.l  d7,d0
+        jsr     frame_at
+        bsr     arc_set
+        movem.l (sp)+,a1
+        fmove.l d4,fp6                          ; FP6, FP7 the point
+        fdiv.l  #65536,fp6
+        fmove.l d5,fp7
+        fdiv.l  #65536,fp7
+        move.l  a1,d6
+        sub.l   #lines,d6
+        divu.l  #LN_SIZE,d6                     ; D6 the first line's number
+        move.l  d6,d5                           ; (D5 the nearest one's, D4 its place)
+        moveq   #0,d1
+.each:  bsr     arc_use
+        bsr     arc_near                        ; → FP0 how far along it, FP1 how far from it
+        tst.l   d1
+        beq.s   .take
+        fcmp.x  fp5,fp1
+        fbge    .next
+.take:  fmove.x fp1,fp5
+        fmul.l  #65536,fp0
+        fmove.l fp0,d4
+        add.l   LN_X(a1),d4
+        move.l  d6,d5
+.next:  addq.l  #1,d1
+        addq.l  #1,d6
+        lea     LN_SIZE(a1),a1
+        subq.w  #1,d3
+        bmi.s   .found
+        cmp.w   LN_FRAME(a1),d7
+        beq.s   .each
+.found: move.l  d5,d6
+        move.l  d4,d1
+        movem.l (sp)+,d0/d2-d5/a1-a2
+        moveq   #1,d0                           ; (Z clear; D0 changed)
+        rts
+.flat:  move.l  d4,d1
+        movem.l (sp)+,d0/d2-d5/a1-a2
+        cmp.w   d0,d0
+        rts
+
+; The point FP6, FP7 (tenths of a mm) and line A1 on the arc arc_use made ready → FP0 how far along it the point
+; is (0 to its length), FP1 how far it is from the middle of the line's letters. FP2 to FP4 are not kept
+arc_near:
+        tst.w   arc_sgn
+        beq     path_near
+        fmove.x fp6,fp2                         ; FP2 across from the arc's centre, FP3 towards its middle
+        fsub.d  arc_mx,fp2                      ; (an arch: up, a bowl: down)
+        fmove.x fp7,fp3
+        fsub.d  arc_my,fp3
+        fmove.l LN_AD(a1),fp1                   ; the letters' middle, out from the arc (a bowl: in)
+        fdiv.l  #131072,fp1
+        fneg.x  fp1,fp1
+        fmove.l LN_ASC(a1),fp0
+        fdiv.l  #65536,fp0
+        fadd.x  fp0,fp1
+        tst.w   arc_sgn
+        bmi.s   .bowl
+        fneg.x  fp3,fp3
+        fneg.x  fp1,fp1
+.bowl:  fmove.x fp2,fp0
+        fmul.x  fp2,fp0
+        fmove.x fp3,fp4
+        fmul.x  fp3,fp4
+        fadd.x  fp4,fp0
+        fsqrt.x fp0,fp0                         ; how far it is from the centre
+        fsub.d  arc_r,fp0
+        fadd.x  fp0,fp1
+        fabs.x  fp1,fp1
+        bsr.s   atan2                           ; FP0 how far round, from the middle
+        fadd.d  arc_phi,fp0
+        fmul.d  arc_r,fp0
+        fcmp.l  #0,fp0                          ; (before the arc's start, past its end)
+        fbge    .from
+        fmove.l #0,fp0
+.from:  fmove.l arc_len,fp4
+        fdiv.l  #65536,fp4
+        fcmp.x  fp4,fp0
+        fble    .to
+        fmove.x fp4,fp0
+.to:    rts
+
+; FP2 across, FP3 along → FP0 the angle from along towards across (radians, −π to π). FP4 is not kept
+atan2:  fcmp.l  #0,fp3
+        fbeq    .side
+        fmove.x fp2,fp0
+        fdiv.x  fp3,fp0
+        fatan.x fp0,fp0
+        fcmp.l  #0,fp3
+        fbgt    .done
+        fmove.d #3.141592653589793,fp4
+        bra.s   .half
+.side:  fmove.l #0,fp0
+        fmove.d #1.5707963267948966,fp4
+.half:  fcmp.l  #0,fp2
+        fbge    .add
+        fneg.x  fp4,fp4
+.add:   fadd.x  fp4,fp0
 .done:  rts
+
+; Up or Down from the place D2 across line A1 to line D5: along an arc, the same way round it → D2 as far
+; across that line (and else as it is)
+arc_across:
+        movem.l d0-d1/a0-a2,-(sp)
+        move.l  a1,a0
+        move.l  d5,d0
+        jsr     line_at                         ; A1 the line gone to, A0 the one left
+        moveq   #0,d0
+        move.w  LN_FRAME(a1),d0
+        cmp.w   LN_FRAME(a0),d0
+        bne.s   .done
+        jsr     frame_at
+        bsr     curve_of
+        beq.s   .done
+        tst.l   LN_COLW(a0)
+        ble.s   .done
+        sub.l   LN_X(a0),d2
+        bpl.s   .in
+        moveq   #0,d2
+.in:    mulu.l  LN_COLW(a1),d1:d2
+        divu.l  LN_COLW(a0),d1:d2
+        add.l   LN_X(a1),d2
+.done:  movem.l (sp)+,d0-d1/a0-a2
+        rts
 
 ; The box of frame A2 set to be filled (box_set): along an arc each of its lines is a box of its own (as
 ; a column is), as long as its arc
@@ -14265,6 +14598,8 @@ arc_more:
         bne.s   .no
         bsr     curve_of                        ; → D1
         beq.s   .no
+        cmp.b   #3,d1                           ; (a curve of its own: one line)
+        beq.s   .no
         moveq   #1,d0
         add.w   arc_lines,d0
         cmp.w   #ARC_LINES,d0
@@ -14295,6 +14630,7 @@ arc_use:
         movem.l d0-d1,-(sp)
         and.l   #$FFFF,d1
         tst.w   arc_sgn
+        beq.s   .set                            ; (a curve of its own: one line, as arc_set made it ready)
         bpl.s   .under
         moveq   #-1,d0
         add.w   arc_n,d0
@@ -14310,7 +14646,7 @@ arc_use:
         fmul.d  arc_phi,fp0                     ; its length: 2 φ r
         fmul.l  #131072,fp0
         fmove.l fp0,arc_len
-        movem.l (sp)+,d0-d1
+.set:   movem.l (sp)+,d0-d1
         rts
 
 ; Frame A2 along an arc (D1: 1 an arch, 2 a bowl), its letters' sizes in lay_asc and lay_ad: the arc
@@ -14322,6 +14658,8 @@ arc_use:
 ; the part of a circle through those; and in a frame higher than half its chord the circle as wide as
 ; the chord, as far round as the rise goes: all the way round in a frame as high as it is wide
 arc_set:
+        cmp.b   #3,d1
+        beq     path_set
         move.l  d0,-(sp)
         move.w  #1,arc_n
         tst.b   FR_NEXT(a2)
@@ -14435,6 +14773,30 @@ arc_set:
         move.l  (sp)+,d0
         rts
 
+; The place D0 along the arc arc_use made ready (from its line's start, tenths of a mm, 16.16) → FP1 and FP2 where
+; it is on the page (tenths of a mm) and FP0 how the line is turned there (radians, as the clock goes).
+; FP3 and FP4 are not kept
+arc_where:
+        tst.w   arc_sgn
+        beq     path_where
+        fmove.l d0,fp0
+        fdiv.l  #65536,fp0
+        fdiv.d  arc_r,fp0
+        fsub.d  arc_phi,fp0                     ; how far round it is from the arc's middle: as the
+        fmove.d arc_r,fp3                       ; clock goes (a bowl: against it), radians
+        tst.w   arc_sgn
+        bpl.s   .over
+        fneg.x  fp0,fp0
+        fneg.x  fp3,fp3
+.over:  fsin.x  fp0,fp1
+        fmul.x  fp3,fp1
+        fadd.d  arc_mx,fp1
+        fcos.x  fp0,fp2
+        fmul.x  fp3,fp2
+        fneg.x  fp2,fp2
+        fadd.d  arc_my,fp2
+        rts
+
 ; The letter D2 with the pen at D3 (its line starts at arc_x0) in a frame along its arc → D0 its pixel
 ; across and base_px its pixel down, gl_rot, gl_cos and gl_sin how it is turned. Its middle is on the
 ; arc and it stands on the arc there, turned to the nearest ARC_STEP (so that a letter drawn is found
@@ -14447,32 +14809,22 @@ arc_pen:
         lsr.l   #1,d0
         add.l   d3,d0
         sub.l   arc_x0,d0                       ; its middle, along the arc from the arc's start
-        fmove.l d0,fp0
-        fdiv.l  #65536,fp0
-        fdiv.d  arc_r,fp0
-        fsub.d  arc_phi,fp0                     ; FP0 how far round it is from the arc's middle: as the
-        tst.w   arc_sgn                         ; clock goes (a bowl: against it), radians
-        bpl.s   .over
-        fneg.x  fp0,fp0
-.over:  fmove.x fp0,fp1                         ; how it is turned (tenths of a degree, anticlockwise):
-        fmul.d  #-572.9577951308232,fp1         ; to the nearest step
-        fmove.l fp1,d1
+        bsr     arc_where                       ; → FP0 how it is turned there, FP1 and FP2 where that is
+        fmove.x fp0,fp3                         ; how it is turned (tenths of a degree, anticlockwise):
+        fmul.d  #-572.9577951308232,fp3         ; to the nearest step
+        fmove.l fp3,d1
         add.l   #3600+(ARC_STEP/2),d1
         divu.w  #ARC_STEP,d1
         mulu.w  #ARC_STEP,d1
         move.l  d1,d5                           ; D5 that + 3600
-        fsin.x  fp0,fp1                         ; its middle on the arc: from the centre, FP1 across
-        fcos.x  fp0,fp2                         ; and FP2 down
-        fmove.d arc_r,fp3
-        tst.w   arc_sgn
-        bpl.s   .out
-        fneg.x  fp3,fp3
-.out:   fmove.l lay_rise,fp4                    ; (a raised letter: so far above the arc, a lowered one below)
+        fmove.l lay_rise,fp4                    ; (a raised letter: so far above the arc, a lowered one below)
         fdiv.l  #65536,fp4
-        fadd.x  fp4,fp3
-        fmul.x  fp3,fp1
-        fmul.x  fp3,fp2
-        fneg.x  fp2,fp2
+        fsin.x  fp0,fp3
+        fmul.x  fp4,fp3
+        fadd.x  fp3,fp1
+        fcos.x  fp0,fp3
+        fmul.x  fp4,fp3
+        fsub.x  fp3,fp2
         move.l  d5,d0                           ; its origin: half its width back along its baseline,
         sub.l   #3600,d0                        ; as it is turned
         fmove.l d0,fp3
@@ -14485,8 +14837,6 @@ arc_pen:
         fsin.x  fp3,fp5
         fmul.x  fp4,fp5
         fsub.x  fp5,fp2
-        fadd.d  arc_mx,fp1
-        fadd.d  arc_my,fp2
         fmul.l  #65536,fp1
         fmul.l  #65536,fp2
         fmove.l fp1,d0
@@ -14554,8 +14904,409 @@ glyph_cell:
         movem.l (sp)+,d1-d3
         rts
 
-; Along an Arch, Along a Bowl (D1: 1, 2): the text frame chosen has its line along that arc; chosen
-; again, as any other frame
+; ---- … or along a curve of its own ----
+; FR_CURVE 3: from its first point to its fourth (FR_PATH), the two between pulling it: a cubic curve, made
+; into CV_N straight pieces (cv_tab). arc_sgn is 0 then, and arc_set, arc_use, arc_where and arc_near as
+; for an arc, of one line
+
+; Frame A2's curve made ready: cv_tab, its length (arc_len)
+path_set:
+        movem.l d0-d2/a0-a1,-(sp)
+        clr.w   arc_sgn
+        move.w  #1,arc_n
+        lea     FR_PATH(a2),a0
+        lea     cv_co,a1                        ; across: x = ((a t + b) t + c) t + d
+        moveq   #0,d0
+        move.w  FR_X(a2),d0
+        moveq   #0,d1
+        move.w  FR_W(a2),d1
+        bsr     .poly
+        moveq   #0,d0                           ; down
+        move.w  FR_Y(a2),d0
+        moveq   #0,d1
+        move.w  FR_H(a2),d1
+        addq.l  #2,a0
+        bsr     .poly
+        lea     cv_tab,a1
+        fmove.l #0,fp7                          ; FP7 how long it is so far
+        moveq   #0,d2
+.each:  fmove.l d2,fp0                          ; FP0 t
+        fdiv.l  #CV_N,fp0
+        lea     cv_co,a0
+        bsr     .at
+        fmove.d fp1,CV_X(a1)
+        bsr     .at
+        fmove.d fp1,CV_Y(a1)
+        tst.l   d2
+        beq.s   .put
+        fmove.d CV_X(a1),fp1
+        fsub.d  CV_X-CV_SIZE(a1),fp1
+        fmul.x  fp1,fp1
+        fmove.d CV_Y(a1),fp2
+        fsub.d  CV_Y-CV_SIZE(a1),fp2
+        fmul.x  fp2,fp2
+        fadd.x  fp2,fp1
+        fsqrt.x fp1,fp1
+        fadd.x  fp1,fp7
+.put:   fmove.d fp7,CV_S(a1)
+        lea     CV_SIZE(a1),a1
+        addq.l  #1,d2
+        cmp.l   #CV_N,d2
+        ble.s   .each
+        fmul.l  #65536,fp7
+        fmove.l fp7,d0
+        cmp.l   #ARC_MIN<<16,d0                 ; (all of its points in one: as a dot)
+        bge.s   .long
+        move.l  #ARC_MIN<<16,d0
+.long:  move.l  d0,arc_len
+        movem.l (sp)+,d0-d2/a0-a1
+        rts
+.at:    fmove.d (a0)+,fp1                       ; (what A0's four numbers are at t: FP1)
+        fmul.x  fp0,fp1
+        fadd.d  (a0)+,fp1
+        fmul.x  fp0,fp1
+        fadd.d  (a0)+,fp1
+        fmul.x  fp0,fp1
+        fadd.d  (a0)+,fp1
+        rts
+.poly:  bsr.s   .point                          ; (four points of A0's, every other word: FP0 to FP3)
+        fmove.x fp4,fp0
+        bsr.s   .point
+        fmove.x fp4,fp1
+        bsr.s   .point
+        fmove.x fp4,fp2
+        bsr.s   .point
+        fmove.x fp4,fp3
+        lea     -16(a0),a0
+        fmove.x fp1,fp4                         ; a = p3 − p0 + 3 (p1 − p2)
+        fsub.x  fp2,fp4
+        fmul.l  #3,fp4
+        fadd.x  fp3,fp4
+        fsub.x  fp0,fp4
+        fmove.d fp4,(a1)+
+        fmove.x fp0,fp4                         ; b = 3 (p0 − 2 p1 + p2)
+        fsub.x  fp1,fp4
+        fsub.x  fp1,fp4
+        fadd.x  fp2,fp4
+        fmul.l  #3,fp4
+        fmove.d fp4,(a1)+
+        fmove.x fp1,fp4                         ; c = 3 (p1 − p0)
+        fsub.x  fp0,fp4
+        fmul.l  #3,fp4
+        fmove.d fp4,(a1)+
+        fmove.d fp0,(a1)+                       ; d = p0
+        rts
+.point: move.w  (a0),d2                         ; (D0 the frame's edge, D1 how long its side is)
+        addq.l  #4,a0
+        ext.l   d2
+        fmove.l d2,fp4
+        fmul.l  d1,fp4
+        fdiv.l  #PATH_ONE,fp4
+        fadd.l  d0,fp4
+        rts
+
+; arc_where's: the place D0 along the curve → FP0, FP1, FP2 (before its start and after its end: straight on)
+path_where:
+        movem.l d0/a0,-(sp)
+        fmove.l d0,fp0
+        fdiv.l  #65536,fp0
+        lea     cv_tab+CV_SIZE,a0               ; the piece it is on: A0 its end
+        moveq   #CV_N-2,d0
+.find:  fcmp.d  CV_S(a0),fp0
+        fble    .here
+        lea     CV_SIZE(a0),a0
+        dbf     d0,.find
+.here:  fmove.d CV_S(a0),fp3
+        fsub.d  CV_S-CV_SIZE(a0),fp3
+        fsub.d  CV_S-CV_SIZE(a0),fp0
+        fcmp.l  #0,fp3
+        fbgt    .long
+        fmove.l #1,fp3
+.long:  fdiv.x  fp3,fp0                         ; FP0 how much of the piece
+        fmove.d CV_X(a0),fp3                    ; FP3 how far the piece goes across, FP2 down
+        fsub.d  CV_X-CV_SIZE(a0),fp3
+        fmove.d CV_Y(a0),fp2
+        fsub.d  CV_Y-CV_SIZE(a0),fp2
+        fmove.x fp0,fp1
+        fmul.x  fp3,fp1
+        fadd.d  CV_X-CV_SIZE(a0),fp1
+        fmul.x  fp2,fp0
+        fadd.d  CV_Y-CV_SIZE(a0),fp0
+        fmove.d fp0,cv_y
+        bsr     atan2                           ; how it is turned there
+        fmove.d cv_y,fp2
+        movem.l (sp)+,d0/a0
+        rts
+
+; arc_near's: the point FP6, FP7 and the one line A1 of the curve → FP0 how far along it, FP1 how far from it
+path_near:
+        movem.l d0/a0,-(sp)
+        fmove.l LN_ASC(a1),fp0                  ; the letters' middle, so far over the curve
+        fdiv.l  #65536,fp0
+        fmove.l LN_AD(a1),fp1
+        fdiv.l  #131072,fp1
+        fsub.x  fp1,fp0
+        fmove.d fp0,cv_m
+        fmove.l #$7FFFFFFF,fp0
+        fmove.d fp0,cv_best
+        fmove.l #0,fp0
+        fmove.d fp0,cv_at
+        lea     cv_tab,a0
+        moveq   #CV_N-1,d0
+.each:  fmove.d CV_S+CV_SIZE(a0),fp4            ; FP4 the piece's length
+        fsub.d  CV_S(a0),fp4
+        fcmp.d  #0.0001,fp4
+        fblt    .next
+        fmove.d CV_X+CV_SIZE(a0),fp2            ; FP2, FP3 which way it goes
+        fsub.d  CV_X(a0),fp2
+        fdiv.x  fp4,fp2
+        fmove.d CV_Y+CV_SIZE(a0),fp3
+        fsub.d  CV_Y(a0),fp3
+        fdiv.x  fp4,fp3
+        fmove.x fp6,fp0                         ; how far over it the point is, from the letters' middle
+        fsub.d  CV_X(a0),fp0
+        fmul.x  fp3,fp0
+        fmove.x fp7,fp1
+        fsub.d  CV_Y(a0),fp1
+        fmul.x  fp2,fp1
+        fsub.x  fp1,fp0
+        fsub.d  cv_m,fp0
+        fmul.x  fp0,fp0
+        fmove.d fp0,cv_y
+        fmove.x fp6,fp0                         ; and how far along it
+        fsub.d  CV_X(a0),fp0
+        fmul.x  fp2,fp0
+        fmove.x fp7,fp1
+        fsub.d  CV_Y(a0),fp1
+        fmul.x  fp3,fp1
+        fadd.x  fp1,fp0
+        fmove.x fp0,fp1                         ; (FP1 no further than its ends)
+        fcmp.l  #0,fp1
+        fbge    .from
+        fmove.l #0,fp1
+.from:  fcmp.x  fp4,fp1
+        fble    .to
+        fmove.x fp4,fp1
+.to:    fsub.x  fp1,fp0
+        fmul.x  fp0,fp0
+        fadd.d  cv_y,fp0
+        fcmp.d  cv_best,fp0
+        fbge    .next
+        fmove.d fp0,cv_best
+        fadd.d  CV_S(a0),fp1
+        fmove.d fp1,cv_at
+.next:  lea     CV_SIZE(a0),a0
+        dbf     d0,.each
+        fmove.d cv_best,fp1
+        fsqrt.x fp1,fp1
+        fmove.d cv_at,fp0
+        movem.l (sp)+,d0/a0
+        rts
+
+; A frame read from a file (A2): its curve one there is
+path_valid:
+        cmp.b   #3,FR_CURVE(a2)
+        blo.s   .done
+        beq.s   path_give
+        clr.b   FR_CURVE(a2)
+.done:  rts
+
+; Frame A2, put along a curve of its own: the curve it had, or one like a wave
+path_give:
+        movem.l d0/a0-a1,-(sp)
+        lea     FR_PATH(a2),a0
+        moveq   #3,d0
+.any:   tst.l   (a0)+
+        bne.s   .done
+        dbf     d0,.any
+        lea     FR_PATH(a2),a0
+        lea     path_wave,a1
+        moveq   #3,d0
+.each:  move.l  (a1)+,(a0)+
+        dbf     d0,.each
+.done:  movem.l (sp)+,d0/a0-a1
+        rts
+path_wave:
+        dc.w    PATH_ONE/50,(PATH_ONE*13)/20,PATH_ONE/3,-PATH_ONE/10
+        dc.w    (PATH_ONE*2)/3,(PATH_ONE*13)/10,(PATH_ONE*49)/50,PATH_ONE/2
+
+; Whether frame A2 has a curve whose points can be dragged → Z clear if it has
+path_has:
+        cmp.b   #K_TEXT,FR_KIND(a2)
+        bne.s   .no
+        cmp.b   #3,FR_CURVE(a2)
+        bne.s   .no
+        tst.b   FR_LOCK(a2)
+        bne.s   .no
+        moveq   #1,d0
+        rts
+.no:    moveq   #0,d0
+        rts
+
+; Point D0 (0–3) of frame A2's curve → D1, D2 its pixel on the canvas, turned with the frame
+path_px:
+        movem.l d0/d3/a0,-(sp)
+        and.l   #3,d0
+        lea     FR_PATH(a2),a0
+        move.w  2(a0,d0.l*4),d3
+        move.w  (a0,d0.l*4),d0
+        ext.l   d0
+        ext.l   d3
+        moveq   #0,d1
+        move.w  FR_W(a2),d1
+        muls.l  d1,d0
+        lsl.l   #2,d0                           ; (÷ PATH_ONE, × 65536)
+        moveq   #0,d1
+        move.w  FR_X(a2),d1
+        swap    d1
+        add.l   d1,d0
+        moveq   #0,d1
+        move.w  FR_H(a2),d1
+        muls.l  d3,d1
+        lsl.l   #2,d1
+        moveq   #0,d3
+        move.w  FR_Y(a2),d3
+        swap    d3
+        add.l   d3,d1
+        jsr     is_turned
+        beq.s   .level
+        movem.l d1,-(sp)
+        jsr     turn_of
+        jsr     turn_set
+        movem.l (sp)+,d1
+        jsr     turn_du
+.level: jsr     px_x
+        move.l  d0,d3
+        move.l  d1,d0
+        jsr     px_y
+        move.l  d0,d2
+        move.l  d3,d1
+        movem.l (sp)+,d0/d3/a0
+        rts
+
+; The frame chosen (A2), if its text lies along a curve of its own: its points, dragged by, each of the two
+; between with a line to the end it pulls
+path_draw:
+        movem.l d0-d7/a0,-(sp)
+        bsr     path_has
+        beq     .done
+        moveq   #0,d7
+.arm:   move.l  d7,d0                           ; from its first point to the second, its last to the third
+        bsr     path_px
+        move.l  d1,d3
+        move.l  d2,d4
+        moveq   #1,d0
+        eor.l   d7,d0
+        bsr     path_px
+        move.l  #C_ACCENT,d0
+        moveq   #0,d6
+        jsr     dash_line
+        addq.l  #2,d7
+        cmp.l   #2,d7
+        beq.s   .arm
+        moveq   #0,d7
+.point: move.l  d7,d0
+        bsr     path_px
+        subq.l  #HANDLE/2,d1
+        subq.l  #HANDLE/2,d2
+        moveq   #HANDLE,d3
+        moveq   #HANDLE,d4
+        moveq   #C_ACCENT,d5
+        rom     ROM_GFXFILL
+        move.l  d7,d0                           ; (the two that pull: hollow)
+        subq.l  #1,d0
+        cmp.l   #1,d0
+        bhi.s   .next
+        addq.l  #1,d1
+        addq.l  #1,d2
+        subq.l  #2,d3
+        subq.l  #2,d4
+        move.l  #C_SNOW,d5
+        rom     ROM_GFXFILL
+.next:  addq.l  #1,d7
+        cmp.l   #4,d7
+        blo.s   .point
+.done:  movem.l (sp)+,d0-d7/a0
+        rts
+
+; The press on a point of the chosen frame's curve: it is dragged from now on → Z clear if it was
+path_press:
+        movem.l d0-d4/a2,-(sp)
+        moveq   #0,d0
+        move.w  sel,d0
+        jsr     frame_at
+        bsr     path_has
+        beq.s   .no
+        moveq   #3,d4
+.each:  move.l  d4,d0
+        bsr     path_px
+        sub.w   press_x,d1
+        sub.w   press_y,d2
+        move.w  d1,d3
+        bpl.s   .ax
+        neg.w   d3
+.ax:    cmp.w   #HANDLE,d3
+        bgt.s   .next
+        move.w  d2,d3
+        bpl.s   .ay
+        neg.w   d3
+.ay:    cmp.w   #HANDLE,d3
+        ble.s   .this
+.next:  dbf     d4,.each
+.no:    moveq   #0,d0
+        bra.s   .done
+.this:  move.w  d4,path_i
+        move.w  d1,path_dx                      ; (where it is from the pointer: so all the way)
+        move.w  d2,path_dy
+        move.w  #9,drag_mode
+        moveq   #1,d0
+.done:  movem.l (sp)+,d0-d4/a2
+        rts
+
+; … dragged (D1, D2 on the canvas): no further from the frame than its own width and height
+path_drag:
+        moveq   #0,d0
+        move.w  sel,d0
+        bmi.s   .same
+        jsr     frame_at
+        add.w   path_dx,d1
+        add.w   path_dy,d2
+        jsr     to_page
+        jsr     unturned
+        moveq   #0,d3
+        move.w  FR_X(a2),d3
+        moveq   #0,d4
+        move.w  FR_W(a2),d4
+        bsr.s   .part
+        move.w  d1,d5
+        swap    d5
+        move.l  d2,d1
+        move.w  FR_Y(a2),d3
+        move.w  FR_H(a2),d4
+        bsr.s   .part
+        move.w  d1,d5
+        moveq   #0,d0
+        move.w  path_i,d0
+        lea     FR_PATH(a2),a0
+        cmp.l   (a0,d0.l*4),d5
+        beq.s   .same
+        move.l  d5,(a0,d0.l*4)
+        clr.w   lay_ok
+        jmp     changed
+.same:  jmp     none
+.part:  sub.l   d3,d1                           ; (D1 from the edge D3, of a side D4 long: as FR_PATH has it)
+        muls.l  #PATH_ONE,d1
+        divs.l  d4,d1
+        cmp.l   #-PATH_ONE,d1
+        bge.s   .low
+        move.l  #-PATH_ONE,d1
+.low:   cmp.l   #(2*PATH_ONE)-1,d1
+        ble.s   .high
+        move.l  #(2*PATH_ONE)-1,d1
+.high:  rts
+
+; Along an Arch, Along a Bowl, Along a Curve (D1: 1, 2, 3): the text frame chosen has its line along that arc or
+; curve; chosen again, as any other frame
 curve_set:
         tst.w   sel
         bmi.s   .none
@@ -14569,6 +15320,11 @@ curve_set:
         moveq   #0,d1
 .set:   move.b  d1,FR_CURVE(a2)
         beq.s   .laid
+        cmp.b   #3,d1                           ; (a curve of its own: it starts where the curve does)
+        bne.s   .arc
+        bsr     path_give
+        bra.s   .laid
+.arc:
         moveq   #0,d0                           ; (its text set left: centred on the arc instead)
         move.w  sel,d0
         jsr     head_of
@@ -16661,6 +17417,13 @@ turned_ground:
         bra.s   .open
 .seen:  jsr     view_clip
 .open:  jsr     turn_points
+        bsr.s   quad_fill
+.done:  movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; The four points of tr_pts (and the first again) filled with colour D5, in the clip
+quad_fill:
+        movem.l d0-d7/a0-a1,-(sp)
         lea     tr_pts,a0                       ; D6 its top row, D7 after its last
         move.w  2(a0),d6
         move.w  d6,d7
@@ -17395,7 +18158,7 @@ pars_give:
         movem.l d0/a1-a2,-(sp)
         lea     FR_PARS(a1),a1
         lea     FR_PARS(a2),a2
-        moveq   #((FR_SIZE-FR_PARS)/4)-1,d0
+        moveq   #((FR_PATH-FR_PARS)/4)-1,d0
 .each:  move.l  (a1)+,(a2)+
         dbf     d0,.each
         movem.l (sp)+,d0/a1-a2
@@ -18953,6 +19716,9 @@ mi_arch:                                        ; (ticked as the frame chosen is
 mi_bowl:
         dc.w    M_BOWL
         dc.l    txt_m_bowl
+mi_curve:
+        dc.w    M_CURVE
+        dc.l    txt_m_curve
         dc.w    0
         dc.l    0
         dc.w    MENU_SUB                        ; Paragraph: its own menu
@@ -19194,6 +19960,7 @@ txt_m_pagenum:  dc.b    "Insert Page Number",0
 txt_m_pageroman: dc.b   "Insert Roman Page Number",0
 txt_m_arch:     dc.b    "Along an Arch",0
 txt_m_bowl:     dc.b    "Along a Bowl",0
+txt_m_curve:    dc.b    "Along a Curve",0
         even
 roman_vals:     dc.w    90,50,40,10,9,5,4,1,0
 roman_marks:    dc.b    "xc",0,0,"l",0,0,0,"xl",0,0,"x",0,0,0,"ix",0,0,"v",0,0,0,"iv",0,0,"i",0,0,0
@@ -19685,6 +20452,7 @@ arc_fs:     ds.w    1
 lay_ed:     ds.w    1                           ; the lines laid out were so with this typed in, and printing or not
 lay_pr:     ds.w    1
 arc_x0:     ds.l    1                           ; where the line drawn starts: the arc's start (16.16)
+pos_gap:    ds.l    1                           ; … the same, of the line a place is looked for in (arc_even)
 arc_gap:    ds.l    1                           ; the gap after each of its letters, spread along the arc (0: none)
 ac_n:       ds.w    1                           ; the letters along arcs that are kept: how many, and each
 arc_list:   ds.b    AC_MAX*AC_SIZE
@@ -19693,6 +20461,16 @@ arc_lines:  ds.w    1                           ; the text laid out along an arc
 arc_n:      ds.w    1                           ; … the arc's (arc_set), and the next to be drawn
 arc_i:      ds.w    1
             ds.w    1
+cv_y:       ds.l    2                           ; (path_where, path_near: a place kept, the letters' middle over the curve,
+cv_m:       ds.l    2                           ;   how near it came and where)
+cv_best:    ds.l    2
+cv_at:      ds.l    2
+cv_co:      ds.l    2*8                         ; a curve: its four numbers across, and down
+cv_tab:     ds.b    (CV_N+1)*CV_SIZE            ; … and its pieces' ends
+path_i:     ds.w    1                           ; its point that is dragged, and where that is from the pointer
+path_dx:    ds.w    1
+path_dy:    ds.w    1
+            even
 arc_ro:     ds.l    2                           ; its outermost line's radius, from one to the next, from the first to the
 arc_p:      ds.l    2                           ;   last, the rise there is for them all: doubles
 arc_e:      ds.l    2

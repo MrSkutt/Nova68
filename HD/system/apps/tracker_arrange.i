@@ -45,6 +45,7 @@ arr_layout:
         moveq   #0,d1                           ; the lanes: at most half of the page
         move.w  win_h,d1
         sub.w   #TOP_H+STATUS_H,d1
+        bsr     curves_fit                      ; (of what the curves leave, if they are shown)
         lsr.w   #1,d1
         sub.w   #AR_RULER,d1
         bpl.s   .high
@@ -86,7 +87,12 @@ arr_layout:
         sub.w   d1,d0
         bpl.s   .keys
         moveq   #0,d0
-.keys:  divu.w  #RL_KEY,d0
+.keys:  tst.w   cu_y
+        beq.s   .roll
+        sub.w   #CU_H,d0
+        bpl.s   .roll
+        moveq   #0,d0
+.roll:  divu.w  #RL_KEY,d0
         and.l   #$FFFF,d0
         bne.s   .keys1
         moveq   #1,d0
@@ -140,6 +146,45 @@ arr_layout:
         bsr     roll_fit
         movem.l (sp)+,d0-d3/a0-a2
         rts
+
+; Whether the curves under the roll are shown: if they are to be, and the page (D1 dots high) has room for them, for lanes on half of
+; the rest and for keys enough → cu_y where they are (0: not), D1 what is left for the others
+curves_fit:
+        clr.w   cu_y
+        cmp.w   #1,cu_mode
+        beq.s   .done
+        movem.l d0/d2-d3,-(sp)
+        move.w  d1,d3
+        sub.w   #CU_H,d3
+        ble.s   .no
+        moveq   #0,d2                           ; the lanes there are then
+        move.w  d3,d2
+        lsr.w   #1,d2
+        sub.w   #AR_RULER,d2
+        ble.s   .no
+        divu.w  #AR_LANE,d2
+        bne.s   .lanes
+        moveq   #1,d2
+.lanes: bsr     channels
+        cmp.w   d0,d2
+        bls.s   .fewer
+        move.w  d0,d2
+.fewer: mulu.w  #AR_LANE,d2
+        neg.w   d2                              ; … and the room for the keys
+        add.w   d3,d2
+        sub.w   #AR_RULER+3+RL_RULER,d2
+        moveq   #CU_ASIS*RL_KEY,d0
+        tst.w   cu_mode
+        beq.s   .least
+        moveq   #CU_LEAST*RL_KEY,d0
+.least: cmp.w   d0,d2
+        blt.s   .no
+        move.w  win_h,d0
+        sub.w   #STATUS_H+CU_H,d0
+        move.w  d0,cu_y
+        move.w  d3,d1
+.no:    movem.l (sp)+,d0/d2-d3
+.done:  rts
 
 ; Another clip chosen: the keys shown are those of its notes (the octave chosen's when it has none)
 roll_fit:
@@ -598,7 +643,12 @@ clip_empty:
 
 ; In the piano roll (D0 its y)
 roll_press:
-        add.l   #RL_RULER,d0
+        moveq   #0,d1                           ; the curves under it
+        move.w  cu_y,d1
+        beq.s   .roll
+        cmp.l   d1,d6
+        bge     curves_press
+.roll:  add.l   #RL_RULER,d0
         move.l  d6,d1
         sub.l   d0,d1
         bmi     .ruler
@@ -821,6 +871,8 @@ arr_drag:
         beq     clip_drag
         cmp.w   #DR_LOOP,dragging
         beq     loop_drag
+        cmp.w   #DR_CURVE,dragging
+        beq     curve_drag
         cmp.w   #DR_BAND,dragging
         bne.s   .notes
         move.w  #2,dc_held
@@ -1223,6 +1275,8 @@ arr_cmd:
         beq.s   .copy
         cmp.w   #KEY_X,d0
         beq.s   .cut
+        cmp.w   #KEY_D,d0
+        beq.s   .double
         moveq   #1,d2                           ; moved a semitone (Shift: an octave)
         cmp.w   #KEY_UP,d0
         beq.s   .by
@@ -1246,6 +1300,9 @@ arr_cmd:
         bra     copy_notes
 .cut:   addq.l  #4,sp
         bra     cut_notes
+.double:
+        addq.l  #4,sp
+        bra     double_notes
 
 ; ── Drawn ───────────────────────────────────────────────────────────────────
 
@@ -1364,7 +1421,8 @@ draw_arr:
         moveq   #C_GROUND,d5
         rom     ROM_GFXFILL
         bsr     draw_clips
-        bra     draw_roll
+        bsr     draw_roll
+        bra     draw_curves
 
 ; The positions' numbers, the channels' and their clips
 draw_clips:

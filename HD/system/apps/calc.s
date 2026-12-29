@@ -30,6 +30,10 @@
 ; cells chosen the next of the formats: General, 0.00, 1 234, 1 234.00, 12.5 % and 1 234.00 kr (kept
 ; in an .n68c as "F B3 2").
 ;
+; Cmd+F finds: a field at the foot, and Return (or Next) goes to the next cell, a row at a time, that has
+; what is typed there in what was typed in it or in what it shows, letters' case aside, round from the
+; first again; Shift+Return (Previous) back. Esc closes it.
+;
 ; Cmd+S saves (an .n68c keeps the formulas and the widths; any other name, such as a .csv, is saved
 ; as CSV: the values as they are shown), Shift+Cmd+S saves as, Cmd+O opens an .n68c or a CSV (its
 ; separator a comma, a semicolon or a tab, whichever its first line has most of; with semicolons
@@ -167,6 +171,18 @@ M_INK           equ     22
 M_GROUND        equ     23
 M_FREEZE        equ     24
 M_CHART         equ     25
+M_FIND          equ     26
+FB_ROOM         equ     64                      ; the find bar: its field's bytes, its 0 too
+FB_Y            equ     2                       ; the field and the buttons: below the foot's top
+FB_H            equ     14
+FB_FL           equ     8                       ; "Find", its field
+FB_FX           equ     34
+FB_W            equ     150
+FB_NX           equ     190                     ; Next, Previous
+FB_NW           equ     40
+FB_PX           equ     234
+FB_PW           equ     56
+FB_MSG          equ     300
 CH_W            equ     600                     ; the chart's sheet
 CH_H            equ     400
 CH_SER          equ     6                       ; its columns of numbers, at most
@@ -673,7 +689,7 @@ draw:   move.w  d1,win_w
         bsr     draw_top
         bsr     draw_grid
         bsr     draw_bar
-        bsr     draw_status
+        bsr     draw_foot
         tst.w   charting
         beq.s   .ask
         bsr     draw_chart
@@ -1399,7 +1415,8 @@ press:  tst.w   asking
 .left:  cmp.w   #TOP_H,d6
         blt     top_press
         cmp.w   grid_y1,d6
-        bge     none
+        bge     find_press
+        clr.w   ffocus                          ; (the keys the sheet's again)
         cmp.w   area_w,d5
         bge     bar_press
         bsr     commit_editing
@@ -1655,7 +1672,11 @@ key:    clr.w   dragging
 .keys:  clr.l   msg
         tst.w   editing
         bne     edit_key
-        btst    #3,d3                           ; Cmd
+        tst.w   finding                         ; the find bar: its field's
+        beq.s   .sheet
+        bsr     find_key
+        beq     redraw_only
+.sheet: btst    #3,d3                           ; Cmd
         bne     cmd_key
         btst    #1,d3                           ; (Ctrl: not typed)
         bne     none
@@ -1930,6 +1951,8 @@ cmd_key:
         beq     fill_right
         cmp.w   #KEY_T,d2
         beq     auto_sum
+        cmp.w   #KEY_F,d2
+        beq     open_find
         cmp.w   #KEY_G,d2                       ; Cmd+G: the cells chosen as a chart
         beq     open_chart
         cmp.w   #KEY_RBRACKET,d2
@@ -1994,9 +2017,260 @@ menu_chosen:
         beq     open_chart
         cmp.w   #M_FREEZE,d1
         beq     do_freeze
+        cmp.w   #M_FIND,d1
+        beq     open_find
         bra     none
 .clear: bsr     clear_range
         bra     redraw
+
+; ── Found ────────────────────────────────────────────────────────────────────
+
+; Cmd+F: the find bar at the foot, the cursor after what was found last
+open_find:
+        move.w  #1,finding
+        move.w  #1,ffocus
+        lea     find_buf,a0
+        bsr     letters
+        move.w  d0,fcurf
+        bra     redraw_only
+
+; A key with the find bar open (D1–D3 as EV_KEY gives it) → Z set if it was the bar's
+find_key:
+        movem.l d0-d5/a0,-(sp)
+        cmp.w   #KEY_ESC,d2                     ; Esc closes it
+        bne.s   .focus
+        clr.w   finding
+        clr.w   ffocus
+        bra.s   .took
+.focus: tst.w   ffocus
+        beq.s   .not
+        cmp.w   #KEY_RETURN,d2                  ; Return: the next found (Shift: the one before)
+        beq.s   .go
+        cmp.w   #KEY_ENTER,d2
+        bne.s   .field
+.go:    moveq   #1,d0
+        btst    #0,d3
+        beq.s   .way
+        moveq   #-1,d0
+.way:   bsr     find_next
+        bra.s   .took
+.field: lea     find_buf,a0
+        moveq   #FB_ROOM,d4
+        moveq   #0,d5
+        move.w  fcurf,d5
+        rom     ROM_GUIFIELDKEY
+        tst.l   d0
+        bmi.s   .other
+        move.w  d0,fcurf
+.took:  movem.l (sp)+,d0-d5/a0
+        cmp.w   d0,d0                           ; (Z set)
+        rts
+.other: movem.l (sp),d0-d3                      ; not the field's: the Cmd keys, and those that go up and
+        btst    #3,d3                           ;   down, are the sheet's; no other does anything to it
+        bne.s   .not
+        cmp.w   #KEY_UP,d2
+        beq.s   .not
+        cmp.w   #KEY_DOWN,d2
+        beq.s   .not
+        cmp.w   #KEY_PAGEUP,d2
+        beq.s   .not
+        cmp.w   #KEY_PAGEDOWN,d2
+        bne.s   .took
+.not:   movem.l (sp)+,d0-d5/a0
+        moveq   #1,d0                           ; (Z clear; D0 changed)
+        rts
+
+; The foot pressed (D5, D6 the point): the find bar's field, Next or Previous
+find_press:
+        tst.w   finding
+        beq     none
+        moveq   #FB_FX,d1
+        move.l  #FB_W,d3
+        bsr.s   .hit
+        beq.s   .next
+        bsr     commit_editing
+        move.w  #1,ffocus
+        lea     find_buf,a0
+        moveq   #FB_FX,d1
+        move.l  d5,d2
+        move.l  #FB_W,d3
+        moveq   #0,d5
+        move.w  fcurf,d5
+        rom     ROM_GUIFIELDHIT
+        move.w  d0,fcurf
+        bra     redraw
+.next:  move.l  #FB_NX,d1
+        moveq   #FB_NW,d3
+        moveq   #1,d7
+        bsr.s   .hit
+        bne.s   .go
+        move.l  #FB_PX,d1
+        moveq   #FB_PW,d3
+        moveq   #-1,d7
+        bsr.s   .hit
+        beq     none
+.go:    bsr     commit_editing
+        move.l  d7,d0
+        bsr     find_next
+        bra     redraw
+.hit:   moveq   #0,d2                           ; (Z clear: pressed)
+        move.w  grid_y1,d2
+        addq.w  #FB_Y,d2
+        moveq   #FB_H,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        rts
+
+; The next cell that has find_buf in it (D0 = 1; −1 the one before), from the cursor on, a row at a time and
+; round again: the cursor there; a beep and "Not found" if there is none
+find_next:
+        movem.l d0-d7/a0-a2,-(sp)
+        clr.l   msg
+        move.l  d0,d7
+        tst.b   find_buf
+        beq     .out
+        moveq   #0,d6                           ; D6 the cell: row × columns + column
+        move.w  cur_r,d6
+        mulu.w  #NCOLS,d6
+        moveq   #0,d0
+        move.w  cur_c,d0
+        add.l   d0,d6
+        move.l  #(NCOLS*NROWS),d5               ; (each once, where it stands the last)
+.each:  add.l   d7,d6
+        bpl.s   .low
+        move.l  #(NCOLS*NROWS)-1,d6
+.low:   cmp.l   #(NCOLS*NROWS),d6
+        blo.s   .cell
+        moveq   #0,d6
+.cell:  move.l  d6,d1
+        divul.l #NCOLS,d0:d1                    ; D0 its column, D1 its row
+        bsr     cell_at
+        tst.b   CE_KIND(a2)
+        beq.s   .on
+        lea     CE_TEXT(a2),a0                  ; what was typed
+        bsr     has_found
+        beq.s   .found
+        movem.l d0-d1/d5-d7,-(sp)               ; what it shows, as wide as its column is
+        lea     widths,a0
+        move.b  (a0,d0.w),d0
+        and.l   #$FF,d0
+        bsr     cell_shown
+        movem.l (sp)+,d0-d1/d5-d7
+        bsr     has_found
+        beq.s   .found
+.on:    subq.l  #1,d5
+        bne.s   .each
+        bsr     beep
+        move.l  #txt_notfound,msg
+        bra.s   .out
+.found: move.w  d0,cur_c
+        move.w  d0,anc_c
+        move.w  d1,cur_r
+        move.w  d1,anc_r
+        bsr     show_cur
+.out:   movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; Has the text A0 find_buf in it, letters' case aside? → Z set if it has
+has_found:
+        movem.l d0-d4/a0-a3,-(sp)
+.from:  move.l  a0,a1
+        lea     find_buf,a3
+        moveq   #0,d3                           ; the bytes before (the text's, the found's)
+        moveq   #0,d4
+.each:  move.b  (a3)+,d1
+        beq.s   .yes                            ; (Z set)
+        move.b  (a1)+,d0
+        beq.s   .no
+        move.b  d0,d2
+        bsr.s   small                           ; (D3 the one before)
+        move.b  d2,d3
+        exg     d0,d1
+        exg     d3,d4
+        move.b  d0,d2
+        bsr.s   small
+        move.b  d2,d3
+        exg     d3,d4
+        cmp.b   d0,d1
+        beq.s   .each
+        addq.l  #1,a0
+        bra.s   .from
+.no:    moveq   #1,d0                           ; (its end came first: nowhere further on either)
+.yes:   movem.l (sp)+,d0-d4/a0-a3
+        rts
+
+; The byte D0 (D3 the byte before it) as a small letter: A–Z, and À–Þ in UTF-8 (after $C3)
+small:  cmp.b   #'A',d0
+        blo.s   .c3
+        cmp.b   #'Z',d0
+        bhi.s   .c3
+        add.b   #32,d0
+        rts
+.c3:    cmp.b   #$C3,d3
+        bne.s   .done
+        cmp.b   #$80,d0
+        blo.s   .done
+        cmp.b   #$9E,d0
+        bhi.s   .done
+        cmp.b   #$97,d0                         ; (× is not a letter)
+        beq.s   .done
+        add.b   #$20,d0
+.done:  rts
+
+; The foot: the find bar if it is open (Find, its field, Next, Previous, a message), or the status line
+draw_foot:
+        tst.w   finding
+        beq     draw_status
+        moveq   #0,d1
+        moveq   #0,d2
+        move.w  grid_y1,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #1,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        moveq   #0,d6
+        move.w  grid_y1,d6                      ; D6 its top
+        lea     txt_find,a0
+        moveq   #FB_FL,d1
+        bsr.s   .text
+        lea     find_buf,a0
+        moveq   #FB_FX,d1
+        move.l  d6,d2
+        addq.l  #FB_Y,d2
+        move.l  #FB_W,d3
+        moveq   #FB_H,d4
+        moveq   #-1,d5
+        tst.w   ffocus
+        beq.s   .field
+        moveq   #0,d5
+        move.w  fcurf,d5
+.field: rom     ROM_GUIFIELD
+        lea     txt_next,a0
+        move.l  #FB_NX,d1
+        moveq   #FB_NW,d3
+        bsr.s   .button
+        lea     txt_previous,a0
+        move.l  #FB_PX,d1
+        moveq   #FB_PW,d3
+        bsr.s   .button
+        move.l  msg,d0
+        beq.s   .done
+        move.l  d0,a0
+        move.l  #FB_MSG,d1
+.text:  move.l  d6,d2
+        addq.l  #5,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+.done:  rts
+.button:
+        move.l  d6,d2
+        addq.l  #FB_Y,d2
+        moveq   #FB_H,d4
+        moveq   #0,d5
+        rom     ROM_GUIBUTTON
+        rts
 
 ; ── What is done ─────────────────────────────────────────────────────────────
 
@@ -8089,6 +8363,10 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_sum
         dc.w    M_CLEAR
         dc.l    txt_m_clear
+        dc.w    0
+        dc.l    0
+        dc.w    M_FIND
+        dc.l    txt_m_find
         dc.w    MENU_MORE                       ; Sheet
         dc.l    txt_mt_sheet
         dc.w    M_INSROWS
@@ -8180,6 +8458,11 @@ txt_m_fillright:
                 dc.b    "Fill Right",9,"Cmd+R",0
 txt_m_sum:      dc.b    "AutoSum",9,"Cmd+T",0
 txt_m_clear:    dc.b    "Clear",9,"Delete",0
+txt_m_find:     dc.b    "Find...",9,"Cmd+F",0
+txt_find:       dc.b    "Find",0
+txt_next:       dc.b    "Next",0
+txt_previous:   dc.b    "Previous",0
+txt_notfound:   dc.b    "Not found",0
 txt_m_insrows:  dc.b    "Insert Rows",9,"Cmd+=",0
 txt_m_delrows:  dc.b    "Delete Rows",9,"Cmd+-",0
 txt_m_inscols:  dc.b    "Insert Columns",0
@@ -8397,6 +8680,10 @@ ch_line_buf: ds.b   48
 ch_sum:     ds.l    2                           ; a pie's: its sum, a whole turn, where each slice ends
 ch_turn:    ds.l    2
 ch_ends:    ds.l    2*CH_CAT
+finding:    ds.w    1                           ; the find bar open; the keys go to its field
+ffocus:     ds.w    1
+fcurf:      ds.w    1                           ; … the cursor in it
+find_buf:   ds.b    FB_ROOM
 closing:    ds.w    1
 dragging:   ds.w    1                           ; 1 cells, 2 the thumb, 3 a column's width
 grab:       ds.w    1

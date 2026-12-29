@@ -13,7 +13,9 @@
 
 ### NovaOS's tracker: Arrange and Effects
 
-- *Song: Arrange* (F9) shows the song as clips and the one chosen as a piano roll, as the editor's tracker does: clips are chosen, channels muted, and notes put in, moved, made longer and taken away with the mouse. The curves are the editor's only so far.
+- *Song: Arrange* (F9) shows the song as clips and the one chosen as a piano roll, as the editor's tracker does: clips are chosen, channels muted, and notes put in, moved, made longer and taken away with the mouse.
+- Curves under its piano roll (Cmd+K): volume, cut-off, resonance, pulse width and pan. A click on a name shows one alone, and it is drawn with the mouse (Shift: a straight line; Alt or the right button takes values away); *Smooth the Curve Shown* rounds it.
+- *Song: The Piano Roll* also has *Duplicate the Notes* (Cmd+D) and *Quantise the Notes* (Cmd+U), to every 2nd, 3rd, 4th, 6th or 8th row.
 - Several notes at once in its piano roll: a band (Shift or Cmd and a drag from an empty place), Cmd and a click, Cmd+A; they are moved (with the mouse or the arrows), made longer, copied, cut, pasted and taken away together. A note's own effects go with it, as in the editor's tracker.
 - A loop: a drag along the ruler over the clips marks the positions *Play the Song* goes round, one along the roll's ruler some beats of a position; the right button there ends it, and Cmd+L loops the cursor's position. For programs of your own: `TRK_LOOPFROM`, `TRK_LOOPTO`, `TRK_LOOPROW` and `TRK_LOOPROWS` in the image.
 - Quick clicks on two clips no longer open the pattern page: only a double-click on one does.
@@ -31,11 +33,25 @@
 - **Two Pages** (*Page*) shows a page with the one it lies open with.
 - **Place Text** takes a 1st Word document of the Atari ST's (`.doc`), and **Place Picture** a drawing of Outline Art's (`.ol`), as sharp at any size as a `.cvg`.
 - **A Calamus document** opened keeps letters underlined, raised and lowered, how each paragraph is set, hollow and shadowed paragraphs, and decimal tab stops.
-- A `.folio` is version 7 (a frame's record 128 bytes); older ones are read as before.
+- A `.folio` is version 8 (a frame's record 144 bytes); older ones are read as before.
 - **Turned with the mouse:** a frame chosen has a round handle over it that turns it, a degree at a time (Shift: every fifteenth). A turned frame has its ground, is sized by its corners, and can lie out over the page's edge.
 - **Text along an arc in several lines,** one inside the other, as many as the text needs and the frame is high for.
+- **Text along an arc is typed in where it lies:** the cursor, the mouse and the letters chosen follow the arc.
+- **Text along a curve of its own** (*Text: Along a Curve*): one line along a curve whose four points are dragged with the mouse. It goes with the frame as it is moved, sized and turned, and is printed.
 - **Printing starts sooner:** a page is drawn and sent in half the time or less (a page of text and pictures on the laser printer 4.5 seconds instead of 11), the printout the same.
 - Fixed: a turned text frame, or one with its line along an arc, that was the fifth or later on the page was drawn turned while it was typed in.
+
+### Print's sheet: paper, landscape and a preview
+
+- **Paper** (green bar, white or sheets, for the printers with pins) and **Page** (portrait or landscape) are chosen in Print's sheet, and no longer only in the Printer.
+- **Preview** shows the pages as they will be printed, the paper alone, in the Printer's window. Its *Print* prints them; closed, nothing is printed and nothing is left in `/Printouts`.
+- For programs of your own: `PRN_PREVIEW` with `HOST_PRNPAGES`, and `HOST_PRNPRINT`. An app that asks with `ROM_PRINTASK` has the preview without a change.
+- Fixed: the close button of the sheet, or of an app's question, pressed and held for a moment went on to the window under it, and could close that too.
+
+### Info and Calc
+
+- *Info* tells a picture's dimensions, and the size of all that is in a folder (`HOST_DIRSIZE`).
+- Calc finds (*Cells: Find...*, Cmd+F): the next or the previous cell with what is typed, in its formula or in what it shows.
 
 ### Pictures: copied between Paint and Folio, and PNGs read twice as fast
 

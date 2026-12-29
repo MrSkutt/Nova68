@@ -61,6 +61,9 @@ public interface IPrintout
     /// <summary>How far the paper is pulled back to look at what was printed before (inches).</summary>
     double Scroll { get; set; }
 
+    /// <summary>A preview: its paper alone is seen, all the view's height, without the printer.</summary>
+    bool PaperOnly { get; set; }
+
     /// <summary>As far as it can be pulled back in a view W × H at a moment.</summary>
     double ScrollLimit(int w, int h, double seconds);
 

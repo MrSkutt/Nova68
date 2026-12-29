@@ -87,6 +87,8 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdSfxMake = 54;    // Arg0 = an effect's block (EFX_SIZE), Arg1 = a kind (0 Coin … 7 Random, 8 its own changed a little), Arg2 = a seed → 0: its new numbers there
     public const uint CmdPrnPages = 63;   // Arg0 = the first page (from 1), Arg1 = the last (0: to the end), Arg2 = copies (1–99): what is printed of the printout ended next (PRNEND), and how many times → 0
     public const uint CmdPower = 64;      // Arg0 = 0: was the power button pressed (the machine's window closed)? → 1 once; 1: it stays on; 2: it is switched off
+    public const uint CmdPrnPrint = 66;   // Arg0 = a preview's path (PRNEND's, after PRNPAGES with PrnPreview), Arg1 = a buffer (256) → printed: its pages; the path of its .prn in /Printouts
+    public const uint CmdDirSize = 65;    // Arg0 = a folder's path, Arg1 = a buffer (16 bytes) → how much is in it, in its folders too: files.l, folders.l, bytes.l (2 GB − 1 at most), kilobytes.l; 0, or 1 if there was more than is counted
     public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
     public const uint CmdNetPut = 45;     // Arg0 = an FTP folder's address (NetUrlSize bytes: the folder's written back), Arg1 = a buffer, Arg2 = its size, Arg3 = a file on the drive → 1 being sent (NETDONE: the folder's page after it), or an error
@@ -232,20 +234,55 @@ public sealed class HostInterface : IDevice, IDisposable
         _printing.SetLength(0);
         ReadPaper();
         var (first, last, copies) = _prnPages;
+        var preview = _prnPreview;
         _prnPages = (1, 0, 1);
+        _prnPreview = false;
         if (data.Length != 0 && (first, last, copies) != (1, 0, 1)) data = Printer.Select(data, first, last, copies);
         if (data.Length == 0) return 0;
-        var folder = Path.Combine(_root, "Printouts");
+        return preview ? Previewed(name, data, pathBuffer) : Printed(name, data, pathBuffer, ".pdf");
+    }
+
+    // To be looked at first (Print's sheet: Preview): nothing in /Printouts, its bytes alone in a hidden folder, one at a time
+    private const string PreviewFolder = "/system/.preview";
+
+    private int Previewed(string name, byte[] data, uint pathBuffer)
+    {
+        if (Resolve(PreviewFolder) is not { } folder || InRemote(folder)) return ErrAccess;
+        Directory.CreateDirectory(folder);
+        foreach (var old in Directory.GetFiles(folder, "*.prn")) System.IO.File.Delete(old);
+        SafeFile.WriteAllBytes(Path.Combine(folder, name + ".prn"), data);
+        if (pathBuffer != 0) WriteString($"{PreviewFolder}/{name}.pdf", pathBuffer, 256);
+        return Printer!.Pages(data);
+    }
+
+    private bool IsPreview(string full) => Resolve(PreviewFolder) is { } folder && Path.GetDirectoryName(full) == folder;
+
+    /// <summary>A preview printed after all (PRNPRINT): a printout as any other, the path of its .prn written back.</summary>
+    private int PrnPrint(uint pathAddress, uint pathBuffer)
+    {
+        if (Printer is null) return ErrBadCommand;
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (Resolve(path) is not { } full || !IsPreview(full)) return ErrAccess;
+        if (!System.IO.File.Exists(full)) return ErrNotFound;
+        ReadPaper();
+        return Printed(Path.GetFileNameWithoutExtension(full), System.IO.File.ReadAllBytes(full), pathBuffer, ".prn");
+    }
+
+    // The bytes for the printer printed: /Printouts/name.pdf and .prn; the path of the one asked for written back
+    private int Printed(string name, byte[] data, uint pathBuffer, string which)
+    {
+        var folder = Path.Combine(_root!, "Printouts");
         if (InRemote(folder)) return ErrAccess;
         Directory.CreateDirectory(folder);
         var pdf = Path.Combine(folder, name + ".pdf");
         for (var n = 2; System.IO.File.Exists(pdf); n++) pdf = Path.Combine(folder, $"{name} {n}.pdf");
-        var printed = Printer.Pdf(data);
+        var printed = Printer!.Pdf(data);
         SafeFile.WriteAllBytes(pdf, printed);
         SafeFile.WriteAllBytes(Path.ChangeExtension(pdf, ".prn"), data);
         _listed = null;
         Changes++;
-        if (pathBuffer != 0) WriteString("/Printouts/" + Path.GetFileName(pdf), pathBuffer, 256);
+        if (pathBuffer != 0) WriteString("/Printouts/" + Path.GetFileName(Path.ChangeExtension(pdf, which)), pathBuffer, 256);
         return Printer.Pages(data);
     }
 
@@ -299,12 +336,19 @@ public sealed class HostInterface : IDevice, IDisposable
 
     // The pages and copies asked for of the printout ended next (PRNPAGES: Print's sheet in NovaOS), all of it once after it
     private (int First, int Last, int Copies) _prnPages = (1, 0, 1);
+    private bool _prnPreview;                           // … and that it is only to be looked at
+
+    /// <summary>PRNPAGES's copies with this: a preview (PRN_PREVIEW).</summary>
+    public const uint PrnPreview = 0x100;
 
     private int PrnPages(uint first, uint last, uint copies)
     {
         if (Printer is null) return ErrBadCommand;
+        var preview = (copies & PrnPreview) != 0;
+        copies &= ~PrnPreview;
         if (first is 0 or > 9999 || last > 9999 || copies is 0 or > 99 || (last != 0 && last < first)) return ErrBadArgument;
         _prnPages = ((int)first, (int)last, (int)copies);
+        _prnPreview = preview;
         return 0;
     }
 
@@ -343,7 +387,7 @@ public sealed class HostInterface : IDevice, IDisposable
         Printer.Landscape = (kind & 16) != 0;
         Printer.Pins = PinsOf((int)kind);
         if (_printout is not null) _printout.Paper = Printer.Paper;
-        if (_printoutPath is not null)                  // the printout opened: its PDF written again on it
+        if (_printoutPath is not null && !IsPreview(_printoutPath))     // the printout opened: its PDF written again on it
             try
             {
                 var pdf = Path.ChangeExtension(_printoutPath, ".pdf");
@@ -371,6 +415,7 @@ public sealed class HostInterface : IDevice, IDisposable
         ReadPaper();
         _printout = Printer.Open(System.IO.File.ReadAllBytes(full));
         _printoutPath = full;
+        _printout.PaperOnly = IsPreview(full);
         if (soundBuffer != 0)
         {
             const int total = HostSounds.HeaderSize + HostSounds.RingFrames * 4;
@@ -1343,7 +1388,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private int Execute(uint command)
     {
         // what changes files: the folders listed are listed again
-        if (command is CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd or CmdMapWrite or CmdSfxWrite or CmdSfxInst
+        if (command is CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd or CmdPrnPrint or CmdMapWrite or CmdSfxWrite or CmdSfxInst
             || command == CmdTrackMake && (_arg2 is TrackKeep or TrackForget)
             || command == CmdWrite && Link(_arg0) is null
             || command == CmdOpen && _arg1 != 0 && !IsLinkAddress(_arg0))
@@ -1414,7 +1459,9 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdPrnView => PrnView(_arg0, _arg1, _arg2, _arg3),
                 CmdPrnPaper => PrnPaper(_arg0),
                 CmdPrnPages => PrnPages(_arg0, _arg1, _arg2),
+                CmdPrnPrint => PrnPrint(_arg0, _arg1),
                 CmdPower => Power(_arg0),
+                CmdDirSize => DirSize(_arg0, _arg1),
                 CmdPrnScroll => PrnScroll((int)_arg0, _arg1, _arg2),
                 CmdArcList => ArcList(_arg0, _arg1, _arg2),
                 CmdArcExtract => ArcExtract(_arg0, _arg1, _arg2, _arg3),
@@ -1455,7 +1502,6 @@ public sealed class HostInterface : IDevice, IDisposable
         var folder = path.Trim('/', '\\').Length == 0 ? _root : Resolve("/" + path);
         if (folder is null) return ErrAccess;
         if (!Directory.Exists(folder)) return ErrNotFound;
-        static bool Shown(string name) => !name.StartsWith('.') && name is not ("bin" or "obj");
         var entries = Directory.GetDirectories(folder).Select(Path.GetFileName).Where(n => n is not null && Shown(n))
             .Order(StringComparer.OrdinalIgnoreCase).Select(n => n + "/")
             .Concat(Directory.GetFiles(folder, "*.n68").Select(Path.GetFileName).Where(n => n is not null && Shown(n))
@@ -1491,6 +1537,56 @@ public sealed class HostInterface : IDevice, IDisposable
         var local = (long)(time.ToLocalTime() - DateTime.UnixEpoch).TotalSeconds;   // the clock on the wall, as TIME gives it
         BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan(at + 4), (uint)Math.Clamp(local, 0, uint.MaxValue));
         return WriteString(name, buffer + 8, DirEntrySize - 8);
+    }
+
+    /// <summary>The most files and folders DIRSIZE counts: a drive with more is not gone through to its end.</summary>
+    public const int DirSizeMost = 200_000;
+
+    /// <summary>
+    /// How much is in a folder and in the folders in it, of what DIRINFO tells of (hidden files and build folders left
+    /// out; a link to another folder is not followed). Sixteen bytes, longs, big endian: the files, the folders, their
+    /// bytes (2 GB − 1 if there are more) and the same in kilobytes. 1 if it stopped at <see cref="DirSizeMost"/>.
+    /// </summary>
+    private int DirSize(uint pathAddress, uint buffer)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        var folder = path.Trim('/', '\\').Length == 0 ? _root : Resolve("/" + path);
+        if (folder is null) return ErrAccess;
+        if (!Directory.Exists(folder)) return ErrNotFound;
+        if (buffer > _ram.Length - 16) return ErrBadArgument;
+        int files = 0, folders = 0;
+        long bytes = 0;
+        var left = new Stack<DirectoryInfo>([new DirectoryInfo(folder)]);
+        while (left.Count > 0 && files + folders < DirSizeMost)
+        {
+            try
+            {
+                foreach (var entry in left.Pop().EnumerateFileSystemInfos())
+                {
+                    if (!Shown(entry.Name)) continue;
+                    if (entry is FileInfo file)
+                    {
+                        files++;
+                        bytes += Remote?.SizeOf(file.FullName) ?? file.Length;
+                    }
+                    else if (entry is DirectoryInfo inner)
+                    {
+                        folders++;
+                        if (inner.LinkTarget is null) left.Push(inner);
+                    }
+                    if (files + folders >= DirSizeMost) break;
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }     // (one that cannot be read counts as empty)
+        }
+        var at = _ram.AsSpan((int)buffer);
+        BinaryPrimitives.WriteInt32BigEndian(at, files);
+        BinaryPrimitives.WriteInt32BigEndian(at[4..], folders);
+        BinaryPrimitives.WriteInt32BigEndian(at[8..], (int)Math.Min(bytes, int.MaxValue));
+        BinaryPrimitives.WriteInt32BigEndian(at[12..], (int)Math.Min((bytes + 1023) / 1024, int.MaxValue));
+        Wrote(buffer, 16);
+        return files + folders >= DirSizeMost ? 1 : 0;
     }
 
     /// <summary>
@@ -1546,7 +1642,6 @@ public sealed class HostInterface : IDevice, IDisposable
         var now = Environment.TickCount64;
         if (_listed is { } kept && kept.Folder == folder && kept.Changed == changed && now - kept.At < 2000)
             return kept.Entries;
-        static bool Shown(string name) => !name.StartsWith('.') && name is not ("bin" or "obj");
         var entries = new DirectoryInfo(folder).GetDirectories().Where(d => Shown(d.Name)).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
             .Select(d => (Name: d.Name + "/", Size: -1L, Time: d.LastWriteTimeUtc))
             .Concat(new DirectoryInfo(folder).GetFiles().Where(f => Shown(f.Name)).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
@@ -1555,6 +1650,9 @@ public sealed class HostInterface : IDevice, IDisposable
         _listed = (folder, changed, now, entries);
         return entries;
     }
+
+    // What a program is told is in a folder: hidden files and build folders are not
+    private static bool Shown(string name) => !name.StartsWith('.') && name is not ("bin" or "obj");
 
     /// <summary>The computer's clock, local time; the date in Arg0's buffer if it is given.</summary>
     private int Time(uint buffer)

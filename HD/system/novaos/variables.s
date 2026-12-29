@@ -110,7 +110,10 @@ ps_pages:   ds.w    1                           ;   0 all its pages, 1 the one s
 ps_from:    ds.w    1
 ps_to:      ds.w    1
 ps_copies:  ds.w    1
-ps_pressed: ds.w    1                           ; … its button held down (1 Print, 2 Cancel), the mouse's button held
+ps_paper:   ds.w    1                           ;   the pins' paper (HOST_PRNPAPER's), the page lying (1) or upright,
+ps_land:    ds.w    1
+ps_preview: ds.w    1                           ;   only looked at (its first byte)
+ps_pressed: ds.w    1                           ; … its button held down (1 Print, 2 Cancel, 3 Preview), the mouse's button held
 ps_held:    ds.w    1
 ps_drop:    ds.w    1                           ; … the printers' list down, its row under the pointer (−1: none)
 ps_hover:   ds.w    1
@@ -282,7 +285,7 @@ sel_name:   ds.b    80
 edit_buf:   ds.b    64
 edit_old:   ds.b    64
 info_buf:   ds.b    ENTRY
-info_text:  ds.b    320                         ; Info's lines
+info_text:  ds.b    400                         ; Info's lines
 open_why:   ds.w    1                           ; why an app was not opened: 1 no room in memory, 2 no window (0 another reason)
 cannot_why: ds.w    1                           ; … kept for the box the main loop shows (cannot.s), 0 none …
 cannot_title: ds.b  64                          ; … and its title: the app's file, "cannot be opened"

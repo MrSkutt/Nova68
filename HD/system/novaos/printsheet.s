@@ -2,15 +2,18 @@
 ; NovaOS's own in the middle of the screen, as an app's alert is: the printer (a list that drops
 ; down of the three there are, by the names on them: pressed and let go on one, or clicked and one
 ; clicked), the pages (all of them, the one shown where the app says which, or from one to
-; another) and the copies.
+; another), the copies, the paper (a laser printer has its sheets) and which way the page lies (an
+; app that prints its pages itself has them as they are set up in it).
 ; The app waits: NovaOS only follows the pointer and draws until Print (Return) or Cancel (Esc).
 ; Print: the printer chosen is set (HOST_PRNPAPER: the Printer's own, a laser printer on its
 ; sheets, pins after it on fan-fold paper again), and the pages and copies are given to the app
 ; (its six bytes, where it prints them itself) or to the printer, for the printout sent next
 ; (HOST_PRNPAGES).
+; Preview is as Print, but that the printout is only looked at (PRN_PREVIEW): the Printer shows all of it at
+; once, and prints it if its Print is pressed.
 
 PS_W            equ     444                     ; its inside
-PS_H            equ     150
+PS_H            equ     210
 PS_LX           equ     16                      ; the rows' names …
 PS_SX           equ     96                      ; … and what is chosen
 PS_POPW         equ     232                     ; the printer: its name, and the list that drops down
@@ -20,6 +23,10 @@ PS_PW           equ     52                      ; All, This, From
 PS_Y1           equ     16                      ; the rows
 PS_Y2           equ     46
 PS_Y3           equ     76
+PS_Y4           equ     106                     ; (the paper)
+PS_Y5           equ     136                     ; (which way the page lies)
+PS_PPW          equ     70                      ; Green bar, White, Sheets
+PS_LW           equ     80                      ; Portrait, Landscape
 PS_ROW          equ     20
 PS_BW           equ     20                      ; a number: fewer, the number, more
 PS_NW           equ     28
@@ -68,7 +75,17 @@ nos_print:
         btst    #5,d0                           ; (both: the colour laser printer)
         beq.s   .pins
         move.w  #3,ps_printer
-.pins:  clr.w   ps_pages
+.pins:  move.w  d0,d1                           ; the paper (after a laser printer's sheets: fan-fold), upright or lying
+        and.w   #15,d1
+        cmp.w   #2,ps_printer
+        blo.s   .paper
+        moveq   #0,d1
+.paper: move.w  d1,ps_paper
+        lsr.w   #4,d0
+        and.w   #1,d0
+        move.w  d0,ps_land
+        clr.w   ps_preview
+        clr.w   ps_pages
         move.w  #1,ps_from
         move.w  #1,ps_to
         tst.w   ps_count
@@ -175,6 +192,9 @@ nos_print:
         moveq   #1,d7
         cmp.w   #1,d0
         beq.s   .answered
+        cmp.w   #3,d0                           ; (Preview: sent as for Print, and only looked at)
+        seq     ps_preview
+        beq.s   .answered
         moveq   #0,d7
         bra.s   .answered
 .shown: tst.w   dirty
@@ -197,7 +217,7 @@ nos_print:
         clr.w   dirty
         jsr     compose
         jsr     draw_pointer
-        clr.w   buttons                         ; (the click was the sheet's)
+        jsr     let_go                          ; (the click was the sheet's)
 .apply: tst.w   d7
         beq.s   .none
         bsr     ps_apply
@@ -211,13 +231,34 @@ nos_print:
         movem.l (sp)+,d1-d7/a0-a6
         rts
 
+; A window that waited for its answer is away (the sheet, an app's alert): the mouse's button, still held where its
+; close button was pressed, is let go before anything else, so that the press is not one on what was under it
+let_go: btst    #0,INP+INP_MOUSE_BTN+1
+        beq.s   .done
+        rom     ROM_WAITVBL
+        addq.l  #1,frame
+        jsr     mouse_place
+        jsr     draw_pointer
+        jsr     power_poll
+        bra.s   let_go
+.done:  tst.w   INP+INP_MOUSE_CLICKS            ; (and not seen as a short click later)
+        tst.w   INP+INP_MOUSE_PRESSED
+        clr.w   buttons
+        rts
+
 ; Print: the printer chosen set, the pages and copies given
 ps_apply:
         movem.l d0-d3/a0,-(sp)
         move.l  ps_cfg,d0                       ; nine pins, 24, or a laser printer (the colour one: both
         move.l  d0,d1                           ; of them, PRN_COLOUR) and its sheets
-        and.l   #$FFFFFF9F,d1
-        cmp.w   #1,ps_printer
+        and.l   #$FFFFFF90,d1
+        tst.l   ps_answer                       ; (upright or lying: an app's own pages are as they are)
+        bne.s   .lies
+        and.l   #$FFFFFFFF-PRN_LANDSCAPE,d1
+        tst.w   ps_land
+        beq.s   .lies
+        or.l    #PRN_LANDSCAPE,d1
+.lies:  cmp.w   #1,ps_printer
         bne.s   .not24
         or.l    #PRN_24PIN,d1
 .not24: cmp.w   #2,ps_printer
@@ -227,12 +268,9 @@ ps_apply:
         bne.s   .sheets
         or.l    #PRN_24PIN,d1
 .sheets:
-        and.l   #$FFFFFFF0,d1
         addq.l  #2,d1
         bra.s   .kind
-.pins:  btst    #6,d0                           ; (pins after a laser printer: fan-fold paper again)
-        beq.s   .kind
-        and.l   #$FFFFFFF0,d1
+.pins:  or.w    ps_paper,d1
 .kind:  cmp.l   d0,d1
         beq.s   .same
         move.l  d1,HOST+HOST_ARG0
@@ -252,12 +290,17 @@ ps_apply:
         move.w  ps_copies,d2
         move.l  ps_answer,d3
         beq.s   .host
-        move.l  d3,a0                           ; the app prints them itself
+        move.l  d3,a0                           ; the app prints them itself (all that it sends: once)
         move.w  d0,(a0)+
         move.w  d1,(a0)+
         move.w  d2,(a0)
-        bra.s   .done
-.host:  move.l  d0,HOST+HOST_ARG0               ; the printer does, of what is sent next
+        moveq   #1,d0
+        moveq   #0,d1
+        moveq   #1,d2
+.host:  tst.b   ps_preview
+        beq.s   .real
+        or.l    #PRN_PREVIEW,d2
+.real:  move.l  d0,HOST+HOST_ARG0               ; the printer does, of what is sent next
         move.l  d1,HOST+HOST_ARG1
         move.l  d2,HOST+HOST_ARG2
         move.l  #HOST_PRNPAGES,HOST+HOST_CMD
@@ -373,9 +416,51 @@ ps_draw:
         moveq   #0,d0
         move.w  ps_copies,d0
         bsr     ps_step_draw
+        lea     txt_ps_paper,a0                 ; the paper: a laser printer has its sheets
+        moveq   #PS_Y4,d2
+        bsr     .name
+        cmp.w   #2,ps_printer
+        blo.s   .papers
+        lea     txt_ps_sheets,a0
+        moveq   #PS_Y4,d2
+        bsr     .fixed
+        bra.s   .way
+.papers:
+        lea     txt_ps_papers,a0
+        moveq   #PS_SX,d1
+        moveq   #PS_Y4,d2
+        moveq   #PS_PPW,d3
+        moveq   #PS_ROW,d4
+        moveq   #0,d5
+        move.w  ps_paper,d5
+        rom     ROM_GUISEGMENTS
+.way:   lea     txt_ps_page,a0                  ; which way the page lies
+        move.l  #PS_Y5,d2
+        bsr     .name
+        tst.l   ps_answer
+        beq.s   .ways
+        lea     txt_ps_asset,a0                 ; (the app's own pages: as they are set up in it)
+        move.l  #PS_Y5,d2
+        bsr     .fixed
+        bra.s   .btns
+.ways:  lea     txt_ps_ways,a0
+        moveq   #PS_SX,d1
+        move.l  #PS_Y5,d2
+        moveq   #PS_LW,d3
+        moveq   #PS_ROW,d4
+        moveq   #0,d5
+        move.w  ps_land,d5
+        rom     ROM_GUISEGMENTS
+.btns:  lea     txt_ps_preview,a0               ; Preview, at the left
+        moveq   #PS_LX,d1
+        move.l  #PS_BTN_Y,d2
+        moveq   #PS_BTN_W,d3
+        moveq   #PS_BTN_H,d4
+        moveq   #0,d5
+        rom     ROM_GUIBUTTON
         lea     txt_ps_print,a0                 ; Print, on the accent, and Cancel
         move.l  #PS_BTN_X,d1
-        moveq   #PS_BTN_Y,d2
+        move.l  #PS_BTN_Y,d2
         moveq   #PS_BTN_W,d3
         moveq   #PS_BTN_H,d4
         moveq   #1,d5
@@ -414,6 +499,13 @@ ps_draw:
         blo.s   .row
 .nodrop:
         movem.l (sp)+,d0-d7/a0-a2
+        rts
+; (what a row has that is not chosen here, A0, the row at D2)
+.fixed: moveq   #PS_SX,d1
+        addq.l  #6,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
         rts
 ; (a row's name A0, the row at D2)
 .name:  moveq   #PS_LX,d1
@@ -476,11 +568,11 @@ ps_step_hit:
         tst.l   d0
         rts
 
-; The button at D5, D6 → D0 = 1 Print, 2 Cancel, 0 neither
+; The button at D5, D6 → D0 = 1 Print, 2 Cancel, 3 Preview, 0 none
 ps_button_at:
         movem.l d1-d4,-(sp)
         move.l  #PS_BTN_X,d1
-        moveq   #PS_BTN_Y,d2
+        move.l  #PS_BTN_Y,d2
         moveq   #PS_BTN_W,d3
         moveq   #PS_BTN_H,d4
         rom     ROM_GUIHIT
@@ -489,6 +581,10 @@ ps_button_at:
         add.l   #PS_BTN_W+8,d1
         rom     ROM_GUIHIT
         add.l   d0,d0
+        bne.s   .done
+        moveq   #PS_LX,d1
+        rom     ROM_GUIHIT
+        mulu.w  #3,d0
 .done:  movem.l (sp)+,d1-d4
         rts
 
@@ -561,12 +657,12 @@ ps_press:
         move.w  d0,ps_from
 .ranged:
         move.w  #2,ps_pages
-        bra.s   .done
+        bra     .done
 .copies:
         moveq   #PS_SX,d1                       ; the copies
         moveq   #PS_Y3,d2
         bsr     ps_step_hit
-        beq.s   .btns
+        beq.s   .paper
         add.w   ps_copies,d0
         bgt.s   .some
         moveq   #1,d0
@@ -574,6 +670,32 @@ ps_press:
         bls.s   .few
         moveq   #PS_COPIES,d0
 .few:   move.w  d0,ps_copies
+        bra     .done
+.paper: cmp.w   #2,ps_printer                   ; the paper (pins alone have one to choose)
+        bhs.s   .way
+        moveq   #PS_SX,d1
+        moveq   #PS_Y4,d2
+        move.l  #3*PS_PPW,d3
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .way
+        move.l  d5,d0
+        sub.l   d1,d0
+        divu.w  #PS_PPW,d0
+        move.w  d0,ps_paper
+        bra.s   .done
+.way:   tst.l   ps_answer                       ; which way the page lies (if the app does not see to it)
+        bne.s   .btns
+        moveq   #PS_SX,d1
+        move.l  #PS_Y5,d2
+        move.l  #2*PS_LW,d3
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .btns
+        move.l  d5,d0
+        sub.l   d1,d0
+        divu.w  #PS_LW,d0
+        move.w  d0,ps_land
         bra.s   .done
 .btns:  bsr     ps_button_at
         move.w  d0,ps_pressed
@@ -591,6 +713,13 @@ txt_ps_three:   dc.b    "All",0,"This",0,"From",0,0
 txt_ps_two:     dc.b    "All",0,"From",0,0
 txt_ps_to:      dc.b    "to",0
 txt_ps_copies:  dc.b    "Copies",0
+txt_ps_paper:   dc.b    "Paper",0
+txt_ps_papers:  dc.b    "Green bar",0,"White",0,"Sheets",0,0
+txt_ps_sheets:  dc.b    "Its own sheets",0
+txt_ps_page:    dc.b    "Page",0
+txt_ps_ways:    dc.b    "Portrait",0,"Landscape",0,0
+txt_ps_asset:   dc.b    "As it is set up (Page Setup)",0
+txt_ps_preview: dc.b    "Preview",0
 txt_ps_print:   dc.b    "Print",0
 txt_ps_cancel:  dc.b    "Cancel",0
 txt_ps_minus:   dc.b    "-",0

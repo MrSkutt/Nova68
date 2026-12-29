@@ -16,7 +16,15 @@ open_fx:
         moveq   #0,d4
         lea     txt_fx,a0
         rom     ROM_APPWINDOW
-        bra     redraw
+        bra     fx_redraw
+
+; (none and redraw, near enough to branch to)
+fx_none:
+        moveq   #0,d0
+        rts
+fx_redraw:
+        moveq   #APP_REDRAW,d0
+        rts
 
 ; What happens in it
 fx_event:
@@ -33,8 +41,8 @@ fx_event:
         cmp.l   #EV_MENU,d0                     ; (the tracker's menu, and a file: its first window's)
         beq.s   .menu
         cmp.l   #EV_FILE,d0
-        bne     none
-        bsr     file
+        bne     fx_none
+        jsr     file
         bra     mk_sheet
 .menu:  bsr     menu_chosen
         bra     mk_sheet
@@ -51,9 +59,9 @@ fx_to:  bsr     fx_sizes
         bpl.s   .set
         moveq   #0,d1
 .set:   cmp.w   fx_top,d1
-        beq     none
+        beq     fx_none
         move.w  d1,fx_top
-        bra     redraw
+        bra     fx_redraw
 
 ; As the window is now: D3 the lines shown, D4 the last that can be at the top, D5 the thumb's height, D0 its top
 fx_sizes:
@@ -84,7 +92,7 @@ fx_sizes:
 .done:  rts
 
 fx_key: tst.l   d1
-        bne     none
+        bne     fx_none
         move.w  d2,d0
         moveq   #-1,d1
         cmp.w   #KEY_UP,d0
@@ -109,10 +117,10 @@ fx_key: tst.l   d1
         cmp.w   #KEY_END,d0
         beq     fx_to
         cmp.w   #KEY_ESC,d0                     ; Esc: closed
-        bne     none
+        bne     fx_none
         moveq   #WIN_FX,d1
         rom     ROM_APPWINCLOSE
-        bra     none
+        bra     fx_none
 
 ; The scroll bar: the thumb dragged, or a page up or down beside it
 fx_press:
@@ -122,7 +130,7 @@ fx_press:
         move.w  fx_w,d6
         sub.w   #FX_BAR,d6
         cmp.l   d6,d1
-        blt     none
+        blt     fx_none
         move.w  d3,d1
         subq.w  #1,d1
         sub.l   d0,d2
@@ -130,12 +138,12 @@ fx_press:
         cmp.l   d5,d2
         bge     fx_by
         move.w  d2,fx_grab
-        bra     none
+        bra     fx_none
 .up:    neg.w   d1
         bra     fx_by
 fx_drag:
         tst.w   fx_grab
-        bmi     none
+        bmi     fx_none
         move.l  d2,d1
         sub.w   fx_grab,d1
         bpl.s   .in
@@ -144,7 +152,7 @@ fx_drag:
         moveq   #0,d0
         move.w  fx_h,d0
         sub.w   d5,d0
-        beq     none
+        beq     fx_none
         mulu.w  d4,d1
         move.l  d0,d2                           ; (to the nearest line)
         lsr.l   #1,d2
@@ -212,7 +220,7 @@ fx_draw:
 .next:  addq.w  #1,d7
         cmp.w   fx_lines_now,d7
         blo.s   .line
-        bra     none
+        bra     fx_none
 
 C_FXTRACK       equ     15                      ; (C_TRACK and C_THUMB)
 C_FXTHUMB       equ     16

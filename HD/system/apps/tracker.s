@@ -116,6 +116,8 @@ KEY_F8          equ     $41
 KEY_F9          equ     $42
 KEY_I           equ     $0C
 KEY_L           equ     $0F
+KEY_K           equ     $0E
+KEY_U           equ     $18
 KEY_HOME        equ     $4A
 KEY_PAGEUP      equ     $4B
 KEY_END         equ     $4D
@@ -194,6 +196,11 @@ M_ARRANGE       equ     24
 M_FX            equ     25
 M_OWN           equ     26
 M_LOOP          equ     27
+M_DOUBLE        equ     28                      ; the piano roll's: the notes copied to after themselves, put in time …
+M_INTIME        equ     29
+M_CURVES        equ     30                      ; … the curves under it, one of them smoothed …
+M_SMOOTH        equ     31
+M_GRID          equ     40                      ; … and the grid: M_GRID + every so many rows
 
 ; what the file sheet is for, and what comes after the question about changes
 S_OPEN          equ     1
@@ -239,8 +246,9 @@ event:  bsr     ticks
         tst.w   righted
         bne     none
 .which: cmp.l   #WIN_FX,d4                      ; in Effects, a window of its own (tracker_fx.i)
-        beq     fx_event
-        tst.l   d4                              ; in 303 Line or Drum Groove, theirs (tracker_make.i)
+        bne.s   .nofx
+        jmp     fx_event
+.nofx:  tst.l   d4                              ; in 303 Line or Drum Groove, theirs (tracker_make.i)
         beq.s   .own
         jmp     mk_event
 .own:
@@ -2352,6 +2360,26 @@ ticks:  and.w   #$FFFF-MENU_CHECKED,mi_edit
         beq.s   .noloop
         or.w    #MENU_CHECKED,mi_loop
 .noloop:
+        movem.l d0-d1/a0,-(sp)                  ; the grid the notes are put on
+        bsr     grid_now
+        add.w   #M_GRID,d1
+        lea     mi_grids,a0
+        moveq   #5-1,d0
+.grid:  and.w   #$FFFF-MENU_CHECKED,(a0)
+        cmp.w   (a0),d1
+        bne.s   .nogrid
+        or.w    #MENU_CHECKED,(a0)
+.nogrid:
+        addq.l  #6,a0
+        dbf     d0,.grid
+        and.w   #$FFFF-MENU_CHECKED,mi_curves
+        cmp.w   #VIEW_ARR,view
+        bne.s   .nocurves
+        tst.w   cu_y
+        beq.s   .nocurves
+        or.w    #MENU_CHECKED,mi_curves
+.nocurves:
+        movem.l (sp)+,d0-d1/a0
         and.w   #$FFFF-MENU_CHECKED,mi_follow
         tst.w   edit
         beq.s   .follow
@@ -2393,6 +2421,10 @@ cmd_keys:
         beq     redo
         cmp.w   #KEY_L,d0
         beq     loop_toggle
+        cmp.w   #KEY_U,d0
+        beq     quantise
+        cmp.w   #KEY_K,d0
+        beq     curves_toggle
         cmp.w   #VIEW_ARR,view                  ; (there it is the notes chosen)
         bne.s   .copy
         bsr     arr_cmd
@@ -5503,7 +5535,22 @@ menu_chosen:
         beq     own_new
         cmp.w   #M_LOOP,d1
         beq     loop_toggle
-        bra     none
+        cmp.w   #M_CURVES,d1
+        beq     curves_toggle
+        cmp.w   #M_INTIME,d1
+        beq     quantise
+        cmp.w   #M_SMOOTH,d1
+        beq     curve_smooth
+        cmp.w   #M_DOUBLE,d1
+        beq     double_notes
+        sub.w   #M_GRID,d1                      ; a grid: chosen, and used at once
+        bls     none
+        move.w  d1,rq_grid
+; The notes put in time, on the page they are chosen on
+quantise:
+        cmp.w   #VIEW_ARR,view
+        bne     toggle_arr
+        bra     quantise_notes
 
 ; ── The question about changes ──────────────────────────────────────────────
 
@@ -5628,10 +5675,11 @@ hex_at: movem.l d0-d1/a1,-(sp)
         movem.l (sp)+,d0-d1/a1
         rts
 
+        include "../files.s"                    ; (first: its branches back are short ones)
         include "tracker_arrange.i"
         include "tracker_notes.i"
+        include "tracker_curves.i"
         include "tracker_fx.i"
-        include "../files.s"
         include "tracker_make.i"
 
         data
@@ -5851,6 +5899,8 @@ mi_arr: dc.w    M_ARRANGE
         dc.w    MENU_SUB
         dc.l    menu_rows
         dc.w    MENU_SUB
+        dc.l    menu_roll
+        dc.w    MENU_SUB
         dc.l    menu_insts
         dc.w    -1
 menu_pos:
@@ -5879,6 +5929,29 @@ menu_rows:
         dc.l    txt_m_insrow
         dc.w    M_DELROW
         dc.l    txt_m_delrow
+        dc.w    -1
+menu_roll:
+        dc.l    txt_m_roll
+        dc.w    M_DOUBLE
+        dc.l    txt_m_double
+        dc.w    M_INTIME
+        dc.l    txt_m_intime
+mi_grids:
+        dc.w    M_GRID+2
+        dc.l    txt_m_grid2
+        dc.w    M_GRID+3
+        dc.l    txt_m_grid3
+        dc.w    M_GRID+4
+        dc.l    txt_m_grid4
+        dc.w    M_GRID+6
+        dc.l    txt_m_grid6
+        dc.w    M_GRID+8
+        dc.l    txt_m_grid8
+mi_curves:
+        dc.w    M_CURVES
+        dc.l    txt_m_curves
+        dc.w    M_SMOOTH
+        dc.l    txt_m_smooth
         dc.w    -1
 menu_insts:
         dc.l    txt_m_insts
@@ -5967,6 +6040,16 @@ txt_menu:       dc.b    "Song",0
 txt_m_positions: dc.b   "Positions",0
 txt_m_rows:     dc.b    "Notes and Rows",0
 txt_m_insts:    dc.b    "Instruments",0
+txt_m_roll:     dc.b    "The Piano Roll",0
+txt_m_double:   dc.b    "Duplicate the Notes",9,"Cmd+D",0
+txt_m_intime:   dc.b    "Quantise the Notes",9,"Cmd+U",0
+txt_m_grid2:    dc.b    "  to Every 2nd Row",0
+txt_m_grid3:    dc.b    "  to Every 3rd Row",0
+txt_m_grid4:    dc.b    "  to Every 4th Row (the Beats)",0
+txt_m_grid6:    dc.b    "  to Every 6th Row",0
+txt_m_grid8:    dc.b    "  to Every 8th Row",0
+txt_m_curves:   dc.b    "Curves",9,"Cmd+K",0
+txt_m_smooth:   dc.b    "Smooth the Curve Shown",0
 txt_m_new:      dc.b    "New Song",0
 txt_m_open:     dc.b    "Open",9,"Cmd+O",0
 txt_m_save:     dc.b    "Save",9,"Alt+S",0
@@ -6197,6 +6280,28 @@ lp_x:       ds.w    1                           ; … being made: where it was p
 lp_from:    ds.w    1
 lp_on:      ds.w    1
 lp_fine:    ds.w    1
+cu_mode:    ds.w    1                           ; the curves under the roll: 0 shown if there is room, 1 not, 2 asked for
+cu_y:       ds.w    1                           ; … where they are (0 not shown)
+cu_only:    ds.w    1                           ; … the one shown alone, from 1 (0: all of them)
+cu_kept:    ds.w    1                           ; one being drawn: the pattern is kept to be undone …
+cu_straight: ds.w   1                           ; … as a straight line …
+cu_wipe:    ds.w    1                           ; … or its values are taken away …
+cu_from:    ds.w    1                           ; … from this row and value on, now at this value
+cu_fromval: ds.w    1
+cu_now:     ds.w    1
+cu_dry:     ds.w    1                           ; only counted, nothing set
+cu_r0:      ds.w    1                           ; a line's first row, and its values
+cu_v0:      ds.w    1
+cu_v1:      ds.w    1
+cu_lastrow: ds.w    1                           ; the value set last: its row, itself, its kind (and its clip, cu_lastfor)
+cu_lastval: ds.w    1
+cu_lastkind: ds.w   1
+cu_inst:    ds.w    1                           ; a curve being shown: the channel's instrument, the last value's row and itself
+cu_open:    ds.w    1
+cu_openval: ds.w    1
+rq_grid:    ds.w    1                           ; the notes are put on every so many rows (0: none chosen yet)
+rq_all:     ds.w    1                           ; … all of the clip's, none was chosen …
+rq_off:     ds.w    1                           ; … and so many were beside them
 ac_x:       ds.w    1                           ; a clip being drawn: where, its channel, rows and notes
 ac_y:       ds.w    1
 ac_chan:    ds.w    1
@@ -6217,7 +6322,13 @@ rl_on:      ds.b    256                         ; the notes chosen, by the rows 
 rl_on0:     ds.b    256                         ; … and as they were before a band
 rl_notes:   ds.b    256*NT_SIZE                 ; notes being handled …
 rl_clip:    ds.b    256*NT_SIZE                 ; … and copied (NT_…)
-rl_says:    ds.b    32
+rl_says:    ds.b    72
+cu_lastfor: ds.l    1
+cu_was:     ds.w    256                         ; the values of a clip's rows
+cu_says:    ds.b    32
+rq_open:    ds.b    256                         ; which rows' notes sound till the next one
+rq_to:      ds.w    256                         ; which note goes to a row (its number in rl_notes, from 1)
+rq_new:     ds.w    256                         ; the rows they go to
 ip_sel:     ds.w    1                           ; its parameter chosen
 iblock_for: ds.w    1                           ; the instrument whose parameters iblock has (0 none)
 naming:     ds.w    1                           ; its name being typed

@@ -407,6 +407,8 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_PRNVIEW` | `40` | ARG0 = pixels (a byte each, NovaOS's colours), ARG1 = width &lt;&lt; 16 \| |
 | `HOST_PRNPAPER` | `41` | ARG0 = the paper printed on: 0 green-bar fan-fold, 1 white |
 | `HOST_PRNPAGES` | `63` | ARG0 = the first page (from 1), ARG1 = the last (0: to the end), ARG2 |
+| `HOST_PRNPRINT` | `66` | ARG0 = a preview's .prn (HOST_PRNPAGES with PRN_PREVIEW, HOST_PRNEND), ARG1 |
+| `HOST_DIRSIZE` | `65` | ARG0 = folder, ARG1 = buffer (16 bytes) → how much is in it, and in the |
 | `HOST_POWER` | `64` | The machine's power button: closing its window. ARG0 = POWER_BUTTON |
 | `POWER_BUTTON` | `0` |  |
 | `POWER_STAY` | `1` |  |
@@ -451,6 +453,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `PRN_24PIN` | `32` | (HOST_PRNPAPER: a 24-pin head, letter quality; else 9 pins) |
 | `PRN_LASER` | `64` | (HOST_PRNPAPER: a laser printer, 300 dots an inch, on sheets. ESC * 30 n1 n2 is |
 | `PRN_COLOUR` | `96` | (HOST_PRNPAPER: a colour laser printer, PRN_LASER and PRN_24PIN together: a laser |
+| `PRN_PREVIEW` | `$100` | (HOST_PRNPAGES, with the copies: the printout is only to be looked at) |
 | `PRN_SOUND` | `(64+(8192*4))` |  |
 | `ARC_ENTRY` | `128` | an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l, |
 | `ARC_SIZE` | `0` | 0.l, its path from 16 (UTF-8, "/" between its folders) |

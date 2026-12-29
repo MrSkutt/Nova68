@@ -208,7 +208,7 @@ The host keeps a clipboard for every program: `HOST_CLIPPUT` and `HOST_CLIPGET`.
 
 **Work that takes time** needs nothing said: when an app has not returned from its event routine for a third of a second, NovaOS shows the busy pointer, which follows the mouse, until it does.
 
-**Printing.** An app that prints asks first with `ROM_PRINTASK`, and NovaOS shows Print's sheet (the printer, the pages, the copies) and waits for its answer:
+**Printing.** An app that prints asks first with `ROM_PRINTASK`, and NovaOS shows Print's sheet (the printer, the pages, the copies, the paper, and a preview) and waits for its answer:
 
 ```
 print:  moveq   #0,d1                   ; its pages: not known
@@ -220,7 +220,7 @@ print:  moveq   #0,d1                   ; its pages: not known
         …                               ; HOST_PRNWRITE, HOST_PRNEND: as without it
 ```
 
-The printer chosen is set by then, and it cuts the pages chosen out of what the app sends and prints them as many times as asked: the app prints as it always did. An app that draws its own pages, as Folio does, gives the pages it has in D1, the one shown in D2 (from 1), and six bytes at A1: it gets the first page, the last (0: to the end) and the copies there as words, and prints those itself.
+The printer chosen is set by then, and it cuts the pages chosen out of what the app sends and prints them as many times as asked: the app prints as it always did. An app that draws its own pages, as Folio does, gives the pages it has in D1, the one shown in D2 (from 1), and six bytes at A1: it gets the first page, the last (0: to the end) and the copies there as words, and prints those itself. A **Preview** asked for in the sheet is NovaOS's and the host's to see to: the app gets the same answer, sends the same bytes, and the printout is shown and not printed. The path `HOST_PRNEND` gives it is then the preview's, and it is opened in the Printer (`APP_OPEN`) as a printout's is.
 
 ## Drawing
 

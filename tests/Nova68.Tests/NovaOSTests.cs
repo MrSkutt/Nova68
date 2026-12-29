@@ -1,5 +1,6 @@
 using Nova68.Assembler;
 using Nova68.Core;
+using Nova68.Editor.Music;
 
 namespace Nova68.Tests;
 
@@ -3093,12 +3094,13 @@ public class NovaOSTests
             Keys(0xE3, 0x0C);
             Assert.True(Asking());
             Assert.Equal("letters", Text("name_buf"));
-            Assert.StartsWith("Kind: Folder\nContains: 1 item\nModified: ", Text("info_text"));
+            Assert.StartsWith("Kind: Folder\nContains: 1 item\nSize: 3 B (1 file)\nModified: ", Text("info_text"));
             Keys(0x28);
             Keys(0x4F);                                                 // system/: the system, its apps and templates
             Keys(0xE3, 0x0C);
             var inSystem = Directory.GetFileSystemEntries(Path.Combine(dir, "system")).Length;   // (what it holds now: NovaOS keeps files there)
-            Assert.StartsWith($"Kind: Folder\nContains: {inSystem} items\n", Text("info_text"));
+            var allFiles = Directory.GetFiles(Path.Combine(dir, "system"), "*", SearchOption.AllDirectories);
+            Assert.Matches($@"^Kind: Folder\nContains: {inSystem} items\nSize: [0-9.]+ [KM]B \({allFiles.Length} files\)\nModified: ", Text("info_text"));
             Keys(0x28);
 
             // in a folder: where it is, without the / at its end; a program is not an app
@@ -3117,6 +3119,43 @@ public class NovaOSTests
             m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
             Keys(0xE3, 0x0C);
             Assert.False(Asking());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // A picture's Info has its width and height too: of a PNG, an .n68i and one of the Atari ST's, not of a file that only is called one
+    [Fact]
+    public void Info_tells_how_large_a_picture_is()
+    {
+        var dir = DriveWith("a.pi1", new byte[32034]);
+        File.WriteAllBytes(Path.Combine(dir, "b.png"), Png(new uint[37 * 5], 37, 5));
+        File.WriteAllBytes(Path.Combine(dir, "c.n68i"), [.. "N68I"u8, 0, 1, 0, 0, 1, 64, 0, 200, .. new byte[40]]);
+        File.WriteAllBytes(Path.Combine(dir, "d.png"), new byte[2000]);
+        try
+        {
+            using var m = Boot(dir);
+            var at = 0x100000 + (uint)NovaSymbols.Value["info_text"];
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(2); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(20);
+            }
+            string Info()
+            {
+                Keys(0x4F);                                             // (the next one, and Cmd+I)
+                Keys(0xE3, 0x0C);
+                var text = string.Concat(Enumerable.Range(0, 400).Select(i => (char)m.Bus.Read8(at + (uint)i)).TakeWhile(c => c != 0));
+                Keys(0x28);
+                return text[..text.IndexOf("\nModified")];
+            }
+            Assert.StartsWith("Kind: Folder\n", Info());
+            Assert.Equal("Kind: Picture\nSize: 32 KB (32034 bytes)\nDimensions: 320 x 200", Info());
+            Assert.EndsWith(" B\nDimensions: 37 x 5", Info());
+            Assert.Equal("Kind: Picture\nSize: 52 B\nDimensions: 320 x 200", Info());
+            Assert.Equal("Kind: Picture\nSize: 2 KB (2000 bytes)", Info());
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -4652,6 +4691,214 @@ public class NovaOSTests
             t.Key(Down);
             t.Key(Cmd, V);
             Assert.Equal("56:60v64X00 57:60v64X00 60:64v48305", Notes(2));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // The curves under the piano roll, drawn; the notes copied to after themselves and put in time: all as the editor's tracker does it
+    [Fact]
+    public void The_trackers_curves_are_drawn_under_the_roll_and_its_notes_doubled_and_put_in_time_as_the_editors()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            string Cell(string c) => c + "|--- .. .. ...|--- .. .. ...|--- .. .. ...";
+            var rows = Enumerable.Range(0, 64).Select(r => r switch
+            {
+                0 => Cell("C-4 01 40 G80 X00"), 3 => Cell("E-4 01 30 305"), 5 => Cell("G-4 01 .. A04"), 9 => Cell("=== .. .. ..."), 13 => Cell("C-5 01 .. ..."),
+                15 => Cell("=== .. .. ..."), 20 => Cell("--- .. .. G40 F06"), 21 => Cell("--- .. .. H20 F05"), _ => Cell("--- .. .. ..."),
+            });
+            File.WriteAllText(Path.Combine(dir, "Music", "neon.amostrk"), "{\"Format\":\"AmosTracker\",\"Version\":1,\"Title\":\"Curves\",\"Speed\":6,\"Tempo\":125,\"Channels\":4,"
+                + "\"Instruments\":[{\"Name\":\"Lead\",\"Wave\":\"Pulse\"}],\"Order\":[0,0],\"Patterns\":[[" + string.Join(",", rows.Select(r => $"\"{r}\"")) + "]]}");
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            var t = new TrackerApp(m);
+            const int Cmd = 0xE3, Shift = 0xE1, Alt = 0xE2, O = 0x12, Z = 0x1D, A = 0x04, D = 0x07, K = 0x0E, U = 0x18, Return = 0x28, Esc = 0x29, F9 = 0x42;
+            t.Key(Cmd, O);
+            m.Input.Char('M'); t.Frames(4); t.Key(Return); t.Frames(10);
+            m.Input.Char('n'); t.Frames(4); t.Key(Return); t.Frames(20);
+            t.Key(F9);
+            string Fx(char letter, int value) => letter is '\0' ? "" : $"{letter}{value:X2}";
+            string Notes() => string.Join(" ", Enumerable.Range(0, 64).Select(r =>
+            {
+                var at = t.Image + 0x2800 + (uint)(r * 256);
+                var note = m.Bus.Read8(at) switch { 0 => "", 255 => "off", var n => $"{n}" };
+                var all = note + (m.Bus.Read8(at + 2) is var v and not 255 ? $"v{v}" : "") + Fx((char)m.Bus.Read8(at + 3), m.Bus.Read8(at + 4)) + Fx((char)m.Bus.Read8(at + 5), m.Bus.Read8(at + 6));
+                return all == "" ? "" : $"{r}:{all}";
+            }).Where(x => x != ""));
+            // … and the editor's: the same done with its song
+            TrackerPattern Mac()
+            {
+                var p = new TrackerPattern(64);
+                foreach (var (row, r) in rows.Select((row, r) => (row, r))) p[r, 0] = TrackerCell.Parse(row.Split('|')[0]);
+                return p;
+            }
+            string Of(TrackerPattern p) => string.Join(" ", Enumerable.Range(0, 64).Select(r =>
+            {
+                var c = p[r, 0];
+                var all = (c.Note >= 0 ? $"{c.Note}" : c.Note == TrackerCell.NoteOff ? "off" : "") + (c.Volume != TrackerCell.NoVolume ? $"v{c.Volume}" : "")
+                    + Fx(c.Effect, c.Param) + Fx(c.Effect2, c.Param2);
+                return all == "" ? "" : $"{r}:{all}";
+            }).Where(x => x != ""));
+            string Chosen() => string.Join(" ", Enumerable.Range(0, 256).Where(r => m.Bus.Read8(t.At("rl_on") + (uint)r) != 0));
+            string Said() => m.Bus.Read32(t.At("msg")) is var at and not 0 ? t.Text(at) : "";
+            int X(int row) => 79 + row * 8 + 2;
+            const string first = "0:60v64G80X00 3:64v48305 5:67A04 9:off 13:72 15:off 20:G40F06 21:H20F05";
+            Assert.Equal((first, first), (Notes(), Of(Mac())));
+
+            // Under the roll, on a screen as low as this one when they are asked for. All of them shown, none is drawn; the cut-off
+            // alone: a drag draws it, one step to undo
+            Assert.Equal((0, 4), (t.W("cu_y"), t.W("ar_lanes")));
+            t.Key(Cmd, K);
+            int cy = t.W("cu_y");
+            Assert.Equal((t.W("win_h") - 16 - 47, 8), (cy, t.W("ar_keys")));
+            int V(int value) => cy + 4 + 40 - (value * 40 + 127) / 255;     // a value's height (0 – 255 over 40 dots)
+            t.Drag(X(30), V(100), X(33), V(100));
+            Assert.Equal((first, 30), (Notes(), t.W("row")));
+            Assert.StartsWith("Click a curve", Said());
+            t.Click(60, cy + 1 + 9 + 4);
+            Assert.Equal(2, t.W("cu_only"));
+            t.Drag(X(30), cy + 4, X(32), cy + 4);
+            Assert.Equal(first + " 30:GFF 31:GFF 32:GFF", Notes());
+            Assert.Equal("CUT FF on row 32", Said());
+            t.Key(Cmd, Z);
+            Assert.Equal(first, Notes());
+
+            // With Shift a straight line from the value set last; a row with two other effects is left as it is
+            t.Click(X(24), cy + 4 + 40);
+            m.Input.KeyDown(Shift);
+            t.Drag(X(26), cy + 20, X(28), cy + 4);
+            m.Input.KeyUp(Shift); t.Frames(3);
+            var line = Mac();
+            ClipAutomation.Set(line, 0, 24, AutoKind.Cutoff, 0);
+            ClipAutomation.Draw(line, 0, AutoKind.Cutoff, 24, 0, 28, 255);
+            Assert.Equal(first + " 24:G00 25:G40 26:G80 27:GBF 28:GFF", Of(line));
+            Assert.Equal(Of(line), Notes());
+            t.Click(X(21), cy + 4);
+            Assert.Equal((Of(line), "That row has two other effects: no room for it"), (Notes(), Said()));
+
+            // Smoothed by the menu's: the submenu The Piano Roll (left of the menu: no room at its right), its last
+            t.Click(X(26), cy + 4);
+            ClipAutomation.Set(line, 0, 26, AutoKind.Cutoff, 255);
+            Assert.Equal(Of(line), Notes());
+            t.Menu(321);
+            m.Input.MouseMove(200, 346); t.Frames(5); m.Input.MouseButton(0, true); t.Frames(3); m.Input.MouseButton(0, false); t.Frames(15);
+            var smooth = Mac();
+            foreach (var r in Enumerable.Range(24, 5)) smooth[r, 0] = line[r, 0];
+            Assert.Equal(3, ClipAutomation.Smooth(smooth, 0, 64, AutoKind.Cutoff));
+            Assert.Equal((Of(smooth), "Smoothed (again: smoother)"), (Notes(), Said()));
+            t.Key(Cmd, Z); t.Key(Cmd, Z);
+            ClipAutomation.Set(line, 0, 26, AutoKind.Cutoff, 128);
+            Assert.Equal(Of(line), Notes());
+
+            // Taken away with Alt, and one with the right button
+            m.Input.KeyDown(Alt);
+            t.Drag(X(25), cy + 20, X(26), cy + 20);
+            m.Input.KeyUp(Alt); t.Frames(3);
+            t.RightClick(X(28), cy + 20);
+            Assert.Equal(first + " 24:G00 27:GBF", Notes());
+            t.Key(Cmd, Z); t.Key(Cmd, Z);
+            Assert.Equal(Of(line), Notes());
+            t.Key(Cmd, Z); t.Key(Cmd, Z);
+            Assert.Equal(first, Notes());
+
+            // The volume, 0 to 64: in its own column
+            t.Click(60, cy + 1 + 4);
+            t.Click(X(40), cy + 4);
+            Assert.Equal(first + " 40:v64", Notes());
+            t.Key(Cmd, Z);
+
+            // Not shown, and again
+            int keys = t.W("ar_keys");
+            t.Key(Cmd, K);
+            Assert.Equal((0, true), (t.W("cu_y"), t.W("ar_keys") > keys));
+            t.Key(Cmd, K);
+            Assert.Equal((cy, keys, 0), (t.W("cu_y"), t.W("ar_keys"), t.W("cu_only")));
+
+            // The notes put in time: on every second row, then (the grid chosen in the menu) every fourth. None is lost, each sounds as long
+            t.Key(Cmd, U);
+            var mac = Mac();
+            ClipNotes.Quantise(mac, 0, Enumerable.Range(0, 64), 2);
+            Assert.Equal("0:60v64G80X00 4:64v48305 6:67A04 10:off 14:72 16:off 20:G40F06 21:H20F05", Of(mac));
+            Assert.Equal((Of(mac), "", "3 notes put in time"), (Notes(), Chosen(), Said()));
+            t.Key(Cmd, U);
+            Assert.Equal((Of(mac), "The notes are in time already"), (Notes(), Said()));
+            t.Key(Cmd, Z);
+            Assert.Equal(first, Notes());
+            m.Bus.Write16(t.At("rq_grid"), 4);
+            t.Key(Cmd, A);
+            t.Key(Cmd, U);
+            mac = Mac();
+            Assert.Equal(1, ClipNotes.Quantise(mac, 0, Enumerable.Range(0, 64), 4).Left);
+            Assert.Equal((Of(mac), "0 4 5 12"), (Notes(), Chosen()));
+            Assert.EndsWith("their rows are taken", Said());
+            t.Key(Cmd, Z);
+            Assert.Equal(first, Notes());
+
+            // Copied to after themselves, in whole beats, again and again; one alone right after its end; nothing where there is no room
+            t.Key(Cmd, A);
+            t.Key(Cmd, D);
+            mac = Mac();
+            var at = ClipNotes.Duplicate(mac, 0, Enumerable.Range(0, 64));
+            Assert.Equal((Of(mac), string.Join(" ", at)), (Notes(), Chosen()));
+            Assert.Equal("16 19 21 29", Chosen());
+            t.Key(Cmd, D);
+            ClipNotes.Duplicate(mac, 0, at);
+            Assert.Equal(Of(mac), Notes());
+            t.Key(Cmd, Z); t.Key(Cmd, Z);
+            Assert.Equal(first, Notes());
+            t.Key(Esc);
+            t.Key(Cmd, D);
+            Assert.Equal(first, Notes());
+            Assert.StartsWith("Choose the notes first", Said());
+
+            // Any notes at all: columns of chance, put in time and copied as the editor does it
+            // (a note-off where nothing sounds may be there or not)
+            string Heard(string notes)
+            {
+                bool sounds = false;
+                return string.Join(" ", notes.Split(' ').Select(x =>
+                {
+                    var (row, cell) = (x[..x.IndexOf(':')], x[(x.IndexOf(':') + 1)..]);
+                    if (cell.StartsWith("off")) { if (!sounds) cell = cell[3..]; sounds = false; }
+                    else if (char.IsDigit(cell[0])) sounds = true;
+                    return cell == "" ? "" : $"{row}:{cell}";
+                }).Where(x => x != ""));
+            }
+            var random = new Random(68);
+            for (var n = 0; n < 20; n++)
+            {
+                var p = new TrackerPattern(64);
+                bool sounds = false;
+                for (var r = 0; r < 64; r++)
+                {
+                    int note = random.Next(6) switch { 0 or 1 => random.Next(50, 70), 2 when sounds => TrackerCell.NoteOff, _ => TrackerCell.NoNote };
+                    sounds = note >= 0 || (sounds && note == TrackerCell.NoNote);
+                    p[r, 0] = new TrackerCell(note, note >= 0 ? 1 : 0, random.Next(5) == 0 ? 'G' : note >= 0 && random.Next(3) == 0 ? '3' : '\0', 0x21);
+                    var c = t.Image + 0x2800 + (uint)(r * 256);
+                    m.Bus.Write8(c, (byte)(note >= 0 ? note : note == TrackerCell.NoteOff ? 255 : 0));
+                    m.Bus.Write8(c + 1, (byte)p[r, 0].Instrument);
+                    m.Bus.Write8(c + 2, 255);
+                    m.Bus.Write8(c + 3, (byte)p[r, 0].Effect);
+                    m.Bus.Write8(c + 4, (byte)(p[r, 0].Effect == '\0' ? 0 : 0x21));
+                    m.Bus.Write16(c + 5, 0);
+                }
+                string was = Of(p);
+                Assert.Equal(was, Notes());
+                int grid = new[] { 2, 3, 4, 6, 8 }[n % 5];
+                m.Bus.Write16(t.At("rq_grid"), (ushort)grid);
+                t.Key(Cmd, A);
+                t.Key(Cmd, U);
+                ClipNotes.Quantise(p, 0, Enumerable.Range(0, 64), grid);
+                Assert.True(Heard(Of(p)) == Heard(Notes()), $"every {grid}: {was}\n{Heard(Of(p))}\n{Heard(Notes())}");
+                m.Input.KeyDown(Shift);
+                t.Drag(X(random.Next(20)), t.W("ar_ry") + 11 + 2, X(random.Next(20, 40)), t.W("ar_ry") + 11 + 5 * 6);
+                m.Input.KeyUp(Shift); t.Frames(3);
+                var chosen = Enumerable.Range(0, 64).Where(r => m.Bus.Read8(t.At("rl_on") + (uint)r) != 0).ToArray();
+                t.Key(Cmd, D);
+                was = Of(p);
+                ClipNotes.Duplicate(p, 0, chosen);
+                Assert.True(Heard(Of(p)) == Heard(Notes()), $"{was}\n+ {string.Join(" ", chosen)}\n{Heard(Of(p))}\n{Heard(Notes())}");
+            }
         }
         finally { Directory.Delete(dir, true); }
     }

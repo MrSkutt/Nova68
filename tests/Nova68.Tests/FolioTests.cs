@@ -31,7 +31,7 @@ public class FolioTests
         MenuLink = (BarText, 120), MenuUnlink = (BarText, 137),
         MenuPageNumber = (BarText, 161), MenuPageRoman = (BarText, 178), MenuNewPage = (BarPage, 28), MenuWrap = (BarFrame, 69),
         MenuEvery = (BarFrame, 86), MenuTurnLeft = (BarFrame, 110), MenuTurnRight = (BarFrame, 127), MenuTurnQuarter = (BarFrame, 144),
-        MenuUpright = (BarFrame, 161), MenuSoftHyphen = (BarText, 195), MenuArch = (BarText, 219), MenuBowl = (BarText, 236);
+        MenuUpright = (BarFrame, 161), MenuSoftHyphen = (BarText, 195), MenuArch = (BarText, 219), MenuBowl = (BarText, 236), MenuCurve = (BarText, 253);
     private const int AlignCentre = 586;
     private const int KeyA = 0x04, KeyG = 0x0A, KeyL = 0x0F;
     // The Frame menu's own menus (Shape, Line Style, Align) and what is after them; an item of one of them is 640 across
@@ -122,10 +122,11 @@ public class FolioTests
     }
 
     /// <summary>Styles: a digit for each byte of its text, if any of its letters has a style of its own (1 turns the
-    /// frame's bold, 2 its italic, 3 both). Curve: its line along an arch (1) or a bowl (2).</summary>
+    /// frame's bold, 2 its italic, 3 both). Curve: its line along an arch (1), a bowl (2) or a curve of
+    /// its own (3), whose four points Path has: "across,down" each, 16384 the frame's width and height.</summary>
     private sealed record Frame(int Kind, int Font, int Bold, int Align, int X, int Y, int W, int H, int Pt, string Text, byte[] Picture,
         int Page = 0, int Next = 0, int Cols = 1, int Wrap = 0, int Italic = 0, string Styles = "", int[]? Tabs = null, int Angle = 0, int Curve = 0,
-        string Looks = "", int Shape = 0, int Dash = 0, int Lock = 0, int Group = 0, string Pars = "", int Par0 = 0)
+        string Looks = "", int Shape = 0, int Dash = 0, int Lock = 0, int Group = 0, string Pars = "", int Par0 = 0, string Path = "")
     {
         /// <summary>Which of its text's looks (0: the frame's own size and font; 1–7) each byte of its text is in.</summary>
         public string LookOf => string.Concat(Styles.Select(c => (char)('0' + ((c - '0') >> 5))));
@@ -150,25 +151,26 @@ public class FolioTests
     private const int Frames0 = 14 + 4 + 6 * 24;
 
     /// <summary>A frame's record in a saved page: so many bytes.</summary>
-    private const int Record = 128;
+    private const int Record = 144;
 
     private static List<Frame> Page(string path) => Read(path).Frames;
 
-    /// <summary>A .folio read: "FOLIO1", its version (7), its frames, pages and guides, the guides, its paper (which, lying
+    /// <summary>A .folio read: "FOLIO1", its version (8), its frames, pages and guides, the guides, its paper (which, lying
     /// or not, how fine it is printed) and the names of its six own fonts (24 bytes each), then its frames each
-    /// (a record of 128 bytes: after the first 32, a word kept for an angle, its tab stops: how many, and twelve words;
+    /// (a record of 144 bytes: after the first 32, a word kept for an angle, its tab stops: how many, and twelve words;
     /// after 64, its letters' seven looks, each a font's family + 1 and a size in points, 0 where the frame's own is
     /// meant: Looks has those taken, as "family+1/points" with spaces between; after 80, a rectangle's shape, its
     /// lines' dashes, its lock and its group; after 84, its paragraphs' eight formats, five bytes each: Pars has those
     /// that are not all 0, as "which:flags/first line/left edge/lines/letters" (flags: 0–3 how its lines are set, + 4
-    /// hollow, + 8 shadowed; the rest signed), and at 124 the format of its first paragraph, Par0)
+    /// hollow, + 8 shadowed; the rest signed), and at 124 the format of its first paragraph, Par0; at
+    /// 128 its curve's four points, two signed words each)
     /// with its text, its letters' styles if it has them (a byte for each of its text's) and its picture (each padded
     /// even).</summary>
     private static Doc Read(string path)
     {
         var b = File.ReadAllBytes(path);
         Assert.Equal("FOLIO1", Encoding.ASCII.GetString(b, 0, 6));
-        Assert.Equal(7, Be16(b, 6));
+        Assert.Equal(8, Be16(b, 6));
         var frames = new List<Frame>();
         var guides = Enumerable.Range(0, Be16(b, 12)).Select(i => Be16(b, 14 + 2 * i)).ToArray();
         var o = 14 + 2 * guides.Length;
@@ -193,7 +195,8 @@ public class FolioTests
                 b[r + 80], b[r + 81], b[r + 82], b[r + 83],
                 string.Join(" ", Enumerable.Range(0, 8).Where(k => b[(r + 84 + 5 * k)..(r + 89 + 5 * k)].Any(v => v != 0))
                     .Select(k => $"{k}:{b[r + 84 + 5 * k] & 0x7F}/{(sbyte)b[r + 85 + 5 * k]}/{(sbyte)b[r + 86 + 5 * k]}/{(sbyte)b[r + 87 + 5 * k]}/{(sbyte)b[r + 88 + 5 * k]}")),
-                b[r + 124]));
+                b[r + 124],
+                b[(r + 128)..(r + 144)].All(v => v == 0) ? "" : string.Join(" ", Enumerable.Range(0, 4).Select(k => FormattableString.Invariant($"{(short)Be16(b, r + 128 + 4 * k)},{(short)Be16(b, r + 130 + 4 * k)}")))));
             Assert.Equal(0, Be16(b, r + 78));
         }
         var pixels = new List<Pixels>();
@@ -623,7 +626,7 @@ public class FolioTests
     }
 
     [Fact]
-    public void A_text_frames_line_lies_along_an_arch_or_a_bowl_its_letters_standing_on_it_and_it_is_typed_in_as_any_other_frame()
+    public void A_text_frames_line_lies_along_an_arch_or_a_bowl_its_letters_standing_on_it_and_it_is_typed_in_where_it_lies()
     {
         var dir = Drive();
         try
@@ -656,10 +659,10 @@ public class FolioTests
                 s.SaveAs("bowl");
                 s.Click(At(300, 300).X, At(300, 300).Y); s.Frames(10);  // (none chosen)
                 s.Click(cx, cy); s.Frames(10);                          // chosen by its frame …
-                s.Key(Return); s.Frames(20);                            // … and typed in: a line as any other meanwhile
-                Assert.InRange(Ink(s, ml, mt, mr, mb), 100, 20000);
-                Assert.Equal(0, Ink(s, bl, bt, br, bb));
-                s.Type("H"); s.Key(Esc); s.Frames(20);                  // left: along the bowl again
+                s.Key(Return); s.Frames(20);                            // … and typed in: along the bowl meanwhile too
+                Assert.Equal(0, Ink(s, ml, mt, mr, mb));
+                Assert.InRange(Ink(s, bl, bt, br, bb), 100, 20000);
+                s.Type("H"); s.Key(Esc); s.Frames(20);
                 Assert.Equal(0, Ink(s, ml, mt, mr, mb));
                 Assert.InRange(Ink(s, bl, bt, br, bb), 100, 20000);
                 s.Menu(MenuBowl); s.Frames(20);                         // chosen again: as any other frame
@@ -674,6 +677,138 @@ public class FolioTests
             Assert.Equal(2, Assert.Single(Page(Path.Combine(dir, "bowl.folio"))).Curve);
             var straight = Assert.Single(Page(Path.Combine(dir, "straight.folio")));
             Assert.Equal((0, "HHHHHHHHHHH"), (straight.Curve, straight.Text));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>NovaOS on the drive as it was made: the windows the last machine had open are not opened again.</summary>
+    private static void Forget(string dir)
+    {
+        var fresh = Drive();
+        File.Copy(Path.Combine(fresh, "system", "novaos.cfg"), Path.Combine(dir, "system", "novaos.cfg"), true);
+        Directory.Delete(fresh, true);
+        File.Delete(Path.Combine(dir, "system", "desktop.inf"));
+    }
+
+    /// <summary>How much of a rectangle of the screen has the ground of letters chosen.</summary>
+    private static int Ground(Session s, int x0, int y0, int x1, int y1)
+    {
+        var n = 0;
+        for (var y = y0; y < y1; y++) for (var x = x0; x < x1; x++) if (s.Pixel(x, y) == 0x99CCFF) n++;
+        return n;
+    }
+
+    [Fact]
+    public void On_an_arc_the_cursor_goes_where_the_pointer_is_along_it_and_the_letters_chosen_have_their_ground_along_it()
+    {
+        const int Home = 0x4A, End = 0x4D, Up = 0x52;
+        var dir = Drive();
+        try
+        {
+            // a circle of 80 mm from 60, 80 mm: sixteen letters all the way round it (justified), and one with two lines
+            File.WriteAllBytes(Path.Combine(dir, "ring.folio"), Make(1, [], new Frame(1, 0, 0, 3, 600, 800, 800, 800, 24, "abcdefghijklmnop", [], Curve: 1)));
+            File.WriteAllBytes(Path.Combine(dir, "two.folio"), Make(1, [], new Frame(1, 0, 0, 1, 600, 800, 800, 800, 24, "HHHHHH\nHHHHHH", [], Curve: 1)));
+            using (var s = new Session(dir))
+            {
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type("ring"); s.Key(Return); s.Frames(150);
+                var (mx, my) = At(1000, 1200);                          // its middle
+                (int X, int Y) Round(double degrees, int r = 365)       // a place so far round from its top, on the letters
+                    => At(1000 + (int)(r * Math.Sin(degrees * Math.PI / 180)), 1200 - (int)(r * Math.Cos(degrees * Math.PI / 180)));
+                var (rx, ry) = Round(90); var (lx, ly) = Round(-90);
+                s.Click(mx, my); s.Frames(10); s.Key(Return); s.Frames(20);
+                s.Click(rx, ry); s.Type("1");                           // a quarter round to the right: three quarters into the text
+                s.Click(lx, ly); s.Type("2");                           // and to the left: a quarter into it
+                s.Key(Home); s.Type("3"); s.Key(End); s.Type("4");
+                s.SaveAs("typed");
+            }
+            Forget(dir);
+            using (var s = new Session(dir))
+            {
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type("ring"); s.Key(Return); s.Frames(150);
+                var (mx, my) = At(1000, 1200); var (tx, ty) = At(1000, 835); var (rx, ry) = At(1365, 1200); var (lx, ly) = At(635, 1200);
+                s.Click(mx, my); s.Frames(10); s.Key(Return); s.Frames(20);
+                s.Click(tx, ty); s.Frames(5);
+                s.Key(End, Shift); s.Frames(10);                        // from its top to its end: the right half has the ground
+                Assert.InRange(Ground(s, rx - 14, ry - 30, rx + 20, ry + 30), 200, 2000);
+                Assert.Equal(0, Ground(s, lx - 20, ly - 30, lx + 14, ly + 30));
+                Assert.Equal(0, Ground(s, mx - 30, my - 30, mx + 30, my + 30));     // (and none of it across the middle)
+            }
+            var typed = Assert.Single(Page(Path.Combine(dir, "typed.folio"))).Text;
+            Assert.Equal("abcdefghijklmnop", string.Concat(typed.Where(char.IsLetter)));
+            Assert.Equal('3', typed[0]); Assert.Equal('4', typed[^1]);
+            Assert.InRange(typed.IndexOf('2'), 4, 7);
+            Assert.InRange(typed.IndexOf('1'), 12, 16);
+            Forget(dir);
+            using (var s = new Session(dir))                            // two lines, one inside the other
+            {
+                s.Key(KeyO, Cmd); s.Frames(10); s.Type("two"); s.Key(Return); s.Frames(150);
+                s.Click(At(1000, 1200).X, At(1000, 1200).Y); s.Frames(10); s.Key(Return); s.Frames(20);
+                s.Click(At(1000, 835).X, At(1000, 835).Y); s.Type("a");   // the outer's middle
+                s.Key(Down); s.Type("b");                               // the inner's
+                s.Key(Up); s.Type("c");                                 // and out again
+                s.SaveAs("lines");
+            }
+            var lines = Assert.Single(Page(Path.Combine(dir, "lines.folio"))).Text.Split('\n');
+            Assert.InRange(lines[0].IndexOf('a'), 2, 4);
+            Assert.InRange(lines[1].IndexOf('b'), 2, 4);
+            Assert.InRange(lines[0].IndexOf('c'), 2, 5);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_text_frames_line_lies_along_a_curve_whose_points_are_dragged_and_is_typed_in_and_printed_there()
+    {
+        var dir = Drive();
+        File.WriteAllText(Path.Combine(dir, "system", "printer.cfg"), "66");    // laser sheets, a laser printer
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                var (x0, y0) = At(500, 800); var (x1, y1) = At(1500, 1300);
+                (int X, int Y) Point(int across, int down) => At(500 + 1000 * across / 16384, 800 + 500 * down / 16384);
+                s.Click(SizeField, BarY); s.Type("24"); s.Key(Return);
+                s.Click(ToolText, BarY);
+                s.Drag(x0, y0, x1, y1);
+                s.Type("HHHHHHHHHH"); s.Key(Esc); s.Frames(10);
+                s.SaveAs("level");
+                s.Menu(MenuCurve); s.Frames(20);                        // a wave: from its left, a little under its middle
+                s.SaveAs("wave");
+                Assert.Equal(0, Ink(s, x0 + 8, y0 + 5, x0 + 40, y0 + 20));      // (no longer along its top)
+                s.Drag(Point(327, 10649).X, Point(327, 10649).Y, Point(327, 16384).X, Point(327, 16384).Y);     // its first point to the bottom …
+                s.Drag(Point(5461, -1638).X, Point(5461, -1638).Y, Point(5461, 16384).X, Point(5461, 16384).Y); // … and the one that pulls there
+                s.SaveAs("dragged");
+                var (bl, bt) = At(520, 1200); var (br, bb) = At(800, 1295);
+                Assert.InRange(Ink(s, bl, bt, br, bb), 100, 20000);     // its letters along the bottom now
+                s.Key(KeyZ, Cmd); s.Frames(10);                         // a drag undone, and done again
+                s.SaveAs("undone");
+                s.Key(KeyZ, Cmd, Shift); s.Frames(10);
+                s.Click(At(300, 300).X, At(300, 300).Y); s.Frames(10);
+                s.Click((x0 + x1) / 2, (y0 + y1) / 2); s.Frames(10);
+                s.Key(Return); s.Frames(20);
+                s.Click(At(515, 1270).X, At(515, 1270).Y); s.Type("A");   // typed in at its start, where that is
+                s.Key(Esc); s.Frames(10);
+                s.SaveAs("typed");
+                s.Menu(MenuCurve); s.Frames(20);                        // chosen again: as any other frame, its curve kept
+                s.SaveAs("off");
+                Assert.InRange(Ink(s, x0 + 8, y0 + 5, x0 + 40, y0 + 25), 50, 20000);
+            }
+            Frame One(string name) => Assert.Single(Page(Path.Combine(dir, name + ".folio")));
+            const string Wave = "327,10649 5461,-1638 10922,21299 16056,8192";
+            Assert.Equal((0, ""), (One("level").Curve, One("level").Path));
+            Assert.Equal((3, Wave), (One("wave").Curve, One("wave").Path));
+            var points = One("dragged").Path.Split(' ').Select(p => p.Split(',').Select(int.Parse).ToArray()).ToArray();
+            Assert.InRange(points[0][0], 327 - 200, 327 + 200); Assert.InRange(points[0][1], 16384 - 400, 16384 + 400);
+            Assert.InRange(points[1][0], 5461 - 200, 5461 + 200); Assert.InRange(points[1][1], 16384 - 400, 16384 + 400);
+            Assert.Equal([10922, 21299, 16056, 8192], points[2].Concat(points[3]));
+            Assert.Equal(One("dragged").Path.Split(' ')[0], One("undone").Path.Split(' ')[0]);
+            Assert.Equal("5461,-1638", One("undone").Path.Split(' ')[1]);
+            Assert.Equal(("AHHHHHHHHHH", One("dragged").Path), (One("typed").Text, One("typed").Path));
+            Assert.Equal((0, One("dragged").Path), (One("off").Curve, One("off").Path));
+            Forget(dir); var level = PrintedBands(dir, "level");
+            Forget(dir); var wave = PrintedBands(dir, "wave");
+            Assert.InRange(wave.Bands, level.Bands * 3 / 2, level.Bands * 6);
+            Assert.InRange(wave.Dots, level.Dots * 2 / 3, level.Dots * 3 / 2);
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -2227,8 +2362,8 @@ public class FolioTests
         finally { Directory.Delete(dir, true); }
     }
 
-    private static readonly (int X, int Y) MenuParagraph = (BarText, 260);
-    private const int ParaX = 540, ParaFirstIn = 260, ParaLinesApart = 352, ParaLettersApart = 393, ParaHollow = 417, ParaShadowed = 434, ParaPlain = 458;
+    private static readonly (int X, int Y) MenuParagraph = (BarText, 277);
+    private const int ParaX = 540, ParaFirstIn = 277, ParaLinesApart = 369, ParaLettersApart = 410, ParaHollow = 434, ParaShadowed = 451, ParaPlain = 475;
     private const int AlignRight = 634;
 
     /// <summary>The lines of dark letters seen in a part of the screen: each its top, its bottom, its left and its right.</summary>
@@ -2473,7 +2608,7 @@ public class FolioTests
             s.Type("Wolf"); s.Frames(10);                               // so what is typed takes its place
             Assert.Equal(["The quick brown fox jumps.", "A Wolf is red. A FOX is quick.", "On page two the fox sleeps."], Texts("typed"));
 
-            s.Menu((BarText, 284)); s.Frames(10);                       // Text: Find and Replace...: Find as it was
+            s.Menu((BarText, 301)); s.Frames(10);                       // Text: Find and Replace...: Find as it was
             s.Key(Tab); s.Type("cat");                                  // Tab: Replace
             s.Key(Return); s.Frames(20);                                // Return there: nothing of it chosen yet, the next found
             s.Key(Return); s.Frames(20);                                // … and that one replaced, the next found: on page two
