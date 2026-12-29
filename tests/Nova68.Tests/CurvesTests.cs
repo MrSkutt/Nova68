@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using Nova68.Assembler;
+using Nova68.Basic;
 using Nova68.Core;
 
 namespace Nova68.Tests;
@@ -78,7 +79,7 @@ public class CurvesTests
         public void Choose(int shape)
         {
             Press(Popup.X, Popup.Y);
-            Press(Popup.X, 45 + shape * 16 + 8);
+            Press(Popup.X, 42 + shape * 16 + 8);
         }
         /// <summary>The button pressed in the diagram and drawn along these places of it (from its inside's top left).</summary>
         public void Draw(params (int X, int Y)[] way)
@@ -164,18 +165,18 @@ public class CurvesTests
         public void Dispose() => M.Dispose();
     }
 
-    // Its controls' places, a row each 21 apart: the curve (X, Y), its shape (a popup), then a stepper's < at its left
+    // Its controls' places, a row each 20 apart: the curve (X, Y), its shape (a popup), then a stepper's < at its left
     // and > at its right, the segments of a row sharing it; Test, Copy and Copy Both at the bottom
-    private static int Row(int row) => 6 + row * 21 + 9;
+    private static int Row(int row) => 4 + row * 20 + 9;
     private static (int X, int Y) Curve(int n) => (432 + n * 158 / 2 + 40, Row(0));
     private static readonly (int X, int Y) Popup = (500, Row(1));
     private static (int X, int Y) Less(int row) => (432 + 8, Row(row));
     private static (int X, int Y) More(int row) => (432 + 158 - 8, Row(row));
     private static (int X, int Y) Middle(int row) => (432 + 79, Row(row));
     private static (int X, int Y) Segment(int row, int n, int of) => (432 + n * 158 / of + 158 / of / 2, Row(row));
-    private const int Entries = 2, Waves = 3, Height = 4, Range = 5, Begins = 6, Second = 7, Each = 8, Entry = 9, For = 10;
+    private const int Entries = 2, Waves = 3, Height = 4, Range = 5, Begins = 6, Second = 7, Each = 8, Entry = 9, For = 10, Example = 11;
     private static readonly (int X, int Y) SecondWaves = (432 + 38, Row(Second)), SecondHeight = (513 + 38, Row(Second));
-    private static readonly (int X, int Y) Test = (352 + 36, 250), Both = (508 + 41, 250);
+    private static readonly (int X, int Y) Test = (352 + 36, 256), Both = (508 + 41, 256);
     private const int Sine = 0, Triangle = 1, Saw = 2, Square = 3, Bounce = 4, Drop = 5, EaseIn = 6, EaseOut = 7, EaseBoth = 8, Drawn = 9;
     // The diagram: its inside, and its middle (the ball's, when both curves are at theirs)
     private const int InX = 12, InY = 16, InW = 326, InH = 191, MidX = InX + InW / 2, MidY = InY + InH / 2;
@@ -355,7 +356,7 @@ public class CurvesTests
         try
         {
             using var s = new Session(dir);
-            var accent = s.Pixel(436, 250);                     // (the look's accent: the default button's face)
+            var accent = s.Pixel(436, 256);                     // (the look's accent: the default button's face)
             // the ball's (or a curve's) pixels in the diagram, by colour: how many, and their middle from the diagram's
             (int N, double X, double Y) Inked(uint colour)
             {
@@ -788,6 +789,143 @@ public class CurvesTests
             s.M.Input.MouseMove(left + InX + 220, top + InY + 90); s.Frames(6);
             Assert.Equal(InX + 220, s.Long("pen_x"));
             s.M.Input.MouseButton(0, false); s.Frames(6);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>What was copied made a program of, as the editor does, and run: where its ball is, frame by frame, from
+    /// the middle of the screen; Esc ends it.</summary>
+    private static List<(int X, int Y)> Ball(string dir, string text, bool basic, int frames)
+    {
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        byte[] program;
+        if (basic)
+        {
+            File.WriteAllText(Path.Combine(dir, "ball.bas"), text);
+            var r = BasicCompiler.CompileFile(Path.Combine(dir, "ball.bas"), options);
+            Assert.True(r.Success, string.Join("\n", r.Errors) + "\n" + text);
+            program = r.Assembly.Output;
+        }
+        else
+        {
+            var r = M68kAssembler.AssembleText(text, Path.Combine(dir, "ball.s"), options);
+            Assert.True(r.Success, string.Join("\n", r.Errors) + "\n" + text);
+            program = r.Output;
+        }
+        File.WriteAllBytes(Path.Combine(dir, "ball.n68"), program);
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(dir);
+        m.Host.BootPath = "ball.n68";
+        m.Reset();
+        var way = new List<(int, int)>();
+        for (var f = 0; way.Count < frames && f < frames + 90; f++)
+        {
+            m.RunFrame();
+            if (m.Video.ScreenWidth != 640) continue;
+            int left = 640, right = -1, top = 360, bottom = -1;
+            for (var y = 0; y < 360; y++)
+                for (var x = 0; x < 640; x++)
+                    if (m.Screen[y * 640 + x] != m.Screen[0]) (left, right, top, bottom) = (Math.Min(left, x), Math.Max(right, x), Math.Min(top, y), Math.Max(bottom, y));
+            if (right - left is < 15 or > 17 || bottom - top is < 15 or > 17) { Assert.Empty(way); continue; }   // (not begun yet)
+            way.Add(((left + right + 1) / 2 - 320, (top + bottom + 1) / 2 - 180));
+        }
+        Assert.Equal(frames, way.Count);
+        m.Input.KeyDown(0x29);
+        for (var f = 0; f < 30; f++) m.RunFrame();
+        Assert.True(m.Video.ScreenWidth != 640 || m.Screen.Take(640 * 360).Count(p => p != m.Screen[0]) != 16 * 16 - 32, "Esc did not end it");
+        return way;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void With_the_example_what_is_copied_is_a_program_whose_ball_goes_as_the_curves_say(bool basic)
+    {
+        var dir = Drive();
+        try
+        {
+            var toRun = new List<Action>();                     // (one machine at a time: run when Curves' is gone)
+            using (var s = new Session(dir))
+            {
+                if (basic) { var (bx, by) = Segment(For, 1, 2); s.Press(bx, by); }
+                // the numbers alone, for the test; then with the ball, as the clipboard has it
+                (string Text, int[] X, int[] Y) Take()
+                {
+                    var (x, y) = Segment(Example, 0, 2);
+                    s.Press(x, y);
+                    var both = s.CopiedBoth();
+                    Assert.Equal("Copied, X and then Y: paste them into a source", s.Said);
+                    (x, y) = Segment(Example, 1, 2);
+                    s.Press(x, y);
+                    s.Press(Both.X, Both.Y);
+                    Assert.Equal("Copied: a program with a ball, to paste and run", s.Said);
+                    return (Encoding.ASCII.GetString(s.M.Host.Clipboard), both[0].Numbers, both[1].Numbers);
+                }
+                void Follows(string text, int[] xs, int[] ys, int stepX = 1, int stepY = 1, int part = 1, int frames = 60)
+                {
+                    var way = Ball(dir, text, basic, frames);
+                    int midX = (int)Math.Floor((xs.Min() + xs.Max()) / 2.0), midY = (int)Math.Floor((ys.Min() + ys.Max()) / 2.0);
+                    var from = Enumerable.Range(0, 4).FirstOrDefault(f => Near(way[0], f), -1);
+                    Assert.True(from >= 0, $"begins at {way[0]}\n{text}");
+                    for (var f = 0; f < frames; f++) Assert.True(Near(way[f], from + f), $"frame {f}: {way[f]}\n{text}");
+                    bool Near((int X, int Y) at, int f) =>
+                        Math.Abs(at.X - (xs[f * stepX % xs.Length] - midX) / (double)part) <= 1.01 && Math.Abs(at.Y - (ys[f * stepY % ys.Length] - midY) / (double)part) <= 1.01;
+                }
+
+                var (text, xs, ys) = Take();                        // as it opens: a plain program for a sine and a cosine
+                Assert.Contains(basic ? "FOR I = 0 TO 255 : READ CX(I) : NEXT" : "        move.w  (a0,d4.l*2),d0\n        ext.l   d0\n        add.l   #316,d0\n", text);
+                Assert.DoesNotContain("not 0", text);
+                Assert.DoesNotContain("higher", text);
+                Assert.DoesNotContain("%", text);
+                var plain = (text, xs, ys);
+                toRun.Add(() => Follows(plain.text, plain.xs, plain.ys));
+
+                // X of 50 bytes from 0 up, two a frame, Y of 40 entries, three a frame: round again within the test
+                var (px, py) = Segment(Range, 1, 2);
+                s.Press(px, py);
+                s.Type(Middle(Entries), "50");
+                s.Type(Middle(Each), "2");
+                (px, py) = Segment(Entry, 0, 3);
+                s.Press(px, py);
+                (px, py) = Curve(1);
+                s.Press(px, py);
+                s.Type(Middle(Entries), "40");
+                s.Type(Middle(Each), "3");
+                (text, xs, ys) = Take();
+                Assert.Equal((0, 254), (xs.Min(), xs.Max()));       // (a byte without a sign)
+                Assert.Contains("not 0", text);
+                var bytes = (text, xs, ys);
+                toRun.Add(() => Follows(bytes.text, bytes.xs, bytes.ys, 2, 3));
+
+                // both higher than the screen, longs: an eighth of them
+                (px, py) = Segment(Entry, 2, 3);
+                s.Press(px, py);
+                s.Type(Middle(Height), "1000");
+                (text, xs, ys) = Take();
+                Assert.Contains(basic ? "Y = Y / 8" : "1/8 of it", text);
+                var high = (text, xs, ys);
+                toRun.Add(() => Follows(high.text, high.xs, high.ys, 2, 3, 8));
+
+                // Y alone (Cmd+C): the ball goes up and down in the middle
+                s.Key(KeyC, Cmd);
+                text = Encoding.ASCII.GetString(s.M.Host.Clipboard);
+                Assert.DoesNotContain(basic ? "CX" : "curve_x", text);
+                Assert.Contains("its place down, from", text);
+                var one = (text, ys);
+                toRun.Add(() => Follows(one.text, [0], one.ys, 1, 3, 8));
+
+                // exported: the program, and kept chosen when NovaOS makes way for it
+                s.Key(0x08, Cmd);
+                s.Key(0x28); s.Frames(10);
+                var file = File.ReadAllText(Path.Combine(dir, basic ? "curve.bas" : "curve.s"));
+                Assert.Contains(basic ? "DOUBLE BUFFER" : "rom     ROM_WAITVBL", file);
+                Assert.Contains(basic ? "CIRCLEF" : "curve_x:", file);
+                s.ShutDown();
+            }
+            using (var again = new Session(dir, again: true)) Assert.Equal(1, again.Long("example"));
+            foreach (var run in toRun) run();
         }
         finally { Directory.Delete(dir, true); }
     }

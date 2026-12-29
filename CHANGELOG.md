@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Curves: an example with what is copied
+
+- *Example: A Ball* copies, or exports, a whole small program that uses the curves, in assembler or Basic: paste it, run it, and a ball goes the way *Test* shows.
+- Fixed: the ROM's own screen said System ROM 0.12, and it is 0.21.
+
 ## 0.17.0 (preview)
 
 Nova 68s meet over the internet. `link://` links machines anywhere through a server with Nova 68's relay, which the Docker image has: Grand Slide is raced by up to four, Trails and the new Eclipse, a board game of suns and moons, are played by two. NovaOS's Apps menu has all the games. The tracker's arrangement takes several clips at once, and NovaOS's own tracker has an arrangement, a piano roll, curves and loops too. Folio has what Calamus had: shapes, paragraphs of their own, find and replace, frames turned with the mouse and text typed along an arc or a curve; Print's sheet has paper, landscape and a preview. Curves are drawn by hand and saved, pictures go between Paint and Folio, PNGs are read twice as fast, and the pointer says when to wait.

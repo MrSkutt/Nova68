@@ -12,6 +12,7 @@ ID_HEIGHT2      equ     14
 ID_STEP         equ     15
 ID_SIZE         equ     7
 ID_AS           equ     8
+ID_EXAMPLE      equ     16
 ID_TEST         equ     11
 ID_COPY         equ     9
 ID_BOTH         equ     12

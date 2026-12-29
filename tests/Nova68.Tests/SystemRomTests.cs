@@ -88,7 +88,12 @@ public class SystemRomTests
         Assert.Equal(640, m.Video.ScreenWidth);
         Assert.Equal("  N O V A   6 8", text[1]);
         Assert.Equal("  68040 · 100 MHz · 128 MB RAM", text[3]);
-        Assert.Equal("  System ROM 0.12", text[4]);
+        // … its version the latest the changelog tells of (the text was once left behind)
+        var root = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(root, "Nova68.slnx"))) root = Path.GetDirectoryName(root)!;
+        var log = File.ReadAllText(Path.Combine(root, "CHANGELOG.md"));
+        var latest = System.Text.RegularExpressions.Regex.Matches(log, @"ROM 0\.(\d+)").Max(r => int.Parse(r.Groups[1].Value));
+        Assert.Equal($"  System ROM 0.{latest}", text[4]);
         Assert.Equal("  Ready.", text[6]);
         // The start screen is drawn with only background 0 and text colours 3, 14 and 15.
         var screen = (int)m.Video.Read(Video.Bitmap, 4);

@@ -1681,7 +1681,7 @@ exc_names:
 txt_novaos:     dc.b    "system/novaos.n68",0
 txt_title:      dc.b    "N O V A   6 8",0
 txt_machine:    dc.b    "68040 · 100 MHz · 128 MB RAM",0
-txt_rom:        dc.b    "System ROM 0.12",0
+txt_rom:        dc.b    "System ROM 0.21",0
 txt_ready:      dc.b    "Ready.",0
 txt_drive:      dc.b    "The drive: /",0
 txt_keys:       dc.b    "Up/Down choose · Return starts or opens · Backspace goes back",0

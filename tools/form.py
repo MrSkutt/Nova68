@@ -215,18 +215,19 @@ def curves():
             ('2nd wave', dict(stepper, id=13, name='Waves2', text='3', w=77)),
             ('Each frame', dict(stepper, id=15, name='Step', text='1 entry')),
             ('Entry', dict(kind='segments', id=7, name='Size', text=['Byte', 'Word', 'Long'], h=18)),
-            ('For', dict(kind='segments', id=8, name='As', text=['Assembler', 'Basic'], h=18))]
+            ('For', dict(kind='segments', id=8, name='As', text=['Assembler', 'Basic'], h=18)),
+            ('Example', dict(kind='segments', id=16, name='Example', text=['None', 'A Ball'], h=18))]
     controls = []
     for r, (label, control) in enumerate(rows):
-        y = 6 + r * 21
+        y = 4 + r * 20
         controls.append(dict(kind='label', text=label, x=352, y=y + 4, w=76, h=10))
         controls.append(dict(dict(w=158), **control, x=432, y=y + (18 - control['h']) // 2))
         if control['id'] == 13:                         # the second wave's height, beside how many of it
             controls.append(dict(stepper, id=14, name='Height2', text='none', x=513, y=y, w=77))
-    controls.append(dict(kind='button', id=11, name='Test', text='Test', x=352, y=240, w=72, h=20))
-    controls.append(dict(kind='button', id=9, name='Copy', text='Copy', flags=['default'], x=430, y=240, w=72, h=20))
-    controls.append(dict(kind='button', id=12, name='Both', text='Copy Both', x=508, y=240, w=82, h=20))
-    return build('Curves', 600, 264, controls)
+    controls.append(dict(kind='button', id=11, name='Test', text='Test', x=352, y=246, w=72, h=20))
+    controls.append(dict(kind='button', id=9, name='Copy', text='Copy', flags=['default'], x=430, y=246, w=72, h=20))
+    controls.append(dict(kind='button', id=12, name='Both', text='Copy Both', x=508, y=246, w=82, h=20))
+    return build('Curves', 600, 270, controls)
 
 
 def sketch():

@@ -22,6 +22,7 @@
 ; Copy (Cmd+C) puts the curve chosen on the clipboard as a source reads it, eight numbers a line:
 ; `dc.b`, `dc.w` or `dc.l` under its name (`curve_x:`, `curve_y:`) for assembler, `DATA` for
 ; Basic; Copy Both (Shift+Cmd+C) X and then Y. The line under the diagram shows how it begins.
+; With an example (Example: A Ball) what is copied is a program that uses it: curves_example.i.
 ; Export Source writes the same to a file (.s, .bas), Export Table the numbers of the curve chosen
 ; alone, for `incbin`. The two are saved as a file of its own (.curves), to go on with.
 ;
@@ -33,7 +34,7 @@
         include "nova68.i"
 
 W               equ     600                     ; its contents' size (its form's)
-H               equ     264
+H               equ     270
         include "curves_form.i"                 ; its controls' ids, as its form has them
 
 PLOT_X          equ     10                      ; the diagram's place …
@@ -56,7 +57,7 @@ MAX_WAVES       equ     4000                    ; (in quarters)
 MAX_STEP        equ     64
 MAX_DOTS        equ     4096                    ; the steps of the ball's way drawn as dots
 A_LINE          equ     8                       ; numbers a line
-OUT_MAX         equ     112*1024                ; its text: twice 4096 longs and their lines
+OUT_MAX         equ     116*1024                ; its text: twice 4096 longs and their lines, and the example
 SHOWN           equ     52                      ; letters of its first line under the diagram
 FRAMES          equ     60                      ; frames a second
 PATH            equ     192
@@ -112,6 +113,7 @@ UNDO_N          equ     16                      ; the changes that can be taken 
 
 KEEP_LEFT       equ     200                     ; (what NovaOS keeps, after the path) 1: curves with no
                                                 ; file are in kept_path
+KEEP_EXAMPLE    equ     201                     ; … 1: an example is copied with them
 
 ; The menu
 M_NEW           equ     1
@@ -210,7 +212,13 @@ open:   move.l  d1,d7
         move.w  #1,modified
         move.l  #kept_path,HOST+HOST_ARG0
         move.l  #HOST_DELETE,HOST+HOST_CMD
-.new:   tst.l   said
+.new:   moveq   #0,d0
+        tst.l   d7
+        beq.s   .example
+        move.b  keep_block+KEEP_EXAMPLE,d0
+.example:
+        move.l  d0,example
+        tst.l   said
         bne.s   .shown
         move.l  #txt_hello,said
 .shown: bsr     make_title
@@ -253,6 +261,7 @@ close:  bsr     to_ask
 leave:  lea     keep_block,a1
         clr.b   (a1)
         clr.b   KEEP_LEFT(a1)
+        move.b  example+3,KEEP_EXAMPLE(a1)
         lea     doc_path,a0
         tst.b   (a0)
         beq.s   .none
@@ -1419,6 +1428,8 @@ press:  tst.w   editing                         ; (a number being typed: that is
         lea     doc+DOC_AS,a0
         cmp.w   #ID_AS,d4
         beq.s   .set
+        cmp.w   #ID_EXAMPLE,d4
+        beq.s   .example
         cmp.w   #ID_PHASE,d4
         bne     redraw
         move.w  #1,sliding                      ; the slider, its value going with the pointer
@@ -1430,6 +1441,10 @@ press:  tst.w   editing                         ; (a number being typed: that is
         bsr     remember
         move.l  d3,(a0)
 .made:  bsr     make_all
+        bra     redraw
+.example:
+        move.l  d3,example
+        clr.l   said
         bra     redraw
 .which: and.l   #$FFFF,d3                       ; the other curve's controls
         cmp.l   #1,d3
@@ -1742,30 +1757,52 @@ typing: cmp.l   #KEY_RETURN,d2
 
 ; The curve chosen onto the clipboard, as a source reads it
 copy_one:
-        lea     out,a1
-        move.l  which,d0
-        bsr     put_curve
+        moveq   #EX_X,d0
+        tst.l   which
+        beq.s   .chosen
+        moveq   #EX_Y,d0
+.chosen:
+        bsr     put_curves
         move.l  #txt_copied,said
         bra.s   copied
 
 ; … or both, X and then Y
 copy_both:
-        bsr     put_both
+        moveq   #EX_X|EX_Y,d0
+        bsr     put_curves
         move.l  #txt_copied2,said
-copied: move.l  a1,d0
+copied: tst.l   example
+        beq.s   .put
+        move.l  #txt_copied3,said
+.put:   move.l  a1,d0
         sub.l   #out,d0
         move.l  #out,HOST+HOST_ARG0
         move.l  d0,HOST+HOST_ARG1
         move.l  #HOST_CLIPPUT,HOST+HOST_CMD
         bra     redraw
 
-; Both in out, X and then Y (A1 at the end)
-put_both:
+; The curves D0 (EX_X, EX_Y or both) in out, X before Y, after the example if one is wanted (A1 at
+; the end)
+put_curves:
+        movem.l d0/d2,-(sp)
+        move.l  d0,d2
         lea     out,a1
+        tst.l   example
+        beq.s   .across
+        bsr     put_example
+.across:
+        btst    #0,d2
+        beq.s   .down
         moveq   #0,d0
         bsr     put_curve
+.down:  btst    #1,d2
+        beq.s   .done
         moveq   #1,d0
-        bra     put_curve
+        bsr     put_curve
+.done:  movem.l (sp)+,d0/d2
+        rts
+
+        include "curves_example.i"
 
 ; Curve D0 at A1 (A1 at its end), as a source reads it: what it is, as a remark; its name on a line
 ; (assembler); its numbers, A_LINE a line
@@ -2212,7 +2249,8 @@ fs_chosen:
         move.l  a0,-(sp)
         cmp.w   #M_SOURCE,d1
         bne.s   .table
-        bsr     put_both
+        moveq   #EX_X|EX_Y,d0
+        bsr     put_curves
         move.l  a1,d2
         sub.l   #out,d2
         bra.s   .write
@@ -2480,6 +2518,7 @@ txt_nosmooth:   dc.b    "Smooth is for a curve drawn by hand",0
 txt_noundo:     dc.b    "Nothing to take back",0
 txt_copied:     dc.b    "Copied: paste it into a source",0
 txt_copied2:    dc.b    "Copied, X and then Y: paste them into a source",0
+txt_copied3:    dc.b    "Copied: a program with a ball, to paste and run",0
 txt_saved:      dc.b    "Saved: ",0
 txt_saved_own:  dc.b    "Saved",0
 txt_notsaved:   dc.b    "It could not be saved there",0
@@ -2526,6 +2565,7 @@ both_shown:     ds.l    1                       ; 12 Copy Both
 waves2_shown:   ds.l    1                       ; 13 the second wave's waves
 height2_shown:  ds.l    1                       ; 14 and its height
 step_shown:     ds.l    1                       ; 15 the entries a frame takes in the test
+example:        ds.l    1                       ; 16 0 the curves alone, 1 a program with a ball
 said:           ds.l    1                       ; what was done with it (0: what it is)
 steps:          ds.l    1                       ; the entries of the longer of the two
 all_low:        ds.l    1                       ; the least and the most of both
@@ -2536,6 +2576,7 @@ scale:          ds.l    1                       ; … and how large a number is 
 step_x:         ds.l    1                       ; its dots: the entries on a frame, less than there are
 step_y:         ds.l    1
 way_line:       ds.l    1                       ; … and the canvas's bytes a line their places are for, 0: none
+ex_shift:       ds.l    1                       ; the times the example halves the curves, to fit the screen
 typed_at:       ds.l    1                       ; the cursor in what is typed
 pen_x:          ds.l    1                       ; where the pen was last
 pen_y:          ds.l    1
