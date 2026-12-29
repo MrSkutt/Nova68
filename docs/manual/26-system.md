@@ -193,3 +193,5 @@ A number is the lowest that is free, and when somebody has gone the next to come
 #### The same game on every machine
 
 A game for two on two machines can send its keys rather than what happens: each machine works out the whole game from both players' keys, and since the machine does the same with the same keys every time, the two screens stay the same. `HD/examples/basic/trails.bas` does it so, with its keys sent three frames ahead, so that the other's have come by the time they are used. *Grand Slide* (`HD/examples/asm/grandslide/online.i`) does it for four, over the internet: it measures how long the words are on their way, and sends its keys that much ahead; a machine that lacks somebody's keys waits for them.
+
+A game of turns has it easier: only the moves are sent. *Eclipse* (`system/apps/eclipse_net.i`) sends each with how many discs were on the board, so that a word lost is noticed, and the whole board to one who comes back to the room.

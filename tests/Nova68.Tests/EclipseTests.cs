@@ -131,6 +131,7 @@ public class EclipseTests(ITestOutputHelper output)
         public void Start(int mode, int level = 1, int seed = 1)
         {
             SetWord("keep", mode, (int)Symbols.Value["K_MODE"]);
+            SetWord("mode", mode);
             SetWord("keep", level, (int)Symbols.Value["K_LEVEL"]);
             SetLong("seed", (int)((uint)seed * 2654435761u | 1));
             Type("n");

@@ -4,9 +4,9 @@
 ; Put a sun so that a row of moons, across, down or aslant, stands between it and another of your suns, and
 ; they are eclipsed: each becomes a sun; so do the moons with suns. Who cannot turn any passes; when nobody
 ; can, who has the most has won. A click puts one, or the arrows and Space. Against the computer, as the suns
-; or the moons, at four levels (Cadet, Pilot, Captain, Admiral: 1–4), or two at the same machine. N another
-; game, U or Cmd+Z takes a move back, H a hint, M shows or hides where you can go. The game, the level and
-; what was won and lost at each are kept with the window.
+; or the moons, at four levels (Cadet, Pilot, Captain, Admiral: 1–4), two at the same machine, or two over
+; the net (eclipse_net.i). N another game, U or Cmd+Z takes a move back, H a hint, M shows or hides where you can
+; go. The game, the level and what was won and lost at each are kept with the window.
 ;
 ; The computer looks ahead (negamax with alpha and beta): 1, 2, 4 or 6 moves, and near the end to the last.
 ; Its thinking has a stack of its own and is gone on with for a while each frame (resume, yield), so that
@@ -50,7 +50,7 @@ S_OVER          equ     2                       ; … and who won
 
 ONE_SUN         equ     0                       ; who plays: you the suns …
 ONE_MOON        equ     1                       ; … the moons …
-TWO             equ     2                       ; … or two
+TWO             equ     2                       ; … or two (NET, over the net: eclipse_net.i)
 
 T_MOVE          equ     1                       ; what the computer thinks of: its move …
 T_HINT          equ     2                       ; … or yours
@@ -71,7 +71,9 @@ M_NEW           equ     1                       ; the menu's
 M_BACK          equ     2
 M_HINT          equ     3
 M_SHOW          equ     4
-M_MODE          equ     10                      ; (and 11, 12)
+M_LEAVE         equ     5                       ; (not in the menu: the buttons of a game over the net)
+M_WAVE          equ     6
+M_MODE          equ     10                      ; (to 13)
 M_LEVEL         equ     20                      ; (to 23)
 
 ; The colour cube's numbers (76 + r·30 + g·5 + b, worked out: rmac reads + and * left to right)
@@ -113,6 +115,8 @@ event:  cmp.l   #EV_TICK,d0
         beq     chosen
         cmp.l   #EV_OPEN,d0
         beq     open
+        cmp.l   #EV_CLOSE,d0
+        beq     close
 none:   moveq   #0,d0
         rts
 redraw: moveq   #APP_REDRAW,d0
@@ -136,13 +140,18 @@ open:   move.l  d1,d7
         move.l  #"ECLP",keep
         move.w  #1,keep+K_LEVEL
         move.w  #1,keep+K_SHOW
-        bsr     new_game
+.kept:  bsr     restore
         bra     none
-.kept:  tst.w   keep+K_PLAYING                  ; the game that was going on
-        bne.s   .go_on
-        bsr     new_game
+
+close:  bsr     net_leave
         bra     none
-.go_on: bsr     clear_game
+
+; The game that was going on at this machine (or another), as it was kept
+restore:
+        move.w  keep+K_MODE,mode
+        tst.w   keep+K_PLAYING
+        beq     new_game
+        bsr     clear_game
         lea     keep+K_BOARD,a0
         lea     bd,a1
         moveq   #(100/4)-1,d0
@@ -151,8 +160,7 @@ open:   move.l  d1,d7
         move.w  keep+K_TURN,turn
         move.w  keep+K_LAST,last
         bsr     show_board
-        bsr     find_legal
-        bra     none
+        bra     find_legal
 
 ; ── The game ────────────────────────────────────────────────────────────────
 
@@ -235,16 +243,24 @@ cell_of:
         move.l  (sp)+,d2
         rts
 
-; Whether the computer plays the one whose turn it is: Z clear if it does
+; Whether the computer plays the one whose turn it is, or the other over the net does: Z clear if so
 computers_turn:
         move.w  d0,-(sp)
-        move.w  keep+K_MODE,d0
+        move.w  mode,d0
         cmp.w   #TWO,d0
         beq.s   .not
+        blo.s   .one
+        tst.w   net_ready
+        beq.s   .so
+        move.w  net_side,d0
+        cmp.w   turn,d0
+        beq.s   .not
+        bra.s   .so
+.one:
         addq.w  #1,d0                           ; (you: 1 the suns, 2 the moons)
         cmp.w   turn,d0
         beq.s   .not
-        move.w  (sp)+,d0
+.so:    move.w  (sp)+,d0
         and.b   #$FB,ccr
         rts
 .not:   move.w  (sp)+,d0
@@ -376,6 +392,9 @@ next_turn:
         clr.w   counted
         move.w  #1,panel
         bsr     keep_game
+        cmp.w   #NET,mode
+        bne.s   .done
+        bsr     net_over
 .done:  movem.l (sp)+,d0-d1/a0
         rts
 
@@ -444,14 +463,18 @@ count_step:
         move.w  #2,wait_t
         bra.s   .done
 .over:  move.w  #S_OVER,state
-        move.w  keep+K_MODE,d0                  ; against the computer: won, lost or even, at its level
+        move.w  mode,d0                         ; against the computer (or over the net): won, lost or even
         cmp.w   #TWO,d0
         beq.s   .drawn
         moveq   #4,d1                           ; (even)
         move.w  suns,d2
         sub.w   moons,d2
         beq.s   .told
-        tst.w   d0                              ; (as the moons: the other way)
+        cmp.w   #NET,d0                         ; (as the moons: the other way)
+        bne.s   .side
+        move.w  net_side,d0
+        subq.w  #1,d0
+.side:  tst.w   d0
         beq.s   .way
         neg.w   d2
 .way:   moveq   #0,d1
@@ -459,10 +482,7 @@ count_step:
         bpl.s   .told
         moveq   #2,d1
 .told:  move.w  d1,outcome
-        lea     keep+K_WON,a0
-        move.w  keep+K_LEVEL,d2
-        mulu.w  #6,d2
-        add.w   d2,a0
+        bsr     tally
         addq.w  #1,(a0,d1.w)
         cmp.w   #2,d1
         bne.s   .drawn
@@ -471,6 +491,18 @@ count_step:
 .drawn: bsr     sound_won
 .full:  move.w  #1,full
 .done:  movem.l (sp)+,d0-d3/a0-a1
+        rts
+
+; → A0: how many games you have won, lost and even, at this level or against the one over the net
+tally:  move.l  d0,-(sp)
+        lea     net_won,a0
+        cmp.w   #NET,mode
+        beq.s   .done
+        lea     keep+K_WON,a0
+        move.w  keep+K_LEVEL,d0
+        mulu.w  #6,d0
+        add.w   d0,a0
+.done:  move.l  (sp)+,d0
         rts
 
 ; The board as it is put among those to take back
@@ -497,6 +529,8 @@ take_back:
         movem.l d0/a0-a1,-(sp)
         cmp.w   #S_PLAY,state
         bne     .done
+        cmp.w   #NET,mode                       ; (not over the net)
+        beq     .done
         tst.w   moving
         bne     .done
         tst.w   hist_n
@@ -531,6 +565,8 @@ take_back:
 ; The game into what NovaOS keeps for the window
 keep_game:
         movem.l d0/a0-a1,-(sp)
+        cmp.w   #NET,mode                       ; (one over the net is not: the one before it still is)
+        beq.s   .done
         lea     bd,a0
         lea     keep+K_BOARD,a1
         moveq   #(100/4)-1,d0
@@ -940,10 +976,15 @@ worth:  movem.l d1-d6/a1-a3,-(sp)
 
 ; D1 = 1 with its window in front, D2, D3 the pointer: the discs turn; then the next one's turn, the
 ; computer's thinking gone on with, the end counted; the place under the pointer
-tick:   move.l  d1,d5
+tick:   tst.w   form
+        bne     .shown
+        move.l  d1,d5
         move.w  d2,d6
         move.w  d3,d7
-        bsr     turn_discs
+        cmp.w   #NET,mode
+        bne.s   .discs
+        bsr     net_tick
+.discs: bsr     turn_discs
         tst.w   turning
         bne     .shown
         tst.w   moving
@@ -967,10 +1008,12 @@ tick:   move.l  d1,d5
         bra     .shown
 .play:  cmp.w   #S_PLAY,state
         bne     .shown
+        cmp.w   #NET,mode
+        beq     .net
         tst.w   thinking
         bne.s   .think
         bsr     computers_turn
-        beq.s   .yours
+        beq     .yours
         moveq   #T_MOVE,d0
         bsr     start_thinking
 .think: addq.w  #1,think_t
@@ -997,6 +1040,11 @@ tick:   move.l  d1,d5
         move.w  #1,panel
         bsr     sound_hint
         bra     .shown
+.net:   bsr     net_turn
+        bsr     may_play
+        beq.s   .yours
+        moveq   #-1,d0
+        bra.s   .over
 .yours: moveq   #-1,d0                          ; the place under the pointer, if a disc may be put there
         tst.l   d5
         beq.s   .over
@@ -1096,7 +1144,11 @@ turn_discs:
 ; ── The mouse, the keys, the menu ───────────────────────────────────────────
 
 ; A click: a disc put there, a button; after the end another game
-press:  cmp.w   #PANEL_X,d1                     ; a button?
+press:  tst.w   form
+        beq.s   .play
+        cmp.w   #PANEL_X,d1
+        blt     form_press
+.play:  cmp.w   #PANEL_X,d1                     ; a button?
         blt.s   .board
         cmp.w   #PANEL_X+PANEL_W,d1
         bge     none
@@ -1110,9 +1162,12 @@ press:  cmp.w   #PANEL_X,d1                     ; a button?
         bhs     none
         cmp.w   #3,d2
         bhs     none
-        moveq   #0,d1
-        move.w  d2,d1
-        addq.w  #M_NEW,d1                       ; (New Game, Take Back, Hint)
+        cmp.w   #NET,mode                       ; (New Game, Take Back, Hint; over the net Leave, Wave, Play Again)
+        bne.s   .own
+        addq.w  #3,d2
+.own:   moveq   #0,d1
+        lea     button_items,a0
+        move.b  (a0,d2.w),d1
         bra     chosen
 .board: cmp.w   #S_OVER,state
         beq     again
@@ -1122,11 +1177,40 @@ press:  cmp.w   #PANEL_X,d1                     ; a button?
         tst.w   d0
         bmi     none
         bsr     hide_cursor
-        bsr     put_disc
+        bsr     play_cell
         bra     redraw
 
-again:  bsr     new_game
+; Another game (over the net: when the other wants it too)
+again:  cmp.w   #NET,mode
+        beq.s   .net
+        bsr     new_game
         bra     redraw
+.net:   cmp.w   #S_OVER,state
+        bne     none
+        tst.w   net_ready
+        beq     none
+        tst.w   net_want
+        bne     none
+        move.w  #1,net_want
+        move.w  #1,full
+        bsr     net_say_again
+        tst.w   net_wants
+        beq     redraw
+        bsr     net_next
+        bra     redraw
+
+; Your disc in cell D0, if it may be put there: told to the other over the net
+play_cell:
+        cmp.w   #NET,mode
+        bne     put_disc
+        move.l  a0,-(sp)
+        lea     legal,a0
+        tst.b   (a0,d0.w)
+        beq.s   .not
+        bsr     net_say_move
+        bsr     put_disc
+.not:   move.l  (sp)+,a0
+        rts
 
 ; Whether you may put a disc now: Z set if you may
 may_play:
@@ -1149,7 +1233,9 @@ hide_cursor:
 .done:  move.l  (sp)+,d0
         rts
 
-key:    btst    #3,d3                           ; Cmd+Z
+key:    tst.w   form
+        bne     form_key
+        btst    #3,d3                           ; Cmd+Z
         beq.s   .plain
         cmp.w   #KEY_Z,d2
         bne     none
@@ -1227,12 +1313,34 @@ key:    btst    #3,d3                           ; Cmd+Z
 .there: bsr     may_play
         bne     none
         move.w  cursor,d0
-        bsr     put_disc
+        bsr     play_cell
         bra     redraw
 
 ; An item of the menu, or its key or button: D1
-chosen: cmp.w   #M_NEW,d1
+chosen: tst.w   form
+        beq.s   .formed
+        cmp.w   #M_MODE+NET,d1
+        beq     none
+        bsr     close_form
+.formed:
+        cmp.w   #M_NEW,d1
         beq     again
+        cmp.w   #M_LEAVE,d1
+        bne.s   .notleave
+        bsr     net_leave
+        bsr     restore
+        bra     redraw
+.notleave:
+        cmp.w   #M_WAVE,d1
+        bne.s   .notwave
+        cmp.w   #NET,mode
+        bne     none
+        tst.w   net_other
+        beq     none
+        bsr     net_say_wave
+        bsr     sound_wave
+        bra     none
+.notwave:
         cmp.w   #M_BACK,d1
         bne.s   .notback
         bsr     take_back
@@ -1240,6 +1348,8 @@ chosen: cmp.w   #M_NEW,d1
 .notback:
         cmp.w   #M_HINT,d1
         bne.s   .nothint
+        cmp.w   #NET,mode
+        beq     none
         bsr     may_play
         bne     none
         tst.w   thinking
@@ -1262,7 +1372,15 @@ chosen: cmp.w   #M_NEW,d1
         bra     redraw
 .mode:  sub.w   #M_MODE,d1                      ; who plays: another game
         bmi     none
+        cmp.w   #NET,d1
+        bne.s   .here
+        cmp.w   mode,d1
+        beq     none
+        bsr     open_form
+        bra     redraw
+.here:  bsr     net_leave
         move.w  d1,keep+K_MODE
+        move.w  d1,mode
         bra     again
 
 ; ── Drawn ───────────────────────────────────────────────────────────────────
@@ -1296,7 +1414,18 @@ draw:   moveq   #0,d1                           ; the window's pixels
 .next:  addq.w  #1,d0
         cmp.w   #64,d0
         blo.s   .cell
-        cmp.w   #S_OVER,state
+        tst.w   form
+        beq.s   .band
+        bsr     draw_form
+        bra.s   .drawn
+.band:  cmp.w   #NET,mode                       ; nobody there to play with?
+        bne.s   .end
+        tst.w   net_ready
+        bne.s   .end
+        bsr     net_band
+        bsr     draw_band
+        bra.s   .drawn
+.end:   cmp.w   #S_OVER,state
         bne.s   .drawn
         bsr     draw_end
 .drawn: clr.w   full
@@ -1307,8 +1436,8 @@ draw:   moveq   #0,d1                           ; the window's pixels
 ; The menu's ticks: who plays, the level, whether it is shown where you can go
 ticks:  movem.l d0-d1/a0,-(sp)
         lea     mi_mode,a0
-        moveq   #2,d1
-        move.w  keep+K_MODE,d0
+        moveq   #3,d1
+        move.w  mode,d0
         bsr.s   .tick
         lea     mi_level,a0
         moveq   #3,d1
@@ -1525,15 +1654,13 @@ draw_panel:
         move.l  #C_WHITE,d3
         moveq   #STYLE_BOLD,d4
         bsr     in_panel
-        cmp.w   #TWO,keep+K_MODE                ; "Won 3, lost 1" at this level
-        beq.s   .buttons
+        cmp.w   #TWO,mode                       ; "Won 3, lost 1" at this level, or against the other
+        beq     .buttons
         lea     line_buf,a1
         lea     txt_won,a0
         bsr     append
-        move.w  keep+K_LEVEL,d0
-        mulu.w  #6,d0
-        lea     keep+K_WON,a2
-        add.w   d0,a2
+        bsr     tally
+        move.l  a0,a2
         moveq   #0,d0
         move.w  (a2)+,d0
         bsr     put_num
@@ -1555,7 +1682,10 @@ draw_panel:
         bsr     in_panel
 .buttons:
         lea     buttons,a2
-        move.l  #BUTTON_Y+4,d2
+        cmp.w   #NET,mode
+        bne.s   .names
+        lea     net_buttons,a2
+.names: move.l  #BUTTON_Y+4,d2
 .button:
         move.l  (a2)+,d0
         beq.s   .done
@@ -1663,10 +1793,16 @@ draw_score:
 ; → A0: the name of who plays D5 (SUN, MOON): You, the computer's level, or Suns, Moons
 name_of:
         move.l  d0,-(sp)
-        move.w  keep+K_MODE,d0
+        move.w  mode,d0
         cmp.w   #TWO,d0
         beq.s   .two
-        lea     txt_you,a0
+        blo.s   .one
+        lea     txt_you,a0                      ; over the net: you, or what the other is called
+        cmp.w   net_side,d5
+        beq.s   .done
+        lea     net_name,a0
+        bra.s   .done
+.one:   lea     txt_you,a0
         addq.w  #1,d0
         cmp.w   d5,d0
         beq.s   .done
@@ -1691,7 +1827,20 @@ say:    movem.l d0/d5/a1,-(sp)
 .play:  lea     txt_blank,a0
         tst.w   moving
         bne     .done
-        tst.w   passed
+        cmp.w   #NET,mode
+        bne.s   .pass
+        tst.w   net_ready
+        beq     .done
+        tst.w   net_waved
+        beq.s   .pass
+        lea     line_buf+40,a1                  ; "Bo waves"
+        lea     net_name,a0
+        bsr     append
+        lea     txt_n_waves,a0
+        bsr     append
+        lea     line_buf+40,a0
+        bra     .done
+.pass:  tst.w   passed
         beq.s   .turn
         lea     line_buf+40,a1                  ; "No move for You"
         lea     txt_nomove,a0
@@ -1704,11 +1853,14 @@ say:    movem.l d0/d5/a1,-(sp)
 .turn:  lea     txt_hinting,a0
         cmp.w   #T_HINT,thinking
         beq.s   .done
+        lea     txt_theirturn,a0
+        cmp.w   #NET,mode
+        beq.s   .whose
         lea     txt_thinking,a0
-        bsr     computers_turn
+.whose: bsr     computers_turn
         bne.s   .done
         lea     txt_yourturn,a0
-        cmp.w   #TWO,keep+K_MODE
+        cmp.w   #TWO,mode
         bne.s   .done
         lea     txt_sunsturn,a0
         cmp.w   #SUN,turn
@@ -1719,28 +1871,24 @@ say:    movem.l d0/d5/a1,-(sp)
 
 ; The end, over the board's middle: who won, how to play again
 draw_end:
-        movem.l d0-d5/a0,-(sp)
-        moveq   #BOARD_X+30,d1
-        moveq   #BOARD_Y+96,d2
-        move.l  #BOARD_W-60,d3
-        moveq   #48,d4
-        move.l  #C_BAND,d5
-        rom     ROM_GFXFILL
-        moveq   #BOARD_X+30,d1
-        moveq   #BOARD_Y+96,d2
-        move.l  #BOARD_W-60,d3
-        moveq   #48,d4
-        move.l  #C_BANDEDGE,d5
-        rom     ROM_GFXFRAME
+        movem.l d0/d5/a0-a1,-(sp)
         move.w  suns,d0
         cmp.w   moons,d0
         beq.s   .even
-        cmp.w   #TWO,keep+K_MODE
+        cmp.w   #TWO,mode
         beq.s   .two
         lea     txt_youwin,a0
         tst.w   outcome
         beq.s   .said
         lea     txt_youlose,a0
+        cmp.w   #NET,mode
+        bne.s   .said
+        lea     line_buf,a1                     ; "Bo wins"
+        lea     net_name,a0
+        bsr     append
+        lea     txt_wins,a0
+        bsr     append
+        lea     line_buf,a0
         bra.s   .said
 .two:   lea     txt_sunswin,a0
         cmp.w   moons,d0
@@ -1748,18 +1896,48 @@ draw_end:
         lea     txt_moonswin,a0
         bra.s   .said
 .even:  lea     txt_drawn,a0
-.said:  moveq   #BOARD_Y+107,d2
+.said:  lea     txt_again,a1
+        cmp.w   #NET,mode
+        bne.s   .band
+        move.l  a0,-(sp)
+        bsr     net_again
+        move.l  (sp)+,a0
+.band:  bsr.s   draw_band
+        movem.l (sp)+,d0/d5/a0-a1
+        rts
+
+; A band over the board's middle: A0, and under it A1
+draw_band:
+        movem.l d0-d5/a0,-(sp)
+        move.l  a0,-(sp)
+        moveq   #BOARD_X+20,d1
+        moveq   #BOARD_Y+96,d2
+        move.l  #BOARD_W-40,d3
+        moveq   #48,d4
+        moveq   #C_BAND,d5
+        rom     ROM_GFXFILL
+        moveq   #BOARD_X+20,d1
+        moveq   #BOARD_Y+96,d2
+        move.l  #BOARD_W-40,d3
+        moveq   #48,d4
+        moveq   #C_BANDEDGE,d5
+        rom     ROM_GFXFRAME
+        move.l  (sp)+,a0
+        moveq   #BOARD_Y+107,d2
         move.l  #C_GOLD,d3
         moveq   #STYLE_BOLD,d4
-        bsr.s   .centred
-        lea     txt_again,a0
+        bsr.s   on_board
+        move.l  a1,a0
         move.l  #BOARD_Y+124,d2
         move.l  #C_DIM,d3
         moveq   #0,d4
-        bsr.s   .centred
+        bsr.s   on_board
         movem.l (sp)+,d0-d5/a0
         rts
-.centred:
+
+; The text A0 in the board's middle at y D2, in colour D3, style D4
+on_board:
+        movem.l d0-d4/a0-a1,-(sp)
         move.l  a0,-(sp)
         move.l  d4,d1
         movem.l d2-d4,-(sp)
@@ -1768,9 +1946,10 @@ draw_end:
         move.l  (sp)+,a0
         move.l  #BOARD_W,d1
         sub.l   d0,d1
-        lsr.l   #1,d1
+        asr.l   #1,d1
         add.l   #BOARD_X,d1
         rom     ROM_GFXTEXT
+        movem.l (sp)+,d0-d4/a0-a1
         rts
 
 ; ── Sounds ──────────────────────────────────────────────────────────────────
@@ -1841,6 +2020,9 @@ sound_hint:
         movem.l (sp)+,d0-d3/a0
         rts
 
+sound_wave:
+        lea     chord_wave,a0
+        bra.s   chord
 sound_pass:
         lea     chord_pass,a0
         bra.s   chord
@@ -1850,7 +2032,7 @@ sound_won:
 sound_lost:
         lea     chord_lost,a0
 
-; The four notes at A0 together, long
+; The four notes at A0 together, long (A0 changed)
 chord:  movem.l d0-d3/a0-a1,-(sp)
         move.l  a0,a1
         moveq   #27,d0
@@ -1913,6 +2095,8 @@ append: move.b  (a0)+,(a1)+
         subq.l  #1,a1
         rts
 
+        include "eclipse_net.i"
+
         data
 
 ways:   dc.w    -11,-10,-9,-1,1,9,10,11         ; from a place to those round it
@@ -1948,6 +2132,8 @@ corners:
         dc.w    11,12,21,22, 18,17,28,27, 81,82,71,72, 88,87,78,77
 
 scale:  dc.b    72,74,76,79,81,84,86,88,91,93,96,98
+chord_wave:
+        dc.b    76,81,88,93
 chord_pass:
         dc.b    52,55,59,64
 chord_won:
@@ -1955,9 +2141,13 @@ chord_won:
 chord_lost:
         dc.b    57,60,64,69
 letters:
-        dc.b    'n',M_NEW,'u',M_BACK,'h',M_HINT,'m',M_SHOW,0
+        dc.b    'n',M_NEW,'u',M_BACK,'h',M_HINT,'m',M_SHOW,'w',M_WAVE,0
         even
 
+button_items:
+        dc.b    M_NEW,M_BACK,M_HINT,M_LEAVE,M_WAVE,M_NEW
+net_buttons:
+        dc.l    txt_b_leave,txt_b_wave,txt_b_again,0
 buttons:
         dc.l    txt_b_new,txt_b_back,txt_b_hint,0
 level_names:
@@ -1979,6 +2169,8 @@ mi_mode:
         dc.l    txt_m_moon
         dc.w    M_MODE+2
         dc.l    txt_m_two
+        dc.w    M_MODE+3
+        dc.l    txt_m_net
         dc.w    0
         dc.l    0
 mi_level:
@@ -2005,6 +2197,7 @@ txt_m_hint:     dc.b    "Hint",9,"H",0
 txt_m_sun:      dc.b    "Play the Suns",0
 txt_m_moon:     dc.b    "Play the Moons",0
 txt_m_two:      dc.b    "Two Players",0
+txt_m_net:      dc.b    "Over the Net...",0
 txt_m_cadet:    dc.b    "Cadet",9,"1",0
 txt_m_pilot:    dc.b    "Pilot",9,"2",0
 txt_m_captain:  dc.b    "Captain",9,"3",0
@@ -2013,6 +2206,9 @@ txt_m_show:     dc.b    "Show Where You Can Go",9,"M",0
 txt_b_new:      dc.b    "New Game",0
 txt_b_back:     dc.b    "Take Back",0
 txt_b_hint:     dc.b    "Hint",0
+txt_b_leave:    dc.b    "Leave",0
+txt_b_wave:     dc.b    "Wave",0
+txt_b_again:    dc.b    "Play Again",0
 txt_cadet:      dc.b    "Cadet",0
 txt_pilot:      dc.b    "Pilot",0
 txt_captain:    dc.b    "Captain",0
@@ -2021,6 +2217,7 @@ txt_you:        dc.b    "You",0
 txt_suns:       dc.b    "Suns",0
 txt_moons:      dc.b    "Moons",0
 txt_yourturn:   dc.b    "Your turn",0
+txt_theirturn:  dc.b    "Their turn",0
 txt_sunsturn:   dc.b    "The suns' turn",0
 txt_moonsturn:  dc.b    "The moons' turn",0
 txt_thinking:   dc.b    "Thinking...",0
@@ -2031,6 +2228,7 @@ txt_lost:       dc.b    ", lost ",0
 txt_even:       dc.b    ", even ",0
 txt_youwin:     dc.b    "You win!",0
 txt_youlose:    dc.b    "The computer wins",0
+txt_wins:       dc.b    " wins",0
 txt_sunswin:    dc.b    "The suns win!",0
 txt_moonswin:   dc.b    "The moons win!",0
 txt_drawn:      dc.b    "As many of each",0
@@ -2051,8 +2249,11 @@ K_TURN          equ     10                      ; … the game going on: whose t
 K_LAST          equ     12                      ; … the last cell a disc was put in …
 K_PLAYING       equ     14                      ; … 1 while it goes on …
 K_WON           equ     16                      ; … what was won, lost and even at each level (words) …
-K_BOARD         equ     40                      ; … and the board
-K_SIZE          equ     140
+K_BOARD         equ     40                      ; … the board (100) …
+K_NAME          equ     140                     ; … and for the net: your name …
+K_ROOM          equ     154                     ; … the room …
+K_SERVER        equ     172                     ; … and the server
+K_SIZE          equ     216
 
 keep:           ds.b    APP_KEEPSIZE
 seed:           ds.l    1
@@ -2063,6 +2264,7 @@ think_sp:       ds.l    1                       ; … and its own while it does 
 bd:             ds.b    100                     ; the board, with a border: 0 empty, SUN, MOON
 sb:             ds.b    100                     ; … and the one it thinks on
 state:          ds.w    1
+mode:           ds.w    1                       ; who plays: K_MODE, or NET over the net
 turn:           ds.w    1                       ; SUN or MOON
 last:           ds.w    1                       ; the cell the last disc was put in, −1 none
 hint:           ds.w    1                       ; the cell hinted at, −1 none

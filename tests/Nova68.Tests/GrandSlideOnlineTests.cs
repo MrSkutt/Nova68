@@ -266,7 +266,7 @@ public sealed class GrandSlidePlayer : IDisposable
         Activator.CreateInstance(new Own().LoadFromAssemblyPath(typeof(GrandSlidePlayer).Assembly.Location).GetType(typeof(GrandSlidePlayer).FullName!)!, name, room, server)!;
 
     // This project's assemblies loaded again, and the processor from a copy of its library (the same file is loaded once only)
-    private sealed class Own() : AssemblyLoadContext("a player's")
+    internal sealed class Own() : AssemblyLoadContext("a player's")
     {
         private readonly string _dir = Path.GetDirectoryName(typeof(GrandSlidePlayer).Assembly.Location)!;
         private nint _cpu;

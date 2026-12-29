@@ -64,8 +64,8 @@ then programs in the page reach no net. What it does is written to the container
 Games over the internet: the relay is also where Nova 68s meet, those in the page and those on
 a computer of their own. A program opens link://<this server>/<a name> (in the page the name
 alone will do: link://<a name>), and those that give the same name are linked: Grand Slide, the
-car race, has ONLINE on its title for up to four. It reaches nothing but the machines that came
-for it, and keeps nothing. NOVA68_LINK: "off" turns it off, NOVA68_LINK_MAX is how many
+car race, has ONLINE on its title for up to four, and Eclipse, the board game, is for two (Game:
+Over the Net...). It reaches nothing but the machines that came for it, and keeps nothing. NOVA68_LINK: "off" turns it off, NOVA68_LINK_MAX is how many
 machines at once (400; 16 from one address).
 
 A proxy of your own before the container must let WebSockets through, for the relay and for
