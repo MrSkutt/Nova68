@@ -1,5 +1,7 @@
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Text;
 
 namespace Nova68.Core;
 
@@ -66,9 +68,13 @@ public interface INetLinks
     /// </summary>
     INetLink ConnectSsh(string user, string host, int port, int cols, int rows) => new FailedLink(HostInterface.ErrNoNet);
 
-    /// <summary>The link cable (HOST_OPEN of link://name): a connection to the other machine that opens the same
-    /// name, being made until there is one. None where the host has no link cable.</summary>
-    INetLink Pair(string name) => new FailedLink(HostInterface.ErrNoNet);
+    /// <summary>The link (HOST_OPEN of link://…): a connection to the other machine that opens the same name, being
+    /// made until there is one, or to a room. None where the host has no link.</summary>
+    INetLink Pair(LinkCable cable) => new FailedLink(HostInterface.ErrNoNet);
+
+    /// <summary>False: a program's own connections cannot be made from here, only links through a server that is
+    /// named (a web page whose server has no relay).</summary>
+    bool Reaches => true;
 }
 
 /// <summary>TCP connections, with TLS when asked, made from the computer the machine runs on.</summary>
@@ -76,8 +82,12 @@ public sealed class NetLinks : INetLinks
 {
     public INetLink Connect(string host, int port, bool tls, bool anyCertificate) => new TcpLink(host, port, tls, anyCertificate);
 
-    /// <summary>The link cable between the machines on this computer, through its <see cref="Switchboard"/>.</summary>
-    public INetLink Pair(string name) => Switchboard.Pair(name);
+    /// <summary>The link between the machines on this computer, through its <see cref="Switchboard"/>, or through the
+    /// server named.</summary>
+    public INetLink Pair(LinkCable cable) =>
+        !LinkRooms.IsName(cable.Name) || !LinkRooms.IsPlaces(cable.Places) ? new FailedLink(HostInterface.ErrBadArgument)
+        : cable.Address is { } server ? new TcpLink(server)
+        : Switchboard.Pair(cable);
 }
 
 /// <summary>
@@ -103,6 +113,9 @@ public sealed class TcpLink : INetLink
 
     public TcpLink(string host, int port, bool tls, bool anyCertificate) =>
         _ = Task.Run(() => Run(host, port, tls, anyCertificate, null));
+
+    // A link through a server's relay (/relay/link): a WebSocket there, which says "ok" when it is linked
+    internal TcpLink(Uri server) => _ = Task.Run(() => RunLink(server));
 
     // One that is made, once connected, only when <paramref name="handshake"/> is done (the switchboard's: being made
     // until the other machine is there); refused, the switchboard is started here and it is tried again
@@ -222,6 +235,13 @@ public sealed class TcpLink : INetLink
             return;
         }
 
+        await Going(stream, () => { _tcp.Client.Shutdown(SocketShutdown.Send); return Task.CompletedTask; });
+    }
+
+    // Made: bytes both ways, until it is closed or ends
+    private async Task Going(Stream stream, Func<Task> endSending)
+    {
+        var cancel = _cancel.Token;
         await using (stream)
         {
             lock (_lock)
@@ -232,11 +252,58 @@ public sealed class TcpLink : INetLink
             await Sending(stream, cancel);
             if (!reading.IsCompleted)
             {
-                try { _tcp.Client.Shutdown(SocketShutdown.Send); } catch (Exception) { }
+                try { await endSending(); } catch (Exception) { }
                 _cancel.Cancel();
             }
             try { await reading; } catch (Exception) { }
         }
+    }
+
+    private sealed class RefusedException(int error) : Exception
+    {
+        public int Error => error;
+    }
+
+    private async Task RunLink(Uri server)
+    {
+        var cancel = _cancel.Token;
+        using var ws = new ClientWebSocket();
+        ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+        ws.Options.KeepAliveTimeout = TimeSpan.FromSeconds(20);
+        try
+        {
+            using (var connecting = CancellationTokenSource.CreateLinkedTokenSource(cancel))
+            {
+                connecting.CancelAfter(ConnectTimeout);
+                await ws.ConnectAsync(server, connecting.Token);
+            }
+            var buffer = new byte[256];                     // "ok" once it is linked, however long that takes, or "error N why"
+            var said = await ws.ReceiveAsync(buffer, cancel);
+            var text = said.MessageType == WebSocketMessageType.Text ? Encoding.UTF8.GetString(buffer, 0, said.Count) : "";
+            if (text != "ok")
+                throw new RefusedException(text.Split(' ') is ["error", var code, ..] && int.TryParse(code, out var n) && n < 0 ? n : HostInterface.ErrIo);
+        }
+        catch (RefusedException e)
+        {
+            Fail(e.Error);
+            return;
+        }
+        catch (WebSocketException e)
+        {
+            // no such computer, or none answering there; or one that answers, but has no link (or a proxy before it
+            // that does not let WebSockets through)
+            Fail(e.InnerException is HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError }
+                ? HostInterface.ErrNotFound
+                : e.InnerException is HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } ? HostInterface.ErrAccess
+                : HostInterface.ErrNoNet);
+            return;
+        }
+        catch (Exception)
+        {
+            Fail(HostInterface.ErrIo);
+            return;
+        }
+        await Going(WebSocketStream.Create(ws, WebSocketMessageType.Binary), () => ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None));
     }
 
     // What comes kept, until there is no room (the other end then waits) or it ends

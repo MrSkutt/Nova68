@@ -8,10 +8,16 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>nova68-relay</AssemblyName>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <DefineConstants>$(DefineConstants);NOVA68_RELAY</DefineConstants>
     <!-- The Docker image publishes it trimmed: what trimming would break (System.Text.Json by
          reflection, which made the drive's answers fail) is an error when it is built -->
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <WarningsAsErrors>$(WarningsAsErrors);IL2026;IL2067;IL2070;IL2072;IL2075;IL2087;IL3050</WarningsAsErrors>
   </PropertyGroup>
+
+  <!-- The rooms where linked machines meet, the machine's own code (the Dockerfile copies the file too) -->
+  <ItemGroup>
+    <Compile Include="..\Nova68.Core\LinkRooms.cs" Link="LinkRooms.cs" />
+  </ItemGroup>
 
 </Project>

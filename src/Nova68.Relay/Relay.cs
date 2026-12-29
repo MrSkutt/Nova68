@@ -6,6 +6,7 @@ using System.Net.WebSockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
+using Nova68.Core;
 
 namespace Nova68.Relay;
 
@@ -61,6 +62,15 @@ public sealed record RelayOptions
     /// <summary>Whether programs connect through it (NOVA68_RELAY=off: not).</summary>
     public bool Connect { get; init; } = true;
 
+    /// <summary>Whether machines meet here (link://, /relay/link; NOVA68_LINK=off: not).</summary>
+    public bool Link { get; init; } = true;
+
+    /// <summary>Machines linked at once, from one visitor (not when all come through a proxy at home) …</summary>
+    public int LinksPerVisitor { get; init; } = 16;
+
+    /// <summary>… and all of them (NOVA68_LINK_MAX).</summary>
+    public int Links { get; init; } = 400;
+
     /// <summary>The server's drive written through it (NOVA68_DRIVE_WRITE), or null: read only.</summary>
     public DriveOptions? Drive { get; init; }
 
@@ -69,7 +79,10 @@ public sealed record RelayOptions
     {
         string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v.Trim() : null;
         var options = new RelayOptions { Drive = DriveOptions.FromEnvironment() };
-        if (Env("NOVA68_RELAY") is { } on && on.ToLowerInvariant() is "off" or "0" or "no" or "false") options = options with { Connect = false };
+        static bool Off(string? v) => v?.ToLowerInvariant() is "off" or "0" or "no" or "false";
+        if (Off(Env("NOVA68_RELAY"))) options = options with { Connect = false };
+        if (Off(Env("NOVA68_LINK"))) options = options with { Link = false };
+        if (Env("NOVA68_LINK_MAX") is { } most && int.TryParse(most, out var links) && links > 0) options = options with { Links = links };
         if (Env("NOVA68_RELAY_LISTEN") is { } listen && IPEndPoint.TryParse(listen, out var end)) options = options with { Listen = end };
         if (Env("NOVA68_RELAY_PORTS") is { } ports) options = options with { Ports = PortSet.Parse(ports) };
         if (Env("NOVA68_RELAY_PRIVATE") is { } p) options = options with { Private = p.ToLowerInvariant() is "1" or "on" or "yes" or "true" };
@@ -87,6 +100,9 @@ public sealed record RelayOptions
 /// and closes; then bytes go both ways as binary messages until either end closes. Only to the ports
 /// allowed, and not into the server's own network unless allowed; a page from another site may not
 /// use it (its Origin must be the page's). /relay/ answers with what it is, for the page to know it is there.
+/// /relay/link?name=…&amp;places=… is where machines meet, from any page and any Nova 68 (link://server/name: two
+/// that give the same name, or a room of several; <see cref="LinkRooms"/>): "ok" once linked, then their bytes.
+/// Nothing of what goes through is kept, and none of it leaves the meeting.
 /// /relay/drive is the server's drive, written by the page (<see cref="DriveService"/>).
 /// </summary>
 public sealed class RelayServer(RelayOptions options, TextWriter? log = null) : IAsyncDisposable
@@ -97,6 +113,9 @@ public sealed class RelayServer(RelayOptions options, TextWriter? log = null) : 
     private readonly TcpListener _listener = new(options.Listen);
     private readonly CancellationTokenSource _stop = new();
     private readonly ConcurrentDictionary<string, int> _perVisitor = new();
+    private readonly ConcurrentDictionary<string, int> _linksPerVisitor = new();
+    private readonly LinkRooms _rooms = new() { BytesPerSecond = 64 << 10 };
+    private int _links;
     private readonly DriveService _drive = new(options.Drive, text => log?.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {text}"));
     private int _total;
     private Task? _accepting;
@@ -185,10 +204,16 @@ public sealed class RelayServer(RelayOptions options, TextWriter? log = null) : 
             await Finish(client);
             return;
         }
+        if (path.EndsWith("/relay/link", StringComparison.Ordinal))
+        {
+            await Link(client, stream, request);
+            return;
+        }
         if (!path.EndsWith("/relay/connect", StringComparison.Ordinal) && path != "/relay/connect")
         {
             if (path.EndsWith("/relay", StringComparison.Ordinal) || path == "")
-                await Answer(stream, "200 OK", $"Nova 68 relay\n{(options.Connect ? $"ports {options.Ports}" : "connections off")}\n");
+                await Answer(stream, "200 OK", $"Nova 68 relay\n{(options.Connect ? $"ports {options.Ports}" : "connections off")}\n"
+                    + (options.Link ? "links\n" : ""));
             else await Answer(stream, "404 Not Found", "Not here\n");
             await Finish(client);
             return;
@@ -211,10 +236,7 @@ public sealed class RelayServer(RelayOptions options, TextWriter? log = null) : 
             return;
         }
 
-        var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + Magic)));
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(
-            $"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"));
-        using var ws = WebSocket.CreateFromStream(stream, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(30) });
+        using var ws = await Upgrade(stream, key, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(30) });
 
         var visitor = request.Visitor(client);
         var query = request.Query;
@@ -250,6 +272,86 @@ public sealed class RelayServer(RelayOptions options, TextWriter? log = null) : 
             Interlocked.Decrement(ref _total);
             _perVisitor.AddOrUpdate(visitor, 0, (_, n) => n - 1);
         }
+    }
+
+    private static async Task<WebSocket> Upgrade(NetworkStream stream, string key, WebSocketCreationOptions how)
+    {
+        var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + Magic)));
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(
+            $"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"));
+        return WebSocket.CreateFromStream(stream, how);
+    }
+
+    // A machine meets the others that give the same name (any page's: a Nova 68 that is no page says no Origin
+    // either, and there is nothing here to reach but those who are here for it)
+    private async Task Link(TcpClient client, NetworkStream stream, Request request)
+    {
+        if (!options.Link)
+        {
+            await Answer(stream, "404 Not Found", "Links are off (NOVA68_LINK)\n");
+            await Finish(client);
+            return;
+        }
+        if (!request.IsWebSocket(out var key))
+        {
+            await Answer(stream, "400 Bad Request", "A WebSocket, please (a proxy before this must let them through)\n");
+            await Finish(client);
+            return;
+        }
+        client.NoDelay = true;                                      // (a game's keys: each at once)
+        using var ws = await Upgrade(stream, key, new WebSocketCreationOptions
+        {
+            IsServer = true,
+            KeepAliveInterval = TimeSpan.FromSeconds(15),           // (one whose computer went away without a word:
+            KeepAliveTimeout = TimeSpan.FromSeconds(20),            // it goes too)
+        });
+        var visitor = request.Visitor(client);
+        var name = request.Query.GetValueOrDefault("name") ?? "";
+        if (!LinkRooms.IsName(name) || !int.TryParse(request.Query.GetValueOrDefault("places") ?? "0", out var places) || !LinkRooms.IsPlaces(places))
+        {
+            await Refuse(ws, ErrBadArgument, "not a link's name");
+            return;
+        }
+        var what = places == 0 ? $"link {name}" : $"room {name} for {places}";
+        try
+        {
+            // (behind a proxy of the server's own all come from its address, and no one's share can be told)
+            var most = request.Header("X-Forwarded-For") is not null && IPAddress.TryParse(visitor, out var address) && IsPrivate(address)
+                ? options.Links : options.LinksPerVisitor;
+            if (Interlocked.Increment(ref _links) > options.Links | _linksPerVisitor.AddOrUpdate(visitor, 1, (_, n) => n + 1) > most)
+            {
+                Log($"{visitor}, {what}: refused, too many at once");
+                await Refuse(ws, ErrTooMany, "too many links at once");
+                return;
+            }
+            await _rooms.Serve(new LinkEnd(ws), name, places, text => Log($"{visitor}, {what}: {text}"), _stop.Token);
+        }
+        catch (Exception e) when (e is OperationCanceledException or WebSocketException or IOException) { }
+        finally
+        {
+            Interlocked.Decrement(ref _links);
+            if (_linksPerVisitor.AddOrUpdate(visitor, 0, (_, n) => n - 1) <= 0) _linksPerVisitor.TryRemove(new(visitor, 0));
+        }
+    }
+
+    // A machine's end of a link, a WebSocket's: "ok" (a text) when it is linked, the bytes binary
+    private sealed class LinkEnd(WebSocket ws) : LinkRooms.IEnd
+    {
+        public Task Linked(CancellationToken cancel) => ws.SendAsync("ok"u8.ToArray(), WebSocketMessageType.Text, true, cancel);
+
+        public Task Send(ReadOnlyMemory<byte> bytes, CancellationToken cancel) => ws.SendAsync(bytes, WebSocketMessageType.Binary, true, cancel).AsTask();
+
+        public async ValueTask<int> Receive(Memory<byte> into, CancellationToken cancel)
+        {
+            while (true)
+            {
+                var r = await ws.ReceiveAsync(into, cancel);
+                if (r.MessageType == WebSocketMessageType.Close) return 0;
+                if (r.Count > 0) return r.Count;                    // (an empty message is not the end)
+            }
+        }
+
+        public Task EndSending() => ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
     }
 
     private async Task Relay(WebSocket ws, string visitor, string host, int port, bool tls, bool anyCertificate)

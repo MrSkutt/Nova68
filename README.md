@@ -70,6 +70,8 @@ And the machine has its own desktop, **NovaOS**, in 68040 assembler. Its editor,
 
 ![Grand Slide, a racing game seen from above: four cars off the line at the docks, sliding round a corner past a patch of oil, then up a big ramp and over the water to the road beyond](docs/images/grandslide.gif)
 
+*Grand Slide* is for one, for two on a split screen, or for up to four over the internet, each on a machine of their own: *Online* on its title.
+
 ![Updraft, a shoot 'em up: a ship flies right through a mountain, shooting drones, until the tunnel bends and right becomes up; then the same in the deep ice](docs/images/updraft.gif)
 
 *Recorded in the machine with Cmd+G; `tools/readme_gifs.cs` makes them again.*
@@ -130,7 +132,7 @@ Ready-built packages for macOS (Apple Silicon), Windows and Linux are on the [re
 
 The packages are not signed. On macOS, remove the quarantine once after unpacking, giving the unpacked folder: `xattr -dr com.apple.quarantine ~/Downloads/Nova68-0.16.1-osx-arm64` (or type the command and drag the folder into the Terminal); keep the `HD` folder (the machine's drive, with NovaOS and the examples) beside the app. On Windows, choose *More info → Run anyway* the first time. On Linux the editor needs the usual desktop libraries (X11 or Wayland, fontconfig).
 
-The web version is in the releases too, `Nova68-<version>-web.zip`: a folder to put on any web server, with nothing to run there. Sound needs HTTPS (or localhost); `SERVING.txt` in it shows how, with Caddy or nginx. Or run it in Docker on a server of your own: `docker compose up -d` with this repository's `compose.yaml` (the image `ghcr.io/mrskutt/nova68`), then `http://<the server>:8068`. Each visitor's drive is kept in their own browser. A folder of the server's own mounted at `/drive` (a line in `compose.yaml`) is NovaOS's **Server** folder for everyone: your music, programs, a whole HVSC, fetched as they are used. Read only, unless `NOVA68_DRIVE_WRITE` lets the page write there too (anyone, or those who give its password): files saved, folders made, moved and deleted on the server itself.
+The web version is in the releases too, `Nova68-<version>-web.zip`: a folder to put on any web server, with nothing to run there. Sound needs HTTPS (or localhost); `SERVING.txt` in it shows how, with Caddy or nginx. Or run it in Docker on a server of your own: `docker compose up -d` with this repository's `compose.yaml` (the image `ghcr.io/mrskutt/nova68`), then `http://<the server>:8068`. Each visitor's drive is kept in their own browser. A folder of the server's own mounted at `/drive` (a line in `compose.yaml`) is NovaOS's **Server** folder for everyone: your music, programs, a whole HVSC, fetched as they are used. Read only, unless `NOVA68_DRIVE_WRITE` lets the page write there too (anyone, or those who give its password): files saved, folders made, moved and deleted on the server itself. The server is also where Nova 68s meet over the internet, those in browsers and those on desktops: a program opens `link://<the server>/<a name>` and is linked to the others that give the same name (Grand Slide's *Online*, for up to four; [the manual](docs/manual/26-system.md#the-link-cable)).
 
 What is new in each version is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -296,7 +298,7 @@ The manual describes everything: the editor and its tools, NovaOS and its apps, 
 | `src/Nova68.Archives` | Archives for NovaOS: LHA, LZX and zoo read here, the Amiga's ADF and DMS disks and the Atari ST's, zip, 7z, rar and tar |
 | `src/Nova68.Printer` | The dot matrix printer: what a program prints, as a 9-pin printer would, on green-bar paper, as a PDF |
 | `src/Nova68.Ssh` | SSH and SFTP for NovaOS's terminal and browser |
-| `src/Nova68.Relay` | `nova68-relay`, beside the web version in Docker: programs in the page connect to other computers through it, and write on the server's drive |
+| `src/Nova68.Relay` | `nova68-relay`, beside the web version in Docker: programs in the page connect to other computers through it, and write on the server's drive; machines anywhere meet in it (`link://`) |
 | `native` | Musashi and a thin C layer, built with CMake as part of `dotnet build` |
 | `rom` | The system ROM in 68k assembler, and the built `nova68.rom` |
 | `sdk` | Include files for programs |

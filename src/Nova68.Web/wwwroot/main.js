@@ -308,7 +308,13 @@ function linkOpen(url) {
     else if (e.data === 'ok') nova.LinkOpened(id);
     else if (e.data.startsWith('error ')) nova.LinkFailed(id, parseInt(e.data.split(' ')[1], 10) || -5);
   };
-  ws.onclose = () => { links.delete(id); nova.LinkClosed(id); };
+  let there = false;
+  ws.onopen = () => { there = true; };
+  ws.onclose = () => {
+    links.delete(id);
+    if (!there && url.includes('/relay/link')) nova.LinkFailed(id, -1);   // (no such server, or it has no links)
+    else nova.LinkClosed(id);
+  };
   return id;
 }
 
@@ -456,11 +462,9 @@ function startMachine() {
       }
       catch (e) { say(`The server's drive could not be read: ${e.message ?? e}`, true); }
     }
-    if (relay) {
-      let allowed = '';
-      try { allowed = localStorage.getItem('nova68.net') ?? ''; } catch { }
-      nova.UseRelay(wsAddress('relay/connect'), allowed);
-    }
+    let allowed = '';
+    try { allowed = localStorage.getItem('nova68.net') ?? ''; } catch { }
+    nova.UseRelay(relay ? wsAddress('relay/') : '', allowed);   // (none: only links through a server a program names)
     nova.Start(rate);
     started = true;
     if (example && !nova.RunExample(example)) say(`There is no example ${example}: here is the list.`, true);

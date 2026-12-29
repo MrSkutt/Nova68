@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Grand Slide: up to four over the internet
+
+- *Online* on the title (Up and Down: one player, two, online): give a name, a room and a server, and up to four meet there, each on a machine of their own, with a screen of their own. Those that are missing are driven by the computer. Blank as the server means the Nova 68s on the same computer, or on the web the page's own server.
+- The first in the room chooses the track and the weather, and starts. The names are over the cars; when the first is over the line the others have half a minute; after the results all are back in the room.
+- One whose connection stops is waited for, and put out after 8 seconds: the computer drives on. Whoever leaves can come back for the next race.
+- Two on one split screen, as before.
+- The panels behind the corners' words were missing while the lights were red.
+
+### Links between machines: over the internet, and for more than two
+
+- `link://server/name` links two Nova 68s anywhere, on the desktop or in the browser, through a server with Nova 68's relay (the Docker image has it, nothing to set). Asked about the first time.
+- `link://name?4` is a room for up to so many (2–16): what one writes all the others read, with the sender's number; the room tells who is there and who has gone.
+- `link://` works in the web version too: between the pages of one server.
+
 ### The tracker: several clips at once, notes repeated and put in time
 
 - Several clips are chosen in the arrangement (Cmd and a drag, or a click) and dragged, copied and taken out as one; a clip dragged past the song's end makes a new place.

@@ -80,7 +80,7 @@ A folder on the host computer is mounted as a drive. The program writes the argu
 
 | Command | Name | ARG0 | ARG1 | ARG2 | Result |
 | --- | --- | --- | --- | --- | --- |
-| 1 | OPEN | Path (UTF-8, zero-terminated), or `tcp://host:port`, `tls://host:port`, `link://name` | Mode | – | Handle 1–16 (a file, or a connection: see [Connections over the net](#connections-over-the-net) and [The link cable](#the-link-cable)) |
+| 1 | OPEN | Path (UTF-8, zero-terminated), or `tcp://host:port`, `tls://host:port`, `link://name`, `link://server/name?4` | Mode | – | Handle 1–16 (a file, or a connection: see [Connections over the net](#connections-over-the-net) and [The link cable](#the-link-cable)) |
 | 2 | CLOSE | Handle | – | – | 0, or an error: what was written could not be kept (the drive is full), and a file written over is as it was |
 | 3 | READ | Handle | Buffer | Length | Bytes read, 0 at end of file |
 | 4 | WRITE | Handle | Buffer | Length | Bytes written |
@@ -167,7 +167,29 @@ OPEN of `link://name` joins two machines, as a null-modem cable between two STs 
 - **The first waits.** The first to open the name gets its handle at once, and the connection is being made (NETSTATE's `NET_CONNECTING`) until the second opens it; what it writes meanwhile is kept, and goes when the other is there. Then both are `NET_OPEN`, and it is read, written and closed as a connection over the net is.
 - **Two by two.** A third machine that opens the same name waits for a fourth.
 - **The end.** When one of them closes it, or quits, the other's READ gives what was sent and then −13 (`ERR_CLOSED`).
-- **Where.** For now between the machines on one computer: start Nova 68 twice (two windows), or an app and Nova 68. They meet at a switchboard on the computer's own address (127.0.0.1, port 6868), which the first Nova 68 to need it starts and keeps while it runs: if that one quits, the links through it are closed too. It is not asked about, as it reaches no other computer. Not yet in the web version, where OPEN of `link://` gives −12.
+- **On one computer.** `link://name` is between the machines on one computer: start Nova 68 twice (two windows), or an app and Nova 68. They meet at a switchboard on the computer's own address (127.0.0.1, port 6868), which the first Nova 68 to need it starts and keeps while it runs: if that one quits, the links through it are closed too. It is not asked about, as it reaches no other computer. In the web version it is between the pages of the same server, through its relay (without one OPEN gives −12).
+- **Over the internet.** `link://nova.example.org/name` links two machines anywhere, through a server that has Nova 68's relay (the Docker image does; [the server](#a-server-for-links) below): the desktop's and the web version's alike. It is encrypted on the way (port 443); with a port of its own, `link://nova.home:8068/name`, it is not. The first time a program links through a server, Nova 68 asks whether it may, as for any place on the net.
 - **Who is who.** The link does not tell which end came first; the two programs agree on it themselves, for example each sends a number of its own and the larger one starts.
 
-A game for two on two machines can send its keys rather than what happens: each machine works out the whole game from both players' keys, and since the machine does the same with the same keys every time, the two screens stay the same. `HD/examples/basic/trails.bas` does it so, with its keys sent three frames ahead, so that the other's have come by the time they are used.
+#### A room for more than two
+
+`link://name?4` (or `link://nova.example.org/name?4`) is a room for up to so many machines, 2–16. It is open at once, whoever comes comes, and what one writes all the others read, everyone's words in the same order. In a room the machines write messages, not bytes as they please:
+
+| Bytes | Is |
+|---|---|
+| Written: length (1–255), the bytes | A message to all the others |
+| Written: 0, a number | Asks the room to put that one out; done only if nothing has come from it for 8 seconds |
+| Read: from (1–16), length, the bytes | A message, with the sender's number |
+| Read: 0, 2, 1, n | Your own number is n: the first thing that comes |
+| Read: 0, 2, 2, n | Number n is there, or has just come |
+| Read: 0, 2, 3, n | Number n has gone; nothing of theirs comes after this |
+
+A number is the lowest that is free, and when somebody has gone the next to come has it. When a room is full, the next machine opens another room of the same name: `?4` and `?2` are different rooms too. A message can come in pieces, so keep what READ gives until a whole one is there. A program that says nothing for a long time stays, but one whose computer has gone away is taken out within a minute.
+
+#### A server for links
+
+`nova68-relay`, which is in the Docker image beside the page, is where the machines on the internet meet. It needs nothing set: `docker compose up -d`, and `link://<the server>/name` works. A proxy in front of it must let WebSockets through ([SERVING.txt](https://github.com/MrSkutt/Nova68/blob/main/src/Nova68.Web/SERVING.txt) says how with nginx). It keeps nothing, only passes on what is written, to the machines that gave the same name; whoever knows the name can come in, so a name that is hard to guess is a room of one's own. `NOVA68_LINK: "off"` turns it off, and `NOVA68_LINK_MAX` is how many machines there may be at once (400; 16 from one address).
+
+#### The same game on every machine
+
+A game for two on two machines can send its keys rather than what happens: each machine works out the whole game from both players' keys, and since the machine does the same with the same keys every time, the two screens stay the same. `HD/examples/basic/trails.bas` does it so, with its keys sent three frames ahead, so that the other's have come by the time they are used. *Grand Slide* (`HD/examples/asm/grandslide/online.i`) does it for four, over the internet: it measures how long the words are on their way, and sends its keys that much ahead; a machine that lacks somebody's keys waits for them.

@@ -2138,17 +2138,14 @@ public sealed class HostInterface : IDevice, IDisposable
     /// <summary>Connections over the net for programs (OPEN of tcp:// and tls://); null where there is no net to reach.</summary>
     public INetLinks? Links { get; set; }
 
-    private sealed record LinkAddressParts(string Host, int Port, bool Tls, string? SshUser = null, string? Cable = null);
+    private sealed record LinkAddressParts(string Host, int Port, bool Tls, string? SshUser = null, LinkCable? Cable = null);
 
-    // tcp://host:port, tls://host:port (a name, an IPv4 address, or an IPv6 one in [ ]) or ssh://user@host[:port]
-    // → its parts, null if it is none
+    // tcp://host:port, tls://host:port (a name, an IPv4 address, or an IPv6 one in [ ]), ssh://user@host[:port] or
+    // link://[server/]name[?places] → its parts, null if it is none
     private static LinkAddressParts? LinkAddress(string path)
     {
-        if (path.StartsWith("link://", StringComparison.OrdinalIgnoreCase))      // the link cable: link://name
-        {
-            var name = path[7..];
-            return Switchboard.IsName(name) ? new LinkAddressParts("", -1, false, Cable: name) : new LinkAddressParts("", 0, false);
-        }
+        if (LinkCable.Is(path))
+            return LinkCable.Parse(path) is { } cable ? new LinkAddressParts("", -1, false, Cable: cable) : new LinkAddressParts("", 0, false);
         var tls = path.StartsWith("tls://", StringComparison.OrdinalIgnoreCase);
         var ssh = path.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase);
         if (!tls && !ssh && !path.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase)) return null;
@@ -2170,7 +2167,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private int OpenLink(LinkAddressParts address, uint mode)
     {
         if (address.Port == 0 || mode > ModeAnyCertificate) return ErrBadArgument;
-        if (Links is null) return ErrNoNet;
+        if (Links is null || !Links.Reaches && address.Cable?.Host is null) return ErrNoNet;
         var handle = FreeHandle();
         if (handle < 0) return ErrTooManyFiles;
         if (address.Cable is { } cable) _links[handle] = Links.Pair(cable);

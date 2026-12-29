@@ -45,10 +45,15 @@
 ; Two can race, on a screen split in two: the line list scrolls the layers to the second player's camera at
 ; the bar between the halves and moves the cars there to where it sees them (build_split).
 ;
+; Up to four can race over the internet (or on one computer, a window each), each on a machine and a screen of
+; their own: ONLINE on the title, where a name, a room and a server are given (online.i, kept in grandslide.net).
+; Every machine works out the whole race from everybody's controls, so only those are sent. The computer drives
+; the cars nobody has. No garage, records, ghost or season there: all cars are alike.
+;
 ; The arrow keys (or a controller) steer, Up or Z is the gas, Down or X the brake (backing up when
 ; stopped), Esc gives up the race; the second player W, A, S and D, or a second controller. A controller's
 ; left stick steers as far as it is pushed, and its triggers are the gas (right) and the brake (left) as far
-; as they are pressed. On the title, Left and Right choose the track, Up and Down one player or two, Space,
+; as they are pressed. On the title, Left and Right choose the track, Up and Down one player, two or online, Space,
 ; Return or Z starts the race.
 ;
 ; A car's speed is kept along the way it faces and across it: the gas and the brake work along it, and
@@ -94,7 +99,9 @@ CR_LAPAT        equ     52              ; L  when its lap began (race frames)
 CR_BEST         equ     56              ; L  its best lap, frames (0 = none yet)
 CR_TIME         equ     60              ; L  when it finished
 CR_PUFF         equ     64              ; W  frames to its next puff of smoke
-CR_HUMAN        equ     68              ; W  whose it is: 1 or 2 a player's, 0 the computer's
+CR_MINE         equ     66              ; W  1 or 2: the first's or the second's of those playing here (its view, its
+                                        ;    sounds and words); as CR_HUMAN, but online 0 of the others'
+CR_HUMAN        equ     68              ; W  whose it is: 1 or 2 a player's (online 1–4), 0 the computer's
 CR_LEVEL        equ     70              ; W  1 on a stretch raised over the way, 0 on the ground
 CR_AIR          equ     72              ; W  frames left in the air after a jump
 CR_AIRT         equ     74              ; W  how many the jump had
@@ -279,6 +286,7 @@ start:  lea     VID,a5
         bsr     load_records
         bsr     load_season
         bsr     load_options
+        bsr     net_load
         move.w  #-1,ghost_track
         move.l  #$1986,seed
         clr.w   track_no
@@ -316,7 +324,11 @@ title:  move.w  #ST_TITLE,state
         addq.w  #1,title_t
         move.b  joy_new,d0                      ; the operator's code (← → ← → ↑ ↑ ↓): the secret menu
         bsr     code_step
-        bne     service
+        beq.s   .nocode
+        moveq   #2,d1                           ; (its two ups: the players as they were)
+        bsr     choose_mode
+        bra     service
+.nocode:
         btst    #IN_LEFT,joy_new
         beq.s   .noleft
         subq.w  #1,track_no
@@ -334,12 +346,13 @@ title:  move.w  #ST_TITLE,state
         bsr     sfx
         bra     title
 .noright:
-        move.b  joy_new,d0                      ; up or down: one player or two
-        and.b   #(1<<IN_UP)|(1<<IN_DOWN),d0
+        moveq   #1,d1                           ; up or down: one player, two, or online
+        btst    #IN_DOWN,joy_new
+        bne.s   .mode
+        moveq   #2,d1
+        btst    #IN_UP,joy_new
         beq.s   .same
-        moveq   #3,d0
-        sub.w   players,d0
-        move.w  d0,players
+.mode:  bsr     choose_mode
         moveq   #6,d0
         bsr     sfx
         bsr     grid_cars
@@ -379,7 +392,12 @@ title:  move.w  #ST_TITLE,state
         moveq   #2,d0
         bsr     sfx
 .keep:  btst    #IN_FIRE,joy_new
+        beq.s   .stay
+        cmp.w   #2,title_mode
         bne     race
+        bsr     quiet
+        bra     online
+.stay:
         lea     cars,a0
         moveq   #NCARS-1,d7
 .drive: bsr     ai_drive
@@ -389,6 +407,19 @@ title:  move.w  #ST_TITLE,state
         bsr     draw_world
         bsr     title_text
         bra     .loop
+
+; D1 = how many further on (1, or 2: one back) in one player, two, online: chosen
+choose_mode:
+        add.w   title_mode,d1
+        cmp.w   #3,d1
+        blo.s   .in
+        subq.w  #3,d1
+.in:    move.w  d1,title_mode
+        move.w  #1,players
+        cmp.w   #1,d1
+        bne.s   .one
+        move.w  #2,players
+.one:   rts
 
 title_text:
         movem.l d0-d7/a0-a2,-(sp)
@@ -462,10 +493,13 @@ title_text:
         move.l  #(SW/2)<<16|67,d1
         moveq   #0,d2
         bsr     text_centred
-        lea     txt_one(pc),a0                  ; one player or two
-        cmp.w   #2,players
-        bne.s   .players
+        lea     txt_one(pc),a0                  ; one player, two, or online
+        move.w  title_mode,d0
+        beq.s   .players
         lea     txt_two(pc),a0
+        subq.w  #1,d0
+        beq.s   .players
+        lea     txt_online(pc),a0
 .players:
         move.l  #(SW/2)<<16|89,d1
         moveq   #0,d2
@@ -525,24 +559,36 @@ title_text:
 race:   bsr     clear_sprites
         rom     ROM_MUSICSTOP                   ; the race: only the engines
         clr.w   music_on
-        clr.b   rec_new
+        clr.w   net_run                         ; online: as the host's word to start says
+        tst.w   net_go
+        beq.s   .here
+        bsr     net_setup
+.here:  clr.b   rec_new
         moveq   #0,d0                           ; the laps the operator set
         move.b  opts+OPT_LAPS,d0
         addq.w  #1,d0
         move.w  d0,laps
         move.l  #-1,ghost_pos
         clr.l   lap_n
+        tst.w   net_run                         ; (no ghost there)
+        bne.s   .noghost
         bsr     load_ghost
+.noghost:
         move.w  players,d0
         bsr     set_screen
         bsr     grid_cars
+        tst.w   net_run
+        beq.s   .view
+        bsr     net_my_car
+        move.l  a0,views+VW_CAR
+.view:
         clr.l   race_t
         clr.w   places_done
         move.w  #ST_COUNT,state
         clr.w   count_t
         bsr     snap_camera
         bsr     start_weather
-.count: bsr     next_frame
+.count: bsr     race_frame
         btst    #IN_ESC,joy_new
         bne     .giveup
         lea     cars,a0                         ; held at the line: only the players' engines rev
@@ -575,11 +621,12 @@ race:   bsr     clear_sprites
         addq.w  #1,count_t
         bsr     draw_world
         bsr     race_text
+        bsr     net_tags
         bsr     draw_weather
         bra.s   .count
 
 .racing:
-        bsr     next_frame
+        bsr     race_frame
         btst    #IN_ESC,joy_new
         bne     .giveup
         addq.l  #1,race_t
@@ -602,11 +649,20 @@ race:   bsr     clear_sprites
         bsr     check_finish
         bsr     draw_world
         bsr     race_text
+        bsr     net_tags
         bsr     draw_weather
         bra.s   .racing
 .giveup:
+        tst.w   net_run
+        bne     net_ended
         bsr     keep_records                    ; (a record broken before giving up kept)
         bra     title
+
+; A race's next frame: here at once, online when everyone's controls for it have come
+race_frame:
+        tst.w   net_run
+        beq     next_frame
+        bra     net_frame
 
 ; Every player over the line: the others finish too (or 8 seconds pass), then the results
 check_finish:
@@ -618,11 +674,16 @@ check_finish:
 .each:  tst.w   CR_HUMAN(a0)
         beq.s   .next
         tst.w   CR_DONE(a0)
-        beq.s   .done                           ; (a player still racing)
+        beq.s   .racing                         ; (a player still racing)
 .next:  lea     CR_SIZE(a0),a0
         dbf     d0,.each
         move.w  #ST_FINISH,state
         move.w  #8*60,finish_t
+        bra.s   .done
+.racing:
+        tst.w   net_run
+        beq.s   .done
+        bsr     net_hurry
         bra.s   .done
 .after: cmp.w   #ST_FINISH,state
         bne.s   .done
@@ -640,6 +701,8 @@ check_finish:
 
 ; The places at the end, then on to the next track
 results:
+        tst.w   net_run
+        bne     net_results
         bsr     clear_sprites
         bsr     quiet
         bsr     music
@@ -784,7 +847,11 @@ grid_cars:
         cmp.w   #2,players
         bne.s   .order
         lea     grid_order2(pc),a2
-.order: moveq   #0,d7
+.order: tst.w   net_run
+        beq.s   .places
+        bsr     net_order
+.places:
+        moveq   #0,d7
 .car:   moveq   #0,d0
         move.b  (a2,d7.w),d0
         lsl.w   #3,d0                           ; 8 bytes a place
@@ -815,10 +882,16 @@ grid_cars:
         addq.w  #1,d7
         cmp.w   #NCARS,d7
         blo.s   .car
-        move.w  #1,cars+CR_HUMAN                ; the first car yours, the second the second player's
+        tst.w   net_run
+        beq.s   .here
+        bsr     net_cars
+        bra.s   .one
+.here:  move.w  #1,cars+CR_HUMAN                ; the first car yours, the second the second player's
+        move.w  #1,cars+CR_MINE
         cmp.w   #2,players
         bne.s   .one
         move.w  #2,cars+CR_SIZE+CR_HUMAN
+        move.w  #2,cars+CR_SIZE+CR_MINE
 .one:   movem.l (sp)+,d0-d7/a0-a3
         rts
 
@@ -870,6 +943,8 @@ nearest_way:
 
 ; A player's car (A0), from their controls: the first's or the second's
 player_controls:
+        tst.w   net_run
+        bne     net_controls
         cmp.w   #2,CR_HUMAN(a0)
         beq.s   .two
         move.b  gas_in+1,CR_GAS(a0)             ; (0–255: a trigger's as far as it is pressed)
@@ -1008,16 +1083,19 @@ ai_drive:
 catch_up:
         movem.l d0-d1/a1,-(sp)
         lea     cars,a1
+        moveq   #-1,d1
+.each:  tst.w   CR_HUMAN(a1)
+        beq.s   .next
         bsr     progress_of                     ; (A1) → D0
-        move.l  d0,d1
-        cmp.w   #2,players
-        bne.s   .one
-        lea     cars+CR_SIZE,a1
-        bsr     progress_of
         cmp.l   d1,d0
-        ble.s   .one
+        ble.s   .next
         move.l  d0,d1
-.one:   move.l  a0,a1
+.next:  lea     CR_SIZE(a1),a1
+        cmp.l   #cars+(NCARS*CR_SIZE),a1
+        blo.s   .each
+        tst.l   d1                              ; (no player left, online: as it is)
+        bmi.s   .none
+        move.l  a0,a1
         bsr     progress_of
         sub.l   d0,d1                           ; how far the players are ahead of it
         add.l   d1,d1
@@ -1032,7 +1110,7 @@ catch_up:
         bge.s   .least
         move.l  d0,d1
 .least: add.w   d1,d2
-        movem.l (sp)+,d0-d1/a1
+.none:  movem.l (sp)+,d0-d1/a1
         rts
 
 catchups:
@@ -1188,7 +1266,7 @@ car_physics:
         move.l  CR_VY(a0),d0
         asr.l   #3,d0
         sub.l   d0,CR_VY(a0)
-        tst.w   CR_HUMAN(a0)
+        tst.w   CR_MINE(a0)
         beq     .move
         cmp.w   #ST_RACE,state
         blo     .move
@@ -1397,7 +1475,7 @@ new_surface:
         bra.s   .done
 .water: cmp.w   #5,d0
         bne.s   .done
-        tst.w   CR_HUMAN(a0)
+        tst.w   CR_MINE(a0)
         beq.s   .done
         cmp.w   #ST_RACE,state
         blo.s   .done
@@ -1420,7 +1498,7 @@ surfaces:
 ; D1 = the speed into the wall: a thud if it is yours and hard enough
 wall_hit:
         movem.l d0-d1,-(sp)
-        tst.w   CR_HUMAN(a0)
+        tst.w   CR_MINE(a0)
         beq.s   .done
         cmp.w   #ST_RACE,state
         blo.s   .done
@@ -1663,9 +1741,9 @@ collide_cars:
         bgt     .inner
         cmp.w   #ST_RACE,state
         blo     .inner
-        tst.w   CR_HUMAN(a0)
+        tst.w   CR_MINE(a0)
         bne.s   .theirs
-        tst.w   CR_HUMAN(a1)
+        tst.w   CR_MINE(a1)
         beq     .inner
 .theirs:
         tst.w   CR_HIT(a0)
@@ -1787,7 +1865,7 @@ crossed_line:
         blo.s   .first
         move.l  race_t,d0
         sub.l   CR_LAPAT(a0),d0
-        tst.w   CR_HUMAN(a0)                    ; a player's: faster than the track's record? (its ghost
+        tst.w   CR_MINE(a0)                     ; a player's: faster than the track's record? (its ghost
         beq.s   .lap                            ; then this lap)
         bsr     beat_record
         bsr     keep_ghost
@@ -1804,7 +1882,7 @@ crossed_line:
         addq.w  #1,places_done                  ; over the line for the last time
         move.w  places_done,CR_DONE(a0)
         move.l  race_t,CR_TIME(a0)
-        tst.w   CR_HUMAN(a0)                    ; a player's: the finish told and heard
+        tst.w   CR_MINE(a0)                     ; a player's: the finish told and heard
         beq.s   .done
         move.l  d1,d2                           ; (the lap's record, told unless the race's is too)
         move.l  race_t,d0
@@ -1821,7 +1899,7 @@ crossed_line:
         moveq   #5,d0
         bsr     sfx
         bra.s   .done
-.going: tst.w   CR_HUMAN(a0)                    ; a player's: the lap told
+.going: tst.w   CR_MINE(a0)                     ; a player's: the lap told
         beq.s   .done
         cmp.w   #2,CR_LAP(a0)
         blo.s   .done
@@ -1898,6 +1976,8 @@ fair:
         bne.s   .done
         move.b  OPT_BUMP(a0),d0
         cmp.b   OPT_BUMP(a1),d0
+        bne.s   .done
+        tst.w   net_run                         ; (nor online: there the host's settings hold)
 .done:  movem.l (sp)+,d0/a0-a1
         rts
 
@@ -2858,7 +2938,7 @@ lap_words:
         movem.l d0-d1/a0/a2,-(sp)
         move.l  a0,a2                           ; A2: the car
         moveq   #0,d0
-        move.w  CR_HUMAN(a2),d0
+        move.w  CR_MINE(a2),d0
         subq.w  #1,d0
         lsl.w   #3,d0
         lea     lap_msgs,a1
@@ -3156,6 +3236,8 @@ record_laps:
         movem.l d0-d3/a0-a1,-(sp)
         cmp.w   #ST_RACE,state
         bne     .done
+        tst.w   net_run
+        bne     .done
         lea     cars,a0
         moveq   #0,d3                           ; D3: the player, 0 or 1
 .car:   tst.w   CR_DONE(a0)
@@ -3201,6 +3283,8 @@ record_laps:
 ; line for the last time: no more)
 new_lap:
         movem.l d0-d1/a1,-(sp)
+        tst.w   net_run
+        bne.s   .done
         tst.w   CR_HUMAN(a0)
         beq.s   .done
         move.w  CR_HUMAN(a0),d1
@@ -3225,6 +3309,8 @@ new_lap:
 ; D0 = a player's lap (frames), A0 = the car: if it is the track's record now, the lap as it was driven is the ghost
 keep_ghost:
         movem.l d0-d2/a1-a2,-(sp)
+        tst.w   net_run
+        bne.s   .done
         move.w  track_no,d1
         lsl.w   #3,d1
         lea     rec_times,a1
@@ -3450,7 +3536,7 @@ fall_in:
         addq.w  #1,PT_AGE(a1)
         move.w  d4,PT_KIND(a1)
         dbf     d3,.puff
-        tst.w   CR_HUMAN(a0)
+        tst.w   CR_MINE(a0)
         beq.s   .quiet
         moveq   #7,d0
         bsr     sfx
@@ -4288,14 +4374,21 @@ results_text:
         move.b  #' ',(a1)+
         move.b  #' ',(a1)+
         move.w  d7,d0
-        lsl.w   #2,d0
+        tst.w   net_run
+        beq.s   .here
+        bsr     net_car_name
+        bsr     copy
+        moveq   #5+NET_NAME,d1
+        bsr     pad_to
+        bra.s   .named
+.here:  lsl.w   #2,d0
         lea     car_names(pc),a0
         cmp.w   #2,players
         bne.s   .name
         lea     car_names2(pc),a0
 .name:  move.l  (a0,d0.w),a0
         bsr     copy
-        move.b  #' ',(a1)+
+.named: move.b  #' ',(a1)+
         move.b  #' ',(a1)+
         tst.w   CR_DONE(a2)
         beq.s   .racing
@@ -4320,7 +4413,7 @@ results_text:
         add.l   #34,d1
         add.l   #24<<16,d1
         moveq   #0,d3
-        tst.w   CR_HUMAN(a2)
+        tst.w   CR_MINE(a2)
         beq.s   .white
         moveq   #1,d3                           ; the players in yellow
 .white: bsr     text_line
@@ -4345,6 +4438,10 @@ results_text:
         and.w   #32,d0
         bne.s   .done
         lea     txt_next(pc),a0
+        tst.w   net_run
+        beq.s   .press
+        lea     txt_toroom,a0
+.press:
         move.l  #(SW/2)<<16|150,d1
         moveq   #0,d2
         bsr     text_centred
@@ -4363,7 +4460,7 @@ message:
 message_car:
         movem.l d0/a2,-(sp)
         lea     views,a2
-        cmp.w   #2,CR_HUMAN(a0)
+        cmp.w   #2,CR_MINE(a0)
         bne.s   .first
         lea     VW_SIZE(a2),a2
 .first: move.l  a1,VW_MSG(a2)
@@ -4448,6 +4545,7 @@ text_at:
 ; see-through box behind words, the 8 × 8 panel scaled to it
 panel:  movem.l d0-d3/a0,-(sp)
         lea     VID+VID_SPRITE+(SPR_PANEL*VID_SPRITE_SIZE),a0
+        and.l   #7,d0                           ; (a word of it is given)
         lsl.l   #5,d0
         add.l   d0,a0
         move.l  #sprites+S_PANEL,SPR_IMAGE(a0)
@@ -4865,7 +4963,7 @@ engine_sound:
         blo     .quiet
         cmp.w   #ST_RESULTS,state
         bhs     .quiet
-        lea     cars,a1
+        move.l  views+VW_CAR,a1
         lea     AUD+(V_ENGINE*AUD_VOICE),a0
         lea     AUD+(V_SKID*AUD_VOICE),a2
         bsr     .car
@@ -4879,12 +4977,13 @@ engine_sound:
         rts
 .nearest:
         clr.l   AUD+(V_SKID2*AUD_VOICE)+AUD_VOLUME
-        lea     cars,a1
         move.l  #-1,d5
         moveq   #0,d4
-        lea     CR_SIZE(a1),a0
-        moveq   #NCARS-2,d3
-.other: move.l  CR_X(a0),d0
+        lea     cars,a0
+        moveq   #NCARS-1,d3
+.other: cmp.l   a0,a1                           ; (yours is not one of the others)
+        beq.s   .farther
+        move.l  CR_X(a0),d0
         sub.l   CR_X(a1),d0
         bpl.s   .dx
         neg.l   d0
@@ -5063,8 +5162,9 @@ txt_title:  dc.b    "GRAND SLIDE",0
 txt_track:  dc.b    "TRACK",0
 txt_press:  dc.b    "PRESS SPACE, RETURN OR Z TO RACE",0
 txt_keys:   dc.b    "ARROWS STEER - Z GAS - X BRAKE",0
-txt_one:    dc.b    "1 PLAYER - UP/DOWN FOR 2",0
+txt_one:    dc.b    "1 PLAYER - UP/DOWN FOR MORE",0
 txt_two:    dc.b    "2 PLAYERS - P2: W A S D OR PAD 2",0
+txt_online: dc.b    "ONLINE - UP TO 4 - SPACE: GO",0
 txt_p1:     dc.b    "P1 ",0
 txt_p2:     dc.b    "P2 ",0
 txt_go:     dc.b    "GO!",0
@@ -5492,3 +5592,5 @@ ghost_name: ds.b    16
             even
 ghost:      ds.b    GH_HEAD+(GHOST_MAX*GS_SIZE) ; the record lap
 lap_rec:    ds.b    2*GHOST_MAX*GS_SIZE         ; the players' laps as they go
+
+        include "online.i"                      ; two to four, each on a machine of their own

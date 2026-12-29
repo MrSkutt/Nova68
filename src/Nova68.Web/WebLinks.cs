@@ -7,7 +7,8 @@ namespace Nova68.Web;
 /// A program's connections in the browser, which makes none itself: a WebSocket to the server's
 /// relay (Nova68.Relay, beside Caddy), which makes the connection, TLS too, and says "ok" or
 /// "error N" first; then binary messages both ways. The page's WebSocket events come back in
-/// here (<see cref="Program.LinkOpened"/> …) between frames, on the page's one thread.
+/// here (<see cref="Program.LinkOpened"/> …) between frames, on the page's one thread. A link (link://)
+/// goes to the same relay, or to the server it names; no relay ("") and only the latter can be made.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("browser")]
 public sealed partial class WebLinks(string relay) : INetLinks
@@ -16,8 +17,22 @@ public sealed partial class WebLinks(string relay) : INetLinks
 
     public INetLink Connect(string host, int port, bool tls, bool anyCertificate)
     {
-        var url = $"{relay}?host={Uri.EscapeDataString(host)}&port={port}&tls={(tls ? 1 : 0)}&any={(anyCertificate ? 1 : 0)}";
-        var link = new WebLink();
+        if (!Reaches) return new FailedLink(HostInterface.ErrNoNet);
+        return Open($"{relay}connect?host={Uri.EscapeDataString(host)}&port={port}&tls={(tls ? 1 : 0)}&any={(anyCertificate ? 1 : 0)}");
+    }
+
+    /// <summary>The page's server has a relay (<paramref name="relay"/>, its WebSocket address up to "relay/").</summary>
+    public bool Reaches => relay.Length > 0;
+
+    public INetLink Pair(LinkCable cable)
+    {
+        if (cable.Address is { } server) return Open(server.AbsoluteUri, true);
+        return Reaches ? Open($"{relay[..^"relay/".Length]}{cable.Query}", true) : new FailedLink(HostInterface.ErrNoNet);
+    }
+
+    private static WebLink Open(string url, bool cable = false)
+    {
+        var link = new WebLink { Cable = cable };
         link.Id = LinkOpen(url);
         s_links[link.Id] = link;
         return link;
@@ -60,6 +75,7 @@ public sealed partial class WebLinks(string relay) : INetLinks
         private int _error;
 
         public int Id { get; set; }
+        public bool Cable { get; init; }
         public NetLinkState State => _state;
         public int Error => _error;
         public int Waiting => _in.Count;
@@ -105,7 +121,13 @@ public sealed partial class WebLinks(string relay) : INetLinks
 
         public void Came(byte[] bytes)
         {
-            if (_in.Count + bytes.Length > TcpLink.InMax * 4) return;  // (a program that never reads: the rest dropped)
+            if (_in.Count + bytes.Length > TcpLink.InMax * 4)          // a program that never reads: the rest dropped,
+            {
+                if (!Cable) return;                                    // but a link's words are not to come in halves:
+                Fail(HostInterface.ErrIo);                             // it is broken
+                LinkClose(Id);
+                return;
+            }
             foreach (var b in bytes) _in.Enqueue(b);
         }
 

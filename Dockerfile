@@ -23,6 +23,7 @@ ARG TARGETARCH
 WORKDIR /src
 COPY Directory.Build.props ./
 COPY src/Nova68.Relay src/Nova68.Relay
+COPY src/Nova68.Core/LinkRooms.cs src/Nova68.Core/LinkRooms.cs
 RUN case "$TARGETARCH" in arm64) rid=linux-musl-arm64 ;; *) rid=linux-musl-x64 ;; esac \
  && dotnet publish src/Nova68.Relay -c Release -r $rid --self-contained -p:PublishTrimmed=true -p:DebugType=none -o /relay
 

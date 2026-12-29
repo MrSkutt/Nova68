@@ -130,7 +130,8 @@ public static partial class Program
     }
 
     /// <summary>
-    /// The server has a relay (Nova68.Relay, at the WebSocket address <paramref name="url"/>): programs'
+    /// The server has a relay (Nova68.Relay, at the WebSocket address <paramref name="url"/>, which ends in
+    /// "relay/"; "": it has none, and only links through a server they name can be made): programs'
     /// connections go through it, each place asked about first (those always allowed were kept by the
     /// page: <paramref name="permissions"/>, as <see cref="NetPermissions.ToJson"/> writes them), and
     /// NovaOS's browser fetches its pages through it.
@@ -140,7 +141,7 @@ public static partial class Program
     {
         s_links = new AskingLinks(new WebLinks(url), NetPermissions.FromJson(permissions));
         s_links.PermissionsChanged += () => KeepNet(s_links.Permissions.ToJson());
-        s_pages = new NetPages(new RelayConnector(url));
+        if (url.Length > 0) s_pages = new NetPages(new RelayConnector(url + "connect"));
         if (s_machine is not null)
         {
             s_machine.Host.Links = s_links;

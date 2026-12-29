@@ -16,6 +16,9 @@ services:
       # NOVA68_RELAY: "off" for none; behind a proxy of your own that changes the address asked,
       # NOVA68_RELAY_ORIGINS: "https://nova.example.org" (the page's own address)
       NOVA68_RELAY_PORTS: "23,70,79,1965,6660-6669,6697,7000"   # telnet, Gopher, finger, Gemini, IRC
+      # Games over the internet: Nova 68s that open link://<this server>/<the same name> meet here
+      # (Grand Slide's ONLINE). NOVA68_LINK: "off" for none; NOVA68_LINK_MAX: "400" at once.
+      # A proxy of your own before this must let WebSockets through (SERVING.txt says how)
       # The server's drive written from the page (the volume below without :ro): "open" lets anyone
       # (a server at home), a word of your own lets those who give it (the page asks for it once).
       # Not set: read only. NOVA68_DRIVE_OWNER: "1000:1000" makes what is written yours, not root's.
