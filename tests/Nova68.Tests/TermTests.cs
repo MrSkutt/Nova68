@@ -234,10 +234,12 @@ public class TermTests
             Assert.Equal("ls -l\r\0", Hear(7));
             Key(0x52);
             Assert.Equal(Esc("\\e[A"), Hear(3));
-            Say(Esc("\\e[?1h"));
+            Say(Esc("\\e[?1h\\e[c"));
+            Assert.Equal(Esc("\\e[?1;2c"), Hear(7));                   // (it has come: the key is after it)
             Key(0x52);
             Assert.Equal(Esc("\\eOA"), Hear(3));
-            Say(Esc("\\e[?1l"));
+            Say(Esc("\\e[?1l\\e[c"));
+            Assert.Equal(Esc("\\e[?1;2c"), Hear(7));
             Key(0x50);
             Assert.Equal(Esc("\\e[D"), Hear(3));
             Key(0x2A);                                                   // Backspace: DEL
@@ -251,7 +253,7 @@ public class TermTests
             Assert.True(Shows($"127.0.0.1:{port}  -  connected  -  UTF-8"));
 
             peer.Client.Shutdown(SocketShutdown.Both);
-            Frames(30);
+            for (var i = 0; i < 20 && !Shows($"Connect to: 127.0.0.1:{port}"); i++) Frames(30);
             Assert.True(Shows($"Connect to: 127.0.0.1:{port}"));       // the address again, to connect anew
         }
         finally
