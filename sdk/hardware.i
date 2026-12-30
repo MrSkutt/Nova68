@@ -597,9 +597,14 @@ HOST_SAY        equ     59              ; ARG0 = a speech block (SPK_SIZE), ARG1
 SPK_TEXT        equ     0               ; L  the words (UTF-8)
 SPK_LENGTH      equ     4               ; L  their length in bytes
 SPK_PITCH       equ     8               ; L  16.16 Hz, 0: 110
-SPK_SPEED       equ     12              ; L  16.16, 0: 1
+SPK_SPEED       equ     12              ; L  16.16, 0: 1 (above: faster)
 SPK_THROAT      equ     16              ; L  16.16, 0: 1 (above: a smaller throat, a child's or a woman's)
 SPK_MELODY      equ     20              ; L  16.16, 0: 1, below 0: none (a robot's flat voice)
+SPK_VOICE       equ     24              ; L  0: the voice of the 1980s; SPK_ELEANOR: a modern one, whose
+                                        ;   only setting is its speed. She is fetched the first time (a
+                                        ;   second, perhaps): asked with SPK_LENGTH 0 it is done meanwhile.
+                                        ;   Where there is none (in a browser) the old voice speaks
+SPK_ELEANOR     equ     1
 SPK_SIZE        equ     32
 HOST_APPRELOAD  equ     50              ; ARG0 = a buffer, ARG1 = its size → 0, or the length of the path
                                         ;   of an app the host asks to be opened again, rebuilt (the

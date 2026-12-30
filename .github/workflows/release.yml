@@ -70,6 +70,9 @@ jobs:
           # the fonts the editor carries in it, and their licences
           mkdir -p "out/$name/licenses/fonts"
           cp src/Nova68.Editor/Assets/Fonts/*.md src/Nova68.Editor/Assets/Fonts/*.txt "out/$name/licenses/fonts/"
+          # and those of SAY's modern voice
+          mkdir -p "out/$name/licenses/voice"
+          cp tools/assets/speech/licenses/* "out/$name/licenses/voice/"
           echo "NAME=$name" >> "$GITHUB_ENV"
 
       - name: Pack (zip)

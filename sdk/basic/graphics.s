@@ -2071,6 +2071,15 @@ rt_say: move.l  a0,d0
         bra     rt_sfx_play
 .none:  rts
 
+; SAY VOICE "Eleanor": the modern voice for the next SAY, fetched by the host meanwhile
+rt_say_modern:
+        lea     rt_saytalk,a2
+        clr.l   SPK_LENGTH(a2)
+        move.l  #SPK_ELEANOR,SPK_VOICE(a2)
+        move.l  a2,HOST+HOST_ARG0
+        move.l  #HOST_SAY,HOST+HOST_CMD
+        rts
+
 ; ── Tile layers ───────────────────────────────────────────────────
 ; Basic's layer 1 is the chip's tile layer 1 (behind), layer 2 its layer 0 (in front);
 ; layer 0 is the bitmap. A Basic tile (8–64 pixels) is made of k × k hardware tiles of

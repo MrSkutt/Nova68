@@ -18,6 +18,7 @@
     <Project Path="src/Nova68.Convert/Nova68.Convert.csproj" />
     <Project Path="src/Nova68.Relay/Nova68.Relay.csproj" />
     <Project Path="src/Nova68.Ssh/Nova68.Ssh.csproj" />
+    <Project Path="src/Nova68.Voice/Nova68.Voice.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Nova68.Tests/Nova68.Tests.csproj" />

@@ -1279,8 +1279,25 @@ public sealed class CodeGen
             case "SAY VOICE":
             {
                 // pitch (Hz), speed, throat, melody as 16.16 in SAY's speech block; those left out 0, the default
-                if (c.Args.Count > 4) Error(c.Line, "SAY VOICE takes at most four values: pitch, speed, throat, melody");
                 string[] fields = ["SPK_PITCH", "SPK_SPEED", "SPK_THROAT", "SPK_MELODY"];
+                // or a modern voice by her name, and her speed
+                if (c.Args.Count > 0 && c.Args[0] is StrExpr named)
+                {
+                    if (!named.Value.Trim().Equals("Eleanor", StringComparison.OrdinalIgnoreCase))
+                        Error(c.Line, $"SAY VOICE knows no voice called \"{named.Value}\": it is \"Eleanor\"");
+                    if (c.Args.Count > 2) Error(c.Line, "SAY VOICE \"Eleanor\" takes one value more, her speed");
+                    if (c.Args.Count == 1) Emit("        clr.l   rt_saytalk+SPK_SPEED");
+                    else
+                    {
+                        EvalAs(c.Args[1], BType.Float);
+                        Emit("        fmul.d  #65536,fp0");
+                        Emit("        fmove.l fp0,rt_saytalk+SPK_SPEED");
+                    }
+                    Emit("        bsr     rt_say_modern");
+                    break;
+                }
+                if (c.Args.Count > 4) Error(c.Line, "SAY VOICE takes at most four values: pitch, speed, throat, melody");
+                Emit("        clr.l   rt_saytalk+SPK_VOICE");
                 for (var i = 0; i < fields.Length; i++)
                 {
                     if (i >= c.Args.Count)

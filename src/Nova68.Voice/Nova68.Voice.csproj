@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    SAY's modern voice: a small neural network (Data/voice.onnx) run by ONNX Runtime on the computer's processor. The
+    package brings ONNX Runtime for every system, 200 MB: only the one built for is copied beside the program.
+  -->
+  <PropertyGroup>
+    <VoiceRid>$(RuntimeIdentifier)</VoiceRid>
+    <VoiceCpu>$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</VoiceCpu>
+    <VoiceRid Condition="'$(VoiceRid)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">osx-$(VoiceCpu)</VoiceRid>
+    <VoiceRid Condition="'$(VoiceRid)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-$(VoiceCpu)</VoiceRid>
+    <VoiceRid Condition="'$(VoiceRid)' == ''">linux-$(VoiceCpu)</VoiceRid>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.23.0" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.23.0" ExcludeAssets="all" GeneratePathProperty="true" />
+    <None Include="$(PkgMicrosoft_ML_OnnxRuntime)/runtimes/$(VoiceRid)/native/*onnxruntime.*" Exclude="$(PkgMicrosoft_ML_OnnxRuntime)/runtimes/$(VoiceRid)/native/*.lib;$(PkgMicrosoft_ML_OnnxRuntime)/runtimes/$(VoiceRid)/native/*.pdb"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- made by tools/assets/speech/make_voice.py -->
+    <EmbeddedResource Include="Data/*" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Nova68.Core/Nova68.Core.csproj" />
+  </ItemGroup>
+
+</Project>

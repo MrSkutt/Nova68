@@ -23,14 +23,20 @@ SAY "Hello. I am Nova sixty eight."
 SAY "Score " + STR$(S)
 SAY VOICE 100, 1, 1, 0 : SAY "I am a robot."
 SAY "[HH EH L OW]"
+SAY VOICE "Eleanor" : SAY "And this is a voice of today."
 ```
 
 | Command | Does |
 |---|---|
 | `SAY words$` | Speaks the words: any string, made into speech as the program runs |
 | `SAY VOICE [pitch [, speed [, throat [, melody]]]]` | The voice of the next ones: its pitch in Hz (110), its speed (1; 0.5 half as fast), the size of its throat (1; 1.2 a smaller one, a child's or a woman's), and how much its pitch moves (1; 0 none, a robot's). Those left out are as they were at the start; `SAY VOICE` alone gives the whole default voice back |
+| `SAY VOICE "Eleanor" [, speed]` | A modern voice for the next ones, a woman's, easy to understand; her speed is her only setting (1; 1.2 a little faster) |
 
-Numbers are read as words (`1986` as a year, *nineteen eighty six*), and punctuation makes pauses. A word the rules read wrong can be written as phonemes in brackets, separated by spaces: the vowels `IY IH EH AE AA AO AH UH UW ER AX` and `EY AY OW AW OY`, the consonants `P B T D K G F V TH DH S Z SH ZH HH M N NG L R W WH Y CH JH`, and `_` for the space between words. The speech plays on the voices of the sound effects (24–31) and is made by the host into one of two buffers of 512 KB in the free RAM, taken at the first `SAY`, almost 12 seconds each: a `SAY` stops the one before the one before it. In assembler the same is HOST_SAY ([The system](26-system.md)). `HD/examples/basic/speech.bas` speaks in five voices and says what you type.
+Numbers are read as words (`1986` as a year, *nineteen eighty six*), and punctuation makes pauses. A word the rules read wrong can be written as phonemes in brackets, separated by spaces: the vowels `IY IH EH AE AA AO AH UH UW ER AX` and `EY AY OW AW OY`, the consonants `P B T D K G F V TH DH S Z SH ZH HH M N NG L R W WH Y CH JH`, and `_` for the space between words. The speech plays on the voices of the sound effects (24–31) and is made by the host into one of two buffers of 512 KB in the free RAM, taken at the first `SAY`, almost 12 seconds each: a `SAY` stops the one before the one before it. In assembler the same is HOST_SAY ([The system](26-system.md)). `HD/examples/basic/speech.bas` speaks in all these voices and says what you type.
+
+**Eleanor** is a small neural network that the host runs on the computer's processor. The program and the machine's memory hold only the sound she makes, 48 KB a second, in the same two buffers (almost 11 seconds each). She knows how a quarter of a million words are said, reads abbreviations letter by letter (`HP`, `CPU`), and puts weight on a word in LARGE LETTERS. Words she does not know, and phonemes in brackets, she says by the same rules as the old voice.
+
+In a game: write `SAY VOICE "Eleanor"` at the start, and she is fetched while the title shows (a second, perhaps). A short line then takes her two to four frames to make, the first time; the lines said last are kept and come at once. So let her say a line where a little pause does not matter, or in assembler make all the lines before the game starts and play them as any sounds. In the browser there is no Eleanor yet, and on a Mac she needs macOS 13.4 or later: where she cannot run, the old voice says her words.
 
 ## Music with the synth
 

@@ -6,6 +6,12 @@
 
 - A text with fonts is printed as it is on the screen: every letter in its font, as large as its points say, and every line where it is on the page, on all four printers. The fonts' letters are drawn in dots as fine as the printer has them (216 an inch with pins, thinner than on a laser printer, for a pin's dot is wide), the typewriter's among them are the printer's own, on the same line. Before, all of a text was printed in the printer's own letters. A text without fonts is printed as it was.
 
+### Speech
+
+- A modern voice beside those of the 1980s, for games and for everyone who wants to hear what is said at once: `SAY VOICE "Eleanor"` in Basic, with her speed after it if you like, and `SPK_VOICE` in `HOST_SAY`'s block in assembler. She is a small neural network that the host runs (6 MB, and 15 to 35 MB for what runs it): a program and the machine's memory hold only the sound. The old voices are as they were, and `SAY VOICE` alone goes back to them.
+- She knows how 250,000 English words are said, and reads numbers, decimals, percent and abbreviations (`HP` letter by letter). A word in LARGE LETTERS is said with weight.
+- In the browser the old voice says her words, until she can run there too. On a Mac she needs macOS 13.4 or later.
+
 ### The machine
 
 - `fmovem.x` with several registers stores and reads each at a place of its own, in the 68881's order (FP0 at the lowest address). With `(An)`, an absolute or an indexed address all of them were at one place, and with `-(An)` and `(An)+` in the opposite order. The registers can be named in a data register too.

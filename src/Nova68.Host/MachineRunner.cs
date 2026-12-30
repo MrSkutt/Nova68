@@ -50,6 +50,8 @@ public static class MachineRunner
         machine.Host.Links = links;
         machine.Host.Archives = new Nova68.Archives.Archives();                    // zip, lha, tar … for NovaOS
         machine.Host.Printer = new Nova68.Printer.DotMatrixPrinter();             // printouts as PDF
+        using var voice = new Nova68.Voice.ModernVoice();                         // SAY's modern voice, fetched when it is asked for
+        machine.Host.Voice = voice;
         var title = "Nova 68";
         var name = title;       // the screenshots' and recordings' names start with it
         // An exported app: the game beside the machine starts at once

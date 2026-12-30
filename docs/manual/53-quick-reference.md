@@ -436,9 +436,11 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `SPK_TEXT` | `0` | L  the words (UTF-8) |
 | `SPK_LENGTH` | `4` | L  their length in bytes |
 | `SPK_PITCH` | `8` | L  16.16 Hz, 0: 110 |
-| `SPK_SPEED` | `12` | L  16.16, 0: 1 |
+| `SPK_SPEED` | `12` | L  16.16, 0: 1 (above: faster) |
 | `SPK_THROAT` | `16` | L  16.16, 0: 1 (above: a smaller throat, a child's or a woman's) |
 | `SPK_MELODY` | `20` | L  16.16, 0: 1, below 0: none (a robot's flat voice) |
+| `SPK_VOICE` | `24` | L  0: the voice of the 1980s; SPK_ELEANOR: a modern one, whose |
+| `SPK_ELEANOR` | `1` |  |
 | `SPK_SIZE` | `32` |  |
 | `HOST_APPRELOAD` | `50` | ARG0 = a buffer, ARG1 = its size → 0, or the length of the path |
 | `HOST_BUILDINFO` | `47` | ARG0 = a buffer, ARG1 = its size → the length of what is in it: the |

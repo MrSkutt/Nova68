@@ -82,7 +82,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdAlignAsm = 57;   // Arg0 = assembler (UTF-8), Arg1 = its length, Arg2 = a buffer, Arg3 = its room → it in Devpac's columns there (AsmColumns, the editor's Align Columns), its whole length
     public const uint CmdTrackMake = 58;  // Arg0 = an image (room for the largest), Arg1 = a 303 line's or a drum groove's block, Arg2 = what to do (TMK_…), Arg3 = its value → what that gives, or an error
     public const uint CmdPack = 60;       // Arg0 = a program on the drive (.n68) → it packed beside it as name-packed.n68 (ProgramPacker): its size; 0 if it would not get smaller (nothing written)
-    public const uint CmdSay = 59;        // Arg0 = a speech block (SpeechBlockSize: text, its length, pitch, speed, throat, melody), Arg1 = a buffer, Arg2 = its size → the speech's frames: [frames.l][rate.l][16-bit samples] there (as many as fit)
+    public const uint CmdSay = 59;        // Arg0 = a speech block (SpeechBlockSize: text, its length, pitch, speed, throat, melody, which voice), Arg1 = a buffer, Arg2 = its size → the speech's frames: [frames.l][rate.l][16-bit samples] there (as many as fit)
     public const int SpeechBlockSize = 32;
     public const uint CmdSfxMake = 54;    // Arg0 = an effect's block (EFX_SIZE), Arg1 = a kind (0 Coin … 7 Random, 8 its own changed a little), Arg2 = a seed → 0: its new numbers there
     public const uint CmdPrnPages = 63;   // Arg0 = the first page (from 1), Arg1 = the last (0: to the end), Arg2 = copies (1–99): what is printed of the printout ended next (PRNEND), and how many times → 0
@@ -988,22 +988,35 @@ public sealed class HostInterface : IDevice, IDisposable
         return Sent(to) is var sent and < 0 ? sent : packed.Length;
     }
 
+    /// <summary>SPK_VOICE 1, a modern voice; null (a browser has none): the old one says its words.</summary>
+    public IVoice? Voice { get; set; }
+
     private int Say(uint block, uint buffer, uint size)
     {
-        if (block > _ram.Length - SpeechBlockSize || buffer > _ram.Length || size > _ram.Length - buffer || size < 8) return ErrBadArgument;
+        if (block > _ram.Length - SpeechBlockSize) return ErrBadArgument;
         uint R32(uint at) => BinaryPrimitives.ReadUInt32BigEndian(_ram.AsSpan((int)at));
         var text = R32(block);
         var length = R32(block + 4);
+        var modern = R32(block + 24) == 1 ? Voice : null;
+        if (length == 0 && modern is not null)
+        {
+            modern.Prepare();                               // nothing to say yet: it is fetched meanwhile
+            return 0;
+        }
+        if (buffer > _ram.Length || size > _ram.Length - buffer || size < 8) return ErrBadArgument;
         if (text > _ram.Length || length > _ram.Length - text || length > 64 * 1024) return ErrBadArgument;
         double Fixed(uint at, double otherwise) => R32(at) is var v and > 0 ? v / 65536.0 : otherwise;
         var d = Speech.Voice.Default;
         var voice = new Speech.Voice(Fixed(block + 8, d.Pitch), Fixed(block + 12, d.Speed), Fixed(block + 16, d.Throat),
             (int)R32(block + 20) < 0 ? 0 : Fixed(block + 20, d.Melody));
         var words = System.Text.Encoding.UTF8.GetString(_ram, (int)text, (int)length);
-        var samples = Speech.Say(words, voice);
+        var rate = Speech.Rate;
+        var samples = modern?.Say(words, voice.Speed);
+        if (samples is null) samples = Speech.Say(words, voice);
+        else rate = modern!.Rate;
         var frames = (int)Math.Min(samples.Length, (size - 8) / 2);
         BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan((int)buffer), (uint)frames);
-        BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan((int)buffer + 4), Speech.Rate);
+        BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan((int)buffer + 4), (uint)rate);
         for (var i = 0; i < frames; i++)
         {
             _ram[buffer + 8 + i * 2] = (byte)(samples[i] >> 8);
