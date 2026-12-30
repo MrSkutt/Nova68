@@ -9,18 +9,35 @@ import struct
 import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..")
-LINE, RECT, CIRCLE, ARC, MEASURE = 1, 2, 3, 4, 5
+LINE, RECT, CIRCLE, ARC, MEASURE, TEXT = 1, 2, 3, 4, 5, 6
 THICK, THIN, DASHED, CENTRE = 0, 1, 2, 3
 A4, A4_UP, A3, A3_UP = 0, 1, 2, 3
+RISING, FALLING, CROSSED, CLOSE = 1, 2, 3, 4
+SANS, SERIF, BOLD, ITALIC = 0, 1, 1, 2
 
 
 class Drawing:
     def __init__(self, sheet, scale, grid):
         self.sheet, self.scale, self.grid, self.items = sheet, scale, grid, []
+        self.layers = ["Drawing", "Red", "Blue", "Green", "Orange", "Violet", "Turquoise", "Grey"]
+        self.layer, self.group, self.pattern, self.groups, self.letters = 0, 0, 0, 0, b""
 
     def add(self, kind, style, *mm):
         v = [round(x * 100) for x in mm] + [0] * (6 - len(mm))
-        self.items.append(struct.pack(">BBH6i4x", kind, style, 0, *v))
+        self.put(kind, style, v)
+
+    def put(self, kind, style, v):
+        self.items.append(struct.pack(">BBH6iBBBx", kind, style, 0, *v, self.layer, self.group, self.pattern))
+
+    def hatched(self, pattern):
+        """What is drawn from here on is the edge of one part with that hatching; 0: of none."""
+        self.groups += 1 if pattern else 0
+        self.group, self.pattern = self.groups if pattern else 0, pattern
+
+    def text(self, x, y, size, letters, angle=0, font=SANS, look=0):
+        """Letters of so many points on paper, from x, y on."""
+        self.put(TEXT, 0, [round(x * 100), round(y * 100), round(size * 10), round(angle * 100), len(self.letters), look << 16 | font])
+        self.letters += letters.encode("utf-8") + b"\0"
 
     def line(self, x1, y1, x2, y2, style=THICK):
         self.add(LINE, style, x1, y1, x2, y2)
@@ -39,10 +56,14 @@ class Drawing:
     def measure(self, x1, y1, x2, y2, x3, y3):
         self.add(MEASURE, THIN, x1, y1, x2, y2, x3, y3)
 
-    def save(self, path):
+    def save(self, path, version=1):
+        tail = b""
+        if version == 2:                                            # the layers, the fonts and the letters
+            tail = b"".join(struct.pack(">H18s", 0, n.encode("utf-8")) for n in self.layers)
+            tail += struct.pack(">HH24s24s", 0, 2, b"sans", b"serif") + self.letters
         with open(path, "wb") as f:
-            f.write(struct.pack(">4sHHHHii12x", b"N68D", 1, self.sheet, self.scale, 0, round(self.grid * 100), len(self.items)))
-            f.write(b"".join(self.items))
+            f.write(struct.pack(">4sHHHHiii8x", b"N68D", version, self.sheet, self.scale, 0, round(self.grid * 100), len(self.items), len(tail)))
+            f.write(b"".join(self.items) + tail)
 
 
 def shelf():
@@ -101,10 +122,91 @@ def bracket():
     return d
 
 
+def cabin():
+    """A cabin from above, 1:50, on layers: its walls hatched, its rooms named."""
+    d = Drawing(A4, 50, 100)
+    walls, doors, sizes, garden, things, boards, glass, names = range(8)
+    d.layers = ["Walls", "Doors", "Measures", "Garden", "Furniture", "Terrace", "Windows", "Names"]
+    x, y, w, h, t = 2900, 3300, 7600, 5400, 200
+
+    d.layer = walls
+    for a, b, c, e in ((0, 0, 1500, t), (2400, 0, 2200, t), (6100, 0, w - 6100, t),                     # the front
+                       (0, h - t, 1000, t), (2200, h - t, 2600, t), (6000, h - t, w - 6000, t),         # the back
+                       (0, t, t, 2200), (0, 3600, t, h - t - 3600),                                     # the sides
+                       (w - t, t, t, 800), (w - t, 2400, t, h - t - 2400),
+                       (4400, t, 100, 1600), (4400, 2600, 100, 800), (4400, 4100, 100, h - t - 4100),   # inside
+                       (4500, 3000, w - t - 4500, 100)):
+        d.hatched(CLOSE)
+        d.rect(x + a, y + b, c, e)
+    d.hatched(0)
+
+    d.layer = glass
+    for a, b, c, e in ((4600, 50, 1500, 100), (1000, h - 150, 1200, 100), (4800, h - 150, 1200, 100),
+                       (50, 2400, 100, 1200), (w - 150, 1000, 100, 1400)):
+        d.rect(x + a, y + b, c, e, THIN)
+        if c > e:
+            d.line(x + a, y + b + 50, x + a + c, y + b + 50, THIN)
+        else:
+            d.line(x + a + 50, y + b, x + a + 50, y + b + e, THIN)
+
+    d.layer = doors                                                 # each: its hinge, how wide, from and to
+    for a, b, r, a0, a1 in ((1500, t, 900, 0, 90), (4500, 1800, 800, 0, 90), (4500, 4100, 700, -90, 0)):
+        d.arc(x + a, y + b, r, a0, a1, THIN)
+        end = math.radians(a1)
+        d.line(x + a, y + b, x + a + r * math.cos(end), y + b + r * math.sin(end))
+
+    d.layer = things
+    d.rect(x + 5400, y + 400, 1950, 1500)                           # the bed
+    d.rect(x + 6850, y + 500, 400, 600, THIN)
+    d.rect(x + 6850, y + 1200, 400, 600, THIN)
+    d.circle(x + 2200, y + 3300, 600)                               # the table and its chairs
+    for a in range(45, 360, 90):
+        d.circle(x + 2200 + 850 * math.cos(math.radians(a)), y + 3300 + 850 * math.sin(math.radians(a)), 200, THIN)
+    d.rect(x + 3500, y + 500, 800, 1800)                            # the sofa
+    d.rect(x + 4050, y + 500, 250, 1800, THIN)
+    d.hatched(CROSSED)                                              # the stove
+    d.rect(x + 300, y + 4400, 700, 700)
+    d.hatched(0)
+    d.rect(x + 6500, y + 4300, 800, 800)                            # the shower, the basin
+    d.line(x + 6500, y + 4300, x + 7300, y + 5100, THIN)
+    d.line(x + 6500, y + 5100, x + 7300, y + 4300, THIN)
+    d.rect(x + 5300, y + 3150, 700, 450)
+    d.circle(x + 5650, y + 3380, 150, THIN)
+
+    d.layer = boards
+    d.hatched(FALLING)
+    d.rect(x + 300, y - 1500, 4000, 1500)
+    d.hatched(0)
+
+    d.layer = garden
+    for a, b, r in ((-1300, 4300, 750), (-1500, 1200, 500), (9400, 4400, 800), (9500, 1000, 600)):
+        d.circle(x + a, y + b, r)
+        d.circle(x + a, y + b, r * 0.6, DASHED)
+        d.circle(x + a, y + b, 60, THIN)
+
+    d.layer = sizes
+    d.measure(x, y + h, x + w, y + h, x + w / 2, y + h + 900)
+    d.measure(x, y + h, x + 4400, y + h, x + 2200, y + h + 450)
+    d.measure(x + 4500, y + h, x + w, y + h, x + 6000, y + h + 450)
+    d.measure(x + w, y, x + w, y + h, x + w + 500, y + h / 2)
+
+    d.layer = names
+    d.text(x + 900, y + 2050, 14, "Living Room")
+    d.text(x + 1500, y + 1700, 9, "21 m²", look=ITALIC)
+    d.text(x + 5400, y + 2350, 14, "Bedroom")
+    d.text(x + 4950, y + 4350, 14, "Bath")
+    d.text(x + 1650, y - 1850, 12, "Terrace")
+    d.text(x - 300, y + 2550, 10, "To the lake", 90, SERIF, ITALIC)
+    d.layer = walls
+    d.text(700, 700, 20, "A Cabin by the Lake", font=SERIF, look=BOLD)
+    return d
+
+
 def main(folder):
     os.makedirs(folder, exist_ok=True)
     shelf().save(os.path.join(folder, "shelf.n68d"))
     bracket().save(os.path.join(folder, "bracket.n68d"))
+    cabin().save(os.path.join(folder, "cabin.n68d"), 2)
 
 
 main(sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "HD", "examples", "drawings"))

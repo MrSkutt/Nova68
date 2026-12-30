@@ -8,7 +8,7 @@ namespace Nova68.Tests;
 /// <summary>Draft (HD/system/apps/draft.s, draft_lines.i): drawings to scale, drawn with the mouse and with typed measures,
 /// the pointer going to the grid and to the points of what is drawn, changed, taken back, saved and opened.</summary>
 [Collection(nameof(CpuCollection))]
-public class DraftTests
+public partial class DraftTests
 {
     private const int Cmd = 0xE3, Shift = 0xE1, Alt = 0xE2, Return = 0x28, Esc = 0x29, Backspace = 0x2A,
         KeyA = 0x04, KeyD = 0x07, KeyN = 0x11, KeyO = 0x12, KeyS = 0x16, KeyZ = 0x1D, Right = 0x4F, Up = 0x52;
@@ -80,9 +80,13 @@ public class DraftTests
                     File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(Dir, "system", f));
                 foreach (var f in Directory.GetFiles(Path.Combine(Root(), "HD", "examples", "drawings")))
                     File.Copy(f, Path.Combine(Dir, "examples", "drawings", Path.GetFileName(f)));
+                Directory.CreateDirectory(Path.Combine(Dir, "system", "fonts"));
+                foreach (var f in new[] { "sans", "sans_bold", "serif", "serif_bold" })
+                    File.Copy(Path.Combine(Root(), "HD", "system", "fonts", f + ".n68o"), Path.Combine(Dir, "system", "fonts", f + ".n68o"));
                 foreach (var (name, holds) in files) File.WriteAllBytes(Path.Combine(Dir, "examples", "drawings", name), holds);
             }
             M.Host.AppLoaded += (_, at) => _app = at;
+            M.Host.Printer = new Nova68.Printer.DotMatrixPrinter();
             M.LoadRom(SystemRom.Load());
             M.Host.Mount(Dir);
             if (again == null) M.Host.BootPath = "system/apps/draft.app";

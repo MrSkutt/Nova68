@@ -364,11 +364,15 @@ walk:   movem.l d0-d7/a0-a6,-(sp)
         beq     .circle
         cmp.w   #T_ARC,d0
         beq     .arc
+        cmp.w   #T_TEXT,d0
+        beq.s   .text
         cmp.w   #T_DIM,d0
         bne.s   .done
         bsr     walk_dim
 .done:  movem.l (sp)+,d0-d7/a0-a6
         rts
+.text:  bsr     walk_text
+        bra.s   .done
 .line:  movem.l IT_X1(a5),d0-d3
         bsr     world_line
         bra.s   .done
@@ -928,8 +932,41 @@ unit:   fmove.x fp0,fp2
         fdiv.x  fp2,fp1
         rts
 
-; The text A0 with its middle at D1, D2, on a ground of its own, in the ramp's darkest colour
-number: cmp.l   #-1000,d1                       ; (so far away: not seen)
+; The text A0 with its middle at D1, D2, on a ground of its own, in the ramp's darkest colour; near
+; enough, and on paper, in letters as large as they are printed
+number: tst.w   printing
+        bne.s   .large
+        fmove.d v_ppm,fp0
+        fcmp.d  c_near,fp0
+        fblt    .small
+.large: movem.l d0-d5,-(sp)
+        move.l  d1,d5
+        move.l  #350,d0
+        bsr     word_width
+        beq.s   .nofont
+        movem.l d1-d2,-(sp)
+        move.l  d1,d3                           ; its ground
+        add.l   #4,d3
+        fmove.d v_ppm,fp0
+        fmul.d  c_ground,fp0
+        fmove.l fp0,d4
+        move.l  d3,d1
+        lsr.l   #1,d1
+        neg.l   d1
+        add.l   d5,d1
+        move.l  d4,d0
+        lsr.l   #1,d0
+        sub.l   d0,d2
+        bsr     wipe
+        movem.l (sp)+,d1-d2
+        fmove.l d5,fp0
+        fmove.l d2,fp1
+        move.l  #350,d0
+        bsr     word
+.nofont:
+        movem.l (sp)+,d0-d5
+        rts
+.small: cmp.l   #-1000,d1                       ; (so far away: not seen)
         blt.s   .away
         cmp.l   #-1000,d2
         blt.s   .away
@@ -972,11 +1009,22 @@ style_of:
         moveq   #0,d0
         move.b  IT_STYLE(a0),d0
         and.w   #3,d0
-        move.l  #ramp_ink,st_ramp
+        moveq   #0,d1                           ; its layer's colour (a measure on the first: blue)
+        move.b  IT_LAYER(a0),d1
+        and.w   #LAYERS-1,d1
         cmp.b   #T_DIM,IT_TYPE(a0)
-        bne.s   .line
-        move.l  #ramp_blue,st_ramp
+        bne.s   .layer
         moveq   #S_THIN,d0
+        tst.w   d1
+        bne.s   .layer
+        moveq   #2,d1
+.layer: lea     layer_ramps,a1
+        tst.w   printing
+        beq.s   .ramp
+        lea     prn_ramps+17,a1
+.ramp:  mulu.w  #17,d1
+        add.l   d1,a1
+        move.l  a1,st_ramp
 .line:  lea     widths,a1                       ; half its width, but at least so many pixels
         fmove.d (a1,d0.l*8),fp0
         fmul.d  v_ppm,fp0

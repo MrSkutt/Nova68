@@ -718,7 +718,7 @@ txt_ps_papers:  dc.b    "Green bar",0,"White",0,"Sheets",0,0
 txt_ps_sheets:  dc.b    "Its own sheets",0
 txt_ps_page:    dc.b    "Page",0
 txt_ps_ways:    dc.b    "Portrait",0,"Landscape",0,0
-txt_ps_asset:   dc.b    "As it is set up (Page Setup)",0
+txt_ps_asset:   dc.b    "As it is laid out in the program",0
 txt_ps_preview: dc.b    "Preview",0
 txt_ps_print:   dc.b    "Print",0
 txt_ps_cancel:  dc.b    "Cancel",0

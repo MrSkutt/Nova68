@@ -285,7 +285,8 @@ ACT_SORTSIZE    equ     (ACT_FIND+2)
 ACT_SORTDATE    equ     (ACT_FIND+3)
 ACT_SORTREV     equ     (ACT_FIND+4)            ; … or in its order the other way round
 ACT_LOOK0       equ     60                      ; the Control Panel's list of looks (LOOKS_MAX)
-ACT_VOLUME      equ     90                      ; the volume's menu: its slider (the master's fader) …
+ACT_VOLUME      equ     $3F00                   ; the volume's menu: its slider (the master's fader): a number
+                                                ; no app gives an item of its own menus, which look the same …
 ACT_MUTE        equ     91                      ; … all of it muted …
 ACT_MIXER       equ     92                      ; … and the mixer opened
 ACT_INFO        equ     94                      ; what the file or folder chosen is, in a box (info.s)

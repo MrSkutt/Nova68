@@ -115,8 +115,9 @@ NovaOS's Draft keeps its drawings in `.n68d` files. The numbers are big endian, 
 
 | What | Size | |
 |---|---|---|
-| The header | 32 bytes | `"N68D"`, a word 1 (the version), a word for the sheet (0 A4 on its side, 1 A4 upright, 2 A3 on its side, 3 A3 upright), a word n for the scale 1:n, a word 0, a long for the grid's step, a long how many items (at most 4000), 12 bytes 0 |
-| For each item | 32 bytes | a byte for its kind, a byte for its line (0 thick, 1 thin, 2 dashed, 3 centre line), a word 0, six longs, a long 0 |
+| The header | 32 bytes | `"N68D"`, a word for the version (1; 2 with a tail), a word for the sheet (0 A4 on its side, 1 A4 upright, 2 A3 on its side, 3 A3 upright), a word n for the scale 1:n, a word 0, a long for the grid's step, a long how many items (at most 4000), a long how many bytes the tail has (0 in version 1), 8 bytes 0 |
+| For each item | 32 bytes | a byte for its kind, a byte for its line (0 thick, 1 thin, 2 dashed, 3 centre line), a word 0, six longs, a byte for its layer (0–7), a byte for the hatched part it goes round (1–255, else 0), a byte for that part's pattern (0 none, 1 rising, 2 falling, 3 crossed, 4 rising and close), a byte 0 |
+| The tail, version 2 | | for each of the eight layers a word (1 hidden, 2 locked, 3 both) and its name, 18 bytes with a 0 at its end; a word for the layer drawn on; a word for how many fonts; each font's name in `/system/fonts` without `.n68o`, 24 bytes with a 0 at its end; the texts, UTF-8, a 0 after each |
 
 | Kind | The six longs |
 |---|---|
@@ -125,8 +126,9 @@ NovaOS's Draft keeps its drawings in `.n68d` files. The numbers are big endian, 
 | 3, a circle | its centre and its radius: x, y, r, 0, 0, 0 |
 | 4, an arc | its two ends, and a point it goes through |
 | 5, a measure | the two points it is between, and one that its line goes through |
+| 6, a text | x, y where its first line begins, its size in tenths of a point (on paper), its angle in hundredths of a degree, where its letters begin among the tail's texts, a word for its looks (1 bold, 2 italic, 3 both) and a word for its font in the tail (from 0) |
 
-`tools/assets/examples/drawings/make_drawings.py` makes the examples in `/examples/drawings`.
+Draft writes version 1 when a drawing has no texts, no hatching and nothing on another layer than the first, so that older versions of it can open it. `tools/assets/examples/drawings/make_drawings.py` makes the examples in `/examples/drawings`.
 
 ## The same bytes as rmac
 

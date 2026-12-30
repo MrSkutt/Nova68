@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Draft: on paper, texts, layers and hatching
+
+- *Print to Scale* prints a drawing in its true size, on its side if that suits it and on as many sheets as it takes, with crosses to lay them together by. *Print to Fit the Paper* prints the sheet with its frame on one. The layers have their colours on the colour laser printer.
+- Texts in every font on the drive, 7 to 72 points, bold, italic and turned any way. The numbers of measures are drawn in letters too, as large as on paper, when they are near.
+- Eight layers with a colour and a name each, hidden, shown alone or locked.
+- Hatching, in four patterns, of whatever lines, arcs, rectangles and circles go all the way round, with holes in it.
+- What is chosen is mirrored, turned a quarter or by any angle, and moved as far as is typed: `10,5`, `10<45`, `<30`. Two lines meet in a rounded corner, or a sharp one, and a rectangle's four are rounded at once.
+- `/examples/drawings` has a cabin from above with all of it. Drawings with texts, layers or hatching are a new version of `.n68d`, which 0.17.1 cannot open; the others are as before.
+
+### For those who write apps
+
+- `HD/system/printout.s`, included as source, prints pages of dots on any of the four printers.
+- An item with the number 90 in a menu of an app's own was drawn as the volume's slider.
+
 ## 0.17.1 (preview)
 
 Backspace in Write takes one letter again: in 0.16.0 to 0.17.0 it could take the whole text, so this one is worth having for that alone. There is a new game, Three Moons, a fight for three at a time with music, bonus rounds, belts and play over the internet, and two chapters in the manual take one who has never programmed from an empty file to a game to give away. Write has fonts and sizes, and there are two new apps, the first steps of a workshop each: Solid shows objects in three dimensions, and Draft draws to scale, in millimetres. Curves copies a small program with its curves.
