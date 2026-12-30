@@ -15,6 +15,12 @@ power_poll:
         move.w  #1,power_pending
 .not:   rts
 
+; Another program is to start in NovaOS's place: the button, and the keys with Cmd, the machine's window's again
+power_leave:
+        move.l  #POWER_LEAVE,HOST+HOST_ARG0
+        move.l  #HOST_POWER,HOST+HOST_CMD
+        rts
+
 ; In the main loop: the button asked for, and a press of it answered
 power_check:
         bsr.s   power_poll

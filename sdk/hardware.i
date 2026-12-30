@@ -500,6 +500,12 @@ HOST_PRNPAGES   equ     63              ; ARG0 = the first page (from 1), ARG1 =
 HOST_PRNPRINT   equ     66              ; ARG0 = a preview's .prn (HOST_PRNPAGES with PRN_PREVIEW, HOST_PRNEND), ARG1
                                         ;   = a buffer (256) or 0 → its pages: printed after all, as any printout
                                         ;   (/Printouts), the path of its .prn there written into the buffer
+HOST_DIRSTAMP   equ     67              ; ARG0 = folder → a number (0 or more) for what HOST_DIRINFO tells of it
+                                        ;   now: another one when a file or folder in it is new, gone, or has
+                                        ;   another name, size or time; an error if it is not there. A program
+                                        ;   that shows a folder asks now and then, and reads it again when it
+                                        ;   changes. ARG1 = 1: looked at anew; 0: the files' own sizes and times
+                                        ;   may be up to three seconds old (quicker, in a folder with many)
 HOST_DIRSIZE    equ     65              ; ARG0 = folder, ARG1 = buffer (16 bytes) → how much is in it, and in the
                                         ;   folders in it, of what HOST_DIRINFO tells of: files.l, folders.l,
                                         ;   bytes.l (2 GB - 1 if there are more), kilobytes.l. The result 0, or 1
@@ -511,10 +517,14 @@ HOST_POWER      equ     64              ; The machine's power button: closing it
                                         ;   POWER_STAY (the machine stays on) or POWER_OFF (it is switched
                                         ;   off: its window closes; on the web it starts again). One that has
                                         ;   not asked for a second, or has a press unanswered, is closed at
-                                        ;   once. NovaOS asks, and shows its question (Shut Down)
+                                        ;   once. NovaOS asks, and shows its question (Shut Down). While a
+                                        ;   program sees to the button the window leaves it the keys with Cmd
+                                        ;   (Ctrl): its own need Alt too. POWER_LEAVE: another program is to
+                                        ;   start in its place, the button and those keys the window's again
 POWER_BUTTON    equ     0
 POWER_STAY      equ     1
 POWER_OFF       equ     2
+POWER_LEAVE     equ     3
 HOST_PRNSCROLL  equ     42              ; ARG0 = how far the paper watched is pulled back (1/72 inch, from
                                         ;   the view's own), ARG1 = width << 16 | height, ARG2 = the moment
                                         ;   (ms) → as far as it went (kept within the paper)

@@ -5,7 +5,7 @@ using Nova68.Editor.Music;
 namespace Nova68.Tests;
 
 [Collection(nameof(CpuCollection))]
-public class NovaOSTests
+public partial class NovaOSTests
 {
     private static string Root()
     {
@@ -3310,6 +3310,48 @@ public class NovaOSTests
             m.Reset();                                          // switched on again: the button the host's until NovaOS asks
             Assert.False(m.Host.PoweredOff);
             Assert.False(m.Host.PressPower());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // The keys with Cmd are NovaOS's apps' while it runs, the machine's window's own again while a game does (HOST_POWER's
+    // POWER_LEAVE), also in a state gone back to
+    [Fact]
+    public void The_host_knows_when_NovaOS_runs_and_when_a_game_has_the_machine()
+    {
+        var dir = DriveWith("game.txt", "x"u8.ToArray());
+        try
+        {
+            Build(Path.Combine(dir, "game.s"), """
+                        include "nova68.i"
+                        text
+                start:  move.l  #$12345678,$200010      ; it runs, until a key is pressed
+                .wait:  rom     ROM_WAITVBL
+                        tst.l   INP+INP_CHAR
+                        beq.s   .wait
+                        moveq   #0,d1
+                        rom     ROM_EXIT
+                """);
+            File.Delete(Path.Combine(dir, "game.s"));
+            File.Delete(Path.Combine(dir, "game.txt"));
+            using var m = Boot(dir, frames: 0);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Assert.False(m.Host.RunsApps);
+            Frames(60);
+            Assert.True(m.Host.RunsApps);
+            var desktop = m.SaveState();
+            OpenSecond(m);                                      // game.n68
+            Frames(30);
+            Assert.Equal(0x12345678u, m.Bus.Read32(0x200010));
+            Assert.False(m.Host.RunsApps);
+            Assert.False(m.Host.PressPower());                  // (and the power button is the host's at once)
+            var game = m.SaveState();
+            m.LoadState(desktop);
+            Assert.True(m.Host.RunsApps);
+            m.LoadState(game);
+            Assert.False(m.Host.RunsApps);
+            m.Input.Text("x"); Frames(90);                      // ended: NovaOS again
+            Assert.True(m.Host.RunsApps);
         }
         finally { Directory.Delete(dir, true); }
     }

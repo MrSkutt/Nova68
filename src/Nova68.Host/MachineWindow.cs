@@ -32,7 +32,8 @@ public enum WindowAction
 /// screen, Cmd+P changes the scaling, Cmd+T the picture tube look, Cmd+B the monitor round the picture, Cmd+S saves a
 /// screenshot, Cmd+R starts and stops a recording, Cmd+G a GIF, F5 saves the machine's state and F9 loads it, F8 held rewinds
 /// (<see cref="Rewinding"/>), and Cmd+Q (Ctrl+Q elsewhere), Esc (while
-/// <see cref="EscQuits"/> is on) or closing the window quits. The rest goes to the machine.
+/// <see cref="EscQuits"/> is on) or closing the window quits. The rest goes to the machine. While that runs NovaOS its apps have
+/// the keys with Cmd, and the window's need Alt too (<see cref="IsOwn"/>).
 /// </remarks>
 public sealed unsafe class MachineWindow : IDisposable
 {
@@ -74,8 +75,21 @@ public sealed unsafe class MachineWindow : IDisposable
         ShowTitle();     // with the remembered tube look, if any
     }
 
-    /// <summary>Handles the window's events and passes input on to <paramref name="input"/>.</summary>
-    public WindowAction PollEvents(InputDevice input)
+    /// <summary>
+    /// Whether a key pressed with <paramref name="mod"/> held is the window's own (F, P, T, B, S, R and G are): with Cmd
+    /// (Ctrl elsewhere), but not when the machine runs NovaOS, whose apps have those (Cmd+S saves, Cmd+P prints). With Alt
+    /// too it is always the window's: the left Alt where Ctrl and the right one, AltGr, type letters.
+    /// </summary>
+    public static bool IsOwn(SDL_Keymod mod, bool runsApps, bool? mac = null)
+    {
+        var onMac = mac ?? OperatingSystem.IsMacOS();
+        return (mod & (onMac ? SDL_Keymod.SDL_KMOD_GUI : SDL_Keymod.SDL_KMOD_CTRL)) != 0
+            && (!runsApps || (mod & (onMac ? SDL_Keymod.SDL_KMOD_ALT : SDL_Keymod.SDL_KMOD_LALT)) != 0);
+    }
+
+    /// <summary>Handles the window's events and passes input on to <paramref name="input"/>. <paramref name="runsApps"/>:
+    /// the machine runs NovaOS (<see cref="HostInterface.RunsApps"/>), whose apps have the keys with Cmd.</summary>
+    public WindowAction PollEvents(InputDevice input, bool runsApps)
     {
         CheckSettings();
         CheckNotice();
@@ -115,47 +129,48 @@ public sealed unsafe class MachineWindow : IDisposable
                 {
                     var cmd = (e.key.mod & (OperatingSystem.IsMacOS() ? SDL_Keymod.SDL_KMOD_GUI : SDL_Keymod.SDL_KMOD_CTRL)) != 0;
                     var alt = (e.key.mod & SDL_Keymod.SDL_KMOD_ALT) != 0;
+                    var own = IsOwn(e.key.mod, runsApps);
                     if (e.key.key == SDL_Keycode.SDLK_Q && cmd)
                         return WindowAction.Quit;
                     if (EscQuits && e.key.key == SDL_Keycode.SDLK_ESCAPE)
                         return WindowAction.Quit;
                     // Full screen: Cmd/Ctrl+F, F11 or Alt+Enter
-                    if (e.key.key == SDL_Keycode.SDLK_F && cmd || e.key.key == SDL_Keycode.SDLK_F11
+                    if (e.key.key == SDL_Keycode.SDLK_F && own || e.key.key == SDL_Keycode.SDLK_F11
                         || e.key.key is SDL_Keycode.SDLK_RETURN && alt)
                     {
                         if (!e.key.repeat) ToggleFullscreen();
                         break;
                     }
                     // The scaling: Cmd/Ctrl+P
-                    if (e.key.key == SDL_Keycode.SDLK_P && cmd)
+                    if (e.key.key == SDL_Keycode.SDLK_P && own)
                     {
                         if (!e.key.repeat) NextScaling();
                         break;
                     }
                     // The picture tube effect: Cmd/Ctrl+T, through the looks and off
-                    if (e.key.key == SDL_Keycode.SDLK_T && cmd)
+                    if (e.key.key == SDL_Keycode.SDLK_T && own)
                     {
                         if (!e.key.repeat) NextCrt();
                         break;
                     }
                     // A monitor round the picture: Cmd/Ctrl+B, through the monitors and none
-                    if (e.key.key == SDL_Keycode.SDLK_B && cmd)
+                    if (e.key.key == SDL_Keycode.SDLK_B && own)
                     {
                         if (!e.key.repeat) NextFrame();
                         break;
                     }
                     // A screenshot: Cmd/Ctrl+S; a recording, started and stopped: Cmd/Ctrl+R
-                    if (e.key.key == SDL_Keycode.SDLK_S && cmd)
+                    if (e.key.key == SDL_Keycode.SDLK_S && own)
                     {
                         if (!e.key.repeat) result = WindowAction.Screenshot;
                         break;
                     }
-                    if (e.key.key == SDL_Keycode.SDLK_R && cmd)
+                    if (e.key.key == SDL_Keycode.SDLK_R && own)
                     {
                         if (!e.key.repeat) result = WindowAction.Record;
                         break;
                     }
-                    if (e.key.key == SDL_Keycode.SDLK_G && cmd)
+                    if (e.key.key == SDL_Keycode.SDLK_G && own)
                     {
                         if (!e.key.repeat) result = WindowAction.RecordGif;
                         break;

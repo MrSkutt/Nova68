@@ -284,6 +284,8 @@ app_told:   ds.w    1                           ; the app whose window closes wa
 path_tmp:   ds.b    PATH_MAX*2
 op_name:    ds.b    80                          ; the name it got
 name_buf:   ds.b    80
+watch_win:  ds.w    1                           ; the folder window looked at last (refresh.s) …
+kept_marks: ds.l    MAX_ENTRIES                 ; … and the names of those chosen in one read again, summed
 sel_name:   ds.b    80
 edit_buf:   ds.b    64
 edit_old:   ds.b    64

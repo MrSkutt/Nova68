@@ -109,6 +109,50 @@ public class RecordingTests
         finally { File.Delete(path); }
     }
 
+    [Fact]
+    public async Task A_recording_stops_itself_and_is_saved_when_the_disk_is_nearly_full()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"nova68-rec-{Guid.NewGuid():N}.mov");
+        try
+        {
+            Assert.Throws<IOException>(() => new Recorder(path, 16, 8, 48000, () => Recorder.LeastFree - 1));
+            Assert.False(File.Exists(path));
+            var free = Recorder.LeastFree + (1 << 20);
+            var recorder = new Recorder(path, 16, 8, 48000, () => Interlocked.Read(ref free));
+            var sound = new float[800 * 2];
+            for (var i = 0; i < 90; i++) recorder.Add(Tiny, 4, 2, sound, null, null);
+            while (recorder.Written < 90) await Task.Delay(5);
+            Assert.Null(recorder.Ended);
+            Interlocked.Exchange(ref free, Recorder.LeastFree);                 // (less than the MP4 needs besides)
+            for (var i = 0; i < 90; i++) recorder.Add(Tiny, 4, 2, sound, null, null);
+            await recorder.StopAsync(convert: false);
+            Assert.NotNull(recorder.Ended);
+            Assert.Null(recorder.Error);
+            var bytes = File.ReadAllBytes(path);
+            var trak = Children(bytes, Find(bytes, "moov")).First(b => b.Type == "trak");       // whole, up to then
+            Assert.Equal(120u, BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(At(bytes, trak, "mdia", "minf", "stbl", "stsz").Body + 8)));
+        }
+        finally { File.Delete(path); }
+    }
+
+    // The window's own keys with Cmd (Ctrl elsewhere): the apps' while NovaOS runs, unless Alt is held too
+    [Theory]
+    [InlineData(true, SDL.SDL_Keymod.SDL_KMOD_LGUI, SDL.SDL_Keymod.SDL_KMOD_RALT)]
+    [InlineData(false, SDL.SDL_Keymod.SDL_KMOD_LCTRL, SDL.SDL_Keymod.SDL_KMOD_LALT)]
+    public void The_machines_window_leaves_NovaOS_the_keys_with_Cmd_and_has_its_own_with_Alt(bool mac, SDL.SDL_Keymod cmd, SDL.SDL_Keymod alt)
+    {
+        Assert.True(MachineWindow.IsOwn(cmd, runsApps: false, mac));
+        Assert.False(MachineWindow.IsOwn(cmd, runsApps: true, mac));
+        Assert.False(MachineWindow.IsOwn(cmd | SDL.SDL_Keymod.SDL_KMOD_LSHIFT, runsApps: true, mac));
+        foreach (var apps in new[] { false, true })
+        {
+            Assert.True(MachineWindow.IsOwn(cmd | alt, apps, mac));
+            Assert.False(MachineWindow.IsOwn(alt, apps, mac));
+            Assert.False(MachineWindow.IsOwn(SDL.SDL_Keymod.SDL_KMOD_NONE, apps, mac));
+        }
+        if (!mac) Assert.False(MachineWindow.IsOwn(cmd | SDL.SDL_Keymod.SDL_KMOD_RALT, runsApps: true, mac));      // (AltGr types)
+    }
+
     // ── GIF ──────────────────────────────────────────────────────────
 
     // Each picture of a GIF as it shows, and how long, read back by Skia

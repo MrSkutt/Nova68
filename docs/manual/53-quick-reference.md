@@ -408,11 +408,13 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_PRNPAPER` | `41` | ARG0 = the paper printed on: 0 green-bar fan-fold, 1 white |
 | `HOST_PRNPAGES` | `63` | ARG0 = the first page (from 1), ARG1 = the last (0: to the end), ARG2 |
 | `HOST_PRNPRINT` | `66` | ARG0 = a preview's .prn (HOST_PRNPAGES with PRN_PREVIEW, HOST_PRNEND), ARG1 |
+| `HOST_DIRSTAMP` | `67` | ARG0 = folder → a number (0 or more) for what HOST_DIRINFO tells of it |
 | `HOST_DIRSIZE` | `65` | ARG0 = folder, ARG1 = buffer (16 bytes) → how much is in it, and in the |
 | `HOST_POWER` | `64` | The machine's power button: closing its window. ARG0 = POWER_BUTTON |
 | `POWER_BUTTON` | `0` |  |
 | `POWER_STAY` | `1` |  |
 | `POWER_OFF` | `2` |  |
+| `POWER_LEAVE` | `3` |  |
 | `HOST_PRNSCROLL` | `42` | ARG0 = how far the paper watched is pulled back (1/72 inch, from |
 | `HOST_PICREAD` | `43` | ARG0 = a picture of the Atari ST's or the Amiga's (DEGAS .pi1–.pi3, |
 | `HOST_MAPREAD` | `48` | ARG0 = a map (.amosmap, the map editors' JSON; a Tiled .tmx or .tmj: |

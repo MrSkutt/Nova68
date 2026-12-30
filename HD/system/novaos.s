@@ -158,7 +158,8 @@ W_SUBTITLE      equ     (W_APP+24)              ; L  … a later one's title (th
 W_FRESH         equ     (W_APP+28)              ; W  … opened while its app was called: drawn next …
 W_SHUT          equ     (W_APP+30)              ; W  … closed by its app: closed next
 W_SORT          equ     (W_APP+32)              ; W  a folder's order: SORT_NAME, SORT_SIZE, SORT_DATE
-W_SIZE          equ     (W_APP+34)
+W_STAMP         equ     (W_APP+34)              ; L  a folder: what was in it when it was read (HOST_DIRSTAMP)
+W_SIZE          equ     (W_APP+38)
 SORT_NAME       equ     0                       ; by name (the drive's order, A first), folders first
 SORT_SIZE       equ     1                       ; the largest first (the folders by name), folders first
 SORT_DATE       equ     2                       ; the newest first, folders first
@@ -291,6 +292,7 @@ ACT_MUTE        equ     91                      ; … all of it muted …
 ACT_MIXER       equ     92                      ; … and the mixer opened
 ACT_INFO        equ     94                      ; what the file or folder chosen is, in a box (info.s)
 ACT_INPAINT     equ     95                      ; the picture chosen opened in Paint, to be changed
+ACT_REFRESH     equ     96                      ; the folders shown read again
 ACT_SHUTDOWN    equ     93                      ; Shut Down, asked about first (power.s)
 DRAG_VOLUME     equ     14                      ; the volume's slider held
 VOL_W           equ     16                      ; the speaker in the menu bar
@@ -424,6 +426,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         bsr     tick_apps
         bsr     app_windows
         jsr     check_reload
+        jsr     folder_watch                    ; (a folder shown whose files changed: read again)
         jsr     power_check                     ; (the machine's window closed: Shut Down asked about)
         jsr     cannot_check                    ; (an app that could not be opened: why, in a box)
         bsr     check_bar
@@ -481,6 +484,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
                                                    ; what is before it stays within a bsr's reach)
         include "novaos/power.s"                   ; the machine's power button, and Shut Down
         include "novaos/info.s"                    ; Info: what a file or a folder is
+        include "novaos/refresh.s"                 ; Refresh, and folders read again when their files change
         include "novaos/cannot.s"                  ; an app that cannot be opened says why
         include "png.s"                            ; PNG pictures read (Paint, Folio and Maps read them with it too)
         data

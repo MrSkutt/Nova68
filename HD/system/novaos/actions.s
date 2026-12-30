@@ -179,6 +179,7 @@ do_action:
         bne.s   .notlist
         bsr     leave_apps                      ; the ROM's program list (the apps told first)
         bsr     save_cfg
+        jsr     power_leave
         sub.l   a0,a0
         rom     ROM_SETVBLHOOK
         moveq   #0,d1
@@ -197,6 +198,11 @@ do_action:
         bsr     save_cfg
         bra     .done
 .notnew:
+        cmp.w   #ACT_REFRESH,d0
+        bne.s   .notrefresh
+        jsr     refresh_folders
+        bra     .done
+.notrefresh:
         move.w  d0,d2
         bsr     front
         bmi     .nowin
@@ -515,6 +521,7 @@ launch: movem.l d0-d1/a0,-(sp)
         move.w  #1,busy
         bsr     draw_pointer
         rom     ROM_WAITVBL
+        jsr     power_leave
         sub.l   a0,a0                           ; (NovaOS's code is gone when the next one is loaded)
         rom     ROM_SETVBLHOOK
         movem.l (sp),d0-d1/a0

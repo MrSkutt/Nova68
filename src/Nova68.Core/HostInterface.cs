@@ -86,9 +86,10 @@ public sealed class HostInterface : IDevice, IDisposable
     public const int SpeechBlockSize = 32;
     public const uint CmdSfxMake = 54;    // Arg0 = an effect's block (EFX_SIZE), Arg1 = a kind (0 Coin … 7 Random, 8 its own changed a little), Arg2 = a seed → 0: its new numbers there
     public const uint CmdPrnPages = 63;   // Arg0 = the first page (from 1), Arg1 = the last (0: to the end), Arg2 = copies (1–99): what is printed of the printout ended next (PRNEND), and how many times → 0
-    public const uint CmdPower = 64;      // Arg0 = 0: was the power button pressed (the machine's window closed)? → 1 once; 1: it stays on; 2: it is switched off
+    public const uint CmdPower = 64;      // Arg0 = 0: was the power button pressed (the machine's window closed)? → 1 once; 1: it stays on; 2: it is switched off; 3: another program is to start in its place
     public const uint CmdPrnPrint = 66;   // Arg0 = a preview's path (PRNEND's, after PRNPAGES with PrnPreview), Arg1 = a buffer (256) → printed: its pages; the path of its .prn in /Printouts
     public const uint CmdDirSize = 65;    // Arg0 = a folder's path, Arg1 = a buffer (16 bytes) → how much is in it, in its folders too: files.l, folders.l, bytes.l (2 GB − 1 at most), kilobytes.l; 0, or 1 if there was more than is counted
+    public const uint CmdDirStamp = 67;   // Arg0 = a folder's path, Arg1 = 1: looked at anew → a number for what DIRINFO tells of it now (another one when that changes)
     public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
     public const uint CmdNetPut = 45;     // Arg0 = an FTP folder's address (NetUrlSize bytes: the folder's written back), Arg1 = a buffer, Arg2 = its size, Arg3 = a file on the drive → 1 being sent (NETDONE: the folder's page after it), or an error
@@ -301,6 +302,13 @@ public sealed class HostInterface : IDevice, IDisposable
     private bool _powerPressed, _powerAnswering;    // pressed and not yet taken; taken, and not yet answered
 
     /// <summary>
+    /// Whether what the machine runs is a desktop with apps, NovaOS: the program that sees to the power button, until it
+    /// leaves for another one (POWER_LEAVE). The keys with Cmd are its apps' then (Cmd+S saves), and the machine's
+    /// window has its own with Alt too. So also while an app works for long and nothing is asked.
+    /// </summary>
+    public bool RunsApps { get; private set; }
+
+    /// <summary>
     /// The power button pressed (the host is asked to close the machine). True if its program sees to it:
     /// one that asked for the button within the last second, with no press of it waiting or being
     /// answered. False: the host closes the machine itself (a program that does not ask, or does not
@@ -320,6 +328,7 @@ public sealed class HostInterface : IDevice, IDisposable
         {
             case 0:                                 // POWER_BUTTON: pressed? (asking makes the button the program's)
                 _powerAsked = FrameNow?.Invoke() ?? 0;
+                RunsApps = true;
                 if (!_powerPressed) return 0;
                 _powerPressed = false;
                 _powerAnswering = true;
@@ -329,6 +338,10 @@ public sealed class HostInterface : IDevice, IDisposable
                 return 0;
             case 2:                                 // POWER_OFF
                 PoweredOff = true;
+                return 0;
+            case 3:                                 // POWER_LEAVE: another program starts in its place, the button the host's
+                _powerAsked = null;
+                _powerPressed = _powerAnswering = RunsApps = false;
                 return 0;
             default: return ErrBadArgument;
         }
@@ -1341,6 +1354,8 @@ public sealed class HostInterface : IDevice, IDisposable
         CloseAll();
         _root = folder is null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         _cwd = "";
+        _listed = null;
+        _stamps.Clear();
     }
 
     public void Reset()
@@ -1351,7 +1366,7 @@ public sealed class HostInterface : IDevice, IDisposable
         _arg0 = _arg1 = _arg2 = _arg3 = 0;
         _result = 0;
         _powerAsked = null;                         // (the power button: the host's again, and the machine on)
-        _powerPressed = _powerAnswering = PoweredOff = false;
+        _powerPressed = _powerAnswering = PoweredOff = RunsApps = false;
     }
 
     public uint Read(uint offset, int size)
@@ -1462,6 +1477,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdPrnPrint => PrnPrint(_arg0, _arg1),
                 CmdPower => Power(_arg0),
                 CmdDirSize => DirSize(_arg0, _arg1),
+                CmdDirStamp => DirStamp(_arg0, _arg1 != 0),
                 CmdPrnScroll => PrnScroll((int)_arg0, _arg1, _arg2),
                 CmdArcList => ArcList(_arg0, _arg1, _arg2),
                 CmdArcExtract => ArcExtract(_arg0, _arg1, _arg2, _arg3),
@@ -1597,6 +1613,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public static string ShortName(string name)
     {
         const int room = DirEntrySize - 9;
+        name = Composed(name);
         if (Encoding.UTF8.GetByteCount(name) <= room) return name;
         var folder = name.EndsWith('/');
         if (folder) name = name[..^1];
@@ -1615,9 +1632,23 @@ public sealed class HostInterface : IDevice, IDisposable
         return stem + end;
     }
 
-    // A part of a path as it is on the computer: one with ShortName's mark that is not there is the long name it stands for
+    /// <summary>
+    /// A text with its accents in their letters, as the machine's fonts have them. A Mac's Finder names a file with å as
+    /// an a and a ring by itself (Unicode's other way of writing it), which a program would draw as two.
+    /// </summary>
+    private static string Composed(string text)
+    {
+        try { return text.IsNormalized() ? text : text.Normalize(); }
+        catch (ArgumentException) { return text; }          // (not all of it Unicode: as it is)
+    }
+
+    // A part of a path as it is on the computer: one with ShortName's mark that is not there is the long name it stands
+    // for, and one with an å that is not there may be there with its ring by itself (a Mac finds it either way)
     private static string LongName(string folder, string part)
     {
+        if (!Ascii.IsValid(part) && !Path.Exists(Path.Combine(folder, part)) && Directory.Exists(folder)
+            && Directory.EnumerateFileSystemEntries(folder).Select(e => Path.GetFileName(e)).FirstOrDefault(n => Composed(n) == Composed(part)) is { } same)
+            return same;
         var at = part.LastIndexOf('~');
         if (at < 0 || part.Length < at + 5 || part.AsSpan(at + 1, 4).ContainsAnyExcept("0123456789abcdef") || !Directory.Exists(folder)
             || Path.Exists(Path.Combine(folder, part))) return part;
@@ -1642,13 +1673,52 @@ public sealed class HostInterface : IDevice, IDisposable
         var now = Environment.TickCount64;
         if (_listed is { } kept && kept.Folder == folder && kept.Changed == changed && now - kept.At < 2000)
             return kept.Entries;
-        var entries = new DirectoryInfo(folder).GetDirectories().Where(d => Shown(d.Name)).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(d => (Name: d.Name + "/", Size: -1L, Time: d.LastWriteTimeUtc))
-            .Concat(new DirectoryInfo(folder).GetFiles().Where(f => Shown(f.Name)).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(f => (f.Name, Size: Remote?.SizeOf(f.FullName) ?? f.Length, Time: f.LastWriteTimeUtc)))
+        var entries = new DirectoryInfo(folder).GetDirectories().Where(d => Shown(d.Name)).OrderBy(d => Composed(d.Name), StringComparer.OrdinalIgnoreCase)
+            .Select(d => (Name: Composed(d.Name) + "/", Size: -1L, Time: d.LastWriteTimeUtc))
+            .Concat(new DirectoryInfo(folder).GetFiles().Where(f => Shown(f.Name)).OrderBy(f => Composed(f.Name), StringComparer.OrdinalIgnoreCase)
+                .Select(f => (Name: Composed(f.Name), Size: Remote?.SizeOf(f.FullName) ?? f.Length, Time: f.LastWriteTimeUtc)))
             .ToList();
         _listed = (folder, changed, now, entries);
         return entries;
+    }
+
+    // (an interface: not the machine's, so it is not in its state)
+    private readonly IDictionary<string, (string Folder, DateTime Changed, long At, int Changes, int Stamp)> _stamps =
+        new Dictionary<string, (string Folder, DateTime Changed, long At, int Changes, int Stamp)>(StringComparer.Ordinal);
+
+    /// <summary>How long, in milliseconds, DIRSTAMP trusts a folder whose own time is as it was (nothing new or gone in
+    /// it) before it looks at its files' sizes and times again.</summary>
+    public int DirStampKept { get; set; } = 3000;
+
+    /// <summary>
+    /// A number (0 or more) for what DIRINFO tells of a folder: another one when something in it is new, gone, or has
+    /// another name, size or time. Asked again and again by a program that shows the folder, so it is quick: while the
+    /// folder's own time is the same its files are looked at only every <see cref="DirStampKept"/>, and a server's
+    /// folder is taken as it was listed last. <paramref name="anew"/>: all of it looked at now (the server asked, too).
+    /// </summary>
+    private int DirStamp(uint pathAddress, bool anew)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        path = path.Trim('/', '\\');
+        var seen = _stamps.TryGetValue(path, out var kept) && !anew;
+        var folder = seen ? kept.Folder : path.Length == 0 ? _root : Resolve("/" + path);
+        if (folder is null) return ErrAccess;
+        if (!Directory.Exists(folder)) { _stamps.Remove(path); return ErrNotFound; }
+        var (changed, now) = (Directory.GetLastWriteTimeUtc(folder), Environment.TickCount64);
+        if (seen && kept.Changed == changed && kept.Changes == Changes && now - kept.At < DirStampKept) return kept.Stamp;
+        _listed = null;
+        var sum = 2166136261u;
+        void Add(uint v) => sum = (sum ^ v) * 16777619u;
+        foreach (var (name, size, time) in Listed(folder))
+        {
+            foreach (var c in name) Add(c);
+            Add((uint)size); Add((uint)(size >> 32)); Add((uint)time.Ticks); Add((uint)(time.Ticks >> 32));
+        }
+        var stamp = (int)((sum ^ sum >> 31) & int.MaxValue);
+        if (_stamps.Count > 100) _stamps.Clear();
+        _stamps[path] = (folder, changed, now, Changes, stamp);
+        return stamp;
     }
 
     // What a program is told is in a folder: hidden files and build folders are not
@@ -1846,7 +1916,7 @@ public sealed class HostInterface : IDevice, IDisposable
     {
         if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
         // The computer's text, unless it is what the machine put there (its bytes kept as they were)
-        if (HostClipboard?.GetText() is { } text && (text = text.ReplaceLineEndings("\n")) != _clipSent)
+        if (HostClipboard?.GetText() is { } text && (text = Composed(text.ReplaceLineEndings("\n"))) != _clipSent)
         {
             Clipboard = Encoding.UTF8.GetBytes(text);
             _clipSent = text;
@@ -2232,7 +2302,7 @@ public sealed class HostInterface : IDevice, IDisposable
         return full;
 
         static string Parts(string top, string[] parts) =>
-            parts.Any(p => p.Contains('~')) ? parts.Aggregate(top, (at, p) => Path.Combine(at, LongName(at, p))) : Path.Combine([top, .. parts]);
+            parts.Any(p => p.Contains('~') || !Ascii.IsValid(p)) ? parts.Aggregate(top, (at, p) => Path.Combine(at, LongName(at, p))) : Path.Combine([top, .. parts]);
     }
 
     private string? ReadString(uint address)
@@ -2245,7 +2315,7 @@ public sealed class HostInterface : IDevice, IDisposable
 
     private int WriteString(string text, uint address, uint size)
     {
-        var bytes = Encoding.UTF8.GetBytes(text);
+        var bytes = Encoding.UTF8.GetBytes(Composed(text));
         if (bytes.Length == 0) return 0;
         if (size < bytes.Length + 1 || address > _ram.Length || size > _ram.Length - address) return ErrBadArgument;
         bytes.CopyTo(_ram.AsSpan((int)address));

@@ -133,6 +133,86 @@ public class SafeFilesTests : IDisposable
     }
 
     [Fact]
+    public void A_folders_stamp_is_another_when_what_is_told_of_it_changes()
+    {
+        Directory.CreateDirectory(At("a/in"));
+        File.WriteAllText(At("a/one"), "1");
+        var ram = new byte[1 << 12];
+        using var h = new HostInterface(ram) { DirStampKept = 0 };
+        h.Mount(_dir);
+        int Ask(string path, uint anew = 0)
+        {
+            Encoding.UTF8.GetBytes(path + "\0").CopyTo(ram, 0x100);
+            return Do(h, HostInterface.CmdDirStamp, 0x100, anew);
+        }
+        var was = Ask("a");
+        Assert.True(was >= 0);
+        Assert.Equal((was, was, was), (Ask("a"), Ask("/a/"), Ask("a", 1)));
+        void Another(Action change)
+        {
+            change();
+            var now = Ask("a");
+            Assert.True(now >= 0);
+            Assert.NotEqual(was, now);
+            Assert.Equal(now, Ask("a", 1));
+            was = now;
+        }
+        Another(() => File.WriteAllText(At("a/two"), "2"));                     // a new one …
+        Another(() => File.Move(At("a/two"), At("a/three")));                   // … another name, size and time …
+        Another(() => File.AppendAllText(At("a/three"), "more"));
+        Another(() => File.SetLastWriteTimeUtc(At("a/three"), new DateTime(2026, 1, 2)));
+        Another(() => File.Delete(At("a/three")));                              // … and gone
+        File.WriteAllText(At("a/.hidden"), "x");                                // (what DIRINFO does not tell of)
+        Directory.CreateDirectory(At("a/bin"));
+        Assert.Equal(was, Ask("a"));
+        Assert.Equal(HostInterface.ErrNotFound, Ask("none"));
+        Assert.True(Ask("") >= 0);
+
+        h.DirStampKept = 100_000;                               // a file's own size: seen later, or when asked anew …
+        was = Ask("a");
+        File.AppendAllText(At("a/one"), "more");
+        Assert.Equal(was, Ask("a"));
+        Assert.NotEqual(was, Ask("a", 1));
+        was = Ask("a");
+        File.WriteAllText(At("a/new"), "new");                  // … a new file at once
+        Assert.NotEqual(was, Ask("a"));
+        Directory.Delete(At("a"), true);
+        Assert.Equal(HostInterface.ErrNotFound, Ask("a"));
+    }
+
+    [Fact]
+    public void A_name_a_Mac_wrote_with_its_accents_by_themselves_is_told_with_them_in_their_letters()
+    {
+        const string folder = "a\u030Aa\u0308o\u0308", file = "Mo\u0308te.txt";                 // (as the Finder names them)
+        Directory.CreateDirectory(At(folder));
+        File.WriteAllText(At(folder + "/" + file), "hello");
+        Assert.Contains(folder, Directory.GetDirectories(_dir).Select(Path.GetFileName), StringComparer.Ordinal);       // (kept as they were written)
+        var ram = new byte[1 << 12];
+        using var h = new HostInterface(ram);
+        h.Mount(_dir);
+        int With(string path, uint command, uint a1 = 0, uint a2 = 0)
+        {
+            Encoding.UTF8.GetBytes(path + "\0").CopyTo(ram, 0x100);
+            return Do(h, command, 0x100, a1, a2);
+        }
+        string Name(int at) => Encoding.UTF8.GetString(ram.AsSpan(at, 56)).Split('\0')[0];
+        Assert.True(With("", HostInterface.CmdDirInfo, 0, 0x400) > 0);
+        Assert.Equal("åäö/", Name(0x408));
+        Assert.True(With("åäö", HostInterface.CmdDirInfo, 0, 0x400) > 0);
+        Assert.Equal("Möte.txt", Name(0x408));
+        var handle = With("/åäö/Möte.txt", HostInterface.CmdOpen, HostInterface.ModeRead);         // … and found so
+        Assert.True(handle > 0);
+        Assert.Equal(5, Do(h, HostInterface.CmdRead, (uint)handle, 0x300, 64));
+        Do(h, HostInterface.CmdClose, (uint)handle);
+        Encoding.UTF8.GetBytes("/åäö/Mål.txt\0").CopyTo(ram, 0x200);
+        Assert.Equal(0, With("/åäö/Möte.txt", HostInterface.CmdRename, 0x200));
+        Assert.Equal("Mål.txt", Path.GetFileName(Directory.GetFiles(At(folder)).Single()));
+        Encoding.UTF8.GetBytes("/åäö 2\0").CopyTo(ram, 0x200);
+        Assert.Equal(0, With("/åäö", HostInterface.CmdRename, 0x200));
+        Assert.True(File.Exists(At("åäö 2/Mål.txt")));
+    }
+
+    [Fact]
     public void A_name_too_long_for_a_program_has_a_short_one_that_opens_it()
     {
         const string one = "I_Wish_There_Was_a_Girl_in_Radom_Which_Would_Like_Chiptunes.sid", two = "I_Wish_There_Was_a_Girl_in_Radom_Which_Would_Like_Chiptunes_2.sid";

@@ -46,11 +46,17 @@
 
 ### NovaOS
 
+- A folder that is shown is read again by itself when something in it changes, also from the computer the drive is on, with what is chosen in it still chosen. *View → Refresh* (Cmd+U) reads them all at once.
+- Cmd+S, Cmd+P, Cmd+F, Cmd+T, Cmd+B, Cmd+R and Cmd+G reach NovaOS's apps: Cmd+S saves, Cmd+P prints and Cmd+F finds, as their menus say. The machine's window took them for its own (a screenshot, the scaling, full screen …). While NovaOS runs, the window's need Alt too, Alt+Cmd+S for a screenshot and Alt+Cmd+R for a recording; in a game they are as they were, and work with Alt as well.
+- Files and folders with å, ä, ö or any accent in their names, made on a Mac, are shown with them: an å was shown as an a and a sign of its own.
+- A recording stops by itself, and is saved, when the disk is nearly full.
 - The system's own letters have Ø and °, in every app: they were drawn as Ö and o.
 - A quick Cmd+Z, or any key with Cmd, Shift, Ctrl or Alt, is no longer taken for the key alone when an app is busy drawing as it is pressed.
 
 ### For those who write apps
 
+- `HOST_POWER` has `POWER_LEAVE`, for a program that sees to the power button and starts another in its place.
+- `HOST_DIRSTAMP` gives a number for what is in a folder, another one when that changes.
 - `HD/system/printout.s`, included as source, prints pages of dots on any of the four printers.
 - An item with the number 90 in a menu of an app's own was drawn as the volume's slider.
 

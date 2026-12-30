@@ -273,7 +273,11 @@ load_folder:
         exg     a0,a3                           ; (its entries new: none chosen with W_SEL)
         bsr     clear_marks
         exg     a0,a3
-        lea     HOST,a1
+        lea     W_PATH(a0),a1                   ; what is in it now (folder_watch sees when that changes)
+        move.l  a1,HOST+HOST_ARG0
+        move.l  #1,HOST+HOST_ARG1
+        move.l  #HOST_DIRSTAMP,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,W_STAMP(a0)
         move.l  W_ENT(a0),a2
         moveq   #0,d2
 .entry: lea     W_PATH(a0),a1

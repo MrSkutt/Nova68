@@ -15,6 +15,9 @@ public interface IRecording
     /// <summary>Why it could not be written (a full disk, say), or null.</summary>
     string? Error { get; }
 
+    /// <summary>Why it takes no more (what it has is whole, and saved when it is stopped), or null.</summary>
+    string? Ended => null;
+
     /// <summary>What the title shows while it runs.</summary>
     string Label { get; }
 
@@ -32,6 +35,11 @@ public sealed class Recorder : IRecording
 {
     public const int Fps = 60;
 
+    /// <summary>What a recording leaves free on the disk, besides room for the MP4 made of it: a film is some 400 MB a
+    /// minute until then, and one left running would fill it.</summary>
+    public const long LeastFree = 1L << 30;
+    private const string DiskFull = "the disk is nearly full";
+
     private readonly MovieWriter _movie;
     private readonly string _path;
     private readonly int _width, _height;
@@ -40,11 +48,16 @@ public sealed class Recorder : IRecording
     private readonly ConcurrentBag<PictureComposer> _composers = [];
     private readonly Task _writer;
     private int _added;
-    private volatile string? _error;
+    private volatile string? _error, _ended;
+    private readonly Func<long> _free;
 
     /// <param name="path">The movie (.mov); the MP4 is made beside it.</param>
-    public Recorder(string path, int width, int height, int sampleRate)
+    /// <param name="free">What is free on its disk, in bytes (null: asked of the computer).</param>
+    /// <exception cref="IOException">The disk is nearly full.</exception>
+    public Recorder(string path, int width, int height, int sampleRate, Func<long>? free = null)
     {
+        _free = free ?? (() => FreeOn(path));
+        if (_free() < LeastFree) throw new IOException(DiskFull);
         _path = path;
         (_width, _height) = (width, height);
         _movie = new MovieWriter(path, width, height, Fps, sampleRate);
@@ -62,6 +75,21 @@ public sealed class Recorder : IRecording
 
     /// <summary>Why the movie could not be written (a full disk, say), or null.</summary>
     public string? Error => _error;
+
+    public string? Ended => _ended;
+
+    /// <summary>The frames in the movie so far.</summary>
+    public int Written => _movie.Frames;
+
+    private static long FreeOn(string path)
+    {
+        try
+        {
+            var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
+            return new DriveInfo(OperatingSystem.IsWindows() ? Path.GetPathRoot(folder)! : folder).AvailableFreeSpace;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return long.MaxValue; }
+    }
 
     /// <summary>A frame: its picture (copied) as shown with the look and the monitor, and its sound.</summary>
     public void Add(uint[] pixels, int width, int height, ReadOnlySpan<float> sound, CrtFilter.Look? look, MonitorFrame? frame)
@@ -84,7 +112,10 @@ public sealed class Recorder : IRecording
         {
             try
             {
-                if (_error is null) _movie.Add(picture.Result, sound);
+                if (_error is not null || _ended is not null) continue;
+                // (looked at once a second)
+                if (_movie.Frames % Fps == Fps - 1 && _free() < LeastFree + _movie.Length / 5) _ended = DiskFull;
+                _movie.Add(picture.Result, sound);
             }
             catch (Exception e)
             {

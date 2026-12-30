@@ -121,6 +121,17 @@ public class ServerDriveTests
             Assert.Equal("Commando", File.ReadAllText(Path.Combine(drive, "Mine", "MUSICIANS", "hubbard.sid")));
             Assert.Equal(0, Command(m, HostInterface.CmdDelete, "/Mine"));
 
+            // Watched (DIRSTAMP), a folder of the server's is as it was listed last: the server is not asked all the time
+            var stamp = Command(m, HostInterface.CmdDirStamp, "/Server", 1);
+            var asked = server.Asked.Count;
+            m.Host.DirStampKept = 0;
+            for (var i = 0; i < 5; i++) Assert.Equal(stamp, Command(m, HostInterface.CmdDirStamp, "/Server", 0));
+            Assert.Equal(asked, server.Asked.Count);
+            File.WriteAllText(Path.Combine(served, "other.mod"), "other");
+            Assert.Equal(stamp, Command(m, HostInterface.CmdDirStamp, "/Server", 0));
+            Assert.NotEqual(stamp, Command(m, HostInterface.CmdDirStamp, "/Server", 1));      // (Refresh asks it)
+            File.Delete(Path.Combine(served, "other.mod"));
+
             // What changes on the server is seen when the folder is listed again
             File.WriteAllText(Path.Combine(served, "new.mod"), "new");
             File.Delete(Path.Combine(served, "song one.sid"));

@@ -125,6 +125,10 @@ items_view:
         dc.l    txt_i_reverse
         dc.w    0
         dc.l    0
+        dc.w    ACT_REFRESH
+        dc.l    txt_i_refresh
+        dc.w    0
+        dc.l    0
         dc.w    ACT_NEWWIN
         dc.l    txt_i_newwin
         dc.w    -1
@@ -294,6 +298,8 @@ ctx_space:                                      ; a folder, where there is no ic
         dc.l    txt_i_up
         dc.w    ACT_FIND
         dc.l    txt_i_find
+        dc.w    ACT_REFRESH
+        dc.l    txt_i_refresh
         dc.w    0
         dc.l    0
         dc.w    ACT_PASTE
@@ -458,6 +464,7 @@ txt_i_bysize:   dc.b    "by Size",0
 txt_i_bydate:   dc.b    "by Date Modified",0
 txt_i_reverse:  dc.b    "Reverse Order",0
 txt_i_newwin:   dc.b    "Folders in New Windows",0
+txt_i_refresh:  dc.b    "Refresh",9,"Cmd+U",0
 txt_i_newfolder:
                 dc.b    "New Folder",9,"Shift+Cmd+N",0
 txt_i_info:     dc.b    "Info",9,"Cmd+I",0

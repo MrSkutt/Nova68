@@ -27,6 +27,7 @@ public sealed class MovieWriter : IDisposable
     }
 
     public int Frames => _pictures.Count;
+    public long Length => _file.Length;
     public double Seconds => _pictures.Count / (double)_fps;
 
     /// <summary>A picture (a JPEG) and the sound that goes with it: stereo pairs, −1…1.</summary>

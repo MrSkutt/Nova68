@@ -60,6 +60,9 @@ handle_keys:
         moveq   #ACT_INFO,d2                    ; Cmd+I: what the file or folder chosen is
         cmp.w   #KEY_I,d0
         beq.s   .act
+        moveq   #ACT_REFRESH,d2                 ; Cmd+U: the folders read again
+        cmp.w   #KEY_U,d0
+        beq.s   .act
         moveq   #ACT_NEWFOLDER,d2
         cmp.w   #KEY_N,d0
         bne.s   .notn
