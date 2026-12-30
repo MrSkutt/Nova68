@@ -165,10 +165,10 @@ public class CurvesTests
         public void Dispose() => M.Dispose();
     }
 
-    // Its controls' places, a row each 20 apart: the curve (X, Y), its shape (a popup), then a stepper's < at its left
+    // Its controls' places, a row each 20 apart: the curve (X, Y, Z), its shape (a popup), then a stepper's < at its left
     // and > at its right, the segments of a row sharing it; Test, Copy and Copy Both at the bottom
     private static int Row(int row) => 4 + row * 20 + 9;
-    private static (int X, int Y) Curve(int n) => (432 + n * 158 / 2 + 40, Row(0));
+    private static (int X, int Y) Curve(int n) => (432 + n * 158 / 3 + 26, Row(0));
     private static readonly (int X, int Y) Popup = (500, Row(1));
     private static (int X, int Y) Less(int row) => (432 + 8, Row(row));
     private static (int X, int Y) More(int row) => (432 + 158 - 8, Row(row));
@@ -793,9 +793,160 @@ public class CurvesTests
         finally { Directory.Delete(dir, true); }
     }
 
+    private const uint Green = 0x009940;
+
+    [Fact]
+    public void Z_is_a_third_curve_how_large_the_ball_is_there_from_when_it_is_chosen_until_its_height_is_none()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            var accent = s.Pixel(436, 256);
+            int Inked(uint colour) => Enumerable.Range(InY, InH).Sum(y => Enumerable.Range(InX, InW).Count(x => s.Pixel(x, y) == colour));
+            var green = Inked(Green);                           // (its name alone is not green: it is dim)
+            Assert.Equal(0, green);
+            var (x, y) = Curve(2);                              // chosen: it is there, round its own size
+            s.Press(x, y);
+            Assert.StartsWith("Z is how large it is", s.Said);
+            Assert.InRange(Inked(Green), 200, 4000);
+            var (remark, lines, numbers) = s.Copied();
+            Assert.Equal("; Z: Sine: 256 entries, 1 wave, 129 to 383, 512 bytes", remark);
+            Assert.Equal("curve_z:", lines[0]);
+            Assert.Equal(Table(t => Math.Sin(2 * Math.PI * t), 256, 1, 127).Select(v => v + 256), numbers);
+
+            s.Type(Middle(Height), "300");                      // never nothing, nor less
+            (remark, _, numbers) = s.Copied();
+            Assert.Equal("; Z: Sine: 256 entries, 1 wave, 1 to 511, 512 bytes, cut to stay over 0", remark);
+            Assert.Equal((1, 511), (numbers.Min(), numbers.Max()));
+            (x, y) = Segment(Range, 1, 2);                      // from 0: as large as is asked for, 1 at least
+            s.Press(x, y);
+            (remark, _, numbers) = s.Copied();
+            Assert.Equal("; Z: Sine: 256 entries, 1 wave, 1 to 600, 512 bytes", remark);
+            Assert.Equal((1, 600), (numbers.Min(), numbers.Max()));
+            (x, y) = Segment(Entry, 0, 3);                      // a byte: 128 is its own size
+            s.Press(x, y);
+            (x, y) = Segment(Range, 0, 2);
+            s.Press(x, y);
+            s.Type(Middle(Height), "64");
+            Assert.Equal("; Z: Sine: 256 entries, 1 wave, 64 to 192, 256 bytes", s.Copied().Remark);
+            var all = s.CopiedBoth();                           // Copy All
+            Assert.Equal("Copied, X, Y and Z: paste them into a source", s.Said);
+            Assert.Equal(new[] { "curve_x:", "curve_y:", "curve_z:" }, all.Select(c => c.Lines[0]));
+            (x, y) = Segment(Entry, 1, 3);
+            s.Press(x, y);
+
+            // Test: from half its size to one and a half (its pixels as the square of that)
+            s.Type(Middle(Height), "128");
+            s.Press(Test.X, Test.Y);
+            int least = int.MaxValue, most = 0;
+            for (var i = 0; i < 64; i++)
+            {
+                s.Frames(4);
+                var n = Inked(accent);
+                (least, most) = (Math.Min(least, n), Math.Max(most, n));
+            }
+            Assert.InRange(least, 35, 75);                      // (a radius of 4, and of 12 less the light on it)
+            Assert.InRange(most, 360, 460);
+            Assert.Equal(256, s.Long("period"));
+            s.Press(Test.X, Test.Y);
+
+            var count = Inked(Green);                           // none again: X and Y alone, as before
+            s.Type(Middle(Height), "0");
+            Assert.True(Inked(Green) < count);
+            Assert.Equal("; Z: none, always its own size", s.Copied().Remark);
+            Assert.Equal(2, s.CopiedBoth().Length);
+            s.Press(Test.X, Test.Y);
+            Assert.InRange(Inked(accent), 40, 90);
+            s.Press(Test.X, Test.Y);
+            s.Key(0x1D, Cmd);                                   // (taken back: there again)
+            Assert.Equal(3, s.CopiedBoth().Length);
+
+            s.Draw((0, InH - 1), (InW - 1, 0));                 // drawn by hand on its own scale: 0 at the bottom, 512 at the top
+            (remark, _, numbers) = s.Copied();
+            Assert.StartsWith("; Z: Drawn: 256 entries", remark);
+            Assert.InRange(numbers[0], 1, 8);
+            Assert.InRange(numbers[128], 250, 262);
+            Assert.True(numbers.Min() > 0);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Z_is_saved_and_opened_and_without_it_a_file_is_as_it_always_was()
+    {
+        var dir = Drive();
+        try
+        {
+            int[][] all; string[] remarks;
+            using (var s = new Session(dir))
+            {
+                s.Key(0x16, Cmd);                               // without Z: one an older Curves opens
+                s.SaveAs("two");
+                var (x, y) = Curve(2);
+                s.Press(x, y);
+                s.Choose(Triangle);
+                s.Type(Middle(Entries), "90");
+                s.Type(Middle(Each), "7");
+                s.Draw((20, 30), (90, 160), (200, 80));
+                var copied = s.CopiedBoth();
+                (all, remarks) = ([.. copied.Select(c => c.Numbers)], [.. copied.Select(c => c.Remark)]);
+                s.Key(0x08, Cmd);                               // Cmd+E: all three as a source
+                s.Key(0x28); s.Frames(10);
+                Assert.Equal("Saved: two.s", s.Said);
+                Assert.Contains("curve_z:", File.ReadAllText(Path.Combine(dir, "two.s")));
+                s.ExportTable();
+                s.Key(0x28); s.Frames(10);
+                Assert.Equal("Saved: two_z.bin", s.Said);
+                Assert.Equal(180, new FileInfo(Path.Combine(dir, "two_z.bin")).Length);
+                s.Key(0x16, Cmd);
+            }
+            var three = File.ReadAllBytes(Path.Combine(dir, "two.curves"));
+            Assert.Equal((16 + 3 * 40 + 3 * 1024, 2), (three.Length, BinaryPrimitives.ReadInt32BigEndian(three.AsSpan(4))));
+            using (var s = new Session(dir))
+            {
+                s.Key(0x12, Cmd);
+                s.M.Input.Text("two"); s.Frames(6);
+                s.Key(0x28); s.Frames(10);
+                Assert.Equal("two.curves", s.Title);
+                var copied = s.CopiedBoth();
+                Assert.Equal(remarks, copied.Select(c => c.Remark));
+                Assert.Equal(all, copied.Select(c => c.Numbers));
+                var (x, y) = Curve(2);                          // without it again: a file of the old kind
+                s.Press(x, y);
+                s.Type(Middle(Height), "0");
+                s.Key(0x16, Cmd);
+                Assert.Equal("Saved", s.Said);
+            }
+            var two = File.ReadAllBytes(Path.Combine(dir, "two.curves"));
+            Assert.Equal((16 + 2 * 40 + 2 * 1024, 1), (two.Length, BinaryPrimitives.ReadInt32BigEndian(two.AsSpan(4))));
+
+            // its version and its length are to agree, and Z's numbers to be such as may be
+            var wrong = (byte[])three.Clone();
+            BinaryPrimitives.WriteInt32BigEndian(wrong.AsSpan(4), 1);
+            var shape = (byte[])three.Clone();
+            BinaryPrimitives.WriteInt32BigEndian(shape.AsSpan(two.Length), 10);
+            foreach (var bad in new[] { wrong, shape, three[..two.Length] })
+            {
+                File.WriteAllBytes(Path.Combine(dir, "a.curves"), bad);
+                using var s = new Session(dir);
+                s.Key(0x12, Cmd);
+                s.M.Input.Text("a."); s.Frames(6);
+                s.Key(0x28); s.Frames(10);
+                Assert.Equal("That is not a file of curves", s.Said);
+                Assert.Equal(2, s.CopiedBoth().Length);
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     /// <summary>What was copied made a program of, as the editor does, and run: where its ball is, frame by frame, from
     /// the middle of the screen; Esc ends it.</summary>
-    private static List<(int X, int Y)> Ball(string dir, string text, bool basic, int frames)
+    private static List<(int X, int Y)> Ball(string dir, string text, bool basic, int frames) =>
+        [.. Balls(dir, text, basic, frames, false).Select(b => (b.X, b.Y))];
+
+    /// <summary>The same with how many pixels across it is (<paramref name="sized"/>: any number of them).</summary>
+    private static List<(int X, int Y, int Size)> Balls(string dir, string text, bool basic, int frames, bool sized)
     {
         var options = new AssemblerOptions();
         options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
@@ -819,7 +970,7 @@ public class CurvesTests
         m.Host.Mount(dir);
         m.Host.BootPath = "ball.n68";
         m.Reset();
-        var way = new List<(int, int)>();
+        var way = new List<(int, int, int)>();
         for (var f = 0; way.Count < frames && f < frames + 90; f++)
         {
             m.RunFrame();
@@ -828,8 +979,8 @@ public class CurvesTests
             for (var y = 0; y < 360; y++)
                 for (var x = 0; x < 640; x++)
                     if (m.Screen[y * 640 + x] != m.Screen[0]) (left, right, top, bottom) = (Math.Min(left, x), Math.Max(right, x), Math.Min(top, y), Math.Max(bottom, y));
-            if (right - left is < 15 or > 17 || bottom - top is < 15 or > 17) { Assert.Empty(way); continue; }   // (not begun yet)
-            way.Add(((left + right + 1) / 2 - 320, (top + bottom + 1) / 2 - 180));
+            if (sized ? right < left || right - left > 100 : right - left is < 15 or > 17 || bottom - top is < 15 or > 17) { Assert.Empty(way); continue; }   // (not begun yet)
+            way.Add(((left + right + 1) / 2 - 320, (top + bottom + 1) / 2 - 180, right - left + 1));
         }
         Assert.Equal(frames, way.Count);
         m.Input.KeyDown(0x29);
@@ -926,6 +1077,61 @@ public class CurvesTests
             }
             using (var again = new Session(dir, again: true)) Assert.Equal(1, again.Long("example"));
             foreach (var run in toRun) run();
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void With_Z_the_examples_ball_is_as_large_as_its_entries_say(bool basic)
+    {
+        var dir = Drive();
+        try
+        {
+            var toRun = new List<Action>();
+            using (var s = new Session(dir))
+            {
+                if (basic) { var (bx, by) = Segment(For, 1, 2); s.Press(bx, by); }
+                var (x, y) = Curve(2);                          // 40 entries, three a frame, from half its size to one and a half
+                s.Press(x, y);
+                s.Type(Middle(Entries), "40");
+                s.Type(Middle(Each), "3");
+                s.Type(Middle(Height), "128");
+                foreach (var entry in new[] { 1, 0, 2 })        // words, bytes (128 its own size), longs
+                {
+                    (x, y) = Segment(Entry, entry, 3);
+                    s.Press(x, y);
+                    s.Type(Middle(Height), entry == 0 ? "64" : "128");
+                    (x, y) = Segment(Example, 0, 2);
+                    s.Press(x, y);
+                    var numbers = s.CopiedBoth().Select(c => c.Numbers).ToArray();
+                    (x, y) = Segment(Example, 1, 2);
+                    s.Press(x, y);
+                    s.Press(Both.X, Both.Y);
+                    Assert.Equal("Copied: a program with a ball, to paste and run", s.Said);
+                    var text = Encoding.ASCII.GetString(s.M.Host.Clipboard);
+                    Assert.DoesNotContain("%", text);
+                    var own = entry == 0 ? 128 : 256;
+                    Assert.Contains($"{own} is its own size", text);
+                    toRun.Add(() => Sizes(text, numbers[2], own, numbers[0], numbers[1]));
+                    s.Key(KeyC, Cmd);                           // Z alone: a ball in the middle
+                    var alone = Encoding.ASCII.GetString(s.M.Host.Clipboard);
+                    Assert.DoesNotContain("%", alone);
+                    Assert.DoesNotContain(basic ? "CX" : "curve_x", alone);
+                    if (entry == 1) toRun.Add(() => Sizes(alone, numbers[2], own, [0], [0]));
+                }
+            }
+            foreach (var run in toRun) run();
+
+            void Sizes(string text, int[] zs, int own, int[] xs, int[] ys)
+            {
+                var way = Balls(dir, text, basic, 60, true);
+                var from = Enumerable.Range(0, 4).FirstOrDefault(f => Enumerable.Range(0, 60).All(i => Right(way[i], f + i)), -1);
+                Assert.True(from >= 0, string.Join(" ", way.Take(20)) + "\n" + text);
+                bool Right((int X, int Y, int Size) at, int f) => Math.Abs(at.Size - 16.0 * zs[f * 3 % zs.Length] / own) <= 2.1
+                    && Math.Abs(at.X - (xs[f % xs.Length] - (xs.Min() + xs.Max()) / 2)) <= 1.6 && Math.Abs(at.Y - (ys[f % ys.Length] - (ys.Min() + ys.Max()) / 2)) <= 1.6;
+            }
         }
         finally { Directory.Delete(dir, true); }
     }

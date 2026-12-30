@@ -2111,7 +2111,7 @@ public partial class NovaOSTests
             void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(40); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
             AppsMenu(m, 0, 1);                                  // Apps → Development → Editor: no file
             m.Input.Text("hi"); Frames(4);
-            Click(30, 8); Click(70, 18 + 3 + 3 * 17 + 7 + 17 + 7 + 8);   // NovaOS → Program List: the apps told first
+            Click(30, 8); Click(70, 18 + 3 + 4 * 17 + 7 + 17 + 7 + 8);   // NovaOS → Program List: the apps told first
             Assert.Equal("old", File.ReadAllText(Path.Combine(dir, "untitled.txt")));
             Assert.Equal("hi", File.ReadAllText(Path.Combine(dir, "untitled 2.txt")));
             var cfg = File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"));    // the window kept with its file
@@ -2162,7 +2162,7 @@ public partial class NovaOSTests
             bool Open() => Pixel(m, 300, 200) == 0xFFFFFF;            // the drive's window, its white inside
             Assert.True(Open());
             Assert.Equal(0u, m.Bus.Read32(0xFF00_0030));               // SYS_RESET: switched on
-            Click(30, 8); Click(70, 62);                                // NovaOS → Save Desktop
+            Click(30, 8); Click(70, 79);                                // NovaOS → Save Desktop
             Assert.True(File.Exists(Path.Combine(dir, "system", "desktop.inf")));
             m.Input.KeyDown(0xE3); Frames(1);                           // Cmd+W: the window closed
             m.Input.KeyDown(0x1A); Frames(2);
@@ -2627,9 +2627,9 @@ public partial class NovaOSTests
             void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(6); }
             AppsMenu(m, 1, 0);                                  // Apps → System → Activity Monitor: window 2
             Frames(120);
-            // NovaOS's information: "NOSI", version 3, its 12 windows
+            // NovaOS's information: "NOSI", version 4, its 12 windows
             var ram = m.Bus.Ram;
-            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 3, 0, 12];
+            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 4, 0, 12];
             var info = Enumerable.Range(0x100000, 0x1000000).First(i => ram[i] == 'N' && ram.AsSpan(i, 8).SequenceEqual(magic));
             int W(int at) => System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(ram.AsSpan(info + at));
             uint L(int at) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(ram.AsSpan(info + at));
@@ -2800,7 +2800,7 @@ public partial class NovaOSTests
             void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(8); }
             void ClickAt(int x, int y) { m.Input.MouseMove(x, y); Frames(30); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(8); }
             var ram = m.Bus.Ram;
-            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 3, 0, 12];
+            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 4, 0, 12];
             var info = Enumerable.Range(0x100000, 0x1000000).First(i => ram[i] == 'N' && ram.AsSpan(i, 8).SequenceEqual(magic));
             string Title() => System.Text.Encoding.UTF8.GetString(ram, info + 172 + 52 + 16, 32).Split('\0')[0];   // window 1's
             Assert.Equal("Contents", Title());
@@ -3282,7 +3282,7 @@ public partial class NovaOSTests
 
             // NovaOS → Shut Down... (its last item, under three lines): the question, in a window of its own
             Click(40, 8);
-            Click(60, 18 + 3 + 17 * 5 + 7 * 3 + 8);
+            Click(60, 18 + 3 + 17 * 6 + 7 * 3 + 8);
             Assert.Equal(before + 1, Windows());
             Assert.False(m.Host.PoweredOff);
             Key(Esc);                                           // Cancel: it stays on

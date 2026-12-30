@@ -1310,7 +1310,15 @@ app_answer:
         beq.s   .norun
         bsr     app_run
         bra.s   .done
-.norun: btst    #1,d0
+.norun: btst    #13,d0                          ; (its window off the screen, or there again)
+        beq.s   .nohide
+        bsr     app_hide
+.nohide:
+        btst    #14,d0
+        beq.s   .noshow
+        bsr     app_show
+.noshow:
+        btst    #1,d0
         beq.s   .open
         bsr     my_number
         move.l  d7,d0
@@ -1380,6 +1388,39 @@ app_rpress:
         move.w  mouse_x,ctx_px
         move.w  mouse_y,ctx_py
 .done:  movem.l (sp)+,d0-d3
+        rts
+
+; App window A3 off the screen and not in the Dock (APP_HIDE): the one behind it is in front
+app_hide:
+        movem.l d0/d7/a0,-(sp)
+        tst.w   W_FLAGS(a3)
+        beq.s   .done
+        tst.w   W_MINI(a3)                      ; (in the Dock already, or hidden)
+        bne.s   .done
+        bsr     my_number
+        move.l  d7,d0
+        jsr     unlist
+        move.w  #HIDDEN,W_MINI(a3)
+        bsr     front                           ; the one now in front, drawn as such
+        bmi.s   .drawn
+        bsr     win_ptr
+        bsr     render_window
+.drawn: st      dirty
+.done:  movem.l (sp)+,d0/d7/a0
+        rts
+
+; … and there again, in front (APP_SHOW)
+app_show:
+        movem.l d0/d7,-(sp)
+        tst.w   W_FLAGS(a3)
+        beq.s   .done
+        cmp.w   #HIDDEN,W_MINI(a3)
+        bne.s   .done
+        clr.w   W_MINI(a3)
+        bsr     my_number
+        move.l  d7,d0
+        bsr     push_front
+.done:  movem.l (sp)+,d0/d7
         rts
 
 ; Each window of window A3's app drawn again (APP_REDRAWALL)
@@ -1577,6 +1618,12 @@ app_edit:
         btst    #9,d1
         beq.s   .open
         move.l  app_a1,d3
-.open:  jsr     open_text
-        movem.l (sp)+,d0-d3/a0-a3
+.open:  jsr     is_picture                      ; (a picture: in Paint)
+        beq.s   .paint
+        jsr     open_text
+        bra.s   .done
+.paint: lea     paint_path,a1
+        moveq   #0,d3
+        jsr     open_in_app
+.done:  movem.l (sp)+,d0-d3/a0-a3
         rts

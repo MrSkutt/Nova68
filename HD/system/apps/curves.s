@@ -3,11 +3,13 @@
 ; work the number out: `move.w (a0,d0.w*2),d1` in place of a sine.
 ;
 ; Two curves are made, each on its own: X and Y (Curve, at the top right, chooses the one the
-; controls under it are of). At the left both are drawn in one diagram, X in the look's accent and
-; Y in orange, on one scale, against the steps a program takes through them (the longer one's
+; controls under it are of), and a third if it is wanted, Z: how large what goes there is, 256 its own
+; size (128, if an entry is a byte). Z is there once it is chosen, until its height is none again. At the
+; left they are drawn in one diagram, X in the look's accent and Y in orange, on one scale, Z in green
+; on its own, against the steps a program takes through them (the longest one's
 ; across; the shorter over again). At the right what makes the curve chosen: its shape, how many
 ; entries, how many waves across them (a quarter or a half of one too), how high, whether round 0
-; or from 0 up, where in the wave it begins; a second wave added on (how many, how high: a sine);
+; or from 0 up (Z round its own size, or from nothing up), where in the wave it begins; a second wave added on (how many, how high: a sine);
 ; how many entries a frame takes in the test; and for both the size of an entry. A number between a
 ; stepper's < and > is typed after a click on it.
 ;
@@ -17,17 +19,18 @@
 ; Test (Space) shows what the two do together: a ball whose place across is X's entry and whose
 ; place down is Y's, so many entries on a frame, as a program moves a sprite that reads an entry of
 ; each every frame; behind it its whole way, a dot a frame (far apart where it is fast). A pixel is
-; one of the numbers, unless they are too high to fit. The controls go on working while it moves.
+; one of the numbers, unless they are too high to fit. With Z the ball is larger and smaller too. The
+; controls go on working while it moves.
 ;
 ; Copy (Cmd+C) puts the curve chosen on the clipboard as a source reads it, eight numbers a line:
 ; `dc.b`, `dc.w` or `dc.l` under its name (`curve_x:`, `curve_y:`) for assembler, `DATA` for
-; Basic; Copy Both (Shift+Cmd+C) X and then Y. The line under the diagram shows how it begins.
+; Basic; Copy Both (Shift+Cmd+C) X and then Y (Copy All, with Z: and then Z). The line under the diagram shows how it begins.
 ; With an example (Example: A Ball) what is copied is a program that uses it: curves_example.i.
 ; Export Source writes the same to a file (.s, .bas), Export Table the numbers of the curve chosen
 ; alone, for `incbin`. The two are saved as a file of its own (.curves), to go on with.
 ;
-; What is saved, undone and kept is one block, doc (DOC_…): both curves as they are made (CV_…)
-; and their points; what they then are (MK_…) and their tables are made of it (make_all).
+; What is saved, undone and kept is one block, doc (DOC_…): the curves as they are made (CV_…)
+; and their points, Z's last (a file without it is as it was before there was one); what they then are (MK_…) and their tables are made of it (make_all).
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -i.. -o curves.app curves.s
 
@@ -57,11 +60,23 @@ MAX_WAVES       equ     4000                    ; (in quarters)
 MAX_STEP        equ     64
 MAX_DOTS        equ     4096                    ; the steps of the ball's way drawn as dots
 A_LINE          equ     8                       ; numbers a line
-OUT_MAX         equ     116*1024                ; its text: twice 4096 longs and their lines, and the example
+OUT_MAX         equ     174*1024                ; its text: three times 4096 longs and their lines, and the example
 SHOWN           equ     52                      ; letters of its first line under the diagram
 FRAMES          equ     60                      ; frames a second
 PATH            equ     192
 C_Y             equ     (76+(5*30)+(3*5)+0)     ; the Y curve: orange (X is the look's accent)
+C_Z             equ     (76+(0*30)+(3*5)+1)     ; the Z curve: green
+C_SHINE         equ     (76+(5*30)+(5*5)+4)     ; the light on the ball that Z makes larger and smaller: white
+CURVE_X         equ     0
+CURVE_Y         equ     1
+CURVE_Z         equ     2
+CURVES          equ     3
+OWN_SIZE        equ     256                     ; Z's entry for a thing as large as it is …
+OWN_BYTE        equ     128                     ; … if an entry is a byte
+Z_HEIGHT        equ     127                     ; Z's height when it is first there
+Z_BALL          equ     8                       ; the ball's own size with Z: its radius …
+Z_BALLMAX       equ     120                     ; … and no larger than this
+NEVER           equ     1000000000              ; frames until they begin again together: more than half a year
 KEY_E           equ     $08
 KEY_TAB         equ     $2B
 KEY_PADENTER    equ     KEY_ENTER
@@ -92,7 +107,7 @@ CV_STEP         equ     32                      ; the test: entries a frame
 CV_DRAWN        equ     36                      ; 1: its points are drawn (Drawn chosen again: they are back)
 CV_SIZE         equ     40
 ; … and what it then is
-MK_CUT          equ     0                       ; L not 0: its heights cut to what an entry holds
+MK_CUT          equ     0                       ; L 1: its heights cut to what an entry holds; 2: Z's, to stay over 0
 MK_LOW          equ     4                       ; L the least and the most an entry may be
 MK_HIGH         equ     8
 MK_PERIOD       equ     12                      ; L the frames until it begins again
@@ -103,12 +118,15 @@ POINT_MAX       equ     32767
 
 ; What is saved: a .curves file as it is in memory
 DOC_MAGIC       equ     0                       ; L "CRVS"
-DOC_VERSION     equ     4                       ; L 1
+DOC_VERSION     equ     4                       ; L 1, or 2 if Z is in it
 DOC_ENTRY       equ     8                       ; L an entry's size: 0 bytes, 1 words, 2 longs
 DOC_AS          equ     12                      ; L 0 for assembler, 1 for Basic
 DOC_CURVES      equ     16                      ; X and Y (CV_…)
 DOC_POINTS      equ     (DOC_CURVES+(2*CV_SIZE)) ; their points
-DOC_LEN         equ     (DOC_POINTS+(2*POINTS*2))
+DOC_LEN1        equ     (DOC_POINTS+(2*POINTS*2))   ; (as far as a file without Z goes)
+DOC_Z           equ     DOC_LEN1                ; Z (CV_…)
+DOC_ZPOINTS     equ     (DOC_Z+CV_SIZE)         ; and its points
+DOC_LEN         equ     (DOC_ZPOINTS+(POINTS*2))
 UNDO_N          equ     16                      ; the changes that can be taken back
 
 KEEP_LEFT       equ     200                     ; (what NovaOS keeps, after the path) 1: curves with no
@@ -274,8 +292,7 @@ leave:  lea     keep_block,a1
 .none:  tst.w   modified
         beq     none
         lea     kept_path,a0
-        lea     doc,a2
-        move.l  #DOC_LEN,d2
+        bsr     doc_file
         bsr     write_file
         bne     none
         move.b  #1,KEEP_LEFT(a1)
@@ -292,6 +309,8 @@ to_ask: movem.l d0/a0,-(sp)
         cmp.l   #SH_DRAWN,CV_SHAPE(a0)
         beq.s   .yes
         cmp.l   #SH_DRAWN,CV_SIZE+CV_SHAPE(a0)
+        beq.s   .yes
+        cmp.l   #SH_DRAWN,doc+DOC_Z+CV_SHAPE
         beq.s   .yes
 .no:    moveq   #0,d0
         bra.s   .done
@@ -312,6 +331,7 @@ new_doc:
         move.w  #(DOC_POINTS/4)-1,d0
 .first: move.l  (a0)+,(a1)+
         dbf     d0,.first
+        bsr     no_z
         clr.b   doc_path
         clr.w   modified
         clr.w   undo_n
@@ -322,10 +342,29 @@ new_doc:
         movem.l (sp)+,d0/a0-a1
         rts
 
-; ── The two curves ──────────────────────────────────────────────────────────
+; Z as it is before it is there: a sine, no height
+no_z:   movem.l d0/a0-a1,-(sp)
+        lea     first_z,a0
+        lea     doc+DOC_Z,a1
+        moveq   #(CV_SIZE/4)-1,d0
+.curve: move.l  (a0)+,(a1)+
+        dbf     d0,.curve
+        move.w  #(POINTS/2)-1,d0
+.point: clr.l   (a1)+
+        dbf     d0,.point
+        movem.l (sp)+,d0/a0-a1
+        rts
 
-; Curve D0 (0 X, 1 Y) → A1 its points, A2 what makes it, A3 its table, A4 what it then is
+; ── The curves ──────────────────────────────────────────────────────────────
+
+; Curve D0 (CURVE_…) → A1 its points, A2 what makes it, A3 its table, A4 what it then is
 curve_at:
+        lea     doc+DOC_ZPOINTS,a1
+        lea     doc+DOC_Z,a2
+        lea     tables+(CURVE_Z*MAX_ENTRIES*4),a3
+        lea     mades+(CURVE_Z*MK_SIZE),a4
+        cmp.l   #CURVE_Z,d0
+        beq.s   .first
         lea     doc+DOC_POINTS,a1
         lea     doc+DOC_CURVES,a2
         lea     tables,a3
@@ -345,6 +384,42 @@ chosen_at:
         bsr     curve_at
         movem.l (sp)+,d0/a1/a3-a4
         rts
+
+; Is curve D0 there (Z is while it has a height)? → Z clear if it is
+is_there:
+        cmp.l   #CURVE_Z,d0
+        bne.s   .yes
+        tst.l   doc+DOC_Z+CV_HEIGHT
+        bne.s   .is
+        tst.l   doc+DOC_Z+CV_HEIGHT2
+.is:    rts
+.yes:   move.w  #0,ccr
+        rts
+
+; → D0 Z's entry for a thing as large as it is
+own_size:
+        move.l  #OWN_SIZE,d0
+        tst.l   doc+DOC_ENTRY
+        bne.s   .done
+        move.w  #OWN_BYTE,d0
+.done:  rts
+
+; Curve D0's scale in the diagram → D1 what is at its bottom, D2 at its top: X's and Y's are one, Z's its own,
+; with its own size in the middle at least
+span:   move.l  all_low,d1
+        move.l  all_high,d2
+        cmp.l   #CURVE_Z,d0
+        bne.s   .done
+        move.l  d0,d1
+        bsr.s   own_size
+        exg     d0,d1
+        move.l  d1,d2
+        add.l   d2,d2
+        moveq   #0,d1
+        cmp.l   mades+(CURVE_Z*MK_SIZE)+MK_HIGH,d2
+        bge.s   .done
+        move.l  mades+(CURVE_Z*MK_SIZE)+MK_HIGH,d2
+.done:  rts
 
 ; A change is about to be made: what there is kept, to be taken back (the oldest let go)
 remember:
@@ -392,28 +467,24 @@ undo:   clr.l   said
         bsr     make_all
         bra     redraw
 
-; Both made of what is chosen, and what they have together
+; All made of what is chosen, and what they have together
 make_all:
         move.l  d0,-(sp)
         moveq   #0,d0
         bsr     make
-        moveq   #1,d0
+        moveq   #CURVE_Y,d0
+        bsr     make
+        moveq   #CURVE_Z,d0
         bsr     make
         bsr     together
         move.l  (sp)+,d0
         rts
 
-; What the two have together: the steps of the longer (steps), the least and the most of both
-; (all_low, all_high), the frames until both begin again together (period); and what the form shows
+; What they have together: the steps of the longest (steps), the least and the most of X and Y
+; (all_low, all_high), the frames until all begin again together (period); and what the form shows
 together:
-        movem.l d0-d4/a2/a4,-(sp)
-        lea     doc+DOC_CURVES,a2
+        movem.l d0-d5/a1-a4,-(sp)
         lea     mades,a4
-        move.l  CV_COUNT(a2),d0
-        cmp.l   CV_SIZE+CV_COUNT(a2),d0
-        bhs.s   .steps
-        move.l  CV_SIZE+CV_COUNT(a2),d0
-.steps: move.l  d0,steps
         move.l  MK_LOW(a4),d0
         cmp.l   MK_SIZE+MK_LOW(a4),d0
         ble.s   .low
@@ -424,30 +495,44 @@ together:
         bge.s   .high
         move.l  MK_SIZE+MK_HIGH(a4),d0
 .high:  move.l  d0,all_high
-        move.l  CV_COUNT(a2),d0                 ; each one's: its entries ÷ what they and its step share
+        clr.l   steps
+        moveq   #1,d5                           ; (D5 the frames, of those so far)
+        moveq   #0,d4
+.each:  move.l  d4,d0
+        bsr     curve_at
+        move.l  CV_COUNT(a2),d0                 ; its own: its entries ÷ what they and its step share
         move.l  CV_STEP(a2),d1
         bsr     shared
         move.l  CV_COUNT(a2),d3
         divu.l  d0,d3
         move.l  d3,MK_PERIOD(a4)
-        move.l  CV_SIZE+CV_COUNT(a2),d0
-        move.l  CV_SIZE+CV_STEP(a2),d1
-        bsr     shared
-        move.l  CV_SIZE+CV_COUNT(a2),d4
-        divu.l  d0,d4
-        move.l  d4,MK_SIZE+MK_PERIOD(a4)
-        move.l  d3,d0                           ; both's: the one × the other ÷ what they share
-        move.l  d4,d1
+        move.l  d4,d0
+        bsr     is_there
+        beq.s   .next
+        move.l  CV_COUNT(a2),d0
+        cmp.l   steps,d0
+        bls.s   .long
+        move.l  d0,steps
+.long:  move.l  d3,d0                           ; all's: the one × the other ÷ what they share
+        move.l  d5,d1
         bsr     shared
         divu.l  d0,d3
-        mulu.l  d4,d3
-        move.l  d3,period
-        cmp.l   step,d3
+        mulu.l  d3,d0:d5
+        tst.l   d0
+        bne.s   .never
+        cmp.l   #NEVER,d5
+        bls.s   .next
+.never: move.l  #NEVER,d5
+.next:  addq.l  #1,d4
+        cmp.l   #CURVES,d4
+        blo.s   .each
+        move.l  d5,period
+        cmp.l   step,d5
         bhi.s   .in
         clr.l   step
 .in:    clr.l   way_line
         bsr     show_values
-        movem.l (sp)+,d0-d4/a2/a4
+        movem.l (sp)+,d0-d5/a1-a4
         rts
 
 ; What divides both D0 and D1, the most → D0
@@ -479,8 +564,11 @@ show_values:
         move.l  a1,-4(a0,d1.l*4)
         move.w  SP_AT(a3),d0
         move.l  (a2,d0.w),d0
-        cmp.w   #ID_HEIGHT2,d1                  ; (no second wave: said)
+        cmp.w   #ID_HEIGHT2,d1                  ; (no second wave, no Z: said)
+        beq.s   .may
+        cmp.w   #ID_HEIGHT,d1
         bne.s   .put
+.may:
         tst.l   d0
         bne.s   .put
         lea     txt_none2,a0
@@ -495,8 +583,28 @@ show_values:
         lea     txt_many,a0
 .unit:  bsr     copy
 .next:  lea     SP_SIZE(a3),a3
-        bra.s   .each
-.done:  movem.l (sp)+,d0-d1/a0-a3
+        bra     .each
+.done:  lea     form,a0                         ; what the range is round: 0, or Z's own size
+        lea     txt_range,a1
+        cmp.l   #CURVE_Z,which
+        bne.s   .range
+        lea     txt_rangez,a1
+        tst.l   doc+DOC_ENTRY
+        bne.s   .range
+        lea     txt_rangeb,a1
+.range: moveq   #ID_RANGE,d1
+        rom     ROM_FORMTEXT
+        lea     txt_both,a1                     ; Copy Both, or Copy All
+        move.l  #txt_m_both,m_both
+        moveq   #CURVE_Z,d0
+        bsr     is_there
+        beq.s   .both
+        lea     txt_all,a1
+        move.l  #txt_m_all,m_both
+.both:  lea     form,a0
+        moveq   #ID_BOTH,d1
+        rom     ROM_FORMTEXT
+        movem.l (sp)+,d0-d1/a0-a3
         rts
 
 ; The stepper A3's number D0 at A1 (A1 at its 0): waves are quarters
@@ -510,32 +618,54 @@ put_value:
 ; ── The table ───────────────────────────────────────────────────────────────
 
 ; Curve D0's table made of what makes it: its entries, a long each; the least and the most one may
-; be; and whether its heights had to be cut to what an entry holds (the second wave's first)
+; be; and whether its heights had to be cut to what an entry holds (the second wave's first). Z's are
+; round its own size, and never nothing: 1 at least
 make:   movem.l d0-d7/a0-a4,-(sp)
         bsr     curve_at
+        move.l  d0,d3                           ; (D3 which curve)
         clr.l   MK_CUT(a4)
         move.l  CV_HEIGHT(a2),d5
         move.l  CV_HEIGHT2(a2),d6
+        moveq   #1,d2                           ; (D2 why they are cut)
+        move.l  #4*MAX_HEIGHT,d1                ; D1 the most they may be: in a long, what is asked for
         move.l  doc+DOC_ENTRY,d0
         cmp.l   #2,d0
-        beq.s   .fits
+        beq.s   .size
         move.l  #32767,d1
         tst.l   d0
-        bne.s   .most
+        bne.s   .size
         moveq   #127,d1
+.size:  cmp.l   #CURVE_Z,d3
+        bne.s   .most
+        tst.l   CV_RANGE(a2)
+        bne.s   .most
+        bsr     own_size
+        subq.l  #1,d0
+        cmp.l   d0,d1
+        bls.s   .most
+        move.l  d0,d1
+        moveq   #2,d2
 .most:  cmp.l   d1,d5
         bls.s   .first
         move.l  d1,d5
-        move.l  #1,MK_CUT(a4)
+        move.l  d2,MK_CUT(a4)
 .first: sub.l   d5,d1
         cmp.l   d1,d6
         bls.s   .fits
         move.l  d1,d6
-        move.l  #1,MK_CUT(a4)
-.fits:  move.l  d5,d0                           ; round 0: −both to both; from 0: 0 to twice both
-        add.l   d6,d0
-        moveq   #0,d2                           ; (D2 what 0 is moved to)
+        move.l  d2,MK_CUT(a4)
+.fits:  move.l  d5,d1                           ; round 0: −both to both; from 0: 0 to twice both
+        add.l   d6,d1
+        moveq   #0,d0                           ; (D2 what 0 is moved to)
+        cmp.l   #CURVE_Z,d3
+        bne.s   .middle
+        bsr     own_size
+.middle:
+        move.l  d0,d2
+        move.l  d1,d0
         tst.l   CV_RANGE(a2)
+        beq.s   .round
+        tst.l   d0                              ; (no height: its own size)
         beq.s   .round
         move.l  d0,d2
 .round: move.l  d2,d1
@@ -549,7 +679,12 @@ make:   movem.l d0-d7/a0-a4,-(sp)
 .entry: bsr     value
         fmove.l fp0,d0                          ; (the nearest whole number)
         add.l   d2,d0
-        move.l  d0,(a3)+
+        cmp.l   #CURVE_Z,d3
+        bne.s   .put
+        tst.l   d0
+        bgt.s   .put
+        moveq   #1,d0
+.put:   move.l  d0,(a3)+
         addq.l  #1,d4
         cmp.l   d7,d4
         blo.s   .entry
@@ -778,16 +913,62 @@ is_drawn:
         tst.l   CV_HEIGHT2(a2)
 .no:    rts
 
+; Z, drawn, made as high as its scale in the diagram is at least, so that the pen reaches all of it; its
+; points are lower instead, and its entries as they were
+z_whole:
+        movem.l d0-d3/a1-a4,-(sp)
+        moveq   #CURVE_Z,d0
+        bsr     curve_at
+        bsr     own_size
+        move.l  d0,d1                           ; (its middle and its height then: D1, D2)
+        move.l  d0,d2
+        subq.l  #1,d2
+        tst.l   CV_RANGE(a2)
+        beq.s   .most
+        move.l  d0,d2                           ; (from 0: 0 to twice its own size)
+.most:  cmp.l   CV_HEIGHT(a2),d2
+        bls.s   .done
+        fmove.l CV_HEIGHT(a2),fp1               ; what a point is now: FP1 of FP2 round its middle, FP0
+        fmove.l d1,fp0
+        tst.l   CV_RANGE(a2)
+        beq.s   .now
+        fmove.l CV_HEIGHT(a2),fp0
+.now:   fsub.l  d1,fp0                          ; (its middle now, from what it will be)
+        fmul.l  #POINT_MAX,fp0
+        move.l  d2,CV_HEIGHT(a2)
+        move.w  #POINTS-1,d3
+.point: move.w  (a1),d0
+        ext.l   d0
+        fmove.l d0,fp2
+        fmul.x  fp1,fp2
+        fadd.x  fp0,fp2
+        fdiv.l  d2,fp2
+        fmove.l fp2,d0
+        move.w  d0,(a1)+
+        dbf     d3,.point
+        moveq   #CURVE_Z,d0
+        bsr     make
+        bsr     together
+.done:  movem.l (sp)+,d0-d3/a1-a4
+        rts
+
 ; A press at D1, D2 in the diagram: the curve chosen drawn there, as it goes on being while the
 ; button is held
 pen_down:
         bsr     remember
         move.l  which,d0
-        bsr     curve_at
+        bsr     is_there
+        bne.s   .there
+        move.l  #Z_HEIGHT,doc+DOC_Z+CV_HEIGHT
+        bsr     make_all
+.there: bsr     curve_at
         bsr     is_drawn
         beq.s   .ready
         bsr     bake
-.ready: move.w  #1,pen
+.ready: cmp.l   #CURVE_Z,which
+        bne.s   .begin
+        bsr     z_whole
+.begin: move.w  #1,pen
         move.l  d1,pen_x
         move.l  d2,pen_y
         bra.s   pen_line
@@ -893,12 +1074,15 @@ pen_line:
         movem.l (sp)+,d1-d2
         rts
 ; Row D0 → the point there: the number, of what the curve's height is, −POINT_MAX to POINT_MAX
-.worth: movem.l d1-d2,-(sp)
-        move.l  all_high,d1
-        sub.l   all_low,d1
-        mulu.l  d1,d0
+.worth: movem.l d1-d3,-(sp)
+        move.l  d0,d3
+        move.l  which,d0
+        bsr     span
+        move.l  d2,d0
+        sub.l   d1,d0
+        mulu.l  d3,d0
         divu.l  #IN_H-1,d0
-        move.l  all_high,d1
+        move.l  d2,d1
         sub.l   d0,d1
         add.l   d1,d1                           ; (twice as far as it is from its middle, over twice half)
         sub.l   MK_LOW(a4),d1
@@ -917,7 +1101,7 @@ pen_line:
         bge.s   .notless
         move.l  #-POINT_MAX,d0
 .notless:
-        movem.l (sp)+,d1-d2
+        movem.l (sp)+,d1-d3
         rts
 
 ; The curve chosen's points smoothed, if it is drawn: each made what it and those SMOOTH_FAR to each
@@ -983,7 +1167,19 @@ draw:   suba.l  a0,a0                           ; the look's colours
         bsr     draw_test
         bra     .words
 .curves:
-        move.l  #IN_Y+(IN_H/2),d2               ; a line across: where 0 is, if both sides of it are
+        cmp.l   #CURVE_Z,which                  ; a line across: Z's own size …
+        bne.s   .round0
+        moveq   #CURVE_Z,d0
+        bsr     span
+        move.l  d2,d1
+        bsr     own_size
+        mulu.l  #IN_H-1,d0
+        divu.l  d1,d0
+        move.l  #IN_Y+IN_H-1,d2
+        sub.l   d0,d2
+        bra.s   .across
+.round0:
+        move.l  #IN_Y+(IN_H/2),d2               ; … or where 0 is, if both sides of it are
         move.l  all_low,d0                      ; seen (else its middle)
         bpl.s   .across
         move.l  all_high,d1
@@ -1001,10 +1197,15 @@ draw:   suba.l  a0,a0                           ; the look's colours
         moveq   #0,d5
         move.b  TH_SHADE(a5),d5
         rom     ROM_GFXFILL
-        move.l  which,d0                        ; the curves: the one chosen last, over the other
-        eor.l   #1,d0
+        moveq   #CURVES-1,d0                    ; the curves: the one chosen last, over the others
+.other: cmp.l   which,d0
+        beq.s   .later
+        bsr     is_there
+        beq.s   .later
         bsr     plot
-        eor.l   #1,d0
+.later: subq.l  #1,d0
+        bpl.s   .other
+        move.l  which,d0
         bsr     plot
         moveq   #0,d7                           ; their names in their colours, the one chosen bold
 .name:  lea     txt_xy,a0
@@ -1020,9 +1221,15 @@ draw:   suba.l  a0,a0                           ; the look's colours
         cmp.l   which,d7
         bne.s   .plain
         moveq   #STYLE_BOLD,d4
-.plain: rom     ROM_GFXTEXT
+        bra.s   .called
+.plain: move.l  d7,d0                           ; (not there: dim)
+        bsr     is_there
+        bne.s   .called
+        move.b  TH_TEXTDIM(a5),d3
+.called:
+        rom     ROM_GFXTEXT
         addq.l  #1,d7
-        cmp.l   #2,d7
+        cmp.l   #CURVES,d7
         blo.s   .name
 .words:
         lea     line,a1                         ; what it is, or what was done with it
@@ -1128,7 +1335,11 @@ ink_of: tst.l   d0
         move.b  TH_ACCENT(a5),d0
         and.l   #$FF,d0
         rts
-.y:     move.l  #C_Y,d0
+.y:     cmp.l   #CURVE_Z,d0
+        beq.s   .z
+        move.l  #C_Y,d0
+        rts
+.z:     move.l  #C_Z,d0
         rts
 
 ; Curve D0 drawn in its colour: a column at a time, its entry at the step there (the steps of the
@@ -1137,8 +1348,11 @@ plot:   movem.l d0-d7/a1-a4,-(sp)
         bsr     curve_at
         bsr     ink_of
         move.l  d0,d5
-        move.l  all_high,d6                     ; from the bottom of both to their top
-        sub.l   all_low,d6
+        move.l  (sp),d0
+        bsr     span                            ; from the bottom of its scale (A1) to the top
+        move.l  d1,a1
+        move.l  d2,d6
+        sub.l   d1,d6
         bne.s   .span
         moveq   #1,d6
 .span:  moveq   #0,d7
@@ -1148,7 +1362,7 @@ plot:   movem.l d0-d7/a1-a4,-(sp)
         divu.l  #IN_W,d0
         divul.l CV_COUNT(a2),d1:d0
         move.l  (a3,d1.l*4),d0
-        sub.l   all_low,d0
+        sub.l   a1,d0
         mulu.l  #IN_H-1,d0
         divu.l  d6,d0
         move.l  #IN_Y+IN_H-1,d2
@@ -1231,7 +1445,15 @@ draw_test:
 .dot:   move.l  (a0)+,d0
         move.b  d4,(a4,d0.l)
         dbf     d7,.dot
-        move.l  step,d0                         ; the ball: round, nine pixels across
+        moveq   #CURVE_Z,d0                     ; the ball: as large as Z says …
+        bsr     is_there
+        beq.s   .nine
+        move.l  step,d0
+        bsr     place
+        bsr     ball_size
+        bsr     draw_ball
+        bra.s   .done
+.nine:  move.l  step,d0                         ; … or round, nine pixels across
         bsr     place
         move.l  d1,d6
         move.l  d2,d7
@@ -1258,6 +1480,88 @@ draw_test:
         rom     ROM_GFXFILL
         bra.s   .part
 .done:  movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; How large the ball is in frame D0: Z's entry then, of its own size → FP0 its radius
+ball_size:
+        movem.l d0/d3-d4/a1-a4,-(sp)
+        move.l  d0,d4
+        moveq   #CURVE_Z,d0
+        bsr     curve_at
+        bsr     entry_then
+        fmove.l d0,fp0
+        bsr     own_size
+        fdiv.l  d0,fp0
+        fmul.l  #Z_BALL,fp0
+        fcmp.l  #Z_BALLMAX,fp0
+        fble    .done
+        fmove.l #Z_BALLMAX,fp0
+.done:  movem.l (sp)+,d0/d3-d4/a1-a4
+        rts
+
+; The ball, its middle at D1, D2, its radius FP0, in the look's accent, with a light on it up at the left
+draw_ball:
+        movem.l d1-d2/d5,-(sp)
+        moveq   #0,d5
+        move.b  TH_ACCENT(a5),d5
+        bsr.s   disc
+        fcmp.l  #3,fp0                          ; (a small one: none)
+        fblt    .done
+        fmove.x fp0,fp1
+        fmul.d  #0.35,fp1
+        fmove.l fp1,d5
+        sub.l   d5,d1
+        sub.l   d5,d2
+        fmul.d  #0.3,fp0
+        move.l  #C_SHINE,d5
+        bsr.s   disc
+.done:  movem.l (sp)+,d1-d2/d5
+        rts
+
+; A round of colour D5, its middle at D1, D2, its radius FP0, as much of it as is in the diagram
+disc:   movem.l d0-d4/d6-d7/a0-a1,-(sp)
+        move.l  d1,a0
+        move.l  d2,a1
+        fmove.l fp0,d6                          ; the rows, from −D6 to D6
+        move.l  d6,d7
+        neg.l   d7
+.row:   move.l  a1,d2
+        add.l   d7,d2
+        cmp.l   #IN_Y,d2
+        blt.s   .next
+        cmp.l   #IN_Y+IN_H,d2
+        bge.s   .next
+        move.l  d7,d0                           ; half of it there: √(r² − y²)
+        muls.l  d0,d0
+        fmove.x fp0,fp1
+        fmul.x  fp1,fp1
+        fsub.l  d0,fp1
+        fmove.l fp1,d0
+        tst.l   d0
+        bpl.s   .some
+        moveq   #0,d0
+.some:  fmove.l d0,fp1
+        fsqrt.x fp1,fp1
+        fmove.l fp1,d0
+        move.l  a0,d1
+        sub.l   d0,d1
+        move.l  a0,d3
+        add.l   d0,d3
+        addq.l  #1,d3
+        cmp.l   #IN_X,d1
+        bge.s   .left
+        moveq   #IN_X,d1
+.left:  cmp.l   #IN_X+IN_W,d3
+        ble.s   .right
+        move.l  #IN_X+IN_W,d3
+.right: sub.l   d1,d3
+        ble.s   .next
+        moveq   #1,d4
+        rom     ROM_GFXFILL
+.next:  addq.l  #1,d7
+        cmp.l   d6,d7
+        ble.s   .row
+        movem.l (sp)+,d0-d4/d6-d7/a0-a1
         rts
 
 ; The places of the first D7 dots of the ball's way in a canvas of D6 bytes a line, in way: as
@@ -1331,10 +1635,7 @@ place:  movem.l d0/d3-d4/a1-a4,-(sp)
         movem.l (sp)+,d0/d3-d4/a1-a4
         rts
 ; (the curve A2–A4's entry in frame D4, as far from its middle as it is drawn → D0)
-.off:   move.l  d4,d0
-        mulu.l  CV_STEP(a2),d0
-        divul.l CV_COUNT(a2),d3:d0
-        move.l  (a3,d3.l*4),d0
+.off:   bsr.s   entry_then
         add.l   d0,d0                           ; (twice as far as it is from its middle)
         sub.l   MK_LOW(a4),d0
         sub.l   MK_HIGH(a4),d0
@@ -1343,6 +1644,16 @@ place:  movem.l d0/d3-d4/a1-a4,-(sp)
         asr.l   #8,d0
         asr.l   #8,d0
         asr.l   #1,d0
+        rts
+
+; Frame D4's entry in the table A3 of the curve A2 → D0 (D3 lost)
+entry_then:
+        move.l  d4,d0
+        divul.l CV_COUNT(a2),d3:d0              ; (its frames begin again with its entries: a small number first)
+        move.l  d3,d0
+        mulu.l  CV_STEP(a2),d0
+        divul.l CV_COUNT(a2),d3:d0
+        move.l  (a3,d3.l*4),d0
         rts
 
 ; Test, or Stop: the ball set going from the tables' first entries, or the curves again
@@ -1446,12 +1757,18 @@ press:  tst.w   editing                         ; (a number being typed: that is
         move.l  d3,example
         clr.l   said
         bra     redraw
-.which: and.l   #$FFFF,d3                       ; the other curve's controls
-        cmp.l   #1,d3
+.which: and.l   #$FFFF,d3                       ; another curve's controls
+        cmp.l   #CURVE_Z,d3
         bhi     none
-        move.l  d3,which
         clr.l   said
-        bsr     show_values
+        move.l  d3,d0
+        bsr     is_there
+        bne.s   .there
+        bsr     remember                        ; Z, not there yet: it is now
+        move.l  #Z_HEIGHT,doc+DOC_Z+CV_HEIGHT
+        move.l  #txt_z,said
+.there: move.l  d3,which
+        bsr     make_all
         bra     redraw
 .step:  move.l  d1,d4                           ; < or >, as wide as they are high at its ends: the
         moveq   #0,d1                           ; choice before or after what it is
@@ -1522,7 +1839,10 @@ stepped:
         move.w  SP_AT(a3),d1
         move.l  (a2,d1.w),d1                    ; (what it is)
         move.l  SP_LIST(a3),a0
-        move.l  d1,d0
+        bsr     z_height
+        bne.s   .list
+        lea     height2_list,a0                 ; (Z's height: none too)
+.list:  move.l  d1,d0
         tst.l   d3
         bmi.s   .back
 .on:    move.l  (a0)+,d2                        ; the first above it
@@ -1540,6 +1860,13 @@ stepped:
 .done:  bsr     set_number
         movem.l (sp)+,d0-d2/a0/a2
         rts
+
+; Is the stepper A3 Z's height, which may be none? → Z set if it is
+z_height:
+        cmp.l   #CURVE_Z,which
+        bne.s   .no
+        cmp.w   #ID_HEIGHT,SP_ID(a3)
+.no:    rts
 
 ; The stepper A3's number of the curve chosen set to D0, if it is another
 set_number:
@@ -1594,6 +1921,8 @@ accept: movem.l d0-d2/a0,-(sp)
         add.l   #50,d0
         divu.l  #100,d0
 .limits:
+        bsr     z_height
+        beq.s   .least
         cmp.l   SP_LEAST(a3),d0
         bhs.s   .least
         move.l  SP_LEAST(a3),d0
@@ -1758,19 +2087,20 @@ typing: cmp.l   #KEY_RETURN,d2
 ; The curve chosen onto the clipboard, as a source reads it
 copy_one:
         moveq   #EX_X,d0
-        tst.l   which
-        beq.s   .chosen
-        moveq   #EX_Y,d0
-.chosen:
+        move.l  which,d1
+        lsl.l   d1,d0
         bsr     put_curves
         move.l  #txt_copied,said
         bra.s   copied
 
-; … or both, X and then Y
+; … or all there are, X, Y and then Z
 copy_both:
-        moveq   #EX_X|EX_Y,d0
+        bsr.s   all_there
         bsr     put_curves
         move.l  #txt_copied2,said
+        btst    #CURVE_Z,d0
+        beq.s   copied
+        move.l  #txt_copiedz,said
 copied: tst.l   example
         beq.s   .put
         move.l  #txt_copied3,said
@@ -1781,8 +2111,18 @@ copied: tst.l   example
         move.l  #HOST_CLIPPUT,HOST+HOST_CMD
         bra     redraw
 
-; The curves D0 (EX_X, EX_Y or both) in out, X before Y, after the example if one is wanted (A1 at
-; the end)
+; → D0 the curves there are (EX_…)
+all_there:
+        moveq   #CURVE_Z,d0
+        bsr     is_there
+        beq.s   .two
+        moveq   #EX_X|EX_Y|EX_Z,d0
+        rts
+.two:   moveq   #EX_X|EX_Y,d0
+        rts
+
+; The curves D0 (EX_…, those that are to be there) in out, X, Y and Z, after the example if one is wanted (A1
+; at the end)
 put_curves:
         movem.l d0/d2,-(sp)
         move.l  d0,d2
@@ -1796,8 +2136,12 @@ put_curves:
         moveq   #0,d0
         bsr     put_curve
 .down:  btst    #1,d2
+        beq.s   .large
+        moveq   #CURVE_Y,d0
+        bsr     put_curve
+.large: btst    #2,d2
         beq.s   .done
-        moveq   #1,d0
+        moveq   #CURVE_Z,d0
         bsr     put_curve
 .done:  movem.l (sp)+,d0/d2
         rts
@@ -1807,7 +2151,7 @@ put_curves:
 ; Curve D0 at A1 (A1 at its end), as a source reads it: what it is, as a remark; its name on a line
 ; (assembler); its numbers, A_LINE a line
 put_curve:
-        movem.l d0-d1/d4/a0,-(sp)
+        movem.l d0-d1/d4/a0/a2-a4,-(sp)
         lea     txt_remark,a0
         tst.l   doc+DOC_AS
         beq.s   .what
@@ -1822,17 +2166,16 @@ put_curve:
         bsr     copy
         move.b  #10,(a1)+
 .lines: moveq   #0,d4
-        lea     doc+DOC_CURVES+CV_COUNT,a0
-        tst.l   d0
-        beq.s   .count
-        lea     CV_SIZE(a0),a0
-.count: move.l  (a0),d1
+        move.l  a1,a0
+        bsr     curve_at
+        move.l  a0,a1
+        move.l  CV_COUNT(a2),d1
 .line:  bsr     put_line
         move.b  #10,(a1)+
         cmp.l   d1,d4
         blo.s   .line
         clr.b   (a1)
-        movem.l (sp)+,d0-d1/d4/a0
+        movem.l (sp)+,d0-d1/d4/a0/a2-a4
         rts
 
 ; The numbers of the curve chosen alone in out, as they lie in memory → D2 their bytes
@@ -1871,6 +2214,17 @@ describe:
         bsr     copy
         lea     txt_colon,a0
         bsr     copy
+        bsr     is_there                        ; (Z, not there)
+        bne.s   .there
+        lea     txt_noz,a0
+        bsr     copy
+        movem.l (sp)+,d0-d2/a0/a2-a4
+        rts
+.there: cmp.l   #CURVE_Z,d0                     ; (D2 the least there may be: Z's entries are over 0)
+        seq     d2
+        ext.w   d2
+        ext.l   d2
+        neg.l   d2
         move.l  a1,a0
         bsr     curve_at
         move.l  a0,a1
@@ -1898,7 +2252,9 @@ describe:
         lea     txt_high,a0
         bsr     copy
 .one:   move.l  MK_LOW(a4),d0
-        bsr     number
+        bne.s   .low
+        move.l  d2,d0
+.low:   bsr     number
         lea     txt_to,a0
         bsr     copy
         move.l  MK_HIGH(a4),d0
@@ -1913,6 +2269,9 @@ describe:
         bsr     copy
         tst.l   MK_CUT(a4)                      ; its height cut to what an entry holds: said
         beq.s   .done
+        lea     txt_over0,a0
+        cmp.l   #2,MK_CUT(a4)
+        beq.s   .which
         lea     txt_cut,a0
         bsr     copy
         lea     txt_byte,a0
@@ -1954,36 +2313,59 @@ quarters:
         rts
 
 ; The test, at A1 (A1 at its 0): "A step a frame: round again in 256 frames (4.3 s)", or, if they do not
-; take one entry a frame each, "X 2 and Y 3 entries a frame: …"
+; take one entry a frame each, "X 2 and Y 3 entries a frame: …", with Z "X 2, Y 3 and Z 1 a frame: …"
 describe_test:
-        movem.l d0-d1/a0/a2,-(sp)
+        movem.l d0-d2/a0/a2,-(sp)
         lea     doc+DOC_CURVES,a2
         lea     txt_step,a0
         move.l  CV_STEP(a2),d0
         move.l  CV_SIZE+CV_STEP(a2),d1
-        cmp.l   #1,d0
+        moveq   #0,d2                           ; (Z's, if it is there)
+        tst.l   doc+DOC_Z+CV_HEIGHT
+        bne.s   .z
+        tst.l   doc+DOC_Z+CV_HEIGHT2
+        beq.s   .noz
+.z:     move.l  doc+DOC_Z+CV_STEP,d2
+.noz:   cmp.l   #1,d0
         bne.s   .steps
         cmp.l   #1,d1
-        beq.s   .round
+        bne.s   .steps
+        cmp.l   #1,d2
+        bls.s   .round
 .steps: lea     txt_stepx,a0
         bsr     copy
         bsr     number
         lea     txt_stepy,a0
-        bsr     copy
+        tst.l   d2
+        beq.s   .y
+        lea     txt_stepy3,a0
+.y:     bsr     copy
         move.l  d1,d0
         bsr     number
         lea     txt_steps,a0
+        tst.l   d2
+        beq.s   .round
+        lea     txt_stepz,a0
+        bsr     copy
+        move.l  d2,d0
+        bsr     number
+        lea     txt_steps3,a0
 .round: bsr     copy
-        lea     txt_round,a0
+        cmp.l   #NEVER,period
+        bne.s   .again
+        lea     txt_never,a0
+        bsr     copy
+        movem.l (sp)+,d0-d2/a0/a2
+        rts
+.again: lea     txt_round,a0
         bsr     copy
         move.l  period,d0
         bsr     number
         lea     txt_frames,a0
         bsr     copy
         move.l  period,d0                       ; (tenths of a second)
-        mulu.l  #10,d0
-        add.l   #FRAMES/2,d0
-        divu.l  #FRAMES,d0
+        addq.l  #FRAMES/20,d0
+        divu.l  #FRAMES/10,d0
         moveq   #0,d1
         divul.l #10,d1:d0
         bsr     number
@@ -1992,7 +2374,7 @@ describe_test:
         move.b  d1,(a1)+
         lea     txt_seconds,a0
         bsr     copy
-        movem.l (sp)+,d0-d1/a0/a2
+        movem.l (sp)+,d0-d2/a0/a2
         rts
 
 ; A line of curve D0's table at A1 (A1 at its end), from entry D4 (D4 at the next line's first):
@@ -2179,7 +2561,7 @@ ask_save_as:
         lea     txt_t_save,a2
         bra     fs_start
 
-; Export Source: both, as Copy Both gives them, in a file: .s, or .bas
+; Export Source: all there are, as Copy Both gives them, in a file: .s, or .bas
 menu_source:
         lea     txt_dot_s,a2
         lea     kinds_s,a3
@@ -2249,7 +2631,7 @@ fs_chosen:
         move.l  a0,-(sp)
         cmp.w   #M_SOURCE,d1
         bne.s   .table
-        moveq   #EX_X|EX_Y,d0
+        bsr     all_there
         bsr     put_curves
         move.l  a1,d2
         sub.l   #out,d2
@@ -2284,8 +2666,7 @@ saved:  bne     redraw
 ; What there is saved at A0, its file from then on → Z set if it was
 save_doc:
         movem.l d0-d2/a0-a2,-(sp)
-        lea     doc,a2
-        move.l  #DOC_LEN,d2
+        bsr     doc_file
         bsr     write_file
         bne.s   .done
         lea     doc_path,a1
@@ -2297,6 +2678,19 @@ save_doc:
         moveq   #0,d0
 .done:  movem.l (sp)+,d0-d2/a0-a2
         rts
+
+; What a file of it is: → A2, D2 its bytes. Without Z it is one that Curves before 0.18.0 opens too
+doc_file:
+        lea     doc,a2
+        move.l  #DOC_LEN1,d2
+        move.l  #1,DOC_VERSION(a2)
+        tst.l   DOC_Z+CV_HEIGHT(a2)
+        bne.s   .z
+        tst.l   DOC_Z+CV_HEIGHT2(a2)
+        beq.s   .done
+.z:     move.l  #DOC_LEN,d2
+        move.l  #2,DOC_VERSION(a2)
+.done:  rts
 
 ; D2 bytes from A2 written to the file A0 → Z set if they were (else said)
 write_file:
@@ -2329,36 +2723,42 @@ load_doc:
         lea     out,a1                          ; (a byte more than it may be)
         move.l  #DOC_LEN+1,d1
         rom     ROM_LOAD
+        lea     out,a1
+        moveq   #1,d3                           ; (its version by its length)
+        cmp.l   #DOC_LEN1,d0
+        beq.s   .long
+        moveq   #2,d3
         cmp.l   #DOC_LEN,d0
         bne     .not
-        lea     out,a1
-        cmp.l   #"CRVS",(a1)
+.long:  cmp.l   #"CRVS",(a1)
         bne     .not
-        cmp.l   #1,DOC_VERSION(a1)
+        cmp.l   DOC_VERSION(a1),d3
         bne     .not
         cmp.l   #2,DOC_ENTRY(a1)
         bhi     .not
         cmp.l   #1,DOC_AS(a1)
         bhi     .not
         lea     DOC_CURVES(a1),a2
+        lea     limits,a3
         moveq   #2-1,d1
-.curve: lea     limits,a3                       ; each number what it may be
-        moveq   #(CV_SIZE/4)-1,d2
-.number:
-        move.l  (a2)+,d0
-        cmp.l   (a3)+,d0
-        blo     .not
-        cmp.l   (a3)+,d0
-        bhi     .not
-        dbf     d2,.number
+.curve: bsr     .may
+        bne     .not
         dbf     d1,.curve
-        move.w  #(2*POINTS)-1,d1                ; (−32768 is not a point's)
-.point: cmp.w   #-32768,(a2)
-        bne.s   .right
-        addq.w  #1,(a2)
-.right: addq.l  #2,a2
-        dbf     d1,.point
+        move.w  #(2*POINTS)-1,d1
+        bsr     .points
+        cmp.l   #1,d3
+        beq.s   .copied
+        lea     limits_z,a3                     ; Z and its points
+        bsr     .may
+        bne     .not
+        move.w  #POINTS-1,d1
+        bsr     .points
+.copied:
+        bsr     no_z
         lea     doc,a2
+        move.w  #(DOC_LEN1/4)-1,d1
+        cmp.l   #1,d3
+        beq.s   .copy
         move.w  #(DOC_LEN/4)-1,d1
 .copy:  move.l  (a1)+,(a2)+
         dbf     d1,.copy
@@ -2378,6 +2778,28 @@ load_doc:
 .not:   move.l  #txt_notcurves,said
         movem.l (sp)+,d0-d4/a0-a3
         moveq   #1,d0
+        rts
+; (the curve A2's numbers what each may be, as A3 has it? → Z set if so, A2 after them)
+.may:   movem.l d2/a3,-(sp)
+        moveq   #(CV_SIZE/4)-1,d2
+.number:
+        move.l  (a2)+,d0
+        cmp.l   (a3)+,d0
+        blo.s   .cannot
+        cmp.l   (a3)+,d0
+        bhi.s   .cannot
+        dbf     d2,.number
+        moveq   #0,d0
+.cannot:
+        movem.l (sp)+,d2/a3
+        rts
+; (D1 + 1 points from A2 on: −32768 is not one)
+.points:
+        cmp.w   #-32768,(a2)
+        bne.s   .right
+        addq.w  #1,(a2)
+.right: addq.l  #2,a2
+        dbf     d1,.points
         rts
 
 ; The file sheet
@@ -2411,7 +2833,7 @@ menu:   dc.l    txt_m_file
         dc.w    M_COPY
         dc.l    txt_m_copy
         dc.w    M_BOTH
-        dc.l    txt_m_both
+m_both: dc.l    txt_m_both                      ; (or txt_m_all)
         dc.w    0
         dc.l    0
         dc.w    M_SMOOTH
@@ -2448,6 +2870,8 @@ steppers:
 ; What each number of a curve may be, in a file (CV_…)
 limits:         dc.l    0,SHAPES-1, 0,1, 0,1000, 2,MAX_ENTRIES, 1,MAX_WAVES, 1,MAX_HEIGHT
                 dc.l    1,MAX_WAVES, 0,MAX_HEIGHT, 1,MAX_STEP, 0,1
+limits_z:       dc.l    0,SHAPES-1, 0,1, 0,1000, 2,MAX_ENTRIES, 1,MAX_WAVES, 0,MAX_HEIGHT
+                dc.l    1,MAX_WAVES, 0,MAX_HEIGHT, 1,MAX_STEP, 0,1
 entries_list:   dc.l    16,32,64,128,256,360,512,720,1024,2048,4096,-1
 waves_list:     dc.l    1,2,4,8,12,16,20,24,28,32,48,64,-1      ; (quarters)
 height2_list:   dc.l    0
@@ -2458,6 +2882,7 @@ first_doc:      dc.b    "CRVS"
                 dc.l    1, 1, 0
                 dc.l    SH_SINE,0,0,256,4,127, 12,0,1,0
                 dc.l    SH_SINE,0,250,256,4,63, 12,0,1,0
+first_z:        dc.l    SH_SINE,0,0,256,4,0, 12,0,1,0
 icon_pic:       incbin  "curves_icon.bin"
 form:           incbin  "curves.form"           ; its controls (the form designer's)
                 even
@@ -2482,8 +2907,13 @@ txt_none2:      dc.b    "none",0
 txt_one:        dc.b    " entry",0
 txt_many:       dc.b    " entries",0
 txt_sizes:      dc.b    "dc.b    ",0,"dc.w    ",0,"dc.l    ",0
-txt_names:      dc.b    "curve_x:",0,"curve_y:",0
-txt_xy:         dc.b    "X",0,"Y",0
+txt_names:      dc.b    "curve_x:",0,"curve_y:",0,"curve_z:",0
+txt_xy:         dc.b    "X",0,"Y",0,"Z",0
+txt_range:      dc.b    "Round 0",0,"From 0",0,0
+txt_rangez:     dc.b    "Round 256",0,"From 0",0,0
+txt_rangeb:     dc.b    "Round 128",0,"From 0",0,0
+txt_both:       dc.b    "Copy Both",0
+txt_all:        dc.b    "Copy All",0
 txt_indent:     dc.b    "        ",0
 txt_data:       dc.b    "DATA ",0
 txt_remark:     dc.b    "; ",0
@@ -2494,6 +2924,10 @@ txt_step:       dc.b    "A step a frame",0
 txt_stepx:      dc.b    "X ",0
 txt_stepy:      dc.b    " and Y ",0
 txt_steps:      dc.b    " entries a frame",0
+txt_stepy3:     dc.b    ", Y ",0
+txt_stepz:      dc.b    " and Z ",0
+txt_steps3:     dc.b    " a frame",0
+txt_never:      dc.b    ": not round again this year",0
 txt_round:      dc.b    ": round again in ",0
 txt_frames:     dc.b    " frames (",0
 txt_seconds:    dc.b    " s)",0
@@ -2512,12 +2946,16 @@ txt_bytes:      dc.b    " bytes",0
 txt_cut:        dc.b    ", cut to fit a ",0
 txt_byte:       dc.b    "byte",0
 txt_word:       dc.b    "word",0
+txt_over0:      dc.b    ", cut to stay over 0",0
+txt_noz:        dc.b    "none, always its own size",0
+txt_z:          dc.b    "Z is how large it is. Height none: without it",0
 txt_hello:      dc.b    "Draw in the diagram for a curve of your own",0
 txt_draw:       dc.b    "Drawn: press in the diagram and draw",0
 txt_nosmooth:   dc.b    "Smooth is for a curve drawn by hand",0
 txt_noundo:     dc.b    "Nothing to take back",0
 txt_copied:     dc.b    "Copied: paste it into a source",0
 txt_copied2:    dc.b    "Copied, X and then Y: paste them into a source",0
+txt_copiedz:    dc.b    "Copied, X, Y and Z: paste them into a source",0
 txt_copied3:    dc.b    "Copied: a program with a ball, to paste and run",0
 txt_saved:      dc.b    "Saved: ",0
 txt_saved_own:  dc.b    "Saved",0
@@ -2530,7 +2968,7 @@ txt_asknew:     dc.b    "The curves are not saved.",10,"Throw them away?",0
 txt_asknew_buttons: dc.b "Throw Away|Cancel",0
 txt_t_open:     dc.b    "Open curves",0
 txt_t_save:     dc.b    "Save the curves as",0
-txt_t_source:   dc.b    "Export both as source",0
+txt_t_source:   dc.b    "Export the curves as source",0
 txt_t_table:    dc.b    "Export the table, for incbin",0
 txt_m_file:     dc.b    "File",0
 txt_m_new:      dc.b    "New",9,"Cmd+N",0
@@ -2543,6 +2981,7 @@ txt_m_edit:     dc.b    "Edit",0
 txt_m_undo:     dc.b    "Undo",9,"Cmd+Z",0
 txt_m_copy:     dc.b    "Copy",9,"Cmd+C",0
 txt_m_both:     dc.b    "Copy Both",9,"Shift+Cmd+C",0
+txt_m_all:      dc.b    "Copy All",9,"Shift+Cmd+C",0
 txt_m_smooth:   dc.b    "Smooth",0
 txt_m_test:     dc.b    "Test",9,"Space",0
         even
@@ -2559,7 +2998,7 @@ phase:          ds.l    1                       ; 6 where it begins, 0–1000 of
 size:           ds.l    1                       ; 7 0 bytes, 1 words, 2 longs (both curves')
 as:             ds.l    1                       ; 8 0 assembler, 1 Basic
 copy_shown:     ds.l    1                       ; 9 Copy (the form's text)
-which:          ds.l    1                       ; 10 the curve chosen: 0 X, 1 Y
+which:          ds.l    1                       ; 10 the curve chosen: CURVE_…
 test_shown:     ds.l    1                       ; 11 Test (its text: ROM_FORMTEXT)
 both_shown:     ds.l    1                       ; 12 Copy Both
 waves2_shown:   ds.l    1                       ; 13 the second wave's waves
@@ -2567,10 +3006,10 @@ height2_shown:  ds.l    1                       ; 14 and its height
 step_shown:     ds.l    1                       ; 15 the entries a frame takes in the test
 example:        ds.l    1                       ; 16 0 the curves alone, 1 a program with a ball
 said:           ds.l    1                       ; what was done with it (0: what it is)
-steps:          ds.l    1                       ; the entries of the longer of the two
-all_low:        ds.l    1                       ; the least and the most of both
+steps:          ds.l    1                       ; the entries of the longest of them
+all_low:        ds.l    1                       ; the least and the most of X and Y
 all_high:       ds.l    1
-period:         ds.l    1                       ; the frames until both begin again together
+period:         ds.l    1                       ; the frames until all begin again together, or NEVER
 step:           ds.l    1                       ; the test: the frame the ball is at
 scale:          ds.l    1                       ; … and how large a number is drawn (16.16: 65536 a pixel)
 step_x:         ds.l    1                       ; its dots: the entries on a frame, less than there are
@@ -2605,10 +3044,10 @@ title:          ds.b    PATH
 doc_path:       ds.b    PATH
 export_path:    ds.b    PATH+16
 keep_block:     ds.b    APP_KEEPSIZE
-mades:          ds.b    2*MK_SIZE               ; what X and Y are
+mades:          ds.b    CURVES*MK_SIZE          ; what X, Y and Z are
 doc:            ds.b    DOC_LEN                 ; what is saved
 new_points:     ds.w    POINTS
-tables:         ds.l    2*MAX_ENTRIES           ; the curves' entries, a long each
+tables:         ds.l    CURVES*MAX_ENTRIES      ; the curves' entries, a long each
 way:            ds.l    MAX_DOTS                ; the places of the ball's dots
 undos:          ds.b    UNDO_N*DOC_LEN
 out:            ds.b    OUT_MAX

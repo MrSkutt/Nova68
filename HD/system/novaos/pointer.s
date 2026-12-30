@@ -59,8 +59,14 @@ pointer_vbl:
         bhs.s   .busy
         addq.w  #1,waited
 .none:  rts
-.busy:  cmp.w   #7,VID+VID_MODE                 ; (a picture alone on the screen: no pointer over it, whole.s)
-        beq.s   .none
+.busy:  cmp.w   #7,VID+VID_MODE                 ; (a picture alone on the screen: no pointer over it, whole.s;
+        beq.s   .none                           ; nor over what an app shows there instead of NovaOS's: Snapshot)
+        move.l  VID+VID_BITMAP,d0
+        cmp.l   screens,d0
+        beq.s   .ours
+        cmp.l   screens+4,d0
+        bne.s   .none
+.ours:
         addq.w  #1,spin
         move.w  INP+INP_MOUSE_X,d0              ; the mouse's place, on the screen
         bpl.s   .x0

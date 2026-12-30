@@ -713,15 +713,17 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APP_RUN` | `8` | run the program A0 (its path from the drive's top; a source is built |
 | `APP_RELOAD` | `16` | files changed (one saved, made): NovaOS's folders read again |
 | `APP_OPEN` | `32` | open the file or folder A0 (its path from the drive's top) as a |
-| `APP_EDIT` | `64` | open the file A0 as text, in the app for texts (the editor) |
+| `APP_EDIT` | `64` | open the file A0 as text, in the app for texts (the editor); a picture |
 | `APP_QUIT` | `128` | close window A0 (its number, NI_LIST's) as its close button does: |
 | `APP_FRONT` | `256` | bring window A0 (its number) to the front, out of the Dock |
 | `APP_LINE` | `512` | (with APP_EDIT) A1 = the line to show, from 1 |
 | `APP_RESIZE` | `1024` | my window's contents this size: A1 = the width in its upper word, the |
 | `APP_POPUP` | `2048` | a menu at the pointer: A0 = its items, as APP_MENU's after its title |
 | `APP_REDRAWALL` | `4096` | all my windows drawn again (EV_DRAW, each its D4) |
+| `APP_HIDE` | `8192` | my window off the screen, and not in the Dock: the one behind it is in |
+| `APP_SHOW` | `16384` | … and there again, in front |
 | `NI_MAGIC` | `0` | L  "NOSI" |
-| `NI_VERSION` | `4` | W  3 |
+| `NI_VERSION` | `4` | W  4 |
 | `NI_WINDOWS` | `6` | W  the windows' entries at NI_LIST (window n is entry n) |
 | `NI_CPU` | `8` | W  the CPU's share used in the last second, in tenths of a percent |
 | `NI_HISTORY_AT` | `10` | W  the newest of NI_HISTORY's (a ring of 128) |
@@ -734,6 +736,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `NI_FRAMES` | `160` | L  frames NovaOS has drawn |
 | `NI_BLOCKS` | `164` | L  the apps' blocks (ROM_MEMALLOC): where their list is … |
 | `NI_BLOCKCOUNT` | `168` | W  … and how many (BI_SIZE each) |
+| `NI_PICTURES` | `170` | W  how far into this the windows' pictures are, NI_WINDOWS × NP_SIZE |
 | `NI_LIST` | `172` | NI_WINDOWS × WI_SIZE: its windows |
 | `WI_KIND` | `0` | W  0 not open, or WK_… |
 | `WI_FLAGS` | `2` | W  WF_… |
@@ -743,6 +746,14 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `WI_NAME` | `16` | 32 B: its title (UTF-8, ending with 0) |
 | `WI_BLOCKS` | `48` | L  its app's blocks (ROM_MEMALLOC): their bytes |
 | `WI_SIZE` | `52` |  |
+| `NP_X` | `0` | W  a window's place on the screen, its frame too (signed) … |
+| `NP_Y` | `2` |  |
+| `NP_W` | `4` | W  … and its size |
+| `NP_H` | `6` |  |
+| `NP_PIXELS` | `8` | L  what is in it: NP_W × NP_H bytes, NovaOS's colours, 0 see-through (its |
+| `NP_ORDER` | `12` | W  1 the one behind all others, 2 the next …; 0 not on the screen |
+| `NP_PATH` | `16` | L  its folder's or its file's path, an app's own ("system/apps/paint.app") |
+| `NP_SIZE` | `20` |  |
 | `BI_ADDR` | `0` | L  a block in NI_BLOCKS's list: where it is … |
 | `BI_LEN` | `4` | L  … and its bytes |
 | `BI_SIZE` | `12` |  |

@@ -5,6 +5,7 @@ heap:       ds.l    1
 sec_start:  ds.l    1                           ; the clock as this second started …
 idle_start: ds.l    1                           ; … and IDLE_COUNT
 nos_info:   ds.b    NI_LIST+(MAX_WIN*WI_SIZE)   ; NovaOS's information for apps (NI_…)
+nos_pics:   ds.b    MAX_WIN*NP_SIZE             ; … and its windows' pictures (NP_…)
         even
 app_mem:    ds.l    1                           ; the apps' rooms …
 app_pool:   ds.l    1                           ; … and their size: all the RAM NovaOS does not take

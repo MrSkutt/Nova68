@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.18.0 (preview)
+
+Solid and Draft, first steps in 0.17.1, are workshops now. In Solid objects are made, in four views, with the mouse or by numbers, lit with lamps, and made into pictures in sixteen million colours, with soft shadows and a floor that mirrors. Draft trims, measures, writes and hatches, keeps things in layers, has a box of 129 ready parts, and prints in true size. Both go into what one writes: Write has pictures for the first time, and drawings are pictures in Write, Folio and Show, sharp in every size and on all four printers. Show plays its slides on the whole screen in all the pictures' colours.
+
+NovaOS sees by itself when files change, and Cmd+S, Cmd+P and Cmd+F reach its apps, as their menus say. Two apps are new: Snapshot takes pictures of the screen, a window or a part, and Keyboard Shortcuts lists the keys of them all.
+
+**Older files** open as they did. **Newer ones in 0.17.1:** drawings saved by this Draft, and curves with Z, cannot be opened there; pages and texts with the new pictures open without them. The games over the internet are the same as in 0.17.1, and play with it.
 
 ### Solid: making objects
 
@@ -55,6 +61,21 @@
 - Write's *Format → Font* and *Size* had lost their names and opened nothing, and the ticks at Left, Centre and Right stayed where they had been. Bold chosen on an empty line is still chosen when a size is chosen after it.
 - A page printed on pins could run over to the next by a hair, and with it all that came after.
 
+### Curves: how large, too
+
+- A third curve, **Z**, is how large the thing is that goes the way of X and Y: 256 is its own size (128 in bytes). It is there once it is chosen, and *Height: none* takes it away.
+- *Test* shows the ball coming nearer and going away, and the example *A Ball* does it too: by the sprite's scale in assembler, by the circle's radius in Basic. *Copy Both* is *Copy All* then.
+- A `.curves` file with Z cannot be opened in 0.17.1; one without it can.
+
+### Snapshot, pictures of the screen
+
+- A new app, *Apps → Tools → Snapshot*: the whole screen, one window, whole even when others cover it, or a part that is dragged round, at once or after 3, 5 or 10 seconds, with the pointer or without.
+- Saved as a PNG in `/Pictures`, saved elsewhere, copied for Paint, Folio, Show and Write, or opened in Paint.
+
+### Keyboard Shortcuts
+
+- *NovaOS → Keyboard Shortcuts...* lists what the keys do in NovaOS, in the machine's window and in every app, beginning at the one in front. Type to look for something in all of them, *save as* or `cmd+s`, and print the keys of one program or the whole list.
+
 ### NovaOS
 
 - A folder that is shown is read again by itself when something in it changes, also from the computer the drive is on, with what is chosen in it still chosen. *View → Refresh* (Cmd+U) reads them all at once.
@@ -72,6 +93,8 @@
 - `HOST_DIRSTAMP` gives a number for what is in a folder, another one when that changes.
 - `HD/system/printout.s`, included as source, prints pages of dots on any of the four printers.
 - `HD/system/vector.s`, included as source, draws a drawing's picture in any size with smooth edges. What a drawing's picture and the scrap are made of is in the manual's chapter on the assembler.
+- An app can hide its window and show it again (`APP_HIDE`, `APP_SHOW`), and NovaOS's information (version 4) has every window's place, pixels, order and path (`NI_PICTURES`). `APP_EDIT` opens a picture in Paint.
+- `HD/system/pngmake.s`, included as source, makes packed PNG files.
 - An item with the number 90 in a menu of an app's own was drawn as the volume's slider.
 
 ## 0.17.1 (preview)

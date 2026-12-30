@@ -215,7 +215,7 @@ public class ArchiveTests
             NovaOSTests.OpenSecondOf(m);                                // t.zip: opened with Archives, its types say
             Frames(20);
             var ram = m.Bus.Ram;
-            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 3, 0, 12];
+            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 4, 0, 12];
             var info = Enumerable.Range(0x100000, 0x1000000).First(i => ram[i] == 'N' && ram.AsSpan(i, 8).SequenceEqual(magic));
             string Title() => Encoding.UTF8.GetString(ram, info + 172 + 52 + 16, 32).Split('\0')[0];   // window 1's
             Assert.Equal("t.zip", Title());

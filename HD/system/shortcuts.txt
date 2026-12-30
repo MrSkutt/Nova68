@@ -1,0 +1,674 @@
+[NovaOS]=system/novaos.n68
+Windows
+Cmd+W	Close Window
+Cmd+M	Put it away in the Dock
+Cmd+Q	Shut Down
+Folders
+Return	Open what is chosen
+Letters	Choose the name they begin
+Arrows	Choose the one beside it
+Backspace	The folder above
+Cmd+[	Back
+Cmd+]	Forward
+Cmd+U	Refresh: read the folders again
+Files
+Shift+Cmd+N	New Folder
+F2	Rename
+Cmd+D	Duplicate
+Cmd+I	Info
+Cmd+Backspace	Move to Trash
+Shift+Cmd+Backspace	Empty Trash
+Cmd+click	Choose one more, or one less
+Cmd+double-click	A folder in a new window, a source as text
+Edit
+Cmd+Z	Undo
+Shift+Cmd+Z	Redo
+Cmd+X	Cut
+Cmd+C	Copy
+Cmd+V	Paste
+Cmd+A	Select All
+A picture or a text shown
+F	A picture on the whole screen
+Everywhere
+Ctrl+click	The right button's menu
+Esc	Close a menu
+Return, Esc	A question's first button, its last
+[The Machine's Window]=
+With NovaOS (a game needs no Alt)
+Alt+Cmd+S	Screenshot, on the computer
+Alt+Cmd+R	Start recording a film, and stop
+Alt+Cmd+G	Start recording a GIF, and stop
+Alt+Cmd+F	Full screen
+Alt+Cmd+P	Scaling: pixel perfect, fit, stretched
+Alt+Cmd+T	The picture tube's looks
+Alt+Cmd+B	A monitor round the picture
+Always
+F11	Full screen
+F12	Reset: the program, or NovaOS, starts again
+Shift+F12	Hard reset, as when it is switched on
+F5	Save the machine's state
+F9	Go back to the saved state
+F8	Held: rewind
+Shift+F5	Record what is pressed, and stop
+Shift+F9	Play that again, and stop
+Cmd+Q	Quit
+On Windows and Linux
+Ctrl	Wherever this list says Cmd
+[Activity Monitor]=system/apps/monitor.app
+Windows
+Return	Bring it to the front
+Delete	Close it
+[Archives]=system/apps/archives.app
+Rows
+Return	Extract what is chosen
+Up, Down	The row above, below
+Cmd+click	One more, or one less
+Shift+click	All between
+Cmd+A	All
+[Base]=system/apps/base.app
+Base
+Cmd+O	Open
+Cmd+S	Save
+Shift+Cmd+S	Save As
+Cmd+N	New Row
+Cmd+F	Ask
+In the table
+Tab	The next cell (Shift: the one before)
+Return, Down	The cell below
+Up	The cell above
+Page Up, Page Down	A screen
+Space	Tick a Yes/No
+Esc	Leave it
+[Browser]=system/apps/browser.app
+Pages
+Cmd+L	The address
+Return	Go there
+Cmd+[	Back
+Backspace	Back
+Cmd+R	Fetch the page again
+Cmd+V	Paste an address
+Esc	Leave the address
+[Calc]=system/apps/calc.app
+Calc
+Cmd+O	Open
+Cmd+S	Save
+Shift+Cmd+S	Save As
+Cmd+P	Print
+Cmd+G	Chart
+Cells
+Cmd+D	Fill Down
+Cmd+R	Fill Right
+Cmd+T	AutoSum
+Delete	Clear
+Cmd+F	Find...
+Sheet
+Cmd+=	Insert Rows
+Cmd+-	Delete Rows
+Cmd+]	Wider Column
+Cmd+[	Narrower Column
+Format
+Cmd+1	Number Format
+Cmd+B	Bold
+Cmd+K	Text Colour
+Shift+Cmd+K	Cell Colour
+Cells
+Return	Put it in, and go down
+Tab	Put it in, and go right (Shift: back)
+F2	Edit what is there
+Esc	Leave it as it was
+Arrows	Move
+Shift+arrows	Choose a range
+Cmd+arrows	To the end of what is filled
+Cmd+X	Cut
+Cmd+C	Copy
+Cmd+V	Paste
+Cmd+Z	Undo
+Shift+Cmd+Z	Redo
+[Calculator]=system/apps/calculator.app
+Calculator
+Cmd+1	Basic
+Cmd+2	Programmer
+Keys
+Return	Equals
+Backspace	The last digit away
+Delete	CE: this number away
+C	AC: everything away
+Cmd+C	Copy the number
+Cmd+V	Paste one
+[Calendar]=system/apps/calendar.app
+Days
+Left, Right	A day
+Up, Down	A week
+Page Up, Page Down	A month
+T, Home	Today
+Return	Add what is typed
+Backspace	Remove what is chosen
+[Cards]=system/apps/cards.app
+Cards
+Cmd+O	Open
+Cmd+S	Save
+Shift+Cmd+S	Save As
+Cmd+P	Print List
+Card
+Cmd+N	New Card
+Cmd+Backspace	Delete Card
+Cards
+Up, Down	The card above, below
+Return	Into its first field
+Tab, Return	The next field (Shift: the one before)
+Esc	Leave the field
+Cmd+F	Find
+Cmd+C	Copy the card as text
+Cmd+Z	Undo
+Shift+Cmd+Z	Redo
+[Comet Trail]=system/apps/comettrail.app
+Playing
+Arrows	Steer (the first one sends it off)
+P	Pause
+N	From the start
+[Constellations]=system/apps/constellations.app
+Playing
+Arrows	Move the frame
+Space	Turn the card in it
+1, 2, 3	6, 12 or 20 pairs
+N	Another sky
+[Curves]=system/apps/curves.app
+File
+Cmd+N	New
+Cmd+O	Open...
+Cmd+S	Save
+Shift+Cmd+S	Save As...
+Cmd+E	Export Source...
+Edit
+Cmd+Z	Undo
+Cmd+C	Copy
+Shift+Cmd+C	Copy Both
+Space	Test
+Numbers
+Return	Take the number typed
+Tab	Take it, and go on to the next
+Esc	Leave it as it was
+[Deep Field]=system/apps/deepfield.app
+Playing
+Ctrl+click	Set a beacon (the right button too)
+N, Space	A new field
+1, 2, 3	Small, Medium, Large
+[Designer]=system/apps/designer.app
+Form
+Cmd+O	Open
+Alt+S	Save
+Shift+Alt+S	Save As
+Cmd+D	Duplicate
+Delete	Delete
+Controls
+Arrows	Move what is chosen
+Esc	Choose nothing
+Cmd+Z	Undo
+[Draft]=system/apps/draft.app
+Draft
+Cmd+N	New
+Cmd+O	Open
+Cmd+S	Save
+Shift+Cmd+S	Save As
+Cmd+P	Print to Scale
+Shift+Cmd+P	Print to Fit the Paper
+Edit
+Cmd+Z	Undo
+Shift+Cmd+Z	Redo
+Cmd+X	Cut
+Cmd+C	Copy
+Cmd+V	Paste
+Cmd+D	Duplicate
+Backspace	Delete
+Cmd+A	Choose All
+Tools
+V	Choose
+L	Line
+R	Rectangle
+C	Circle
+A	Arc
+D	Measure
+T	Text
+U	Radius
+N	Angle
+X	Trim
+O	Parallel
+B	Box of Parts
+View
++	Closer
+-	Farther Away
+F	Whole Sheet
+G	To the Grid
+P	To Points
+While drawing
+Digits, Return	The next point: 120, 120<45, 50,30
+Shift	Straight, or halfway between
+Esc	Leave the tool
+Arrows	Move what is chosen a step of the grid
+Alt+drag	Move the sheet
+A part in the hand
+Space	Turn it a quarter
+M	Mirror it
+Esc	Put it back
+Texts
+Cmd+B	Bold
+Cmd+I	Italic
+Return	It is done
+Shift+Return	A line more
+[Eclipse]=system/apps/eclipse.app
+Game
+N	New Game
+Cmd+Z	Take Back
+H	Hint
+1	Cadet
+2	Pilot
+3	Captain
+4	Admiral
+M	Show Where You Can Go
+The board
+Arrows	Move the frame
+Space	Put a disc there
+[Editor]=system/apps/editor.app
+Text
+Cmd+O	Open
+Alt+S	Save
+Shift+Alt+S	Save As
+Cmd+P	Print
+Alt+A	Assemble
+Alt+X	Run
+Alt+F	Find
+Alt+N	Find Next
+Shift+Alt+N	Find Previous
+Alt+G	Go to Line
+Alt+L	Align Columns
+In the text
+Alt+T	To the top
+Alt+B	To the end
+Ctrl+Y	Take the line out
+Cmd+arrows	To the ends of the line, of the text
+Shift+arrows	Choose
+Page Up, Page Down	A screen
+Cmd+X	Cut
+Cmd+C	Copy
+Cmd+V	Paste
+Cmd+Z	Undo
+Shift+Cmd+Z	Redo
+Cmd+A	Select All
+While finding
+Return	The next
+Shift+Return	The one before
+Esc	Done
+[Find]=system/apps/find.app
+Finding
+Return	Look, or open what is chosen
+Alt+Return	Show the folder it is in
+Tab	In names, or in what the texts say
+Up, Down	The one above, below
+Esc	Stop, and then empty the field
+[Folio]=system/apps/folio.app
+Folio
+Cmd+O	Open
+Cmd+S	Save
+Shift+Cmd+S	Save As
+Cmd+P	Print
+Text
+Cmd+B	Bold
+Cmd+I	Italic
+Cmd+U	Underline
+Cmd+F	Find and Replace...
+Frame
+Cmd+G	Group
+Shift+Cmd+G	Ungroup
+Cmd+L	Lock
+Backspace	Delete Frame
+The page
+Return	Type in the frame chosen
+Arrows	Move it a millimetre
+Shift+arrows	Move it a centimetre
+Page Up, Page Down	The page before, after
+Cmd+A	All on the page, or all of the text
+Shift+click	Choose one more, or one less
+Esc	Leave the text, and then the frame
+Cmd+X	Cut
+Cmd+C	Copy
+Cmd+V	Paste
+Cmd+Z	Undo
+Shift+Cmd+Z	Redo
+While typing
+Tab	The next tab stop
+Cmd+Left, Cmd+Right	The line's start, its end
+Cmd+Up, Cmd+Down	The text's start, its end
+Shift+arrows	Choose letters
+[Fonts]=system/apps/fonts.app
+Fonts
+Cmd+O	Open
+Cmd+S	Save
+Shift+Cmd+S	Save As
+Cmd+Up	Calamus Font Taller
+Cmd+Down	Calamus Font Shorter
+Delete	Clear the Letter
+Cmd+C	Copy the Letter
+Cmd+V	Paste the Letter
+Cmd+Z	Undo
+Letters
+Arrows	The letter beside it
+Letters	That one
+[Help]=system/apps/help.app
+Reading
+Space	A screen on
+Page Up, Page Down	A screen
+Home, End	The chapter's start, its end
+Left, Right	The chapter before, after
+Backspace	Back
+[IRC]=system/apps/irc.app
+IRC
+Ctrl+N	Next Tab
+Ctrl+P	Previous Tab
+Ctrl+L	Clear Tab
+The line
+Tab	Complete a name
+Up, Down	What was typed before
+Page Up, Page Down	Scroll back
+Ctrl+U	Empty the line
+Ctrl+A, Ctrl+E	Its start, its end
+Cmd+V	Paste
+[Map Editor]=system/apps/mapedit.app
+Map
+Cmd+N	New Map
+Cmd+O	Open
+Cmd+S	Save
+Shift+Cmd+S	Save As
+Cmd+T	Tileset
+Cmd+Z	Undo
+Shift+Cmd+Z	Redo
+G	Grid
+Tools
+P	Pencil
+L	Line
+B	Box
+F	Fill
+I	Pick a tile (Alt+click with any tool)
+[ and ]	The tile before, after
++ and -	Zoom
+Arrows	Scroll
+[Paint]=system/apps/paint.app
+Tools
+P	Pencil
+L	Line
+R	Rectangle
+Shift+R	Filled Rectangle
+O	Oval
+Shift+O	Filled Oval
+F	Fill
+I	Picker
+Alt+click	Take This Colour
+S	Spray
+W	Polygon
+Shift+W	Filled Polygon
+V	Curve
+T	Text
+Esc	Leave what is being drawn
+Picture
+Cmd+S	Save
+Shift+Cmd+S	Save As
+Cmd+O	Open
++	Zoom In
+-	Zoom Out
+Cmd+F	On the Whole Screen
+M	Magnify
+/	Mirror
+J	Swap with the Spare Page
+Shift+J	Copy to the Spare Page
+Grid
+G	On
+Brush
+B	Take a Brush
+X	Flip Horizontally
+Y	Flip Vertically
+Z	Rotate 90
+Shift+H	Double
+H	Halve
+.	A Pixel Again
+Cmd+C	Copy
+Cmd+V	Paste as the Brush
+Colours
+E	Change This Colour
+C	Cycle From the Last Colour
+Tab	Cycling
+Frames
+1	Previous Frame
+2	Next Frame
+4	Play
+Everywhere
+Cmd+Z	Undo
+Shift+Cmd+Z	Redo
+Cmd+P	Print
+Arrows	Scroll
+Cmd+wheel	Zoom
+[Player]=system/apps/player.app
+Playing
+Space	Play, stop
+Left, Right	Back, forward
+Up, Down	The song above, below
+Return	Play the one chosen
+Tab	The next view
+Esc	Done, while songs are added
+[Print's Sheet]=
+Printing
+Cmd+P	Print, in every app that can
+Return	Print
+Esc	Cancel
+[Printer]=system/apps/printer.app
+The paper
+Up, Down	Pull it
+Page Up, Page Down	A page
+Home, End	The first line, the last
+[Pulsar]=system/apps/pulsar.app
+Playing
+Left, Right	Move the paddle (the mouse too)
+Space	Send the pulsar off, or the pulse
+P	Pause
+N	From the start
+[Show]=system/apps/show.app
+Show
+Cmd+O	Open
+Cmd+S	Save
+Shift+Cmd+S	Save As
+Cmd+N	New Slide
+Cmd+D	Duplicate Slide
+Cmd+Backspace	Delete Slide
+Cmd+Up	Move Up
+Cmd+Down	Move Down
+Cmd+I	Picture...
+Cmd+V	Paste Picture
+F5	Play
+Slides
+Page Up, Page Down	The slide before, after
+Up, Down	The same, while nothing is typed in
+Return	Type in its title
+Tab	A point under the one above (Shift: back)
+Esc	Leave the text
+Cmd+Return	Play
+While it plays
+Space, Return, Right	The next
+Left, Backspace	The one before
+Esc	The end
+[Snapshot]=system/apps/snapshot.app
+File
+Cmd+S	Save
+Shift+Cmd+S	Save As...
+Cmd+E	Open in Paint
+Edit
+Cmd+C	Copy
+Take
+Cmd+1	Whole Screen
+Cmd+2	A Window
+Cmd+3	A Part
+While choosing
+Space	A window, or a part
+Esc	Never mind
+[Solid]=system/apps/solid.app
+Solid
+Cmd+N	New
+Cmd+O	Open...
+Cmd+S	Save
+Shift+Cmd+S	Save As...
+Edit
+Cmd+Z	Undo
+Shift+Cmd+Z	Redo
+Cmd+D	Duplicate
+Del	Delete
+Cmd+A	Choose All
+Cmd+R	Turn a Quarter
+Cmd+G	Put Together
+View
++	Closer
+-	Farther Away
+0	All of It
+P	Perspective
+Space	Turn by Itself
+Cmd+L	Lamps
+Cmd+Return	Make a Picture
+Camera
+1	From the Front
+2	From Behind
+3	From the Left
+4	From the Right
+5	From Above
+6	From Below
+7	From a Corner
+Seen
+Arrows	Turn it, or move what is chosen a step
+Shift+drag	Move it in the window
+Tab	Four views, or one
+Alt+drag	Move the flat views
+Changed
+Digits, Return	Typed: 10,0,-5 moves it, *2 doubles it
+Return	A shape's points are done
+Backspace	The last point back
+Esc	Leave it
+A picture
+F	On the whole screen
+Cmd+S	Save it
+Cmd+C	Copy it
+Cmd+V	Paste, in Paint, Folio, Write and Show
+[Sound Effects]=system/apps/sfx.app
+Sound Effects
+Cmd+N	New Bank
+Cmd+O	Open
+Cmd+S	Save
+Shift+Cmd+S	Save As
+Space	Play
+M	Mutate
+Cmd+Z	Undo
+Sounds
+1 to 8	Another of its kind: Coin, Laser …
+Up, Down	The effect above, below
+[Stardust]=system/apps/stardust.app
+Playing
+Left, Right	Move the piece
+Up, X	Turn it
+Z	Turn it the other way
+Down	Faster
+Space	Drop it
+P	Pause
+N	From the start
+[Term]=system/apps/term.app
+Keys
+Cmd+V	Paste
+Shift+Page Up, Page Down	Scroll back
+[Terminal]=system/apps/terminal.app
+Shell
+Ctrl+L	Clear
+The line
+Tab	Complete a name (twice: show which)
+Up, Down	The lines typed before
+Ctrl+C	Drop the line
+Cmd+V	Paste
+Page Up	Scroll back
+[To Do]=system/apps/todo.app
+List
+Cmd+P	Print
+Tasks
+Return	Add what is typed, or edit the task chosen
+Space	Tick it
+Backspace	Take it away
+Up, Down	The one above, below
+Cmd+Up, Cmd+Down	Move it
+[Tracker]=system/apps/tracker.app
+Song
+Cmd+O	Open
+Alt+S	Save
+Shift+Alt+S	Save As
+Return	Play the Song
+F6	Play the Pattern
+F7	Play from the Cursor
+Esc	Stop
+Space	Edit
+F4	Follow the Song
+F9	Arrange
+Positions
+Alt+N	One of the Channel's Own
+Cmd+L	Loop the Position
+Notes and Rows
+Cmd+Up	Transpose Up
+Cmd+Down	Transpose Down
+Cmd+I	Insert a Row
+Cmd+Backspace	Delete the Row
+The Piano Roll
+Cmd+D	Duplicate the Notes
+Cmd+U	Quantise the Notes
+Cmd+K	Curves
+Instruments
+F3	The Instrument
+Notes
+Z S X D C V G B H N J M	An octave's keys
+Q 2 W 3 E R 5 T 6 Y 7 U	The next one's
+F1, F2	An octave down, up
+Delete	Clear
+Arrows	Move (Shift: choose)
+Tab	The next channel
+Shift+Return	Play the pattern
+Shift+Cmd+Up, Down	Transpose an octave
+Shift+Cmd+Backspace	The row out of every channel
+Cmd+Left, Cmd+Right	The position before, after
+Alt+Up, Alt+Down	Another pattern for this channel alone
+Cmd+X	Cut
+Cmd+C	Copy
+Cmd+V	Paste
+Cmd+A	All
+Cmd+Z	Undo
+Shift+Cmd+Z	Redo
+[Write]=system/apps/write.app
+Write
+Cmd+O	Open
+Cmd+S	Save
+Shift+Cmd+S	Save As
+Cmd+P	Print
+Cmd+F	Find
+Cmd+G	Find Next
+Format
+Cmd+B	Bold
+Cmd+I	Italic
+Cmd+U	Underline
+Cmd+L	Left
+Cmd+E	Centre
+Cmd+R	Right
+Shift+Cmd+I	Place Picture...
+Size
+Shift+Cmd+.	Larger
+Shift+Cmd+,	Smaller
+In the text
+Cmd+Up, Cmd+Down	To the top, to the end
+Shift+arrows	Choose
+Tab	To the next fifth letter
+Cmd+X	Cut
+Cmd+C	Copy
+Cmd+V	Paste
+Cmd+A	Select All
+Cmd+Z	Undo
+Shift+Cmd+Z	Redo
+While finding
+Return	The next
+Tab	What to find, what to put in its place
+Esc	Done

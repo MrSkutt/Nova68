@@ -27,7 +27,8 @@ info_start:
         movem.l d0/a0-a1,-(sp)
         lea     nos_info,a0
         move.l  #"NOSI",NI_MAGIC(a0)
-        move.w  #3,NI_VERSION(a0)
+        move.w  #4,NI_VERSION(a0)
+        move.w  #nos_pics-nos_info,NI_PICTURES(a0)
         move.l  #blks,NI_BLOCKS(a0)
         move.w  #MAX_WIN,NI_WINDOWS(a0)
         move.l  #RAM_SIZE,NI_RAM(a0)
@@ -179,6 +180,30 @@ publish_windows:
         addq.w  #1,d2
         cmp.w   #MAX_WIN,d2
         blo     .each
+        lea     wins,a3                         ; their pictures: where they are, and what is in them
+        lea     nos_pics,a2
+        moveq   #MAX_WIN-1,d2
+.pic:   clr.w   NP_ORDER(a2)
+        move.l  W_X(a3),NP_X(a2)                ; (two words each)
+        move.l  W_W(a3),NP_W(a2)
+        move.l  W_BUF(a3),NP_PIXELS(a2)
+        lea     W_PATH(a3),a0
+        move.l  a0,NP_PATH(a2)
+        lea     W_SIZE(a3),a3
+        lea     NP_SIZE(a2),a2
+        dbf     d2,.pic
+        lea     zorder,a0                       ; those shown, from the back
+        moveq   #0,d2
+        bra.s   .shown2
+.order: moveq   #0,d0
+        move.b  (a0)+,d0
+        mulu.w  #NP_SIZE,d0
+        lea     nos_pics,a2
+        addq.w  #1,d2
+        move.w  d2,NP_ORDER(a2,d0.l)
+.shown2:
+        cmp.w   zcount,d2
+        blo.s   .order
         movem.l (sp)+,d0-d3/a0-a3
         rts
 

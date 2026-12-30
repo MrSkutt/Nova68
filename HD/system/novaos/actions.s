@@ -12,15 +12,18 @@ do_action:
         st      dirty
         bra     .done
 .notmute:
-        cmp.w   #ACT_MIXER,d0                   ; the mixer, an app
-        bne.s   .notmixer
         lea     mixer_path,a0
-        bsr     find_app                        ; → D0
-        bmi.s   .openmixer
+        cmp.w   #ACT_MIXER,d0                   ; the mixer, an app
+        beq.s   .oneapp
+        lea     shortcuts_path,a0
+        cmp.w   #ACT_SHORTCUTS,d0               ; and Keyboard Shortcuts
+        bne.s   .notmixer
+.oneapp:
+        bsr     find_app                        ; → D0: its window in front, if it is open
+        bmi.s   .openone
         bsr     to_front
         bra     .done
-.openmixer:
-        lea     mixer_path,a0
+.openone:
         bsr     open_app
         bra     .done
 .notmixer:

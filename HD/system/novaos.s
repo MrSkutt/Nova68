@@ -140,7 +140,8 @@ W_TEXT          equ     48                      ; L  a picture's pixels (TEXT_MA
 W_TEXTLEN       equ     56                      ; L  its size
 W_SCROLL        equ     60                      ; L  how far its contents are scrolled, pixels
 W_PATH          equ     64                      ; the folder from the drive's top ("" or "asm/demo/"), or the file
-W_MINI          equ     (64+PATH_MAX)           ; W  put away in the Dock
+W_MINI          equ     (64+PATH_MAX)           ; W  put away in the Dock: 1; HIDDEN: not there either
+HIDDEN          equ     2
 W_MPRESSED      equ     (W_MINI+2)              ; W  its minimize button held down
 W_FPRESSED      equ     (W_MINI+4)              ; W  its forward button held down
 W_HN            equ     (W_MINI+6)              ; W  a folder's way: the folders on it …
@@ -294,6 +295,7 @@ ACT_INFO        equ     94                      ; what the file or folder chosen
 ACT_INPAINT     equ     95                      ; the picture chosen opened in Paint, to be changed
 ACT_REFRESH     equ     96                      ; the folders shown read again
 ACT_WHOLE       equ     97                      ; the picture in front on the whole screen, in all its colours
+ACT_SHORTCUTS   equ     98                      ; the keys of every program (an app)
 ACT_SHUTDOWN    equ     93                      ; Shut Down, asked about first (power.s)
 DRAG_VOLUME     equ     14                      ; the volume's slider held
 VOL_W           equ     16                      ; the speaker in the menu bar

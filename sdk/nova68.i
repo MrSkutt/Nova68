@@ -335,7 +335,8 @@ APP_RUN         equ     8               ; run the program A0 (its path from the 
 APP_RELOAD      equ     16              ; files changed (one saved, made): NovaOS's folders read again
 APP_OPEN        equ     32              ; open the file or folder A0 (its path from the drive's top) as a
                                         ;   double-click opens it (a folder in a window of its own)
-APP_EDIT        equ     64              ; open the file A0 as text, in the app for texts (the editor)
+APP_EDIT        equ     64              ; open the file A0 as text, in the app for texts (the editor); a picture
+                                        ;   in Paint
 APP_QUIT        equ     128             ; close window A0 (its number, NI_LIST's) as its close button does:
                                         ;   an app is asked first (EV_CLOSE)
 APP_FRONT       equ     256             ; bring window A0 (its number) to the front, out of the Dock
@@ -346,11 +347,14 @@ APP_POPUP       equ     2048            ; a menu at the pointer: A0 = its items,
                                         ;   (id.w, text.l …, −1.w); the one chosen comes as EV_MENU. Held
                                         ;   from a right press, an item let go on is chosen
 APP_REDRAWALL   equ     4096            ; all my windows drawn again (EV_DRAW, each its D4)
+APP_HIDE        equ     8192            ; my window off the screen, and not in the Dock: the one behind it is in
+                                        ;   front, and I have EV_TICK as before (NI_VERSION 4)
+APP_SHOW        equ     16384           ; … and there again, in front
 
 ; NovaOS's information for apps: EV_OPEN gives its address (D2); NovaOS keeps it up to date, every
 ; frame, and its shares of the CPU every second
 NI_MAGIC        equ     0               ; L  "NOSI"
-NI_VERSION      equ     4               ; W  3
+NI_VERSION      equ     4               ; W  4
 NI_WINDOWS      equ     6               ; W  the windows' entries at NI_LIST (window n is entry n)
 NI_CPU          equ     8               ; W  the CPU's share used in the last second, in tenths of a percent
                                         ;    (all it did, interrupts too: SYS_IDLE_COUNT)
@@ -364,6 +368,8 @@ NI_POOLSIZE     equ     156             ; L  … and its size
 NI_FRAMES       equ     160             ; L  frames NovaOS has drawn
 NI_BLOCKS       equ     164             ; L  the apps' blocks (ROM_MEMALLOC): where their list is …
 NI_BLOCKCOUNT   equ     168             ; W  … and how many (BI_SIZE each)
+NI_PICTURES     equ     170             ; W  how far into this the windows' pictures are, NI_WINDOWS × NP_SIZE
+                                        ;   (from version 4 on; 0 before)
 NI_LIST         equ     172             ; NI_WINDOWS × WI_SIZE: its windows
 WI_KIND         equ     0               ; W  0 not open, or WK_…
 WI_FLAGS        equ     2               ; W  WF_…
@@ -373,6 +379,15 @@ WI_CPU          equ     12              ; W  its app's share of the CPU in the l
 WI_NAME         equ     16              ; 32 B: its title (UTF-8, ending with 0)
 WI_BLOCKS       equ     48              ; L  its app's blocks (ROM_MEMALLOC): their bytes
 WI_SIZE         equ     52
+NP_X            equ     0               ; W  a window's place on the screen, its frame too (signed) …
+NP_Y            equ     2
+NP_W            equ     4               ; W  … and its size
+NP_H            equ     6
+NP_PIXELS       equ     8               ; L  what is in it: NP_W × NP_H bytes, NovaOS's colours, 0 see-through (its
+                                        ;   corners), also where another window is over it
+NP_ORDER        equ     12              ; W  1 the one behind all others, 2 the next …; 0 not on the screen
+NP_PATH         equ     16              ; L  its folder's or its file's path, an app's own ("system/apps/paint.app")
+NP_SIZE         equ     20
 BI_ADDR         equ     0               ; L  a block in NI_BLOCKS's list: where it is …
 BI_LEN          equ     4               ; L  … and its bytes
 BI_SIZE         equ     12

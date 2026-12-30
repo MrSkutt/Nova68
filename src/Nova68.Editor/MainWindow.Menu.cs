@@ -283,6 +283,9 @@ public sealed partial class MainWindow
               F12                reset
               {cmd}+F, F11        full screen
               {cmd}+P             the scaling
+              {cmd}+S             a screenshot
+              {cmd}+R             a recording, and stop
+              (with NovaOS running: Alt+{cmd}; its own are in NovaOS → Keyboard Shortcuts)
               {cmd}+Q             quit
             """;
         var dialog = new Window

@@ -164,7 +164,13 @@ to_front:
         bsr     win_ptr                         ; in the Dock: out of it, in front
         tst.w   W_MINI(a0)
         beq.s   .shown
+        cmp.w   #HIDDEN,W_MINI(a0)              ; (or off the screen, as its app asked: APP_HIDE)
+        beq.s   .hidden
         jsr     restore
+        bra.s   .done
+.hidden:
+        clr.w   W_MINI(a0)
+        bsr     push_front
         bra.s   .done
 .shown: bsr     front
         cmp.w   d0,d2

@@ -148,7 +148,7 @@ public class MemoryTests
             Assert.InRange(block, 0x10_0000u, 0x0800_0000u - 0x10_0000 - 1024 * 1024);
             Assert.True(most > 1024 * 1024, "room left");
             // NovaOS's information tells it: the block in its list, the app's window (1) its owner
-            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 3, 0, 12];
+            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 4, 0, 12];
             var info = (uint)Enumerable.Range(0x100000, 0x1000000).First(i => m.Bus.Ram[i] == 'N' && m.Bus.Ram.AsSpan(i, 8).SequenceEqual(magic));
             var list = m.Bus.Read32(info + 164);
             Assert.Equal((1, block, 1024u * 1024), (m.Bus.Read16(info + 168), m.Bus.Read32(list), m.Bus.Read32(list + 4)));

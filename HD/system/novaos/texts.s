@@ -11,6 +11,8 @@ items_novaos:
         dc.l    txt_i_about
         dc.w    ACT_PANEL
         dc.l    txt_i_panel
+        dc.w    ACT_SHORTCUTS
+        dc.l    txt_i_shortcuts
         dc.w    ACT_SAVEDESK
         dc.l    txt_i_savedesk
         dc.w    0
@@ -498,6 +500,7 @@ txt_save:       dc.b    "Save",0
 txt_i_empty:    dc.b    "Empty Trash",0
 txt_i_astext:   dc.b    "Open as Text",0
 txt_i_panel:    dc.b    "Control Panel",0
+txt_i_shortcuts: dc.b   "Keyboard Shortcuts...",0
 txt_i_deskpic:  dc.b    "Use as Desktop Picture",0
 txt_i_inpaint:  dc.b    "Open in Paint",0
 txt_p_desktop:  dc.b    "Desktop",0
@@ -630,6 +633,7 @@ txt_a3:         dc.b    "68040 - 128 MB",0
 txt_ok:         dc.b    "OK",0
 txt_cfg:        dc.b    "novaos.cfg",0
 mixer_path:     dc.b    "system/apps/mixer.app",0
+shortcuts_path: dc.b    "system/apps/shortcuts.app",0
 paint_path:     dc.b    "system/apps/paint.app",0
 txt_mute:       dc.b    "Mute",0
 txt_mixer:      dc.b    "Mixer...",0

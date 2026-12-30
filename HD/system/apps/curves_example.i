@@ -4,10 +4,11 @@
 ; Its text is in pieces, one for what is said once and one for each curve, filled in as they are put:
 ; a % and a letter is what fill says of the letter, and a % and a digit first in a line has the line
 ; only where it is needed (an entry with a sign; a curve round another number than 0, or higher than
-; the screen), so that a plain sine gives a plain program.
+; the screen), so that a plain sine gives a plain program. With Z the ball is larger and smaller too.
 
-EX_X            equ     1                       ; the curves in it
+EX_X            equ     1                       ; the curves in it: a bit each, in their order
 EX_Y            equ     2
+EX_Z            equ     4
 EX_ROOM_X       equ     312                     ; as far as the ball goes from the middle of 640 × 360
 EX_ROOM_Y       equ     172
 EX_MID_X        equ     (320-4)                 ; the sprite's place there: 8 × 8, made larger about its middle
@@ -23,34 +24,35 @@ put_example:
         beq.s   .pieces
         lea     ex_basic,a0
 .pieces:
-        move.b  (a0)+,d3                        ; whose a piece is: EX_… both's bits: once, whichever there are
+        move.b  (a0)+,d3                        ; when a piece is there, and for whom (EX_ONCE …)
         beq.s   .done
-        cmp.b   #EX_ONCE,d3
-        beq.s   .once
-        cmp.b   #EX_BOTH,d3
-        beq.s   .both
-        cmp.b   #EX_ONE,d3
-        beq.s   .one
-        btst    #0,d2                           ; for each curve there is
-        beq.s   .y
-        moveq   #0,d0
-        bsr     fill
-.y:     btst    #1,d2
+        btst    #0,d3
+        bne.s   .each
+        btst    d2,d3                           ; once, if these curves are among those it is for
         beq.s   .next
-        moveq   #1,d0
-        bsr     fill
-        bra.s   .next
-.both:  cmp.l   #EX_X|EX_Y,d2
-        bne.s   .next
-        bra.s   .once
-.one:   cmp.l   #EX_X|EX_Y,d2
-        beq.s   .next
-.once:  move.l  d2,d0                           ; (filled in for the one there is, or X)
-        lsr.l   #1,d0
-        cmp.l   #EX_X|EX_Y,d2
+        moveq   #CURVE_Z,d0
+        cmp.b   #EX_SIZE,d3
+        beq.s   .fill
+        moveq   #CURVE_X,d0                     ; (filled in for the first there is)
+        btst    #0,d2
         bne.s   .fill
-        moveq   #0,d0
+        moveq   #CURVE_Y,d0
+        btst    #1,d2
+        bne.s   .fill
+        moveq   #CURVE_Z,d0
 .fill:  bsr     fill
+        bra.s   .next
+.each:  moveq   #CURVE_X,d0                     ; for each there is, or of X and Y
+.one:   btst    d0,d2
+        beq.s   .after
+        cmp.l   #CURVE_Z,d0
+        bne.s   .its
+        cmp.b   #EX_PLACE,d3
+        beq.s   .after
+.its:   bsr     fill
+.after: addq.l  #1,d0
+        cmp.l   #CURVES,d0
+        blo.s   .one
 .next:  tst.b   (a0)+
         bne.s   .next
         bra.s   .pieces
@@ -162,11 +164,11 @@ fill:   movem.l d0-d4/a0/a2-a4,-(sp)
         moveq   #1,d0
         move.l  doc+DOC_ENTRY,d1
         lsl.l   d1,d0
-        bra.s   .number
+        bra     .number
 .notz:  cmp.b   #'n',d1                         ; its entries
         bne.s   .notn
         move.l  CV_COUNT(a2),d0
-        bra.s   .number
+        bra     .number
 .notn:  cmp.b   #'N',d1                         ; the last one's number
         bne.s   .notlast
         move.l  CV_COUNT(a2),d0
@@ -193,7 +195,18 @@ fill:   movem.l d0-d4/a0/a2-a4,-(sp)
         move.l  ex_shift,d1
         lsl.l   d1,d0
         bra.s   .number
-.notd:  cmp.b   #'c',d1                         ; the ball's place in the middle of the screen
+.notd:  cmp.b   #'o',d1                         ; Z's entry for a ball as large as it is
+        bne.s   .noto
+        bsr     own_size
+        bra.s   .number
+.noto:  cmp.b   #'k',d1                         ; … and how far that is to be moved up, after 8, to be 2 in 16.16
+        bne.s   .notk
+        moveq   #1,d0
+        tst.l   doc+DOC_ENTRY
+        bne.s   .number
+        moveq   #2,d0
+        bra.s   .number
+.notk:  cmp.b   #'c',d1                         ; the ball's place in the middle of the screen
         bne.s   .word
         move.l  #EX_MID_X,d0
         tst.l   d4
@@ -218,12 +231,17 @@ fill:   movem.l d0-d4/a0/a2-a4,-(sp)
         move.l  (sp)+,a0
         bra     .letter
 
-; The pieces, each after whose it is, ended by a 0: said once, only for both, only for one, or for
-; each curve
-EX_ONCE         equ     1
-EX_BOTH         equ     2
-EX_ONE          equ     3
-EX_EACH         equ     4
+; The pieces, ended by a 0, each after when it is there: a bit for each number the curves can be (EX_X, EX_Y and
+; EX_Z together), said once then; or for each curve
+EX_ONCE         equ     $FE
+EX_BOTH         equ     $88                     ; X and Y
+EX_ONE          equ     $66                     ; one of the two
+EX_ZALONE       equ     $10
+EX_THREE        equ     $80
+EX_NOSIZE       equ     $0E                     ; without Z
+EX_SIZE         equ     $F0                     ; with it, and filled in for it
+EX_EACH         equ     1                       ; for each there is
+EX_PLACE        equ     3                       ; for each of X and Y
 
         data
 ex_sizes:       dc.b    "bwl"
@@ -235,6 +253,11 @@ ex_asm:         dc.b    EX_BOTH
                 dc.b    EX_ONE
         dc.b    "; A ball on the curve: each frame its next entry is its place %w, from the middle of",10
         dc.b    "; the screen. Esc ends it",10,0
+                dc.b    EX_THREE
+        dc.b    "; And Z's is how large it is: %o is its own size",10,0
+                dc.b    EX_ZALONE
+        dc.b    "; A ball on the curve: each frame its next entry is how large it is, %o its own size.",10
+        dc.b    "; Esc ends it",10,0
                 dc.b    EX_ONCE
         dc.b    "        include ",34,"nova68.i",34,10
         dc.b    10
@@ -259,7 +282,7 @@ ex_asm:         dc.b    EX_BOTH
                 dc.b    EX_ONCE
         dc.b    10
         dc.b    ".frame: rom     ROM_WAITVBL",10,0
-                dc.b    EX_EACH
+                dc.b    EX_PLACE
         dc.b    "        lea     curve_%a,a0                      ; %A: its entry is how far from the middle",10
         dc.b    "%2        moveq   #0,d0",10
         dc.b    "        move.%s  (a0,d%r.l*%z),d0",10
@@ -276,6 +299,19 @@ ex_asm:         dc.b    EX_BOTH
         dc.b    "        blo.s   .%a_in",10
         dc.b    "        sub.l   #%n,d%r",10
         dc.b    ".%a_in:",10,0
+                dc.b    EX_SIZE
+        dc.b    "        lea     curve_z,a0                      ; Z: its entry is how large, %o its own size",10
+        dc.b    "        moveq   #0,d0",10
+        dc.b    "        move.%s  (a0,d6.l*%z),d0",10
+        dc.b    "        lsl.l   #8,d0                           ; (a scale is 16.16: twice as large then)",10
+        dc.b    "        lsl.l   #%k,d0",10
+        dc.b    "        move.l  d0,SPR_SCALEX(a4)",10
+        dc.b    "        move.l  d0,SPR_SCALEY(a4)",10
+        dc.b    "        add.l   #%t,d6                           ; the next entry; after the last the first",10
+        dc.b    "        cmp.l   #%n,d6",10
+        dc.b    "        blo.s   .z_in",10
+        dc.b    "        sub.l   #%n,d6",10
+        dc.b    ".z_in:",10,0
                 dc.b    EX_ONCE
         dc.b    "        btst    #($29&7),INP+INP_KEYS+($29>>3)  ; Esc held?",10
         dc.b    "        beq     .frame",10
@@ -300,6 +336,11 @@ ex_basic:       dc.b    EX_BOTH
                 dc.b    EX_ONE
         dc.b    "' A ball on the curve: each frame its next entry is its place %w, from the middle of",10
         dc.b    "' the screen. Esc ends it",10,0
+                dc.b    EX_THREE
+        dc.b    "' And Z's is how large it is: %o is its own size",10,0
+                dc.b    EX_ZALONE
+        dc.b    "' A ball on the curve: each frame its next entry is how large it is, %o its own size.",10
+        dc.b    "' Esc ends it",10,0
                 dc.b    EX_ONCE
         dc.b    "SCREEN 640, 360",10
         dc.b    "DOUBLE BUFFER",10,0
@@ -308,13 +349,19 @@ ex_basic:       dc.b    EX_BOTH
                 dc.b    EX_ONCE
         dc.b    10
         dc.b    "REPEAT",10,0
-                dc.b    EX_EACH
+                dc.b    EX_PLACE
         dc.b    "  %A = C%A(I%A) : I%A = (I%A + %t) MOD %n",10
         dc.b    "%3  %A = %A - %m  ' (the curve's middle is not 0)",10
         dc.b    "%4  %A = %A / %d  ' (higher than the screen)",10,0
+                dc.b    EX_SIZE
+        dc.b    "  Z = CZ(IZ) : IZ = (IZ + %t) MOD %n",10,0
                 dc.b    EX_ONCE
-        dc.b    "  CLSG",10
-        dc.b    "  INKG 14 : CIRCLEF 320 + X, 180 + Y, 8",10
+        dc.b    "  CLSG",10,0
+                dc.b    EX_NOSIZE
+        dc.b    "  INKG 14 : CIRCLEF 320 + X, 180 + Y, 8",10,0
+                dc.b    EX_SIZE
+        dc.b    "  INKG 14 : CIRCLEF 320 + X, 180 + Y, 8 * Z / %o",10,0
+                dc.b    EX_ONCE
         dc.b    "  WAIT VBL",10
         dc.b    "UNTIL KEYSTATE(",34,"Esc",34,")",10
         dc.b    10,0

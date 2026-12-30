@@ -16,6 +16,7 @@ The format (big-endian), as sdk/nova68.i and docs/manual/36-apps.md describe it:
   python3 tools/form.py --wave          writes only the wave example's form (PROC Draw draws above it)
   python3 tools/form.py --sketch        writes only the sketch example's form (drawn on with PROC Press)
   python3 tools/form.py --curves        writes only Curves' form (HD/system/apps), and its ids
+  python3 tools/form.py --snapshot      writes only Snapshot's form (HD/system/apps), and its ids
 
 Beside a form x.form, the form designer writes x_form.i: its controls' ids for assembler, a line for
 each control with a name and an id ("ID_PRESS        equ     1"); ids_text makes the same.
@@ -200,10 +201,10 @@ def wave():
 
 
 def curves():
-    """Curves' form: at the right of the curves it draws (10, 10 to 340, 214): which of the two the rest is of, then
+    """Curves' form: at the right of the curves it draws (10, 10 to 340, 214): which of the three the rest is of, then
     what makes it, a row each; under them Test, Copy and Copy Both"""
     stepper = dict(kind='stepper', h=18)
-    rows = [('Curve', dict(kind='segments', id=10, name='Which', text=['X', 'Y'], h=18)),
+    rows = [('Curve', dict(kind='segments', id=10, name='Which', text=['X', 'Y', 'Z'], h=18)),
             ('Shape', dict(kind='popup', id=1, name='Shape', h=18,
                            text=['Sine', 'Triangle', 'Saw', 'Square', 'Bounce', 'Drop', 'Ease In', 'Ease Out',
                                  'Ease In and Out', 'Drawn'])),
@@ -228,6 +229,24 @@ def curves():
     controls.append(dict(kind='button', id=9, name='Copy', text='Copy', flags=['default'], x=430, y=246, w=72, h=20))
     controls.append(dict(kind='button', id=12, name='Both', text='Copy Both', x=508, y=246, w=82, h=20))
     return build('Curves', 600, 270, controls)
+
+
+def snapshot():
+    """Snapshot's form: at the right of the picture it draws (12, 12 to 316, 192) what to take, and how; under it
+    what to do with it"""
+    controls = [dict(kind='label', text='Take', flags=['bold'], x=328, y=12, w=140, h=12)]
+    for n, (name, text) in enumerate([('Whole', 'Whole Screen'), ('Window', 'A Window'), ('Part', 'A Part')]):
+        controls.append(dict(kind='button', id=n + 1, name=name, text=text, x=328, y=28 + n * 26, w=140, h=20,
+                             flags=['default'] if n == 0 else []))
+    controls += [
+        dict(kind='label', text='Wait first', flags=['bold'], x=328, y=114, w=140, h=12),
+        dict(kind='segments', id=4, name='Delay', text=['No', '3 s', '5 s', '10 s'], x=328, y=130, w=140, h=18),
+        dict(kind='checkbox', id=5, name='Pointer', text='With the pointer', x=328, y=160, w=140, h=14),
+        dict(kind='button', id=6, name='Save', text='Save', x=12, y=226, w=64, h=20),
+        dict(kind='button', id=7, name='SaveAs', text='Save As...', x=82, y=226, w=80, h=20),
+        dict(kind='button', id=8, name='Copy', text='Copy', x=168, y=226, w=64, h=20),
+        dict(kind='button', id=9, name='Paint', text='Open in Paint', x=238, y=226, w=100, h=20)]
+    return build('Snapshot', 480, 256, controls)
 
 
 def sketch():
@@ -314,6 +333,13 @@ if __name__ == '__main__':
         form = curves()
         open(os.path.join(root, path), 'wb').write(form)
         open(os.path.join(root, path[:-5] + '_form.i'), 'w').write(ids_text('curves.form', read(form)['controls']))
+        print('wrote', path)
+    elif sys.argv[1:] == ['--snapshot']:
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+        path = 'HD/system/apps/snapshot.form'
+        form = snapshot()
+        open(os.path.join(root, path), 'wb').write(form)
+        open(os.path.join(root, path[:-5] + '_form.i'), 'w').write(ids_text('snapshot.form', read(form)['controls']))
         print('wrote', path)
     elif sys.argv[1:] == ['--gallery']:
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
