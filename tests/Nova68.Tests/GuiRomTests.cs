@@ -190,6 +190,28 @@ public class GuiRomTests
     }
 
     [Fact]
+    public void A_diameter_and_a_degree_are_letters_of_their_own()
+    {
+        using var m = Draw("""
+                    lea     .signs(pc),a0
+                    moveq   #10,d1
+                    moveq   #20,d2
+                    moveq   #9,d3
+                    moveq   #0,d4
+                    rom     ROM_GFXTEXT
+                    bra.s   .drawn
+            .signs: dc.b    "Ø°",0
+                    even
+            .drawn:
+            """);
+        string Row(int y) => string.Concat(Enumerable.Range(10, 9).Select(x => Pixel(m, x, y) == 9 ? '#' : '.'));
+        Assert.Equal([".........", "....#..#.", ".###..#.#", "#..##..#.", "#.#.#....", "#.#.#....", "##..#....", ".###.....", "#........", "........."],
+                     Enumerable.Range(20, 10).Select(Row));
+        var (font, x) = (BitmapFont.NovaOS(), "Ø°");            // and so in a font begun from it
+        Assert.Equal([5, 3], x.Select(c => (int)font.Letters[c - 32].Width));
+    }
+
+    [Fact]
     public void Segments_one_chosen_and_list_rows()
     {
         using var m = Draw("""

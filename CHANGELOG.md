@@ -31,8 +31,16 @@
 - What is chosen is mirrored, turned a quarter or by any angle, and moved as far as is typed: `10,5`, `10<45`, `<30`. Two lines meet in a rounded corner, or a sharp one, and a rectangle's four are rounded at once.
 - `/examples/drawings` has a cabin from above with all of it. Drawings with texts, layers or hatching are a new version of `.n68d`, which 0.17.1 cannot open; the others are as before.
 
+### Draft: trimming, parallels, radii and angles
+
+- *Trim* (`X`) takes away the part of a line, a circle, an arc or a rectangle's side between those that cross it, and shows it first. With Shift a line or an arc is made longer to the next one it meets.
+- *Parallel* (`O`) draws another beside a line, or a larger or smaller rectangle, circle or arc, where it is pressed or as far away as is typed.
+- *Radius* (`U`) measures a circle's diameter or an arc's radius, `Ø 80` and `R 40`, and *Angle* (`N`) the angle of two lines on the side that is pressed.
+- The tools are as high as there is room for, so that all eleven are seen in the smallest window. A drawing with a radius or an angle is of the new version of `.n68d`.
+
 ### NovaOS
 
+- The system's own letters have Ø and °, in every app: they were drawn as Ö and o.
 - A quick Cmd+Z, or any key with Cmd, Shift, Ctrl or Alt, is no longer taken for the key alone when an app is busy drawing as it is pressed.
 
 ### For those who write apps

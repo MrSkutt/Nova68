@@ -129,8 +129,10 @@ NovaOS's Draft keeps its drawings in `.n68d` files. The numbers are big endian, 
 | 4, an arc | its two ends, and a point it goes through |
 | 5, a measure | the two points it is between, and one that its line goes through |
 | 6, a text | x, y where its first line begins, its size in tenths of a point (on paper), its angle in hundredths of a degree, where its letters begin among the tail's texts, a word for its looks (1 bold, 2 italic, 3 both) and a word for its font in the tail (from 0) |
+| 7, a radius | the circle's centre x, y; x + r, y for one that says the radius, or x, y + r for the diameter; where its number is |
+| 8, an angle | where its two lines meet, and where its arc meets each of them |
 
-Draft writes version 1 when a drawing has no texts, no hatching and nothing on another layer than the first, so that older versions of it can open it. `tools/assets/examples/drawings/make_drawings.py` makes the examples in `/examples/drawings`.
+Draft writes version 1 when a drawing has no texts, radii or angles, no hatching and nothing on another layer than the first, so that older versions of it can open it. `tools/assets/examples/drawings/make_drawings.py` makes the examples in `/examples/drawings`.
 
 ## The same bytes as rmac
 

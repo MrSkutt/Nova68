@@ -34,9 +34,12 @@ extents:
         beq.s   .not
         cmp.l   #2,d7
         bne.s   .walk
+        lea     IT_X1(a0),a1
+        moveq   #1-1,d5                         ; (a radius, an angle: where its middle is)
+        cmp.b   #T_TEXT,IT_TYPE(a0)
+        bhi.s   .point
         cmp.b   #T_DIM,IT_TYPE(a0)
         bne.s   .walk
-        lea     IT_X1(a0),a1
         moveq   #3-1,d5
 .point: move.l  (a1)+,d0
         move.l  (a1)+,d1
@@ -174,6 +177,7 @@ mirror: moveq   #2,d0
         bmi     .done
         tst.w   IT_CHOSEN(a2)
         beq     .next
+        bsr     radius_keep
         cmp.b   #T_TEXT,IT_TYPE(a2)
         beq.s   .text
         lea     IT_X1(a2),a1
@@ -215,7 +219,8 @@ mirror: moveq   #2,d0
         neg.l   d0
         bsr     round_angle
         move.l  d0,IT_Y2(a2)
-.next:  lea     IT_SIZE(a2),a2
+.next:  bsr     radius_back
+        lea     IT_SIZE(a2),a2
         bra     .item
 .done:  bsr     changed
         bra     redraw
@@ -254,6 +259,7 @@ turn_quarter:
         bmi.s   .done
         tst.w   IT_CHOSEN(a2)
         beq.s   .next
+        bsr     radius_keep
         lea     IT_X1(a2),a1
         moveq   #0,d7
         cmp.b   #T_CIRCLE,IT_TYPE(a2)
@@ -278,8 +284,9 @@ turn_quarter:
         bsr     round_angle
         move.l  d0,IT_Y2(a2)
         bra.s   .points
-.next:  lea     IT_SIZE(a2),a2
-        bra.s   .item
+.next:  bsr     radius_back
+        lea     IT_SIZE(a2),a2
+        bra     .item
 .done:  bsr     changed
         bra     redraw
 
@@ -315,6 +322,7 @@ turn_by:
         bmi     .done
         tst.w   IT_CHOSEN(a2)
         beq     .next
+        bsr     radius_keep
         lea     IT_X1(a2),a1
         moveq   #0,d5
         cmp.b   #T_CIRCLE,IT_TYPE(a2)
@@ -351,7 +359,8 @@ turn_by:
         bsr     round_angle
         move.l  d0,IT_Y2(a2)
         bra     .points
-.next:  lea     IT_SIZE(a2),a2
+.next:  bsr     radius_back
+        lea     IT_SIZE(a2),a2
         bra     .item
 .done:  bsr     changed
         bra     redraw

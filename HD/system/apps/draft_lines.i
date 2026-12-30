@@ -366,12 +366,21 @@ walk:   movem.l d0-d7/a0-a6,-(sp)
         beq     .arc
         cmp.w   #T_TEXT,d0
         beq.s   .text
+        cmp.w   #T_RADIUS,d0
+        beq.s   .radius
+        cmp.w   #T_ANGLE,d0
+        beq.s   .angle
         cmp.w   #T_DIM,d0
         bne.s   .done
         bsr     walk_dim
 .done:  movem.l (sp)+,d0-d7/a0-a6
         rts
 .text:  bsr     walk_text
+        bra.s   .done
+.radius:
+        bsr     walk_radius
+        bra.s   .done
+.angle: bsr     walk_angle
         bra.s   .done
 .line:  movem.l IT_X1(a5),d0-d3
         bsr     world_line
@@ -733,13 +742,7 @@ walk_dim:
         fmove.d two,fp2
 .gapped:
         fmove.d fp2,dm_gap
-        fmove.d v_ppm,fp2
-        fmul.d  three,fp2
-        fcmp.d  c_arrow,fp2
-        fbge    .arrowed
-        fmove.d c_arrow,fp2
-.arrowed:
-        fmove.d fp2,dm_arrow
+        bsr     arrow_size
         lea     dm,a2                           ; each point's own line, and where it meets the measure's
         lea     dm_a,a3
         bsr     .leg
@@ -784,10 +787,10 @@ walk_dim:
         move.l  st_half+4,-(sp)
         lea     dm_a,a2
         moveq   #1,d0
-        bsr     .arrow
+        bsr     dim_arrow
         lea     dm_b,a2
         moveq   #-1,d0
-        bsr     .arrow
+        bsr     dim_arrow
         move.l  (sp)+,st_half+4
         move.l  (sp)+,st_half
         move.l  a5,a0
@@ -872,8 +875,20 @@ walk_dim:
         fmove.d fp1,(a3)+
         rts
 
+; How long an arrow is → dm_arrow: three millimetres of paper, but to be seen (FP2 used)
+arrow_size:
+        fmove.d v_ppm,fp2
+        fmul.d  three,fp2
+        fcmp.d  c_arrow,fp2
+        fbge    .arrowed
+        fmove.d c_arrow,fp2
+.arrowed:
+        fmove.d fp2,dm_arrow
+        rts
+
 ; An arrow at A2, its body towards D0 (1 or −1) along the measure: lines from its tip, side by side
-.arrow: tst.w   dm_outside
+dim_arrow:
+        tst.w   dm_outside
         beq.s   .body
         neg.l   d0
 .body:  fmove.d dm_arrow,fp0
@@ -1013,7 +1028,10 @@ style_of:
         move.b  IT_LAYER(a0),d1
         and.w   #LAYERS-1,d1
         cmp.b   #T_DIM,IT_TYPE(a0)
-        bne.s   .layer
+        beq.s   .measure
+        cmp.b   #T_TEXT,IT_TYPE(a0)
+        bls.s   .layer
+.measure:
         moveq   #S_THIN,d0
         tst.w   d1
         bne.s   .layer

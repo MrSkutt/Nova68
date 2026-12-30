@@ -24,7 +24,7 @@ print_it:
         lea     pr_from,a1
         rom     ROM_PRINTASK
         tst.l   d0
-        beq     redraw
+        beq.s   .not
         move.l  pr_sheets,d1                    ; the last asked for (0: to the end), and the first
         moveq   #0,d0
         move.w  pr_to,d0
@@ -40,8 +40,9 @@ print_it:
         moveq   #0,d0
 .first: move.l  d0,pr_first
         cmp.l   d1,d0
-        bhs     redraw
-        bsr     po_ready
+        blo.s   .some
+.not:   jmp     redraw
+.some:  bsr     po_ready
         moveq   #0,d0
         move.w  pr_lying,d0
         bsr     po_begin
@@ -87,7 +88,7 @@ print_it:
         bra.s   .said
 .nomem: move.l  #txt_nomemory,msg
 .said:  bsr     beep
-        bra     redraw
+        jmp     redraw
 
 ; How it goes on the paper: pr_lying, pr_across × pr_down sheets, pr_x and pr_y (the first one's top
 ; left, on the drawing) → Z set if there is nothing to print
@@ -98,7 +99,7 @@ print_plan:
         clr.w   pr_lying
         tst.w   pr_fit
         beq.s   .scale
-        bsr     sheet_size
+        jsr     sheet_size
         cmp.l   d1,d0
         blt.s   .some
         move.w  #1,pr_lying
@@ -248,7 +249,7 @@ print_sheet:
         fmove.d fp0,v_oy
         bsr     .paper
         bra     .items
-.fit:   bsr     sheet_size                      ; the whole sheet, in the middle
+.fit:   jsr     sheet_size                      ; the whole sheet, in the middle
         fmove.l po_w,fp0
         fsub.d  two,fp0
         fmove.l d0,fp1
@@ -273,7 +274,7 @@ print_sheet:
         fmul.d  half,fp2
         fmove.d fp2,v_oy
         bsr     .paper
-        bsr     draw_frame
+        jsr     draw_frame
 .items: bsr     draw_hatches
         move.l  items,a0
         move.l  count,d6

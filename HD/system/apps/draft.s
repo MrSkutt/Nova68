@@ -1,7 +1,7 @@
 ; Draft: drawings to scale, an app (see the manual's Apps). Lines, rectangles, circles, arcs, measures
 ; and texts on a sheet of paper, in millimetres, on eight layers; printed to scale.
 ;
-; A tool at the left (or its letter: V, L, R, C, A, D, T); then its points are pressed, or the first
+; A tool at the left (or its letter: V, L, R, C, A, D, T, U, N, X, O); then its points are pressed, or the first
 ; pressed and the button let go at the next. The pointer goes to the grid's points and to the ends,
 ; middles, centres and crossings of what is drawn, which a sign tells of; with Shift straight along,
 ; up or halfway between. A number typed is the next point: 120 so long towards the pointer, 120,50 so
@@ -9,14 +9,16 @@
 ;
 ; The arrow chooses: a press, or a box round them; what is chosen is dragged, by its points if it is
 ; one alone, copied (Cmd+D), mirrored, turned, hatched or taken away; 10,5 typed moves it, <30 turns
-; it. Cmd+Z takes a change back, Shift+Cmd+Z makes it again. The wheel comes closer to where the
+; it. Trim takes away a line between those that cross it, with Shift makes it longer to the next one;
+; Parallel draws another beside it. Cmd+Z takes a change back, Shift+Cmd+Z makes it again. The wheel comes closer to where the
 ; pointer is; Alt and a drag moves the sheet.
 ;
 ; A drawing is an .n68d: 32 bytes of head (DOC_HEAD), then 32 bytes an item (IT_…); with texts,
 ; layers or hatching (version 2) a tail after them (TAIL_…).
 ;
 ; draft_lines.i draws lines, draft_text.i letters, draft_edit.i has the layers, the hatching and what
-; is done with what is chosen, draft_print.i prints (../printout.s sends it).
+; is done with what is chosen, draft_cut.i the tools that begin with a line there is (trimmed, beside
+; it, a radius, an angle), draft_print.i prints (../printout.s sends it).
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -i.. -o draft.app draft.s
 
@@ -43,6 +45,10 @@ IT_X2           equ     12                      ;    it goes through, a measure'
 IT_Y2           equ     16                      ;    at; a circle's centre, and its radius in IT_X2
 IT_X3           equ     20                      ; a text's left end, its size in tenths of a point (X2),
 IT_Y3           equ     24                      ;    its angle in hundredths of a degree (Y2), where its
+                                                ;    (a radius: its centre, how far to the right of it,
+                                                ;    or for a diameter over it, the circle is, and where
+                                                ;    its number is; an angle: where its two lines meet,
+                                                ;    and where its arc meets each)
 IT_LAYER        equ     28                      ;    letters are among the texts (X3), its looks.w (bit 0
 IT_HATCH        equ     29                      ;    bold, 1 italic) and font.w (Y3)
 IT_PATTERN      equ     30                      ; B  its layer; the hatched part it goes round (1–255), and
@@ -55,7 +61,11 @@ T_CIRCLE        equ     3
 T_ARC           equ     4
 T_DIM           equ     5
 T_TEXT          equ     6
-TOOLS           equ     7                       ; (0 the arrow, then as T_…)
+T_RADIUS        equ     7
+T_ANGLE         equ     8
+T_TRIM          equ     9                       ; (tools only)
+T_PARALLEL      equ     10
+TOOLS           equ     11                      ; (0 the arrow, then as T_…)
 S_THICK         equ     0
 S_THIN          equ     1
 S_DASHED        equ     2
@@ -127,7 +137,6 @@ M_PRINTFIT      equ     16
 M_MIRRORX       equ     17
 M_MIRRORY       equ     18
 M_QUARTER       equ     19
-M_TOOL          equ     20                      ; … + the tool
 M_TURN          equ     27
 M_ROUND         equ     28
 M_STYLE         equ     30                      ; … + S_…
@@ -145,6 +154,7 @@ M_LOCK          equ     85
 M_LAYERNAME     equ     86
 M_SIZE          equ     90                      ; … in text_sizes
 M_FONT          equ     110                     ; … + the font
+M_TOOL          equ     140                     ; … + the tool
 S_OPEN          equ     1
 
         text
@@ -162,8 +172,10 @@ S_OPEN          equ     1
         dc.l    APPF_SIZE|APPF_DOCS|APPF_FILLS|APPK_GRAPHICS
 
 event:  tst.w   fs_on
-        bne     fs_event
-fs_app: cmp.l   #EV_TICK,d0
+        beq.s   app_event
+        jmp     fs_event
+app_event:
+        cmp.l   #EV_TICK,d0
         beq     tick
         cmp.l   #EV_DRAW,d0
         beq     draw
@@ -574,7 +586,9 @@ point:  movem.l d0-d7/a0-a3,-(sp)
         bne.s   .meant
         cmp.w   #D_MOVE,doing
         blt     .done
-.meant: tst.w   to_points
+.meant: bsr     picking                         ; (or for a line: as it is too)
+        bne     .done
+        tst.w   to_points
         beq.s   .grid
         bsr     near_points
         tst.w   sn_kind
@@ -594,6 +608,8 @@ point:  movem.l d0-d7/a0-a3,-(sp)
         lea     pts,a0                          ; (an arc's and a measure's third: anywhere)
         cmp.w   #1,d0
         bne     .done
+        cmp.w   #T_TEXT,tool
+        bhi     .done
         move.l  cur_x,d2
         sub.l   (a0),d2
         move.l  cur_y,d3
@@ -686,6 +702,8 @@ near_points:
         beq     .circle
         cmp.w   #T_ARC,d0
         beq     .arc
+        cmp.w   #T_TEXT,d0
+        bhi     .next
         movem.l IT_X1(a0),d0-d1                 ; a measure: its two points; a text: where it begins
         moveq   #1,d2
         bsr     try
@@ -1623,6 +1641,8 @@ overlay:
         beq.s   .nohair
         tst.w   tool
         beq.s   .nohair
+        bsr     picking
+        bne.s   .nohair
         move.l  cur_x,d0                        ; the cross, through the whole view
         move.l  cur_y,d1
         bsr     to_pixel
@@ -1665,7 +1685,11 @@ overlay:
 .nobox: bsr     draw_written
         tst.w   tool
         beq.s   .notdrawing
-        bsr     make_ghost                      ; what the point here would make
+        cmp.w   #T_TEXT,tool
+        bls.s   .plain
+        bsr     more_over
+        bra.s   .notdrawing
+.plain: bsr     make_ghost                      ; what the point here would make
         beq.s   .notdrawing
         lea     ghost,a0
         lea     ramp_ghost,a1
@@ -1837,16 +1861,24 @@ get_point:
         beq     .rect
         cmp.w   #T_TEXT,d3
         beq.s   .text
+        bhi.s   .more
         moveq   #2,d4                           ; a line's two, an arc's and a measure's three
         cmp.w   #T_LINE,d3
         beq.s   .some
         moveq   #3,d4
 .some:  cmp.l   d4,d0
-        bhs.s   .none
+        bhs     .none
         movem.l IT_X1(a0,d0.l*8),d1-d2
 .one:   movem.l (sp)+,d0/d3-d4
         cmp.w   d0,d0
         rts
+.more:  tst.l   d0                              ; a radius' number; where an angle's arc is
+        bne     .none
+        movem.l IT_X3(a0),d1-d2
+        cmp.w   #T_RADIUS,d3
+        beq.s   .one
+        bsr     angle_middle
+        bra.s   .one
 .text:  movem.l IT_X1(a0),d1-d2                 ; where a text begins, and its other end, to turn it by
         tst.l   d0
         beq.s   .one
@@ -1887,10 +1919,18 @@ set_point:
         cmp.b   #T_CIRCLE,IT_TYPE(a0)
         beq.s   .circle
         cmp.b   #T_RECT,IT_TYPE(a0)
-        beq.s   .rect
+        beq     .rect
         cmp.b   #T_TEXT,IT_TYPE(a0)
         beq.s   .text
+        bhi.s   .more
         movem.l d1-d2,IT_X1(a0,d0.l*8)
+        bra     .done
+.more:  cmp.b   #T_RADIUS,IT_TYPE(a0)
+        beq.s   .number
+        bsr     angle_through
+        bra     .done
+.number:
+        movem.l d1-d2,IT_X3(a0)
         bra     .done
 .text:  tst.l   d0
         beq.s   .first
@@ -1996,8 +2036,17 @@ make_ghost:
 tell:   movem.l d0-d7/a0-a1,-(sp)
         lea     ghost,a0
         lea     told,a1
+        cmp.w   #T_PARALLEL,tool                ; (one beside another: how far from it)
+        bne.s   .itself
+        move.l  pl_apart,d0
+        bsr     put_mm
+        lea     txt_mm,a0
+        bsr     append
+        clr.b   (a1)
+        bra.s   .said
+.itself:
         bsr     describe
-        tst.b   told
+.said:  tst.b   told
         beq     .done
         lea     told,a0
         moveq   #0,d1
@@ -2053,11 +2102,23 @@ describe:
         beq     .text
         cmp.w   #T_CIRCLE,d0
         beq.s   .circle
+        cmp.w   #T_RADIUS,d0
+        beq.s   .across
+        cmp.w   #T_ANGLE,d0
+        beq.s   .angle
         bsr     arc_of
         bne     .done
         fmove.d aw_r,fp0
         fmove.l fp0,d0
         bra.s   .radius
+.across:
+        bsr     radius_text
+.last:  tst.b   (a1)+
+        bne.s   .last
+        subq.l  #1,a1
+        bra     .mm
+.angle: bsr     angle_text
+        bra     .ended
 .circle:
         move.l  IT_X2(a0),d0
 .radius:
@@ -2133,7 +2194,7 @@ describe:
 .mm:    lea     txt_mm,a0
         bsr     append
 .done:  clr.b   (a1)
-        movem.l (sp)+,d0-d5/a0/a2
+.ended: movem.l (sp)+,d0-d5/a0/a2
         rts
 
 ; The sign of what the pointer has gone to: a square an end, a triangle a middle, a ring a centre,
@@ -2317,7 +2378,23 @@ draw_band:
         rom     ROM_GUIPOPUP
         rts
 
-TOOL_H          equ     24
+TOOL_LEAST      equ     16                      ; (all of them in a window of the small screen's)
+TOOL_MOST       equ     22
+TOOLS_Y         equ     (BAND_H+1)
+; How high each tool is → D0: as there is room for them
+tool_high:
+        move.l  win_h,d0
+        sub.l   #TOOLS_Y+STATUS_H,d0
+        divs.w  #TOOLS,d0
+        ext.l   d0
+        cmp.l   #TOOL_LEAST,d0
+        bge.s   .least
+        moveq   #TOOL_LEAST,d0
+.least: cmp.l   #TOOL_MOST,d0
+        ble.s   .most
+        moveq   #TOOL_MOST,d0
+.most:  rts
+
 draw_tools:
         moveq   #0,d1
         moveq   #BAND_H,d2
@@ -2331,16 +2408,17 @@ draw_tools:
         moveq   #C_SEPARATOR,d5
         rom     ROM_GFXFILL
         moveq   #0,d6
-.tool:  move.l  d6,d7
-        mulu.w  #TOOL_H,d7
-        add.l   #BAND_H+4,d7                    ; D7 its top
+.tool:  bsr     tool_high
+        move.l  d0,d4                           ; (D4 its height)
+        move.l  d6,d7
+        mulu.w  d0,d7
+        add.l   #TOOLS_Y,d7                     ; D7 its top
         moveq   #C_TEXT,d5
         cmp.w   tool,d6
         bne.s   .icon
         moveq   #3,d1
         move.l  d7,d2
         moveq   #TOOLS_W-7,d3
-        moveq   #TOOL_H-3,d4
         moveq   #C_ACCENT,d5
         rom     ROM_GFXFILL
         move.l  #C_PAPER,d5
@@ -2348,11 +2426,13 @@ draw_tools:
         lsl.l   #5,d0
         lea     tool_icons,a0
         add.l   d0,a0
+        sub.l   #16,d4                          ; (in the middle of it)
+        lsr.l   #1,d4
+        add.l   d4,d7
         moveq   #0,d4
 .row:   move.w  (a0)+,d0
         move.l  d7,d2
         add.l   d4,d2
-        addq.l  #2,d2
         cmp.l   clip_b,d2
         bge.s   .next
         mulu.l  cv_bpl,d2
@@ -2370,7 +2450,7 @@ draw_tools:
         blo.s   .row
 .next:  addq.l  #1,d6
         cmp.l   #TOOLS,d6
-        blo.s   .tool
+        blo     .tool
         rts
 
 draw_status:
@@ -2660,7 +2740,9 @@ let_go: move.w  doing,d0
         rts
 
 ; The point cur_x, cur_y is the tool's next: with its last one, an item
-place:  movem.l d0-d3/a0-a1,-(sp)
+place:  cmp.w   #T_TEXT,tool
+        bhi     more_place
+        movem.l d0-d3/a0-a1,-(sp)
         clr.b   typed
         moveq   #0,d0
         move.w  n,d0
@@ -2835,9 +2917,26 @@ item_at:
         move.l  count,d0
         bra.s   .next
 .item:  clr.w   ht_hit
+        cmp.w   #AT_SHOWN,at_lines
+        bhs.s   .shown
         bsr     choosable
         beq.s   .not
-        bsr     walk
+        tst.w   at_lines
+        beq.s   .may
+        bra.s   .lines
+.shown: bsr     shown
+        beq.s   .not
+.lines: cmp.b   #T_DIM,IT_TYPE(a0)              ; (a tool that takes lines, or some of them only)
+        bhs.s   .not
+        cmp.w   #AT_ROUND,at_lines
+        blo.s   .may
+        beq.s   .bent
+        cmp.b   #T_CIRCLE,IT_TYPE(a0)
+        bhs.s   .not
+        bra.s   .may
+.bent:  cmp.b   #T_CIRCLE,IT_TYPE(a0)
+        blo.s   .not
+.may:   bsr     walk
         tst.w   ht_hit
         beq.s   .not
         move.l  a0,a2
@@ -3073,9 +3172,10 @@ flip_points:
         bra     redraw
 
 tools_press:
-        sub.l   #BAND_H+4,d2
+        sub.l   #TOOLS_Y,d2
         bmi     none
-        divu.w  #TOOL_H,d2
+        bsr     tool_high
+        divu.w  d0,d2
         cmp.w   #TOOLS,d2
         bhs     none
         move.w  d2,d0
@@ -3137,8 +3237,15 @@ key:    clr.l   msg
         beq.s   .letter
         cmp.l   #'-',d1
         beq     type
+        bra.s   .digit
 .number:
-        cmp.l   #'0',d1
+        cmp.w   #T_TEXT,tool                    ; (of these a parallel's distance only)
+        bls.s   .digit
+        cmp.w   #T_PARALLEL,tool
+        bne.s   .letter
+        tst.w   n
+        beq.s   .letter
+.digit: cmp.l   #'0',d1
         blo.s   .sign
         cmp.l   #'9',d1
         bls     type
@@ -3280,7 +3387,9 @@ escape: tst.b   typed
         bra     redraw
 
 ; Return: the number typed is the next point; without one a line ends
-enter:  tst.b   typed
+enter:  cmp.w   #T_PARALLEL,tool
+        beq     enter_beside
+        tst.b   typed
         bne.s   .number
         tst.w   tool                            ; (a text chosen: written on)
         bne.s   .ends
@@ -3480,6 +3589,8 @@ menu_chosen:
         beq     flip_bold
         cmp.w   #M_ITALIC,d1
         beq     flip_italic
+        cmp.w   #M_TOOL,d1
+        bhs     .tool
         cmp.w   #M_FONT,d1
         bhs     take_font
         cmp.w   #M_SIZE,d1
@@ -3526,8 +3637,6 @@ menu_chosen:
         bhs     .grid
         cmp.w   #M_STYLE,d1
         bhs     .style
-        cmp.w   #M_TOOL,d1
-        bhs     .tool
         cmp.w   #M_NEW,d1
         beq     menu_new
         cmp.w   #M_OPEN,d1
@@ -3611,7 +3720,7 @@ menu_chosen:
 ticks:  movem.l d0-d3/a0-a1,-(sp)
         bsr     layer_menu
         lea     menu_tools,a0
-        moveq   #M_TOOL,d0
+        move.l  #M_TOOL,d0
         moveq   #0,d1
         move.w  tool,d1
         moveq   #TOOLS,d2
@@ -3961,8 +4070,10 @@ tail_size:
         beq.s   .plain
         moveq   #1,d4
 .plain: cmp.b   #T_TEXT,IT_TYPE(a2)
-        bne.s   .not
+        blo.s   .not
         moveq   #1,d4
+        cmp.b   #T_TEXT,IT_TYPE(a2)             ; (a radius or an angle: of version 2, but no letters)
+        bne.s   .not
         bsr     earlier_text                    ; (the same letters as one before: once in the file)
         bne.s   .not
         move.l  a2,a0
@@ -4119,9 +4230,10 @@ load_doc:
         bra     .next
 .item:  move.b  IT_TYPE(a0),d3
         beq     .wrong
-        cmp.b   #T_TEXT,d3
+        cmp.b   #T_ANGLE,d3
         bhi     .wrong
-        blo.s   .shape
+        cmp.b   #T_TEXT,d3
+        bne.s   .shape
         tst.l   d7                              ; (a text only where there are letters)
         beq     .wrong
         move.l  IT_X3(a0),d4
@@ -4409,8 +4521,12 @@ beep:   movem.l d0/a0,-(sp)
         include "draft_lines.i"
         include "draft_text.i"
         include "draft_edit.i"
+        include "draft_cut.i"
         include "draft_print.i"
         include "../printout.s"
+; (files.s goes on to the app's events at fs_app: here, as they are too far for a branch)
+fs_app: pea     app_event
+        rts
         include "../files.s"
 
         data
@@ -4476,6 +4592,14 @@ menu_tools:
         dc.l    txt_m_dim
         dc.w    M_TOOL+6
         dc.l    txt_m_text
+        dc.w    M_TOOL+T_RADIUS
+        dc.l    txt_m_radius
+        dc.w    M_TOOL+T_ANGLE
+        dc.l    txt_m_angle
+        dc.w    M_TOOL+T_TRIM
+        dc.l    txt_m_trim
+        dc.w    M_TOOL+T_PARALLEL
+        dc.l    txt_m_parallel
         dc.w    MENU_MORE
         dc.l    txt_m_view
         dc.w    M_CLOSER
@@ -4629,7 +4753,7 @@ style_names:
 sheet_names:
         dc.l    txt_b_a4l,txt_b_a4p,txt_b_a3l,txt_b_a3p
 type_names:
-        dc.l    txt_i_line,txt_i_rect,txt_i_circle,txt_i_arc,txt_i_dim,txt_i_text
+        dc.l    txt_i_line,txt_i_rect,txt_i_circle,txt_i_arc,txt_i_dim,txt_i_text,txt_i_radius,txt_i_angle
 hints:  dc.l    txt_h_choose,txt_h_choose,txt_h_choose
         dc.l    txt_h_line,txt_h_line2,txt_h_line2
         dc.l    txt_h_rect,txt_h_rect2,txt_h_rect2
@@ -4637,6 +4761,10 @@ hints:  dc.l    txt_h_choose,txt_h_choose,txt_h_choose
         dc.l    txt_h_arc,txt_h_arc2,txt_h_arc3
         dc.l    txt_h_dim,txt_h_dim2,txt_h_dim3
         dc.l    txt_h_text,txt_h_text2,txt_h_text2
+        dc.l    txt_h_radius,txt_h_radius2,txt_h_radius2
+        dc.l    txt_h_angle,txt_h_angle2,txt_h_angle3
+        dc.l    txt_h_trim,txt_h_trim,txt_h_trim
+        dc.l    txt_h_beside,txt_h_beside2,txt_h_beside2
 sign_names:
         dc.l    txt_n_end,txt_n_middle,txt_n_centre,txt_n_cross,txt_n_quarter
 signs:  dc.l    sign_end,sign_middle,sign_centre,sign_cross,sign_quarter
@@ -4685,6 +4813,16 @@ c_ruler:        dc.d    42.0
 c_reach:        dc.d    30.0
 c_degrees:      dc.d    572.957795130823
 c_radians:      dc.d    5729.57795130823
+c_huge:         dc.d    1000000000000.0
+c_parallel:     dc.d    0.00001                 ; (two ways so nearly one: they never meet)
+c_meet:         dc.d    3.0                     ; (so near an end is at it, in hundredths of a millimetre)
+c_touch:        dc.d    1.5                     ; (so near a circle touches it)
+c_tries:        dc.d    66.0
+c_eight100:     dc.d    800.0
+c_least:        dc.d    20.0
+c_dozen:        dc.d    12.0
+c_forty:        dc.d    40.0
+c_third:        dc.d    0.333333333333333
 closer:         dc.d    1.25
 farther:        dc.d    0.8
 wheel_in:       dc.d    1.15
@@ -4724,7 +4862,7 @@ sign_centre:    dc.b    -2,-5,2,-5, 2,-5,5,-2, 5,-2,5,2, 5,2,2,5, 2,5,-2,5, -2,5
 sign_cross:     dc.b    -5,-5,5,5, -5,5,5,-5, 127
 sign_quarter:   dc.b    0,-5,5,0, 5,0,0,5, 0,5,-5,0, -5,0,0,-5, 127
 
-tool_keys:      dc.b    "vlrcadt"
+tool_keys:      dc.b    "vlrcadtunxo"
 fonts_folder:   dc.b    "/system/fonts",0
 txt_n68o:       dc.b    ".n68o",0
 txt_bold_end:   dc.b    "_bold",0
@@ -4817,6 +4955,10 @@ txt_m_circle:   dc.b    "Circle",9,"C",0
 txt_m_arc:      dc.b    "Arc",9,"A",0
 txt_m_dim:      dc.b    "Measure",9,"D",0
 txt_m_text:     dc.b    "Text",9,"T",0
+txt_m_radius:   dc.b    "Radius",9,"U",0
+txt_m_angle:    dc.b    "Angle",9,"N",0
+txt_m_trim:     dc.b    "Trim",9,"X",0
+txt_m_parallel: dc.b    "Parallel",9,"O",0
 txt_m_view:     dc.b    "View",0
 txt_m_closer:   dc.b    "Closer",9,"+",0
 txt_m_farther:  dc.b    "Farther Away",9,"-",0
@@ -4868,6 +5010,9 @@ txt_i_circle:   dc.b    "Circle: ",0
 txt_i_arc:      dc.b    "Arc: ",0
 txt_i_dim:      dc.b    "Measure: ",0
 txt_i_text:     dc.b    "Text: ",0
+txt_i_radius:   dc.b    "Radius: ",0
+txt_i_angle:    dc.b    "Angle: ",0
+txt_across:     dc.b    "Ø ",0
 txt_pt:         dc.b    " pt",0
 txt_h_choose:   dc.b    "Press a line to choose it, or draw a box round several",0
 txt_h_line:     dc.b    "Line: press where it begins",0
@@ -4884,6 +5029,19 @@ txt_h_dim2:     dc.b    "Measure: press the second point",0
 txt_h_dim3:     dc.b    "Measure: press where its line is to be",0
 txt_h_text:     dc.b    "Text: press where it begins, or a text to write on",0
 txt_h_text2:    dc.b    "Text: type it. Return ends it, Shift+Return begins another line",0
+txt_h_radius:   dc.b    "Radius: press a circle or an arc",0
+txt_h_radius2:  dc.b    "Radius: press where its number is to be; Shift: radius or diameter",0
+txt_h_angle:    dc.b    "Angle: press the first line",0
+txt_h_angle2:   dc.b    "Angle: press the other line",0
+txt_h_angle3:   dc.b    "Angle: press where its arc is to be",0
+txt_h_trim:     dc.b    "Trim: press the part to take away; with Shift, an end to make longer",0
+txt_h_beside:   dc.b    "Parallel: press a line",0
+txt_h_beside2:  dc.b    "Parallel: press where the other is to be, or type how far away",0
+txt_noline:     dc.b    "There is no line there",0
+txt_noround2:   dc.b    "There is no circle or arc there",0
+txt_notlonger:  dc.b    "Only a line or an arc is made longer",0
+txt_nomeet:     dc.b    "It would meet nothing that way",0
+txt_never:      dc.b    "Those two never meet",0
 txt_n_end:      dc.b    "End",0
 txt_n_middle:   dc.b    "Middle",0
 txt_n_centre:   dc.b    "Centre",0
@@ -4953,6 +5111,19 @@ st_dash:        ds.l    1
 segs:           ds.l    SEGS_MAX*4
 moved:          ds.b    IT_SIZE
 ghost:          ds.b    IT_SIZE
+pick_it:        ds.b    IT_SIZE                 ; the line under the pointer, and the two a tool has taken
+pk_a:           ds.b    IT_SIZE
+pk_b:           ds.b    IT_SIZE
+an_x:           ds.l    1                       ; where an angle's lines meet
+an_y:           ds.l    1
+rd_keep:        ds.l    2
+cu_item:        ds.l    1                       ; the item trimmed, which side of it,
+cu_side:        ds.l    1
+cu_does:        ds.l    1                       ; what a press does, or why nothing
+cu_why:         ds.l    1
+pl_by:          ds.l    1                       ; how far beside is typed, the one shown is, the last one was
+pl_apart:       ds.l    1
+pl_last:        ds.l    1
 texts:          ds.l    1                       ; the texts there have been, and their bytes
 texts_n:        ds.l    1
 font_files:     ds.l    NFONTS*2
@@ -5030,6 +5201,29 @@ dm_side:        ds.l    2
 dm_tx:          ds.l    2
 dm_ty:          ds.l    2
 sn_best:        ds.l    2
+cu_it:          ds.b    CU_SIZE                 ; (doubles too) the line trimmed, or one beside which …
+cu_other:       ds.b    CU_SIZE                 ; … and one that crosses it
+cu_best:        ds.l    2
+cu_u:           ds.l    2                       ; how far along it the pointer is, and where it is cut on
+cu_lo:          ds.l    2                       ;   each side of that: how far along, and there
+cu_lx:          ds.l    2
+cu_ly:          ds.l    2
+cu_hi:          ds.l    2
+cu_hx:          ds.l    2
+cu_hy:          ds.l    2
+cu_px:          ds.l    2
+cu_py:          ds.l    2
+cu_at:          ds.l    2
+cu_f:           ds.l    2                       ; a piece of it, from … to
+cu_t:           ds.l    2
+mt_x:           ds.l    2                       ; where two meet, and how far to each side of that
+mt_y:           ds.l    2
+mt_dx:          ds.l    2
+mt_dy:          ds.l    2
+an_a:           ds.l    4                       ; an angle's two ways, how large its arc is, an arrow's turn
+an_b:           ds.l    4
+an_r:           ds.l    2
+an_turn:        ds.l    2
 ht_best:        ds.l    2
 tx_k:           ds.l    2
 tx_x:           ds.l    2
@@ -5097,6 +5291,11 @@ tx_open:        ds.w    1
 tx_slant:       ds.w    1
 tx_fill:        ds.w    1
 writing:        ds.w    1                       ; a text: 1 a new one, 2 one there was
+cu_lo_cut:      ds.w    1                       ; (is it cut there, or is that its end?)
+cu_hi_cut:      ds.w    1
+cu_longer:      ds.w    1
+cu_end:         ds.w    1                       ; the end made longer, 1 its second
+at_lines:       ds.w    1                       ; AT_…
 asking:         ds.w    1                       ; ASK_…
 ask_fresh:      ds.w    1
 cur_layer:      ds.w    1

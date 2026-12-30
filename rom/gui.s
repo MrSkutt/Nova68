@@ -5,7 +5,7 @@
 ; The controls take their colours from the theme, eight palette indices, NovaOS's by default.
 
 UI_FONT_H       equ     10                      ; a letter's rows
-UI_FONT_ROWS    equ     104                     ; where the rows start in uifont.bin
+UI_FONT_ROWS    equ     106                     ; where the rows start in uifont.bin
 
 ; The theme: what each of its eight bytes is
 TH_TEXT         equ     0                       ; text
@@ -2187,7 +2187,7 @@ g_stand_in:
 .done:  movem.l (sp)+,d0/d5/a1
         rts
 g_own_letters:
-        dc.w    $E4,$E5,$F6,$C4,$C5,$D6,$E9,$FC
+        dc.w    $E4,$E5,$F6,$C4,$C5,$D6,$E9,$FC,'.',$D6,'o'     ; (… ; Ø and ° as near as a font may have)
 
 ; A2 = a font, D4 = a code point → D0 = its letter's index, −1 (N set) if the font has no such letter
 fnt_index:
@@ -2459,8 +2459,8 @@ g_unicode:
         dc.w    $00E4,95,$00E5,96,$00F6,97,$00C4,98,$00C5,99,$00D6,100,$00E9,101,$00FC,102
         dc.w    $2013,'-'-32,$2014,'-'-32,$2212,'-'-32,$2018,39-32,$2019,39-32,$201C,'"'-32
         dc.w    $201D,'"'-32,$2026,'.'-32,$00D7,'x'-32,$2192,'>'-32,$2190,'<'-32,$00B7,'.'-32
-        dc.w    $00A0,0,$2022,'*'-32,$00B0,'o'-32,$2264,'<'-32,$2265,'>'-32,$00E8,'e'-32
-        dc.w    $00F8,97,$00E6,'a'-32,$00D8,100
+        dc.w    $00A0,0,$2022,'*'-32,$00B0,105,$2264,'<'-32,$2265,'>'-32,$00E8,'e'-32
+        dc.w    $00F8,97,$00E6,'a'-32,$00D8,104
         dc.w    0
 
 ; The same, the g_corners_go in colour D4 (a button on a window)

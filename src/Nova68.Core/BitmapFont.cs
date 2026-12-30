@@ -202,17 +202,18 @@ public sealed class BitmapFont
 
     // NovaOS's font's own letters past ASCII, as its glyphs are numbered (rom/gui.s's g_unicode)
     private static readonly (int Code, int Glyph)[] NovaOSExtra =
-        [(0xE4, 95), (0xE5, 96), (0xF6, 97), (0xC4, 98), (0xC5, 99), (0xD6, 100), (0xE9, 101), (0xFC, 102)];
+        [(0xE4, 95), (0xE5, 96), (0xF6, 97), (0xC4, 98), (0xC5, 99), (0xD6, 100), (0xE9, 101), (0xFC, 102),
+            (0xD8, 104), (0xB0, 105)];
 
     /// <summary>NovaOS's proportional font, 10 rows a letter (the ROM's GUI's): from the space to ÿ, the letters it
-    /// has (ASCII, and ä å ö Ä Å Ö é ü) drawn, the others for you to draw.</summary>
+    /// has (ASCII, and ä å ö Ä Å Ö é ü Ø °) drawn, the others for you to draw.</summary>
     public static BitmapFont NovaOS()
     {
         using var stream = typeof(BitmapFont).Assembly.GetManifestResourceStream("Nova68.UiFont")
                            ?? throw new InvalidOperationException("NovaOS's font is not in Nova68.Core");
         var ui = new byte[stream.Length];
         stream.ReadExactly(ui);
-        const int Glyphs = 104, Rows = 10;
+        const int Glyphs = 106, Rows = 10;
         var font = new BitmapFont(Rows, 32, 224, 0, 1);
         void Take(int code, int glyph)
         {
