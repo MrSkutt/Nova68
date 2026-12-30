@@ -4,6 +4,7 @@
 
 ### Write
 
+- Spelling: *Write → Spelling → English*, and words that are not in the list are underlined in red once they are typed. Cmd+K goes through them, with a bar of up to five words each may be (Return takes the first, 1 to 5 one of them), and *Next*, *Ignore* and *Learn*; the right button on such a word has the same. The list has 91,000 words, American and British, and the lists are text files in `/system/words`: put another language's there and it is in the menu.
 - A text with fonts is printed as it is on the screen: every letter in its font, as large as its points say, and every line where it is on the page, on all four printers. The fonts' letters are drawn in dots as fine as the printer has them (216 an inch with pins, thinner than on a laser printer, for a pin's dot is wide), the typewriter's among them are the printer's own, on the same line. Before, all of a text was printed in the printer's own letters. A text without fonts is printed as it was.
 
 ### Speech

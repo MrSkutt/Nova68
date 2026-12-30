@@ -647,6 +647,7 @@ Shift+Cmd+S	Save As
 Cmd+P	Print
 Cmd+F	Find
 Cmd+G	Find Next
+Cmd+K	Next Misspelled Word
 Format
 Cmd+B	Bold
 Cmd+I	Italic

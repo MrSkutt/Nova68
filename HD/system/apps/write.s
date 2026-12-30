@@ -13,7 +13,7 @@
 ; the next, letters' case aside), its buttons Next, Replace and All, Esc closes it; Cmd+G finds again. A page is 54 lines
 ; of the typewriter's, its end dashed. Text is chosen by dragging, a double-click (a word), Shift with a click or with
 ; the moving keys; Cmd+X, C and V cut, copy and paste (the host's clipboard, plain text), Cmd+A
-; chooses all. Cmd+S saves (an .n68w keeps the letters' styles and fonts, any other file is saved as plain
+; chooses all. Words not in a language's list are underlined, Cmd+K goes through them (write_spell.i). Cmd+S saves (an .n68w keeps the letters' styles and fonts, any other file is saved as plain
 ; text), Shift+Cmd+S saves as, Cmd+O opens an .n68w or a text, Cmd+P prints: in the printer's own
 ; letters, bold, italic and underlined as it has them, or with fonts in the text the page as it is on
 ; the screen (write_print.i), a page number under each page. Two menus in
@@ -135,6 +135,7 @@ C_ACCENT        equ     9
 C_SEPARATOR     equ     12
 C_TRACK         equ     15
 C_THUMB         equ     16
+C_RED           equ     19
 C_SILVER        equ     67                      ; (these stay, whatever the look: the paper is paper)
 C_BLACK         equ     76
 C_SEL           equ     220                     ; light blue (the colour cube's 4, 4, 4)
@@ -150,6 +151,7 @@ KEY_COMMA       equ     $36
 KEY_PERIOD      equ     $37
 KEY_E           equ     $08
 KEY_I           equ     $0C
+KEY_K           equ     $0E
 KEY_L           equ     $0F
 KEY_P           equ     $13
 KEY_R           equ     $15
@@ -176,6 +178,11 @@ M_SETUP         equ     17
 M_LARGER        equ     18
 M_SMALLER       equ     19
 M_PICTURE       equ     20
+M_SUGGEST       equ     96                      ; the spelling's (write_spell.i): what a word may be …
+M_IGNORE        equ     104
+M_LEARN         equ     105
+M_SPELLNEXT     equ     106
+M_SPELLOFF      equ     107                     ; … Off, the languages
 M_FONT          equ     32                      ; … the fonts (do_font)
 M_SIZE          equ     64                      ; … the sizes, the smallest first
 SU_W            equ     380                     ; Page Setup's sheet
@@ -328,7 +335,8 @@ open:   move.l  d1,d7
         bra.s   .new
 .gone:  clr.b   keep                            ; (no longer there)
         bsr     empty
-.new:   bsr     make_title
+.new:   jsr     spell_open
+        bsr     make_title
         bra     none
 
 ; No text: an empty page, no file
@@ -725,6 +733,7 @@ draw_page:
         cmp.w   page_y1,d1
         bge.s   .cursor
         bsr     draw_line
+        jsr     spell_line
         tst.l   d7                              ; a page's first: dashed over it, the page's number
         beq.s   .on
         bsr     page_of
@@ -1044,7 +1053,10 @@ all_words:
 
 ; The status line: a message, or where the cursor is
 draw_status:
-        tst.w   finding
+        tst.w   sp_bar
+        beq.s   .find
+        jmp     draw_spell
+.find:  tst.w   finding
         bne     draw_find
         moveq   #0,d1
         moveq   #0,d2
@@ -1216,17 +1228,18 @@ press:  tst.w   asking
         move.l  d3,d7                           ; the keys held
         btst    #5,d7                           ; the right button: its menu
         beq.s   .left
-        lea     popup,a0
-        move.l  #APP_POPUP,d0
-        rts
+        jmp     spell_popup
 .left:  clr.l   msg
         cmp.w   #TOOL_H,d6
         blt     tool_press
         cmp.w   page_y0,d6
         blt     none
         cmp.w   page_y1,d6
-        bge     find_press
-        move.w  #-1,ffocus                      ; (typing on the page again)
+        blt.s   .page
+        tst.w   sp_bar
+        beq     find_press
+        jmp     spell_press
+.page:  move.w  #-1,ffocus                      ; (typing on the page again)
         cmp.w   area_w,d5
         bge     bar_press
         jsr     pic_press                       ; on a picture: it
@@ -1234,6 +1247,7 @@ press:  tst.w   asking
         bsr     take_style
         bra     redraw_only
 .letters:
+        clr.w   sp_bar
         bsr     point_pos                       ; → D0 the byte there
         btst    #4,d7                           ; a double-click: its word
         bne.s   .word
@@ -1557,6 +1571,8 @@ key:    move.w  #0,dragging
         moveq   #2,d0
         bra     ask_answer
 .keys:  clr.l   msg
+        jsr     spell_key                       ; the spelling's bar
+        beq     redraw
         tst.w   ffocus                          ; typed in the find bar
         bmi.s   .page
         bsr     field_key
@@ -1747,6 +1763,10 @@ cmd_key:
         beq     open_find
         cmp.w   #KEY_G,d2
         beq     find_again
+        cmp.w   #KEY_K,d2
+        bne.s   .sv
+        jmp     spell_next
+.sv:
         cmp.w   #KEY_S,d2
         bne.s   .o
         btst    #0,d3
@@ -1799,6 +1819,10 @@ cmd_key:
 ; An item of its menu
 menu_chosen:
         clr.l   msg
+        cmp.w   #M_SUGGEST,d1
+        blo.s   .open
+        jmp     spell_chosen
+.open:
         cmp.w   #M_OPEN,d1
         beq     open_sheet
         cmp.w   #M_SAVE,d1
@@ -2721,6 +2745,7 @@ undone: clr.w   u_kind                          ; (what is typed next: a step of
 
 ; Cmd+F: the find bar, what is chosen (a line of it) to be found
 open_find:
+        clr.w   sp_bar
         move.w  #1,finding
         clr.w   ffocus
         bsr     sel_range
@@ -3005,10 +3030,17 @@ replace_one:
         movem.l (sp)+,d0-d3
         rts
 
-; Bytes D0 to D1 replaced by repl_buf, in the style and the look of the first → Z set if there was room; the
-; cursor after it
+; Bytes D0 to D1 replaced by repl_buf (or the text A0), in the style and the look of the first → Z set if there was
+; room; the cursor after it
 replace_at:
+        move.l  a0,-(sp)
+        lea     repl_buf,a0
+        bsr.s   replace_by
+        move.l  (sp)+,a0                        ; (Z as it was)
+        rts
+replace_by:
         movem.l d0-d2/a0,-(sp)
+        move.l  a0,-(sp)
         move.l  styles,a0
         moveq   #0,d2
         move.b  (a0,d0.l),d2
@@ -3017,7 +3049,7 @@ replace_at:
         move.l  looks,a0
         move.b  (a0,d0.l),tlook+1
         bsr     remove
-        lea     repl_buf,a0
+        move.l  2(sp),a0                        ; (over the look kept there)
         moveq   #-1,d1
 .nb:     addq.l  #1,d1
         tst.b   (a0,d1.l)
@@ -3025,6 +3057,7 @@ replace_at:
         bsr     insert
         sne     d1
         move.w  (sp)+,tlook
+        addq.l  #4,sp
         tst.b   d1                              ; (Z as insert had it)
         movem.l (sp)+,d0-d2/a0
         rts
@@ -4307,6 +4340,7 @@ beep:   movem.l d0/a0,-(sp)
         include "../png.s"
         include "../printout.s"
         include "write_print.i"
+        include "write_spell.i"
 
         data
 
@@ -4327,6 +4361,12 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_find
         dc.w    M_FINDNEXT
         dc.l    txt_m_findnext
+        dc.w    0
+        dc.l    0
+        dc.w    MENU_SUB
+        dc.l    sp_menu
+        dc.w    M_SPELLNEXT
+        dc.l    txt_m_spell
         dc.w    MENU_MORE                       ; Format: beside it in the bar
         dc.l    txt_mt_format
 mi_bold:
