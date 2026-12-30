@@ -9,6 +9,19 @@
 - Objects are chosen in any view, moved on a grid, sized and turned with the mouse, or by numbers: `10,0,-5`, `<30`, `*2`, `=20,10,5`. Copies in a row or round the middle, mirrored, put together, sixteen colours, names, and a hundred steps back.
 - Saved as `.n68m`. A `.3D2` can be opened, changed, and saved as one.
 
+### Solid: lamps, lenses and pictures
+
+- Three lamps, placed on a small ball, each with its strength and one of eight colours, going with the viewer or staying with the object. A wide and a long lens.
+- *Make a Picture* (Cmd+Return) makes one in sixteen million colours, up to 1280 × 720: smooth, with soft shadows, a shine, seven things to have behind it and four floors, one of which mirrors it.
+- The picture is saved as a PNG, see-through where there is nothing behind it, or copied for Paint, Folio and Show.
+- The lamps, the lens and the picture's looks are kept in the `.n68m`, in bytes that were 0 before: 0.17.1 opens the objects as they are, and older files open as they did.
+
+### Show: pictures
+
+- A slide can have a picture, a PNG or an `.n68i` (Cmd+I), or one pasted from Paint, Solid, Folio or Calc (Cmd+V). It has the whole slide to itself, or stands under the title, beside the text, or above the title on a title page.
+- What is see-through in a picture shows the slide's colour.
+- `/examples/shows/solid.show`, a short talk with four pictures made in Solid.
+
 ### Draft: on paper, texts, layers and hatching
 
 - *Print to Scale* prints a drawing in its true size, on its side if that suits it and on as many sheets as it takes, with crosses to lay them together by. *Print to Fit the Paper* prints the sheet with its frame on one. The layers have their colours on the colour laser printer.

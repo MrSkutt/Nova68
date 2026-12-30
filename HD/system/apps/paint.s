@@ -84,6 +84,7 @@ PNG_MAXW        equ     PIC_MAXW                ; (png.s: the largest PNG read, 
 PNG_MAXH        equ     PIC_MAXH
 PNG_PIXELS      equ     PIC_MAX
 PNG_RAW_MAX     equ     ((PIC_MAXW*8)+1)*PIC_MAXH
+PNG_TRUE        equ     0
 ASK_W           equ     300                     ; the question when it closes with changes
 ASK_H           equ     92
 BTN_W           equ     82

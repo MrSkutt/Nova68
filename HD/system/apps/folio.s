@@ -253,6 +253,7 @@ PNG_MAXW        equ     PX_MAXW                 ; (png.s: the largest PNG read, 
 PNG_MAXH        equ     PX_MAXH                 ; channel all of it, 16 half of it)
 PNG_PIXELS      equ     PX_MAXW*PX_MAXH
 PNG_RAW_MAX     equ     ((PX_MAXW*4)+1)*PX_MAXH
+PNG_TRUE        equ     0
 SL_W            equ     44                      ; the sizes to choose from, under the bar's field
 SL_ROW          equ     14
 NSIZES          equ     15

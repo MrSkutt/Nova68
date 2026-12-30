@@ -262,3 +262,4 @@ PNG_MAXW        equ     4096
 PNG_MAXH        equ     TEXT_MAX
 PNG_PIXELS      equ     TEXT_MAX
 PNG_RAW_MAX     equ     PIC_RAW_MAX
+PNG_TRUE        equ     0

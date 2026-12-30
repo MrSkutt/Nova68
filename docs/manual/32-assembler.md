@@ -101,11 +101,13 @@ NovaOS's Solid shows objects from `.n68m` files. The numbers are big endian:
 
 | What | Size | |
 |---|---|---|
-| The header | 32 bytes | `"N68M"`, a word 1 (the version), a word how many objects (at most 80), a word how many colours (at most 256), 22 bytes 0 |
+| The header | 32 bytes | `"N68M"`, a word 1 (the version), a word how many objects (at most 80), a word how many colours (at most 256), 22 bytes about its light and its picture (below), or all 0 |
 | The colours | a long each | `$00RRGGBB` |
 | For each object | 24 bytes | its name (16 bytes, ending with 0), a word how many points, a word how many faces, a long 0 |
 | its points | 6 bytes each | x to the right, y away and z up, a word each, in hundredths |
 | its faces | 8 bytes each | the numbers of its three points in the object (from 0), against the clock as seen from outside, a word each; a byte with the edges that are lines (4 from the first point to the second, 2 to the third, 1 back to the first); a byte with its colour's number |
+
+The 22 bytes, if the first of them is 1 (else Solid begins with its own): a byte 1; a byte for the lens (0 as usual, 1 wide, 2 long); a byte for the light there is without lamps, in percent; a byte, 1 if the lamps stay with the object; a byte each for what is behind it in a picture (0 night, stars, day, dusk, white, black, 6 nothing), under it (0 no floor, its shadow, checks, 3 a mirror) and how it shines (0 to 2), and a byte 0; for each of three lamps a word with how far round it is, in degrees, a byte with how high up, in degrees (below: negative), and a byte with its strength in percent, 128 more if it is out; and a word with the lamps' colours, 0 to 7, four bits each, the first lamp's the lowest.
 
 A flat face with more corners is several of three, whose edges in between are not lines. `system/mesh.s` reads, turns and draws them, and says which face is under a pixel, for an app that includes it: its beginning says how. `tools/assets/examples/models/make_models.py` makes the examples in `/examples/models`, and shows how a program of your own can write one.
 

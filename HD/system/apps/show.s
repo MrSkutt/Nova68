@@ -19,9 +19,14 @@
 ; Play shows the slides from the one chosen: Space, Return, Right, Down or a click the next (after
 ; the last it ends), Left, Up or Backspace the one before, Esc ends it.
 ;
+; A slide may have a picture (show_picture.i): Picture… (Cmd+I) puts a PNG or an .n68i there, Paste
+; Picture (Cmd+V) what was copied in Paint, Solid, Folio or Calc, Remove Picture takes it away. It
+; fills a slide with nothing else on it, or what there is under the title; it is beside a text, and
+; above the title on a title page.
+;
 ; Cmd+S saves, Shift+Cmd+S saves as, Cmd+O opens: a .show is a text, a line a line of a slide
-; ("--- bullets" starts one, "# " is its title, "- " a point, "  - " a point under it, "| " a line
-; of text), so that the editor reads and writes one too.
+; ("--- bullets" starts one, "# " is its title, "! " its picture's file, "- " a point, "  - " a point
+; under it, "| " a line of text), so that the editor reads and writes one too.
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o show.app show.s
 
@@ -56,7 +61,9 @@ BODY_MAX        equ     1600
 S_LAYOUT        equ     0                       ; W  L_…
 S_TITLE         equ     2                       ; its title (Latin-1, ending with 0)
 S_BODY          equ     (2+TITLE_MAX)           ; its text: lines with a 10 between, a 9 first: a point under
-SLIDE           equ     (2+TITLE_MAX+BODY_MAX)
+S_PICTURE       equ     (2+TITLE_MAX+BODY_MAX)  ; its picture's file (UTF-8, ending with 0), none: 0
+PICTURE_MAX     equ     160
+SLIDE           equ     (S_PICTURE+PICTURE_MAX)
 L_TITLE         equ     0
 L_BULLETS       equ     1
 L_TEXT          equ     2
@@ -112,6 +119,7 @@ KEY_END         equ     $4D
 KEY_PAGEDOWN    equ     $4E
 KEY_TAB         equ     $2B
 KEY_F5          equ     $3E
+KEY_I           equ     $0C
 
 M_OPEN          equ     1
 M_SAVE          equ     2
@@ -122,8 +130,12 @@ M_DEL           equ     6
 M_UP            equ     7
 M_DOWN          equ     8
 M_PLAY          equ     9
+M_PICTURE       equ     10
+M_PASTE         equ     11
+M_NOPICTURE     equ     12
 S_OPEN          equ     1                       ; what the file sheet is for
 S_SAVE          equ     2
+S_PICTURES      equ     3
 
         text
 
@@ -213,6 +225,7 @@ file:   move.l  d1,a0
 ; An empty show: a slide, a title page
 new_doc:
         movem.l d0/a2,-(sp)
+        bsr     pics_forget
         move.w  #1,count
         clr.w   cur
         clr.w   theme
@@ -1145,7 +1158,12 @@ draw_slide:
         mulu    #70,d0
         divu    #1000,d0
         move.w  d0,sl_m
-        tst.w   S_LAYOUT(a2)
+        bsr     pic_place
+        cmp.w   #3,sl_pic                       ; a picture alone: all there is
+        bne.s   .words
+        bsr     .whole
+        bsr     pic_draw
+.words: tst.w   S_LAYOUT(a2)
         beq     .page
 
         ; the title at the top, a line under it, the text below
@@ -1167,6 +1185,8 @@ draw_slide:
         move.w  d0,p_y
         clr.w   p_align
         bsr     .title
+        cmp.w   #3,sl_pic
+        beq     .drawn
         moveq   #12,d0
         bsr     pm
         add.w   p_y,d0
@@ -1186,7 +1206,31 @@ draw_slide:
         bsr     pm
         add.w   d2,d0
         move.w  d0,p_y
-        lea     S_BODY(a2),a0
+        tst.w   sl_pic                          ; its picture: under that, or the right half of it
+        beq.s   .nopic
+        moveq   #0,d2
+        move.w  p_y,d2
+        ext.l   d2
+        move.l  #950,d0
+        bsr     pm
+        move.l  d0,d4
+        add.w   sl_y,d4
+        ext.l   d4
+        sub.l   d2,d4
+        moveq   #0,d1
+        move.w  p_x,d1
+        ext.l   d1
+        moveq   #0,d3
+        move.w  p_w,d3
+        cmp.w   #1,sl_pic
+        bne.s   .pic
+        add.l   d3,d1
+        mulu.w  #48,d3
+        divu.w  #100,d3
+        ext.l   d3
+        sub.l   d3,d1
+.pic:   bsr     pic_draw
+.nopic: lea     S_BODY(a2),a0
         move.l  a0,p_base
         move.w  #2,p_field
 .line:  moveq   #0,d6                           ; a line: under the one above?
@@ -1208,7 +1252,13 @@ draw_slide:
         moveq   #125,d0
         bsr     line_h
         bsr     .margins
-        tst.l   d6
+        cmp.w   #1,sl_pic
+        bne.s   .broad
+        move.w  p_w,d0                          ; (beside the picture)
+        mulu.w  #49,d0
+        divu.w  #100,d0
+        move.w  d0,p_w
+.broad: tst.l   d6
         beq.s   .in
         move.w  d7,d0
         add.w   d0,p_x
@@ -1272,7 +1322,9 @@ draw_slide:
         bra     .drawn
 
         ; a title page: the title in the middle, its text under it, a band at the foot
-.page:  move.l  #955,d0
+.page:  cmp.w   #3,sl_pic
+        beq     .band
+        move.l  #955,d0
         bsr     pm
         move.l  d0,d2
         moveq   #0,d4
@@ -1288,7 +1340,7 @@ draw_slide:
         moveq   #0,d5
         move.w  c_accent,d5
         rom     ROM_GFXFILL
-        moveq   #125,d0
+.band:  moveq   #125,d0
         bsr     pm
         move.l  d0,d1
         moveq   #1,d0
@@ -1300,12 +1352,35 @@ draw_slide:
         moveq   #0,d1
         bsr     set_ink
         bsr     .margins
-        move.l  #300,d0
+        tst.w   sl_pic                          ; its picture above the title
+        beq.s   .middle
+        cmp.w   #3,sl_pic
+        beq.s   .middle
+        moveq   #50,d0
         bsr     pm
+        move.l  d0,d2
+        add.w   sl_y,d2
+        ext.l   d2
+        move.l  #460,d0
+        bsr     pm
+        move.l  d0,d4
+        moveq   #0,d1
+        move.w  p_x,d1
+        ext.l   d1
+        moveq   #0,d3
+        move.w  p_w,d3
+        bsr     pic_draw
+        move.l  #540,d0
+        bra.s   .at
+.middle:
+        move.l  #300,d0
+.at:    bsr     pm
         add.w   sl_y,d0
         move.w  d0,p_y
         move.w  #1,p_align
         bsr     .title
+        cmp.w   #3,sl_pic
+        beq     .drawn
         moveq   #30,d0
         bsr     pm
         add.w   d0,p_y
@@ -1379,6 +1454,8 @@ draw_slide:
         bne.s   .titled
         cmp.w   #1,field
         beq.s   .titled
+        cmp.w   #3,sl_pic
+        beq.s   .titled
         move.w  p_y,d7
         move.w  (sp),p_y
         clr.w   rec
@@ -1399,6 +1476,8 @@ draw_slide:
         tst.b   S_BODY(a2)
         bne.s   .hinted
         cmp.w   #2,field
+        beq.s   .hinted
+        cmp.w   #2,sl_pic                       ; (its picture is there)
         beq.s   .hinted
         lea     rows,a3                         ; (its row: the last noted)
         moveq   #0,d0
@@ -2170,6 +2249,10 @@ cmd_key:
         beq     move_down
         cmp.w   #KEY_RETURN,d2
         beq     play
+        cmp.w   #KEY_I,d2
+        beq     pic_choose
+        cmp.w   #KEY_V,d2
+        beq     pic_paste
         bra     none
 
 ; ── The slides ───────────────────────────────────────────────────────────────
@@ -2500,6 +2583,12 @@ menu_chosen:
         beq     move_down
         cmp.w   #M_PLAY,d1
         beq     play
+        cmp.w   #M_PICTURE,d1
+        beq     pic_choose
+        cmp.w   #M_PASTE,d1
+        beq     pic_paste
+        cmp.w   #M_NOPICTURE,d1
+        beq     pic_remove
         bra     none
 
 ; Its window closes: with changes, asked first
@@ -2573,6 +2662,8 @@ open_sheet:
 
 ; The sheet's file chosen (A0, D1 what for): opened, or the show saved as it
 fs_chosen:
+        cmp.w   #S_PICTURES,d1
+        beq     pic_chosen
         cmp.w   #S_OPEN,d1
         bne.s   .save
         lea     keep,a1
@@ -2588,17 +2679,21 @@ fs_chosen:
         rts
 .save:  lea     new_path,a1
         bsr     copy
+        bsr     pics_whole                      ; (the pictures are where they were)
         lea     keep,a0
         lea     old_path,a1
         bsr     copy
         lea     new_path,a0
         lea     keep,a1
         bsr     copy
+        bsr     pics_beside
         bsr     save_doc
         beq.s   .saved
+        bsr     pics_whole
         lea     old_path,a0
         lea     keep,a1
         bsr     copy
+        bsr     pics_beside
         bsr     make_title
         clr.w   closing
         bra     redraw
@@ -2650,6 +2745,14 @@ save_doc:
         lea     S_TITLE(a2),a0
         bsr     put_line
         move.b  #10,(a1)+
+        tst.b   S_PICTURE(a2)
+        beq.s   .nopicture
+        move.b  #'!',(a1)+
+        move.b  #' ',(a1)+
+        lea     S_PICTURE(a2),a0
+        bsr     append
+        move.b  #10,(a1)+
+.nopicture:
         lea     S_BODY(a2),a3
         tst.b   (a3)
         beq.s   .next
@@ -2760,6 +2863,8 @@ load_doc:
         sub.l   a2,a2                           ; no slide yet
 .line:  tst.b   (a4)
         beq     .end
+        cmp.b   #'!',(a4)                       ; its picture's file: as it is
+        beq     .picture
         lea     line,a1                         ; a line, its letters Latin-1
         move.l  #LINE_MAX-1,d2
 .read:  moveq   #0,d0
@@ -2900,6 +3005,30 @@ load_doc:
         bra.s   .bcopy
 .bdone: clr.b   (a1)
         bra     .line
+.picture:
+        addq.l  #1,a4
+        cmp.b   #' ',(a4)
+        beq.s   .picture
+        lea     line,a1                         ; (before there is a slide: nobody's)
+        move.l  a2,d0
+        beq.s   .nobody
+        lea     S_PICTURE(a2),a1
+.nobody:
+        move.w  #PICTURE_MAX-1,d1
+.pchar: move.b  (a4),d0
+        beq.s   .pend
+        addq.l  #1,a4
+        cmp.b   #10,d0
+        beq.s   .pend
+        cmp.b   #13,d0
+        beq.s   .pchar
+        tst.w   d1
+        beq.s   .pchar
+        move.b  d0,(a1)+
+        subq.w  #1,d1
+        bra.s   .pchar
+.pend:  clr.b   (a1)
+        bra     .line
 .end:   tst.w   count
         beq.s   .fail
         clr.w   cur
@@ -3023,6 +3152,10 @@ beep:   movem.l d0/a0,-(sp)
 ; Open and Save As: the file sheet
         include "../files.s"
 
+; The slides' pictures
+        include "show_picture.i"
+        include "../png.s"
+
         data
 
 menu:   dc.l    txt_menu
@@ -3044,6 +3177,14 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_up
         dc.w    M_DOWN
         dc.l    txt_m_down
+        dc.w    0
+        dc.l    0
+        dc.w    M_PICTURE
+        dc.l    txt_m_picture
+        dc.w    M_PASTE
+        dc.l    txt_m_paste
+        dc.w    M_NOPICTURE
+        dc.l    txt_m_nopicture
         dc.w    0
         dc.l    0
         dc.w    M_PLAY
@@ -3080,6 +3221,10 @@ txt_m_del:      dc.b    "Delete Slide",9,"Cmd+Backspace",0
 txt_m_up:       dc.b    "Move Up",9,"Cmd+Up",0
 txt_m_down:     dc.b    "Move Down",9,"Cmd+Down",0
 txt_m_play:     dc.b    "Play",9,"F5",0
+txt_m_picture:  dc.b    "Picture...",9,"Cmd+I",0
+txt_m_paste:    dc.b    "Paste Picture",9,"Cmd+V",0
+txt_m_nopicture:
+                dc.b    "Remove Picture",0
 txt_t_open:     dc.b    "Open a Show",0
 txt_t_saveas:   dc.b    "Save the Show As",0
 txt_untitled_path:

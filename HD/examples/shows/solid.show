@@ -1,0 +1,26 @@
+NovaOS Show 1
+theme 1
+serif 0
+
+--- title
+# Made in Solid
+! ship.png
+| Objects, lamps and pictures
+
+--- bullets
+# A goblet
+! goblet.png
+- An outline, turned round
+- Cmd+L: up to three lamps
+- Cmd+Return: the picture
+  - with nothing behind it
+- Copied there, pasted here
+  - Cmd+C and Cmd+V
+
+--- text
+# Three rings on a mirror
+! rings.png
+
+--- text
+# 
+! castle.png

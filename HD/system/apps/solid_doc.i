@@ -118,7 +118,8 @@ show_doc:
 .empty: bsr     ms_none
 .shown: movem.l (sp)+,d0/a0
 ; … they are: what follows from them
-shown:  bsr     mark_chosen
+shown:  jsr     scene_read
+        bsr     mark_chosen
         bsr     read_words
         bsr     read_palette
         bsr     ticks
@@ -462,9 +463,14 @@ take_doc:
         move.w  #1,(a1)+
         move.w  ms_nobj+2,(a1)+
         move.w  ms_ncol+2,(a1)+
-        moveq   #10,d0
-.zero:  clr.w   (a1)+
-        dbf     d0,.zero
+        lea     SCENE(a4),a0                    ; (our own: its light and the rest of the scene too)
+        moveq   #(SCENE_SIZE/2)-1,d0
+.scene: move.w  (a0)+,d1
+        tst.w   ms_kind
+        beq.s   .ours
+        moveq   #0,d1
+.ours:  move.w  d1,(a1)+
+        dbf     d0,.scene
         move.w  ms_kind,foreign
         bne.s   .theirs
         lea     32(a4),a0
@@ -736,7 +742,7 @@ menu_save:
         beq.s   menu_saveas
         lea     keep,a0
         bsr     save_doc
-        bra.s   saved
+        bra     saved
 menu_saveas:
         bsr     stop_making
         bsr.s   ask_save_as
@@ -764,6 +770,13 @@ ask_save_as:
 
 ; The file sheet's file chosen (A0)
 fs_chosen:
+        cmp.w   #M_PICTURE,d1
+        bne.s   .objects
+        jsr     pic_write
+        bsr     redraw
+        or.l    #APP_RELOAD,d0
+        rts
+.objects:
         cmp.w   #M_OPEN,d1
         bne.s   .save
         bsr     load

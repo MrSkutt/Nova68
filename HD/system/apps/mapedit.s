@@ -55,6 +55,7 @@ PNG_MAXW        equ     SHEET_MAX               ; (png.s: the largest PNG read, 
 PNG_MAXH        equ     SHEET_MAX
 PNG_PIXELS      equ     (SHEET_MAX*SHEET_MAX)
 PNG_RAW_MAX     equ     ((SHEET_MAX*8)+1)*SHEET_MAX
+PNG_TRUE        equ     0
 STACK_MAX       equ     (MAX_CELLS*16)          ; cells a fill has still to look at (a long each, each
                                                 ; pushed by its four neighbours at most)
 PATH            equ     192

@@ -14,6 +14,9 @@
 ; letters, and two that begin with a line drawn: a profile spun round, and an outline with depth
 ; (solid_make.i). The objects, Undo and files are solid_doc.i's.
 ;
+; Lamps has three of them to place round it, Lens how far away the camera is (solid_light.i); Make a Picture
+; draws what the camera sees with shadows, a floor and all its colours (solid_picture.i).
+;
 ; Its window keeps the file and how it was seen; a file opened with it has a window of its own.
 ; Without a file it shows a stone cut like Nova's sign.
 ;
@@ -61,6 +64,9 @@ D_BOX           equ     4                       ; … a box drawn round what is 
 D_MOVE          equ     5                       ; … and that moved, sized, turned
 D_SIZE          equ     6
 D_SPIN          equ     7
+D_LAMP          equ     8                       ; … or in the lamps' panel: one moved, how strong it is, the light
+D_STRENGTH      equ     9                       ;   without them
+D_BASE          equ     10
 FONT_NAME       equ     48
 SH_LINE         equ     0                       ; a shape's outline: points, spun …
 SH_ARC          equ     1                       ; … part of a circle, spun …
@@ -113,7 +119,18 @@ M_SHAPE         equ     50                      ; … +8
 SHAPES          equ     9
 M_SIDES         equ     60                      ; … +7
 M_GRID          equ     70                      ; … +5
+M_LENS          equ     80                      ; … +2
+M_LAMPS         equ     84
+M_PICTURE       equ     85
 M_FONT          equ     100
+M_PIC_FIRST     equ     200                     ; the picture's own
+M_SIZE          equ     200                     ; … +3
+M_BACK          equ     210                     ; … +6
+M_FLOOR         equ     220                     ; … +3
+M_SHINE         equ     230                     ; … +2
+M_WHOLE_SCREEN  equ     240
+M_PIC_LAST      equ     240
+KEY_L           equ     $0F
 KEY_1           equ     $1E
 KEY_PLUS        equ     $57
 KEY_TAB         equ     $2B
@@ -136,7 +153,11 @@ KEY_R           equ     $15
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
         bne     fs_event
-fs_app: cmp.l   #EV_TICK,d0
+fs_app: tst.w   pic_on                          ; a picture shown: it (solid_picture.i)
+        beq.s   its_event
+        jmp     pic_event
+its_event:
+        cmp.l   #EV_TICK,d0
         beq     tick
         cmp.l   #EV_DRAW,d0
         beq     draw
@@ -176,6 +197,7 @@ redraw_camera:                                  ; the camera's alone
 
 ; Opened: the stone, or (D1 = 1, NovaOS started again) what it had, seen as it was
 open:   move.l  d1,d7
+        jsr     light_first
         move.l  #100,grid
         move.w  #16,sides
         move.l  #1000,depth
@@ -493,8 +515,14 @@ pane_set:
         fmove.d fp0,ms_seen
         fmove.d flat_r,fp0
         fmove.d fp0,ms_radius
+        move.l  a0,-(sp)
+        lea     light_std,a0
+        jsr     light_set
+        move.l  (sp)+,a0
         bra.s   .mid
 .camera:
+        lea     light_there,a0
+        jsr     light_set
         lea     cam_mid,a0
         fmove.d cam_r,fp0
         fmove.d fp0,ms_seen
@@ -645,6 +673,7 @@ draw:   movem.l d1-d7/a0-a4,-(sp)
         cmp.w   #PANES,d7
         bne.s   .view
 .bands: clr.w   todo
+        jsr     draw_panel
         bsr     draw_band
         bsr     draw_status
         bsr     draw_ask
@@ -1284,7 +1313,10 @@ press:  clr.w   doing
         lea     menu_add,a0
         move.l  #APP_POPUP,d0
         rts
-.left:  bsr     pane_at
+.left:  jsr     panel_press
+        beq.s   .view
+        rts
+.view:  bsr     pane_at
         bmi     none
         btst    #4,d3                           ; (twice, but in two places: only once more)
         beq.s   .single
@@ -1450,7 +1482,10 @@ four_on_off:
 drag:   move.w  #1,held
         move.w  doing,d4
         beq     none
-        move.w  cur_pane,d7
+        cmp.w   #D_LAMP,d4
+        blo.s   .views
+        jmp     panel_drag
+.views: move.w  cur_pane,d7
         bsr     pane_where
         sub.l   pn_x,d1
         sub.l   pn_y,d2
@@ -1566,6 +1601,10 @@ redraw_this:
 let_go: clr.w   behind
         move.w  doing,d4
         clr.w   doing
+        cmp.w   #D_LAMP,d4
+        blo.s   .views
+        jmp     panel_let_go
+.views:
         move.w  cur_pane,d7
         cmp.w   #D_MOVE,d4
         bhs.s   .change
@@ -1838,6 +1877,8 @@ menu_chosen:
         beq     .whole
         cmp.w   #M_FONT,d1
         bhs     .font
+        cmp.w   #M_LENS,d1
+        bhs     .light
         cmp.w   #M_GRID,d1
         bhs     .grid
         cmp.w   #M_SIDES,d1
@@ -1912,6 +1953,19 @@ menu_chosen:
         move.l  (a0,d1.l*4),grid
         bsr     ticks
         bra     redraw
+.light: cmp.w   #M_LAMPS,d1
+        bne.s   .picture
+        jmp     menu_lamps
+.picture:
+        cmp.w   #M_PICTURE,d1
+        bne.s   .lens
+        clr.w   asking
+        bsr     stop_making
+        jmp     menu_picture
+.lens:  sub.l   #M_LENS,d1
+        cmp.l   #3,d1
+        bhs     none
+        jmp     set_lens
 .font:  sub.l   #M_FONT,d1
         cmp.w   n_fonts,d1
         bhs     none
@@ -1968,7 +2022,7 @@ ticks:  movem.l d0-d3/a0-a1,-(sp)
         lea     menu_grid+4,a0
         moveq   #M_GRID,d0
         moveq   #6,d1
-        bsr.s   .one_of
+        bsr     .one_of
         lea     sides_many,a1
         moveq   #-1,d2
 .sides: addq.l  #1,d2
@@ -1978,6 +2032,38 @@ ticks:  movem.l d0-d3/a0-a1,-(sp)
         lea     menu_sides+4,a0
         moveq   #M_SIDES,d0
         moveq   #8,d1
+        bsr     .one_of
+        lea     lens_of,a1                      ; the lens, the lamps' panel
+        lea     menu_lenses,a0
+        moveq   #M_LENS,d0
+        moveq   #3,d1
+        moveq   #0,d2
+        move.b  scene+SC_LENS,d2
+        move.b  (a1,d2.l),d2
+        bsr     .one_of
+        move.w  #M_LAMPS,item_lamps
+        tst.w   panel
+        beq.s   .away
+        move.w  #M_LAMPS|MENU_CHECKED,item_lamps
+.away:  lea     menu_sizes,a0                   ; the picture's
+        move.w  #M_SIZE,d0
+        moveq   #4,d1
+        move.w  pic_size,d2
+        bsr.s   .one_of
+        lea     menu_backs,a0
+        move.w  #M_BACK,d0
+        moveq   #BACKS,d1
+        move.b  scene+SC_BACK,d2
+        bsr.s   .one_of
+        lea     menu_floors,a0
+        move.w  #M_FLOOR,d0
+        moveq   #FLOORS,d1
+        move.b  scene+SC_FLOOR,d2
+        bsr.s   .one_of
+        lea     menu_shines,a0
+        move.w  #M_SHINE,d0
+        moveq   #SHINES,d1
+        move.b  scene+SC_SHINE,d2
         bsr.s   .one_of
         moveq   #0,d1
         move.w  n_fonts,d1
@@ -2078,6 +2164,8 @@ beep:   movem.l d0/a0,-(sp)
         include "solid_make.i"
         include "../files.s"
         include "../mesh.s"
+        include "solid_light.i"                 ; (far from the first ones: called with jsr)
+        include "solid_picture.i"
 
         data
         even
@@ -2150,6 +2238,15 @@ menu_persp:
 menu_turn:
         dc.w    M_TURN
         dc.l    txt_m_turn
+        dc.w    0
+        dc.l    0
+        dc.w    MENU_SUB
+        dc.l    menu_lens
+item_lamps:
+        dc.w    M_LAMPS
+        dc.l    txt_m_lamps
+        dc.w    M_PICTURE
+        dc.l    txt_m_picture
         dc.w    MENU_MORE
         dc.l    txt_add
 menu_add:
@@ -2274,6 +2371,8 @@ commands:                                       ; Cmd and: its letter, its key, 
         dc.b    "a",KEY_A,M_ALL,M_ALL
         dc.b    "r",KEY_R,M_QUARTER,M_QUARTER
         dc.b    "g",KEY_G,M_TOGETHER,M_TOGETHER
+        dc.b    "l",KEY_L,M_LAMPS,M_LAMPS
+        dc.b    13,KEY_RETURN,M_PICTURE,M_PICTURE
         dc.b    0,0
 
 sides_seen:

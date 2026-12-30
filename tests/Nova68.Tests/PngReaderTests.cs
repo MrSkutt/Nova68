@@ -4,7 +4,7 @@ using Nova68.Core;
 
 namespace Nova68.Tests;
 
-// NovaOS's PNG reader (HD/system/png.s: NovaOS's, Paint's, Folio's and the map editor's), on its own in a program:
+// NovaOS's PNG reader (HD/system/png.s: NovaOS's, Paint's, Folio's and the map editor's, and in full colour Show's), on its own in a program:
 // every filter, the kinds of blocks deflate has, one kind after another, and the data in chunks cut anywhere
 [Collection(nameof(CpuCollection))]
 public class PngReaderTests
@@ -18,7 +18,9 @@ public class PngReaderTests
         return dir;
     }
 
-    private static readonly Lazy<AssemblyResult> Program = new(() =>
+    private static readonly Lazy<AssemblyResult> InNovas = new(() => Program(0)), InFull = new(() => Program(1));
+
+    private static AssemblyResult Program(int full)
     {
         var system = Path.Combine(Root(), "HD", "system");
         var options = new AssemblerOptions();
@@ -30,6 +32,7 @@ public class PngReaderTests
         PNG_MAXH        equ     1024
         PNG_PIXELS      equ     1024*1024
         PNG_RAW_MAX     equ     $800000
+        PNG_TRUE        equ     {full}
                 text
         start:
         .wait:  tst.w   go
@@ -50,7 +53,7 @@ public class PngReaderTests
         len:    ds.l    1
         result: ds.l    1
         """, Path.Combine(system, "png_test.s"), options);
-    });
+    }
 
     /// <summary>A PNG of the rows given (bytes a pixel each), row y filtered as filter says, its data packed by pack and
     /// cut into chunks of so many bytes.</summary>
@@ -111,13 +114,15 @@ public class PngReaderTests
         return [.. packed];
     }
 
-    [Fact]
-    public void Every_filter_and_kind_of_block_reads_as_the_picture_it_was()
+    /// <summary>In NovaOS's colours, a byte a pixel; or as they are, red, green, blue and how much of it is there.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public void Every_filter_and_kind_of_block_reads_as_the_picture_it_was(bool full)
     {
-        Assert.True(Program.Value.Success, string.Join("\n", Program.Value.Errors));
+        var program = (full ? InFull : InNovas).Value;
+        Assert.True(program.Success, string.Join("\n", program.Errors));
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-png-{Guid.NewGuid():N}");
         Directory.CreateDirectory(dir);
-        File.WriteAllBytes(Path.Combine(dir, "p.n68"), Program.Value.Output);
+        File.WriteAllBytes(Path.Combine(dir, "p.n68"), program.Output);
         try
         {
             using var m = new Machine();
@@ -128,7 +133,7 @@ public class PngReaderTests
             m.Host.BootPath = "p.n68";
             m.Reset();
             for (var i = 0; i < 10; i++) m.RunFrame();
-            uint At(string n) => (app == 0 ? 0x100000u : app) + (uint)Program.Value.Symbols[n];
+            uint At(string n) => (app == 0 ? 0x100000u : app) + (uint)program.Symbols[n];
 
             var rgb = new uint[256];                            // a palette of colours all different: a pixel of one is it exactly
             for (var i = 0; i < 256; i++) { rgb[i] = (uint)(i * 0x9E3779 & 0xFFFFFF); m.Bus.Write32(MemoryMap.VideoRegs + Video.Palette + (uint)i * 4, rgb[i]); }
@@ -156,7 +161,12 @@ public class PngReaderTests
                 Assert.True(m.Bus.Read32(At("result")) == ((uint)W << 16 | H), $"{what}: {m.Bus.Read32(At("result")):X8}");
                 for (var y = 0; y < H; y++)
                     for (var x = 0; x < W; x++)
-                        if (picture[y][x] != 0 || clear)
+                        if (full)
+                        {
+                            var c = picture[y][x];
+                            Assert.True(m.Bus.Read32(Pixels + (uint)(y * W + x) * 4) == (rgb[c] << 8 | (c == 0 && clear ? 0u : 255u)), $"{what}: {x}, {y}");
+                        }
+                        else if (picture[y][x] != 0 || clear)
                             Assert.True(m.Bus.Read8(Pixels + (uint)(y * W + x)) == picture[y][x], $"{what}: {x}, {y}");
             }
             (string, Func<byte[], byte[]>)[] packs =

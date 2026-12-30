@@ -4,8 +4,10 @@
 ;  Included in a program's code, it needs from the program:
 ;    PNG_MAXW, PNG_MAXH, PNG_PIXELS   the largest picture it takes (its width, height, pixels)
 ;    PNG_RAW_MAX                      png_raw's room: (width × 8 + 1) × height bytes at most
+;    PNG_TRUE                         0, or 1: its pixels are to be as they are, four bytes each (red,
+;                                     green, blue, how much of it is there), not NovaOS's colours
 ;    png_raw                          (set to) where its pixels are unpacked
-;    dither                           NovaOS's dither.bin: the colour cube's parts for each place
+;    dither                           (PNG_TRUE 0) NovaOS's dither.bin: the colour cube's parts for each place
 ;                                     in a 4 × 4 Bayer matrix
 ;  and the screen's palette NovaOS's, whose colours a pixel keeps if it has one of them exactly.
 ;
@@ -400,7 +402,14 @@ png_pixels:
         beq.s   .ready
 .make:  bsr     png_make
         lea     png_zeros,a3
-.ready: move.l  png_rows,d4                     ; the row's four places in the Bayer matrix, 256 bytes
+.ready:
+        if      PNG_TRUE
+        move.l  png_w,d7
+        subq.w  #1,d7
+.true:  move.l  (a3)+,(a1)+
+        dbf     d7,.true
+        else
+        move.l  png_rows,d4                     ; the row's four places in the Bayer matrix, 256 bytes
         and.l   #3,d4                           ; each …
         lsl.l   #8,d4
         lsl.l   #2,d4
@@ -444,6 +453,7 @@ png_pixels:
         add.w   #$100,d4
         and.w   #$300,d4
         dbf     d7,.px
+        endif
 .next:  add.l   png_row,a0
         addq.l  #1,a0
         addq.l  #1,png_rows
@@ -452,6 +462,8 @@ png_pixels:
         blo     .row
         movem.l (sp)+,d0-d7/a0-a6
         rts
+        if      PNG_TRUE
+        else
 .near:  move.l  a0,-(sp)                        ; a colour of NovaOS's with this hash: the same?
         lea     png_pals,a0
 .probe: cmp.l   (a0,d3.w*4),d0
@@ -464,6 +476,7 @@ png_pixels:
         bra.s   .dither
 .found: move.l  (sp)+,a0
         bra.s   .put
+        endif
 
 ; The colour of each value a pixel has, if it has a palette or is a grey of up to 8 bits:
 ; png_pal's, turned to red, green, blue, alpha (a grey's made there)

@@ -5,7 +5,8 @@ namespace Nova68.Tests;
 
 /// <summary>Show, NovaOS's slides (HD/system/apps/show.s): a title page and a slide of points typed in and saved as
 /// the text a .show is, a show opened and its slides duplicated, moved and deleted, its layout, theme and font chosen in
-/// the bar, its letters drawn from the outline fonts with smooth edges, and the slides shown one after the other.</summary>
+/// the bar, its letters drawn from the outline fonts with smooth edges, the slides shown one after the other, and
+/// the pictures on them (show_picture.i).</summary>
 [Collection(nameof(CpuCollection))]
 public class ShowTests
 {
@@ -16,8 +17,8 @@ public class ShowTests
         return root.FullName;
     }
 
-    private const int Cmd = 0xE3, Shift = 0xE1, Return = 0x28, Esc = 0x29, Backspace = 0x2A, Tab = 0x2B, Right = 0x4F, Down = 0x51,
-        PageUp = 0x4B, F5 = 0x3E, KeyD = 0x07, KeyN = 0x11, KeyO = 0x12, KeyS = 0x16;
+    private const int Cmd = 0xE3, Shift = 0xE1, Return = 0x28, Esc = 0x29, Backspace = 0x2A, Tab = 0x2B, Right = 0x4F, Down = 0x51, Up = 0x52, Home = 0x4A,
+        PageUp = 0x4B, PageDown = 0x4E, F5 = 0x3E, KeyD = 0x07, KeyI = 0x0C, KeyN = 0x11, KeyO = 0x12, KeyS = 0x16, KeyV = 0x19;
     // Its bar, in its window's contents
     private const int BarY = 16, LayoutText = 88 + 2 * 54 + 27, ThemeNext = 316 + 116 - 10, Serif = 448;
 
@@ -191,6 +192,143 @@ public class ShowTests
             Assert.Equal(0x000000u, s.Pixel(40, 200));
             s.Key(Right); s.Frames(30);
             Assert.NotEqual(0x000000u, s.Pixel(40, 200));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private const uint Night = 0x000040, Red = 0xFF0000, Blue = 0x0000FF;
+
+    /// <summary>A picture whose left half is red and its right half blue; a strip at its top see-through.</summary>
+    private static byte[] Halves(int w, int h, int clear = 0) => BasicTests.MakePng(w, h,
+        Enumerable.Range(0, w * h).Select(i => i / w < clear ? 0u : 0xFF000000 | (i % w < w / 2 ? Red : Blue)).ToArray());
+
+    /// <summary>The slide shown large (200 × 150 at 252, 44 in the contents): where a colour is on it, in its pixels.</summary>
+    private static (int X, int Y, int W, int H) Where(Session s, params uint[] colours)
+    {
+        int left = 999, top = 999, right = -1, bottom = -1;
+        for (var y = 0; y < 150; y++)
+            for (var x = 0; x < 200; x++)
+                if (colours.Contains(s.Pixel(s.X + 252 + x, s.Y + 44 + y))) (left, top, right, bottom) = (Math.Min(left, x), Math.Min(top, y), Math.Max(right, x), Math.Max(bottom, y));
+        return right < 0 ? (0, 0, 0, 0) : (left, top, right + 1 - left, bottom + 1 - top);
+    }
+
+    [Fact]
+    public void A_picture_has_the_room_its_slide_leaves_it()
+    {
+        var dir = Drive();
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "wide.png"), Halves(80, 40));
+            File.WriteAllBytes(Path.Combine(dir, "hål i.png"), Halves(40, 40, clear: 20));
+            var talk = "NovaOS Show 1\ntheme 1\nserif 0\n" +
+                "\n--- text\n# \n! wide.png\n" +
+                "\n--- bullets\n# Wide\n! wide.png\n" +
+                "\n--- bullets\n# Beside\n! wide.png\n- A point\n  - Under it\n" +
+                "\n--- title\n# A page\n! wide.png\n| Its text\n" +
+                "\n--- text\n# Clear\n! hål i.png\n" +
+                "\n--- text\n# None\n! nowhere.png\n| Text\n";
+            File.WriteAllText(Path.Combine(dir, "talk.show"), talk);
+            using var s = new Session(dir);
+            s.Open("talk"); s.Frames(30);
+            // Alone: all the slide's width (it has a frame), in its middle, the two halves whole, and no hints
+            Assert.Equal((1, 23, 198, 99), Where(s, Red, Blue));
+            Assert.Equal((1, 23, 99, 99), Where(s, Red));
+            for (var y = 2; y < 100; y++) Assert.Equal(y < 23 ? Night : Red, s.Pixel(s.X + 252 + 20, s.Y + 44 + y));
+            // Under a title: as wide as the words may be; beside a text the right half of that; on a title page above the title
+            s.Key(PageDown); s.Frames(30);
+            var under = Where(s, Red, Blue);
+            Assert.InRange(under.W, 165, 180); Assert.InRange(under.H, under.W / 2 - 1, under.W / 2 + 1); Assert.InRange(under.Y, 30, 60);
+            s.Key(PageDown); s.Frames(30);
+            var beside = Where(s, Red, Blue);
+            Assert.InRange(beside.W, 78, 90); Assert.InRange(beside.X + beside.W, under.X + under.W - 1, under.X + under.W + 1);
+            s.Key(PageDown); s.Frames(30);
+            var above = Where(s, Red, Blue);
+            Assert.InRange(above.X * 2 + above.W, 198, 202); Assert.InRange(above.Y + above.H, 60, 80);
+            // See-through: the slide's ground
+            s.Key(PageDown); s.Frames(30);
+            var half = Where(s, Red, Blue);
+            Assert.InRange(half.W, half.H * 2 - 2, half.H * 2 + 2);
+            for (var y = 2; y < half.H - 2; y++) Assert.Equal(Night, s.Pixel(s.X + 252 + half.X + 4, s.Y + 44 + half.Y - 1 - y));
+            // One there is not: said where it would be
+            s.Key(PageDown); s.Frames(30);
+            Assert.Equal((0, 0, 0, 0), Where(s, Red, Blue));
+            // Saved as it was read; and as large as there is room for in Play
+            s.SaveAs("same"); 
+            Assert.Equal(talk, File.ReadAllText(Path.Combine(dir, "same.show")));
+            for (var i = 0; i < 5; i++) s.Key(PageUp);
+            s.Key(F5); s.Frames(40);
+            int w = s.M.Video.ScreenWidth, red = 0, blue = 0;
+            for (var x = 0; x < w; x++) { if (s.Pixel(x, 200) == Red) red++; if (s.Pixel(x, 200) == Blue) blue++; }
+            Assert.InRange(red, 150, w / 2); Assert.Equal(red, blue);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_example_has_all_its_pictures()
+    {
+        var shows = Path.Combine(Root(), "HD", "examples", "shows");
+        var pictures = File.ReadAllLines(Path.Combine(shows, "solid.show")).Where(l => l.StartsWith("! ")).Select(l => l[2..]).ToArray();
+        Assert.Equal(["ship.png", "goblet.png", "rings.png", "castle.png"], pictures);
+        var dir = Drive();
+        try
+        {
+            foreach (var f in Directory.GetFiles(shows)) File.Copy(f, Path.Combine(dir, Path.GetFileName(f)));
+            using var s = new Session(dir);
+            s.Open("solid");
+            for (var n = 0; n < pictures.Length; n++)
+            {
+                s.Frames(40);
+                var colours = new HashSet<uint>();
+                for (var y = 4; y < 140; y++) for (var x = 4; x < 190; x++) colours.Add(s.Pixel(s.X + 252 + x, s.Y + 44 + y));
+                Assert.True(colours.Count > 25, $"{pictures[n]}: {colours.Count} colours");
+                s.Key(PageDown);
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_picture_is_chosen_pasted_and_removed_and_follows_the_show_to_another_folder()
+    {
+        var dir = Drive();
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "talks")); Directory.CreateDirectory(Path.Combine(dir, "other"));
+            File.WriteAllBytes(Path.Combine(dir, "talks", "halves.png"), Halves(80, 40));
+            File.WriteAllText(Path.Combine(dir, "talks", "talk.show"), "NovaOS Show 1\ntheme 1\nserif 0\n\n--- bullets\n# One\n");
+            // What was copied in Paint: 60 × 30, its right half see-through, the left a colour of its own (yellow)
+            var copied = new List<byte>("N68I"u8.ToArray());
+            void W(int v) { copied.Add((byte)(v >> 8)); copied.Add((byte)v); }
+            W(1); W(1); W(60); W(30); W(1); W(0); W(9); W(1); W(0); W(36); W(0); W(1800); W(0); W(1800); W(0xFFFF); W(0xFF00);
+            copied.AddRange(Enumerable.Range(0, 1800).Select(i => (byte)(i % 60 < 30 ? 9 : 0)));
+            using var s = new Session(dir);
+            string Saved(string name) => File.ReadAllText(Path.Combine(dir, name));
+            // A show of no file yet has no folder for what is pasted
+            File.WriteAllBytes(Path.Combine(dir, "system", "scrap.n68i"), copied.ToArray());
+            s.Key(KeyV, Cmd); s.Frames(10);
+            Assert.Empty(Directory.GetFiles(dir));
+            s.Open("talks"); s.Frames(5); s.Type("talk"); s.Key(Return); s.Frames(60);
+            s.Key(KeyI, Cmd); s.Frames(10); s.Type("halves"); s.Key(Return); s.Frames(60);
+            Assert.NotEqual((0, 0, 0, 0), Where(s, Red, Blue));
+            s.Key(KeyS, Cmd); s.Frames(30);
+            Assert.Equal("NovaOS Show 1\ntheme 1\nserif 0\n\n--- bullets\n# One\n! halves.png\n", Saved("talks/talk.show"));
+            // Pasted on a slide of its own: a file beside the show, which is the copy
+            s.Key(KeyN, Cmd); s.Type("Two"); s.Key(Esc);
+            s.Key(KeyV, Cmd); s.Frames(60);
+            Assert.Equal((0, 0, 0, 0), Where(s, Red, Blue));
+            Assert.InRange(Where(s, 0xFFFF00).W, 80, 90);
+            Assert.Equal(copied, File.ReadAllBytes(Path.Combine(dir, "talks", "talk-1.n68i")));
+            s.Key(KeyS, Cmd); s.Frames(30);
+            Assert.EndsWith("# Two\n! talk-1.n68i\n", Saved("talks/talk.show"));
+            // Another folder: the pictures are where they were
+            s.Key(KeyS, Cmd, Shift); s.Frames(10);
+            s.Key(Up, Cmd); s.Frames(5); s.Key(Home); s.Key(Down, Cmd); s.Frames(5);   // up, and into the first: "other"
+            s.Type("copy"); s.Key(Return); s.Frames(40);
+            Assert.True(File.Exists(Path.Combine(dir, "other", "copy.show")), "saved in the other folder");
+            Assert.Contains("# One\n! /talks/halves.png\n", Saved("other/copy.show"));
+            Assert.Contains("# Two\n! /talks/talk-1.n68i\n", Saved("other/copy.show"));
+            Assert.InRange(Where(s, 0xFFFF00).W, 80, 90);
         }
         finally { Directory.Delete(dir, true); }
     }

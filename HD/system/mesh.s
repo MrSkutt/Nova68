@@ -3,8 +3,8 @@
 ;
 ;  It reads two kinds of file:
 ;
-;    .n68m   Nova's own: "N68M", version.w (1), objects.w, colours.w, 22 bytes 0; the colours, a long
-;            each ($00RRGGBB); then the objects: name (16 bytes, ending with 0), points.w, faces.w,
+;    .n68m   Nova's own: "N68M", version.w (1), objects.w, colours.w, 22 bytes that are Solid's (its
+;            lamps, solid_light.i) or 0; the colours, a long each ($00RRGGBB); then the objects: name (16 bytes, ending with 0), points.w, faces.w,
 ;            a long 0; its points; its faces
 ;    .3D2    the Atari ST's CAD-3D 2.0: $3D02, objects.w, lamps, 16 colours (3 bits a gun) and to
 ;            which group each belongs, 256 bytes in all; then the objects: name (9 bytes), points.w,
@@ -25,6 +25,7 @@
 ;    ms_none    no object: only the ground is drawn
 ;    ms_far     ms_radius from ms_mid, wherever that is
 ;    ms_normals each face's light, when ms_verts has been changed
+;    ms_shade   how light something is that looks a certain way (see there); ms_shades a colour in every light
 ;    ms_pick_at D1, D2 = a pixel of the view, seen as it would be drawn → D0 = the face there, −1 none
 ;
 ;  An app may show it in a room of its own: ms_mid is what is in the view's middle, ms_seen how far from
@@ -37,8 +38,14 @@
 ;  that a slow turn is smooth, and with how near it is (31 bits, the nearest the largest). That is
 ;  even across a face on the screen, so each pixel's is an addition from the one before, and a
 ;  pixel is drawn only if it is nearer than what is there (ms_z): faces come in any order and may go
-;  through each other. A face has one light, by how it turns to a lamp over the viewer's left
-;  shoulder; its colour in that light is a tile of 4 × 4 pixels, made once, of NovaOS's 180 colours.
+;  through each other. A face has one light, by how it turns to the lamps; its colour in that light is
+;  a tile of 4 × 4 pixels, made once, of NovaOS's 180 colours.
+;
+;  Its lamps: one over the viewer's left shoulder, until the app says otherwise: ms_nlamp of them (at
+;  most 3), each a direction in ms_lamp (to the right, up, away: three doubles, 16384 long together) and
+;  in ms_gain how many of the 32 shades it gives what faces it; ms_base is what there is without any.
+;  ms_fixed ≠ 0: they stay with the object (x, y, z) when it is turned. ms_eye is how many times ms_radius
+;  the eye is away, ms_lens √(ms_eye² − 1).
 
 MSE_NOT         equ     1                       ; not a mesh
 MSE_DAMAGED     equ     2                       ; ends too soon, or a face of points it has not
@@ -56,6 +63,7 @@ MS_WIRE         equ     3
 MS_CUBE         equ     76                      ; NovaOS's 6 × 6 × 5 colours
 MS_BIAS         equ     $00600000               ; an edge is so much nearer than its face
 MS_CHOSEN       equ     $8000                   ; (in a face's last word)
+MS_LAMPS        equ     3
 MS_MARK         equ     (MS_CUBE+(5*30)+(3*5))  ; what is chosen: orange, and at its back
 MS_MARKDIM      equ     (MS_CUBE+(3*30)+(1*5))
 MO_NAME         equ     0                       ; an object in ms_objs: its name …
@@ -479,13 +487,7 @@ ms_colours:
         move.l  d7,d0
         mulu.l  #MS_SHADES*MS_TILE,d0
         add.l   d0,a0
-        lea     ms_gains,a1
-        moveq   #MS_SHADES-1,d6
-.shade: move.w  (a1)+,d5                        ; so much of it (of 256) …
-        move.w  (a1)+,d4                        ; … and so much white on it
-        bsr     ms_lit
-        bsr     ms_make_tile
-        dbf     d6,.shade
+        bsr.s   ms_shades
         move.l  ms_inks,a2
         lea     (a2,d7.l*4),a2
         move.w  #256,d5
@@ -501,6 +503,17 @@ ms_colours:
         addq.l  #1,d7
         cmp.l   ms_ncol,d7
         blo.s   .colour
+        rts
+
+; ms_r, ms_g, ms_b in every light, a tile each, at A0 (D0–D6, A0 and A1 lost)
+ms_shades:
+        lea     ms_gains,a1
+        moveq   #MS_SHADES-1,d6
+.shade: move.w  (a1)+,d5                        ; so much of it (of 256) …
+        move.w  (a1)+,d4                        ; … and so much white on it
+        bsr     ms_lit
+        bsr     ms_make_tile
+        dbf     d6,.shade
         rts
 
 ; Colour D7 of the file → ms_r, ms_g, ms_b (0–255). CAD-3D's: the brightest of its group, whose
@@ -760,10 +773,19 @@ ms_turn:
         fmove.d fp2,56(a0)
         fneg.x  fp1,fp1
         fmove.d fp1,64(a0)
-        ; the lamp: each axis's share of it, 16384 long
+        ; the lamps: each axis's share of them, 16384 long, and their gain
         lea     ms_lamp,a1
         lea     ms_light,a2
+        lea     ms_gain,a3
+        moveq   #MS_LAMPS-1,d2
+.lamp:  lea     ms_m,a0
         moveq   #2,d1
+        tst.w   ms_fixed
+        beq.s   .axis
+.stays: fmove.d (a1)+,fp0
+        fmove.w fp0,(a2)+
+        dbf     d1,.stays
+        bra.s   .gain
 .axis:  fmove.d (a0),fp0
         fmul.d  (a1),fp0
         fmove.d 24(a0),fp1
@@ -775,6 +797,9 @@ ms_turn:
         fmove.w fp0,(a2)+
         addq.l  #8,a0
         dbf     d1,.axis
+        lea     24(a1),a1
+.gain:  move.w  (a3)+,(a2)+
+        dbf     d2,.lamp
         ; the middle taken off
         lea     ms_m,a0
         lea     ms_off,a1
@@ -1068,34 +1093,11 @@ ms_all_faces:
         move.w  d6,-(sp)
         cmp.w   #MS_HIDDEN,ms_look
         beq.s   .tile
-        ; its light: how it turns to the lamp, −2²⁸ … 2²⁸
-        move.l  ms_norm,a3
+        move.l  ms_norm,a3                      ; its light
+        movem.w (a3),d1-d3
         lea     ms_light,a4
-        move.w  (a3)+,d0
-        muls.w  (a4)+,d0
-        move.w  (a3)+,d1
-        muls.w  (a4)+,d1
-        add.l   d1,d0
-        move.w  (a3)+,d1
-        muls.w  (a4)+,d1
-        add.l   d1,d0
-        asr.l   #8,d0
-        asr.l   #6,d0
-        moveq   #24,d1                          ; towards it: from 7 up; from it: from 7 down
-        tst.l   d0
-        bpl.s   .lit
-        moveq   #6,d1
-.lit:   muls.w  d1,d0
-        asr.l   #8,d0
-        asr.l   #6,d0
-        addq.l  #7,d0
-        bpl.s   .least
-        moveq   #0,d0
-.least: moveq   #MS_SHADES-1,d1
-        cmp.l   d1,d0
-        ble.s   .most
-        move.l  d1,d0
-.most:  and.l   #255,d6
+        bsr     ms_shade
+        and.l   #255,d6
         lsl.l   #5,d6                           ; (MS_SHADES)
         add.l   d6,d0
         lsl.l   #4,d0
@@ -1168,6 +1170,48 @@ ms_all_faces:
         bsr     ms_edge
         movem.l (sp)+,a0-a2
 .drawn: rts
+
+; How light a face is that looks along D1, D2, D3 (16384 long), under the lamps A4 (as ms_light has them) → D0
+; 0–31 (D4, D5, D7 and A4 lost)
+ms_shade:
+        move.l  d6,-(sp)
+        moveq   #0,d0
+        moveq   #0,d6
+        move.w  ms_nlamp,d4
+        bra.s   .next
+.lamp:  move.w  (a4)+,d5                        ; how it turns to it, −2²⁸ … 2²⁸
+        muls.w  d1,d5
+        move.w  (a4)+,d7
+        muls.w  d2,d7
+        add.l   d7,d5
+        move.w  (a4)+,d7
+        muls.w  d3,d7
+        add.l   d7,d5
+        asr.l   #8,d5
+        asr.l   #6,d5
+        move.w  (a4)+,d7
+        tst.l   d5                              ; towards it: lighter; away from the first: darker, by a
+        bpl.s   .lit                            ;   quarter of it
+        tst.w   d6
+        bne.s   .next
+        lsr.w   #2,d7
+.lit:   muls.w  d7,d5
+        add.l   d5,d0
+        moveq   #1,d6
+.next:  dbf     d4,.lamp
+        asr.l   #8,d0
+        asr.l   #6,d0
+        move.w  ms_base,d5
+        ext.l   d5
+        add.l   d5,d0
+        bpl.s   .least
+        moveq   #0,d0
+.least: moveq   #MS_SHADES-1,d5
+        cmp.l   d5,d0
+        ble.s   .most
+        move.l  d5,d0
+.most:  move.l  (sp)+,d6
+        rts
 
 ; The face seen at D1, D2 (a pixel of the view) → D0 its number, −1 if there is none
 ms_pick_at:
@@ -1802,6 +1846,12 @@ ms_most:        dc.d    2130000000.0
 ms_half_of:     dc.d    0.5
 ms_sixteenth:   dc.d    0.0625
 ms_lamp:        dc.d    -7200.0,8900.0,-11700.0 ; to the left, up, towards the viewer: 16384 long
+                dc.d    0.0,0.0,0.0
+                dc.d    0.0,0.0,0.0
+ms_gain:        dc.w    24,0,0
+ms_base:        dc.w    7
+ms_nlamp:       dc.w    1
+ms_fixed:       dc.w    0
 ; Each light: how much of the colour (of 256), and how much white on it
 ms_gains:
         dc.w    18,0,26,0,34,0,42,0,50,0,58,0,66,0,74,0
@@ -1869,7 +1919,7 @@ ms_scale:       ds.l    2
 ms_near:        ds.l    2
 ms_cx:          ds.l    1
 ms_cy:          ds.l    1
-ms_light:       ds.w    4
+ms_light:       ds.w    4*MS_LAMPS              ; each lamp as the object sees it (x, y, z), its gain
 ms_face:        ds.l    1
 ms_norm:        ds.l    1
 ms_left:        ds.l    1
