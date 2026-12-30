@@ -135,6 +135,12 @@ public partial class DraftTests
             (_left + (int)Math.Floor(Double("v_ox") + x * 100 * Double("v_scale")), _top + (int)Math.Floor(Double("v_oy") - y * 100 * Double("v_scale")));
         public void Move(double x, double y) { var (px, py) = Pixel(x, y); M.Input.MouseMove(px, py); Frames(4); }
         public void Press(double x, double y) { Move(x, y); M.Input.MouseButton(0, true); Frames(3); M.Input.MouseButton(0, false); Frames(30); }
+        public void DoublePress(double x, double y)
+        {
+            Move(x, y);
+            for (var i = 0; i < 2; i++) { M.Input.MouseButton(0, true); Frames(3); M.Input.MouseButton(0, false); Frames(4); }
+            Frames(26);
+        }
         public void Drag(double x0, double y0, double x1, double y1)
         {
             Move(x0, y0); M.Input.MouseButton(0, true); Frames(3);

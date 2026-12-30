@@ -51,11 +51,13 @@ IT_Y3           equ     24                      ;    its angle in hundredths of 
                                                 ;    (a radius: its centre, how far to the right of it,
                                                 ;    or for a diameter over it, the circle is, and where
                                                 ;    its number is; an angle: where its two lines meet,
-                                                ;    and where its arc meets each)
+                                                ;    and where its arc meets each; an arrow: how
+                                                ;    far its middle is moved aside, and its looks)
 IT_LAYER        equ     28                      ;    letters are among the texts (X3), its looks.w (bit 0
 IT_HATCH        equ     29                      ;    bold, 1 italic) and font.w (Y3)
 IT_PATTERN      equ     30                      ; B  its layer; the hatched part it goes round (1–255), and
                                                 ;    that one's pattern (0 none)
+IT_GROUP        equ     31                      ; B  those with the same number are chosen as one (0: alone)
 IT_SIZE         equ     32
 ITEMS_MAX       equ     4000
 T_LINE          equ     1
@@ -66,15 +68,17 @@ T_DIM           equ     5
 T_TEXT          equ     6
 T_RADIUS        equ     7
 T_ANGLE         equ     8
-T_TRIM          equ     9                       ; (tools only)
-T_PARALLEL      equ     10
-T_PART          equ     11
-TOOLS           equ     12                      ; (0 the arrow, then as T_…)
-T_HOLD          equ     12                      ; (not at the left: where a new part is held is pressed)
+T_ARROW         equ     9                       ; (from one thing to another: draft_join.i)
+T_TRIM          equ     10                      ; (tools only)
+T_PARALLEL      equ     11
+T_PART          equ     12
+TOOLS           equ     13                      ; (0 to choose with, then as T_…)
+T_HOLD          equ     13                      ; (not at the left: where a new part is held is pressed)
 S_THICK         equ     0
 S_THIN          equ     1
 S_DASHED        equ     2
 S_CENTRE        equ     3
+S_MIDDLE        equ     4                       ; (a text only: its middle is at its place)
 
 NFONTS          equ     24                      ; the fonts there may be, each upright and bold
 FAM_NAME        equ     24
@@ -91,7 +95,7 @@ LF_LOCKED       equ     2
 HA_EDGES        equ     6000                    ; the lines round one part, 32 bytes each …
 HA_CROSS        equ     8000                    ; … and how often its hatching meets them, 8 bytes each
 
-DOC_HEAD        equ     32                      ; a file: "N68D", 1.w (2 with a tail), the sheet.w, the scale
+DOC_HEAD        equ     32                      ; a file: "N68D", 1.w (2, 3 with a tail), the sheet.w, the scale
 DOC_MAX         equ     (DOC_HEAD+(ITEMS_MAX*IT_SIZE)) ; 1:n.w, 0.w, the grid.l, the items.l, the tail's bytes.l,
                                                 ; and for a part (draft_parts.i) where it is held.l,.l
 TAIL_LAYERS     equ     0                       ; the tail: each layer's flags.w (LF_…) and name, LAYER_NAME;
@@ -130,6 +134,8 @@ M_KEEPPART      equ     20
 M_CUT           equ     21
 M_COPY          equ     22
 M_PASTE         equ     23
+M_GROUP         equ     24
+M_UNGROUP       equ     25
 M_UNDO          equ     5
 M_REDO          equ     6
 M_DOUBLE        equ     7
@@ -154,6 +160,11 @@ M_HATCH         equ     34                      ; … + the pattern, 0 none
 M_GRID          equ     40                      ; … + its number in grids
 M_BOLD          equ     50
 M_ITALIC        equ     51
+M_BENT          equ     52                      ; an arrow's looks, in arrow_sets' order
+M_STRAIGHT      equ     53
+M_HEADEND       equ     54
+M_HEADBOTH      equ     55
+M_HEADNONE      equ     56
 M_SCALE         equ     60                      ; … in scales
 M_LAYER         equ     70                      ; … + the layer
 M_HIDE          equ     78
@@ -186,6 +197,7 @@ event:  tst.w   fs_on
         beq.s   app_event
         jmp     fs_event
 app_event:
+        move.w  #1,gb_old
         cmp.l   #EV_TICK,d0
         beq     tick
         cmp.l   #EV_DRAW,d0
@@ -334,6 +346,7 @@ fresh:  clr.w   tool                            ; (another drawing: seen whole, 
         clr.w   doing
         clr.w   writing
         clr.w   asking
+        clr.l   jo_n
         clr.l   hist_n
         clr.l   hist_i
         bsr     hist_push
@@ -430,6 +443,8 @@ hist_show:
         clr.w   n
         clr.b   typed
         clr.w   doing
+        clr.l   jo_n
+        move.w  #1,gb_old
         move.w  #1,modified
         move.w  #1,stale
         bsr     ticks
@@ -455,6 +470,8 @@ nothing:
 
 ; Something was changed: kept, and drawn anew
 changed:
+        clr.l   jo_n
+        move.w  #1,gb_old
         move.w  #1,modified
         move.w  #1,stale
         bsr     hist_push
@@ -591,6 +608,7 @@ to_pixel:
 ; nothing, 1 an end, 2 a middle, 3 a centre, 4 a crossing, 5 a quarter of a circle)
 point:  movem.l d0-d7/a0-a3,-(sp)
         clr.w   sn_kind
+        clr.l   sn_box
         move.l  at_x,d0
         move.l  at_y,d1
         bsr     to_world
@@ -607,6 +625,7 @@ point:  movem.l d0-d7/a0-a3,-(sp)
         tst.w   to_points
         beq.s   .grid
         bsr     near_points
+        jsr     box_here                        ; (an arrow's end in a box: to the box)
         tst.w   sn_kind
         bne.s   .held
 .grid:  tst.w   to_grid
@@ -722,6 +741,10 @@ near_points:
         bhi     .next
         movem.l IT_X1(a0),d0-d1                 ; a measure: its two points; a text: where it begins
         moveq   #1,d2
+        jsr     middle_text
+        bne.s   .begins
+        moveq   #3,d2                           ; (or its middle)
+.begins:
         bsr     try
         cmp.b   #T_TEXT,IT_TYPE(a0)
         beq     .next
@@ -813,6 +836,7 @@ near_points:
 .next:  lea     IT_SIZE(a0),a0
         subq.l  #1,d6
         bne     .item
+        jsr     near_groups
         bsr     crossings
 .none:  rts
 ; A side from D0, D1 to D2, D3: its middle, and it itself kept if it goes by near the pointer
@@ -1705,6 +1729,8 @@ overlay:
         beq.s   .notdrawing
         cmp.w   #T_TEXT,tool
         bls.s   .plain
+        cmp.w   #T_ARROW,tool
+        beq.s   .plain
         bsr     more_over
         bra.s   .notdrawing
 .plain: bsr     make_ghost                      ; what the point here would make
@@ -1714,6 +1740,7 @@ overlay:
         bsr     draw_as
         bsr     tell
 .notdrawing:
+        jsr     box_signs
         bsr     draw_sign
         tst.w   d7                              ; where the pointer is, on the rulers
         beq.s   .done
@@ -1774,35 +1801,25 @@ draw_written:
 draw_chosen:
         movem.l d0-d7/a0-a4,-(sp)
         bsr     dragged_by                      ; → D4, D5
+        cmp.w   #D_POINT,doing
+        bne.s   .joins
+        jsr     point_new
+.joins: jsr     draw_joins
         move.l  items,a3
         move.l  count,d6
         beq     .done
-        moveq   #0,d7
 .item:  tst.w   IT_CHOSEN(a3)
         beq.s   .next
-        addq.l  #1,d7
-        move.l  a3,a2
-        bsr     copy_item                       ; (into moved)
-        lea     moved,a0
-        cmp.w   #D_MOVE,doing
-        bne.s   .notmoved
-        bsr     move_item
-.notmoved:
-        cmp.w   #D_POINT,doing
-        bne.s   .nopoint
-        move.w  grabbed,d0
-        move.l  cur_x,d1
-        move.l  cur_y,d2
-        bsr     set_point
-.nopoint:
+        bsr.s   .now
         lea     ramp_accent,a1
         bsr     draw_as
 .next:  lea     IT_SIZE(a3),a3
         subq.l  #1,d6
         bne.s   .item
-        cmp.l   #1,d7
+        bsr     chosen_one
         bne.s   .done
-        lea     moved,a0
+        move.l  a0,a3
+        bsr.s   .now
         moveq   #0,d6
 .point: move.l  d6,d0
         bsr     get_point
@@ -1828,6 +1845,19 @@ draw_chosen:
         addq.l  #1,d6
         bra.s   .point
 .done:  movem.l (sp)+,d0-d7/a0-a4
+        rts
+; Item A3 as it is while something is dragged → A0 = moved
+.now:   move.l  a3,a2
+        bsr.s   copy_item                       ; (into moved)
+        lea     moved,a0
+        cmp.w   #D_MOVE,doing
+        bne.s   .notmoved
+        bsr     move_item
+.notmoved:
+        cmp.w   #D_POINT,doing
+        bne.s   .nopoint
+        jsr     point_item
+.nopoint:
         rts
 
 ; Item A2 → moved
@@ -1864,6 +1894,8 @@ move_item:
         add.l   d5,IT_Y2(a0)
         cmp.b   #T_ARC,IT_TYPE(a0)
         blo.s   .done
+        cmp.b   #T_ARROW,IT_TYPE(a0)
+        beq.s   .done
         add.l   d4,IT_X3(a0)
         add.l   d5,IT_Y3(a0)
 .done:  rts
@@ -1890,7 +1922,12 @@ get_point:
 .one:   movem.l (sp)+,d0/d3-d4
         cmp.w   d0,d0
         rts
-.more:  tst.l   d0                              ; a radius' number; where an angle's arc is
+.arrow: jsr     arrow_get                       ; an arrow's ends, and its middle part
+        beq     .one
+        bra     .none
+.more:  cmp.w   #T_ARROW,d3
+        beq.s   .arrow
+        tst.l   d0                              ; a radius' number; where an angle's arc is
         bne     .none
         movem.l IT_X3(a0),d1-d2
         cmp.w   #T_RADIUS,d3
@@ -1923,9 +1960,9 @@ get_point:
         beq.s   .up
         move.l  IT_X2(a0),d1
         cmp.l   #2,d0
-        beq.s   .one
+        beq     .one
 .up:    move.l  IT_Y2(a0),d2
-        bra.s   .one
+        bra     .one
 .none:  movem.l (sp)+,d0/d3-d4
         move.w  #0,ccr
         rts
@@ -1935,7 +1972,7 @@ set_point:
         movem.l d0-d3,-(sp)
         ext.l   d0
         cmp.b   #T_CIRCLE,IT_TYPE(a0)
-        beq.s   .circle
+        beq     .circle
         cmp.b   #T_RECT,IT_TYPE(a0)
         beq     .rect
         cmp.b   #T_TEXT,IT_TYPE(a0)
@@ -1943,8 +1980,12 @@ set_point:
         bhi.s   .more
         movem.l d1-d2,IT_X1(a0,d0.l*8)
         bra     .done
+.arrow: jsr     arrow_point
+        bra     .done
 .more:  cmp.b   #T_RADIUS,IT_TYPE(a0)
         beq.s   .number
+        cmp.b   #T_ARROW,IT_TYPE(a0)
+        beq.s   .arrow
         bsr     angle_through
         bra     .done
 .number:
@@ -2018,6 +2059,8 @@ make_ghost:
         beq     .none
         move.l  cur_x,d2
         move.l  cur_y,d3
+        cmp.w   #T_ARROW,d0
+        beq     .arrow
         cmp.w   #T_ARC,d0
         bhs.s   .three
         movem.l (a1),d0-d1
@@ -2049,6 +2092,14 @@ make_ghost:
 .none:  movem.l (sp)+,d0-d3/a0-a1
         cmp.w   d0,d0
         rts
+.arrow: movem.l (a1),d0-d1
+        movem.l d0-d3,IT_X1(a0)
+        clr.l   IT_X3(a0)
+        move.l  ar_look,IT_Y3(a0)
+        move.l  ar_from,jo_a
+        move.l  sn_box,jo_b
+        jsr     arrow_ends
+        bra     .some
 
 ; Beside the pointer, and in the line under it all: how long, wide or round the ghost is
 tell:   movem.l d0-d7/a0-a1,-(sp)
@@ -2124,6 +2175,8 @@ describe:
         beq.s   .across
         cmp.w   #T_ANGLE,d0
         beq.s   .angle
+        cmp.w   #T_ARROW,d0
+        beq     .done
         bsr     arc_of
         bne     .done
         fmove.d aw_r,fp0
@@ -2396,7 +2449,7 @@ draw_band:
         rom     ROM_GUIPOPUP
         rts
 
-TOOL_LEAST      equ     14                      ; (all of them in a window of the small screen's)
+TOOL_LEAST      equ     13                      ; (all of them in a window of the small screen's)
 TOOL_MOST       equ     22
 TOOLS_Y         equ     (BAND_H+1)
 ; How high each tool is → D0: as there is room for them
@@ -2563,22 +2616,53 @@ draw_status:
         rom     ROM_GFXTEXT
         rts
 
-; → A0 the one item chosen, Z set if there is one alone
+; → A0 the one item chosen, Z set if there is one alone, or one box with the text in its middle: the box
 chosen_one:
-        movem.l d0-d1/a1,-(sp)
-        moveq   #0,d1
-        move.l  items,a1
+        movem.l d0-d5/a1-a3,-(sp)
+        move.l  a0,a1                           ; (A0 else as it was)
+        moveq   #0,d4                           ; D4 how many, D5 how many of them texts with a middle
+        moveq   #0,d5
+        sub.l   a2,a2                           ; A2 the last text, A3 the last that is not
+        sub.l   a3,a3
+        move.l  items,a0
         move.l  count,d0
         bra.s   .next
-.item:  tst.w   IT_CHOSEN(a1)                   ; (A0 else as it was)
+.item:  tst.w   IT_CHOSEN(a0)
         beq.s   .not
-        move.l  a1,a0
-        addq.l  #1,d1
-.not:   lea     IT_SIZE(a1),a1
+        addq.l  #1,d4
+        jsr     middle_text
+        beq.s   .text
+        move.l  a0,a3
+        bra.s   .not
+.text:  addq.l  #1,d5
+        move.l  a0,a2
+.not:   lea     IT_SIZE(a0),a0
 .next:  subq.l  #1,d0
         bpl.s   .item
-        cmp.l   #1,d1
-        movem.l (sp)+,d0-d1/a1                  ; (the flags kept)
+        cmp.l   #1,d4
+        beq.s   .one
+        cmp.l   #2,d4
+        bne.s   .none
+        cmp.l   #1,d5
+        bne.s   .none
+        move.l  a3,a0
+        tst.b   IT_GROUP(a0)
+        bne.s   .none
+        jsr     box_middle
+        bne.s   .none
+        movem.l IT_X1(a2),d2-d3
+        jsr     same_place
+        beq.s   .found
+.none:  move.l  a1,a0
+        movem.l (sp)+,d0-d5/a1-a3
+        move.w  #0,ccr
+        rts
+.one:   move.l  a3,a0
+        tst.l   d5
+        beq.s   .found
+        move.l  a2,a0
+.found: movem.l (sp)+,d0-d5/a1-a3
+        cmp.w   d0,d0
         rts
 
 ; ── The mouse ────────────────────────────────────────────────────────────────
@@ -2673,7 +2757,17 @@ press_text:
         bsr     edit_text
         bra     redraw
 .new:   bsr     point
-        bsr     begin_text
+        cmp.w   #3,sn_kind                      ; (at a box's middle: its text)
+        bne.s   .free
+        move.l  cur_x,d0
+        move.l  cur_y,d1
+        jsr     box_about
+        beq.s   .free
+        bsr     choose_none
+        move.w  #1,IT_CHOSEN(a0)
+        jsr     write_in
+        beq     redraw
+.free:  bsr     begin_text
         bra     redraw
 
 drag:   move.w  #1,held
@@ -2754,31 +2848,24 @@ let_go: move.w  doing,d0
         move.l  d4,d0
         or.l    d5,d0
         beq     .done
-        move.l  items,a0
-        move.l  count,d6
-        beq     .done
-.each:  tst.w   IT_CHOSEN(a0)
-        beq.s   .next
-        bsr     move_item
-.next:  lea     IT_SIZE(a0),a0
-        subq.l  #1,d6
-        bne.s   .each
+        jsr     join_end                        ; (noted anew: it may be another drawing by now)
+        jsr     move_all
         clr.w   doing
         bsr     changed
         bra.s   .done
 .point: bsr     .far
         beq     .done
         bsr     point
+        jsr     join_end
         bsr     chosen_one
-        bne     .done
-        move.w  grabbed,d0
-        move.l  cur_x,d1
-        move.l  cur_y,d2
-        bsr     set_point
+        bne.s   .done
+        jsr     join_note
+        jsr     point_new
+        jsr     point_put
         clr.w   doing
         bsr     changed
 .done:  clr.w   doing
-        rts
+        jmp     join_end
 ; → Z set if the pointer is where it was pressed, or almost
 .far:   move.l  at_x,d0
         sub.l   box_x,d0
@@ -2793,7 +2880,11 @@ let_go: move.w  doing,d0
         rts
 
 ; The point cur_x, cur_y is the tool's next: with its last one, an item
-place:  cmp.w   #T_TEXT,tool
+place:  cmp.w   #T_ARROW,tool
+        bne.s   .notarrow
+        jmp     arrow_place
+.notarrow:
+        cmp.w   #T_TEXT,tool
         bhi     more_place
         movem.l d0-d3/a0-a1,-(sp)
         clr.b   typed
@@ -2906,6 +2997,7 @@ press_choose:
         cmp.l   #10,d1
         bhi.s   .notthis
         move.w  d6,grabbed
+        jsr     join_note
         move.w  #D_POINT,doing
         bra     redraw
 .notthis:
@@ -2917,23 +3009,45 @@ press_choose:
         beq.s   .fresh
         btst    #0,d7                           ; (Shift: no longer)
         beq.s   .moves
-        clr.w   IT_CHOSEN(a0)
+        moveq   #0,d1
+        jsr     choose_with
         bra     redraw
 .fresh: btst    #0,d7
         bne.s   .also
         bsr     choose_none
-.also:  move.w  #1,IT_CHOSEN(a0)
-.moves: clr.w   doing                           ; dragged by the point of it that is nearest, if one is
+.also:  moveq   #1,d1                           ; (with its group, and the text in its middle)
+        jsr     choose_with
+.moves: clr.w   doing
+        btst    #4,d7                           ; (pressed twice: written in, or on)
+        beq.s   .drags
+        jsr     write_in
+        beq     redraw
+.drags:                                         ; dragged by the point of it that is nearest, if one is
         move.w  tool,-(sp)
         move.w  #1,tool
         bsr     point
         move.w  (sp)+,tool
         move.l  cur_x,from_x
         move.l  cur_y,from_y
+        jsr     join_note
         move.w  #D_MOVE,doing
         bra     redraw
 .nothing:
-        btst    #0,d7
+        btst    #4,d7                           ; (pressed twice inside a box: written in)
+        beq.s   .once
+        bsr     point
+        move.l  raw_x,d0
+        move.l  raw_y,d1
+        jsr     box_at
+        beq.s   .once
+        bsr     choosable
+        beq.s   .once
+        bsr     choose_none
+        moveq   #1,d1
+        jsr     choose_with
+        jsr     write_in
+        beq     redraw
+.once:  btst    #0,d7
         bne.s   .box
         bsr     choose_none
 .box:   move.w  #D_BOX,doing
@@ -3073,6 +3187,7 @@ choose_box:
 .not:   lea     IT_SIZE(a0),a0
 .next:  subq.l  #1,d0
         bpl.s   .item
+        jsr     whole_groups
         movem.l (sp)+,d0-d7/a0
         rts
 in_line:
@@ -3150,17 +3265,20 @@ double: move.l  count,d6
         bra     redraw
 
 ; Several items are to be put once more after the others (more_groups, then one_more for each, A0 it; there
-; is room): what is hatched among them gets numbers of its own
+; is room): what is hatched among them, and what is a group, gets numbers of its own
 more_groups:
-        movem.l d0/a0,-(sp)
+        movem.l d0/a0-a1,-(sp)
         lea     ha_map,a0
+        lea     gr_map,a1
         move.w  #(256/4)-1,d0
 .clear: clr.l   (a0)+
+        clr.l   (a1)+
         dbf     d0,.clear
-        movem.l (sp)+,d0/a0
+        movem.l (sp)+,d0/a0-a1
         rts
 one_more:
         movem.l d0/a0-a1,-(sp)
+        jsr     more_group
         tst.b   IT_PATTERN(a0)
         beq.s   .plain
         moveq   #0,d0
@@ -3334,7 +3452,7 @@ key:    clr.l   msg
         beq     type
         bra.s   .digit
 .number:
-        cmp.w   #T_TEXT,tool                    ; (of these a parallel's distance only)
+        cmp.w   #T_TEXT,tool                    ; (of the rest a parallel's distance only)
         bls.s   .digit
         cmp.w   #T_PARALLEL,tool
         bne.s   .letter
@@ -3411,17 +3529,7 @@ arrows: cmp.w   #T_PART,tool                    ; (the box open: another part, a
 .which: move.l  d4,d0
         or.l    d5,d0
         beq     none
-        moveq   #0,d7
-        move.l  items,a0
-        move.l  count,d6
-        bra.s   .next
-.item:  tst.w   IT_CHOSEN(a0)
-        beq.s   .not
-        bsr     move_item
-        moveq   #1,d7
-.not:   lea     IT_SIZE(a0),a0
-.next:  subq.l  #1,d6
-        bpl.s   .item
+        jsr     move_all
         tst.l   d7
         beq.s   .sheet
         bsr     changed
@@ -3495,9 +3603,9 @@ enter:  cmp.w   #T_PARALLEL,tool
         beq     enter_beside
         tst.b   typed
         bne.s   .number
-        tst.w   tool                            ; (a text chosen: written on)
+        tst.w   tool                            ; (a text or a box chosen: written on, or in)
         bne.s   .ends
-        bsr     edit_text
+        jsr     write_in
 .ends:  clr.w   n
         bra     redraw
 .number:
@@ -3670,6 +3778,8 @@ command:
         beq     menu_new
         cmp.l   #KEY_D,d2
         beq     double
+        cmp.l   #KEY_G,d2
+        beq.s   .group
         cmp.l   #KEY_X,d2
         beq.s   .cut
         cmp.l   #KEY_C,d2
@@ -3685,6 +3795,11 @@ command:
         cmp.l   #KEY_I,d2
         beq     flip_italic
         bra     none
+.group: bsr     end_text
+        btst    #0,d3
+        bne.s   .apart
+        jmp     group
+.apart: jmp     ungroup
 .cut:   bsr     end_text
         jmp     cut
 .copy:  bsr     end_text
@@ -3759,6 +3874,15 @@ menu_chosen:
         beq     .copy
         cmp.w   #M_PASTE,d1
         beq     .paste
+        cmp.w   #M_GROUP,d1
+        beq     .group
+        cmp.w   #M_UNGROUP,d1
+        beq     .apart
+        cmp.w   #M_BENT,d1
+        blo.s   .notarrow
+        cmp.w   #M_HEADNONE,d1
+        bls     .arrow
+.notarrow:
         moveq   #0,d0
         move.w  d1,d0
         sub.w   #M_LAYER,d0
@@ -3813,6 +3937,9 @@ menu_chosen:
 .cut:   jmp     cut
 .copy:  jmp     copy
 .paste: jmp     paste
+.group: jmp     group
+.apart: jmp     ungroup
+.arrow: jmp     set_arrow
 .kind:  moveq   #0,d0
         move.w  d1,d0
         sub.w   #M_KIND,d0
@@ -3827,6 +3954,8 @@ menu_chosen:
         move.l  count,d6
         bra.s   .next
 .item:  tst.w   IT_CHOSEN(a0)
+        beq.s   .not
+        cmp.b   #T_TEXT,IT_TYPE(a0)             ; (a text has no lines)
         beq.s   .not
         move.b  d1,IT_STYLE(a0)
         moveq   #1,d7
@@ -3918,6 +4047,7 @@ ticks:  movem.l d0-d3/a0-a1,-(sp)
         beq.s   .loose
         or.w    #MENU_CHECKED,d0
 .loose: move.w  d0,menu_topoints
+        jsr     arrow_ticks
         movem.l (sp)+,d0-d3/a0-a1
         rts
 ; D2 items from A0, their ids from D0: a tick before number D1
@@ -4110,7 +4240,7 @@ save_doc:
 .not:   rts
 
 ; The drawing in the file A0 → Z set if it was written. Version 1, unless there is something in it that
-; needs a tail: a text, a layer, a hatched part
+; needs a tail: a text, a layer, a hatched part, a group (2); 3 with an arrow, or a text in a box's middle
 write_doc:
         movem.l d1-d7/a0-a6,-(sp)
         move.l  a0,a6
@@ -4131,6 +4261,9 @@ write_doc:
         tst.l   d5
         beq.s   .first
         move.w  #2,-2(a1)
+        jsr     newer
+        beq.s   .first
+        move.w  #3,-2(a1)
 .first: move.w  sheet,(a1)+
         move.w  den,(a1)+
         move.w  base_kind,(a1)+
@@ -4425,8 +4558,10 @@ read_doc:
         sub.l   a4,a4
         cmp.w   #1,4(a1)
         beq.s   .known
-        cmp.w   #2,4(a1)
-        bne     .wrong
+        cmp.w   #3,4(a1)
+        bhi     .wrong
+        tst.w   4(a1)
+        beq     .wrong
         move.l  20(a1),d7
         cmp.l   #TAIL_HEAD,d7
         blo     .wrong
@@ -4483,8 +4618,12 @@ read_doc:
         bra     .next
 .item:  move.b  IT_TYPE(a0),d3
         beq     .wrong
-        cmp.b   #T_ANGLE,d3
+        cmp.b   #T_ARROW,d3
         bhi     .wrong
+        bne.s   .notarrow
+        cmp.l   #AR_ALL,IT_Y3(a0)
+        bhi     .wrong
+.notarrow:
         cmp.b   #T_TEXT,d3
         bne.s   .shape
         tst.l   d7                              ; (a text only where there are letters)
@@ -4509,9 +4648,11 @@ read_doc:
         bhs     .wrong
         cmp.b   #4,IT_PATTERN(a0)
         bhi     .wrong
-        clr.b   IT_PATTERN+1(a0)
         cmp.b   #S_CENTRE,IT_STYLE(a0)
-        bhi     .wrong
+        bls.s   .styled
+        jsr     middle_text
+        bne     .wrong
+.styled:
         clr.w   IT_CHOSEN(a0)
         lea     IT_X1(a0),a2                    ; a kilometre each way at most
         moveq   #5-1,d4
@@ -4764,6 +4905,7 @@ fs_app: pea     app_event
         rts
         include "../files.s"
         include "draft_picture.i"
+        include "draft_join.i"
         include "../vector.s"
 
         data
@@ -4806,6 +4948,12 @@ menu:   dc.l    txt_title
         dc.l    txt_m_all
         dc.w    0
         dc.l    0
+        dc.w    M_GROUP
+        dc.l    txt_m_group
+        dc.w    M_UNGROUP
+        dc.l    txt_m_ungroup
+        dc.w    0
+        dc.l    0
         dc.w    M_MIRRORX
         dc.l    txt_m_mirrorx
         dc.w    M_MIRRORY
@@ -4839,6 +4987,8 @@ menu_tools:
         dc.l    txt_m_radius
         dc.w    M_TOOL+T_ANGLE
         dc.l    txt_m_angle
+        dc.w    M_TOOL+T_ARROW
+        dc.l    txt_m_arrow
         dc.w    M_TOOL+T_TRIM
         dc.l    txt_m_trim
         dc.w    M_TOOL+T_PARALLEL
@@ -4847,6 +4997,8 @@ menu_tools:
         dc.l    txt_m_part
         dc.w    0
         dc.l    0
+        dc.w    MENU_SUB
+        dc.l    menu_arrows
         dc.w    M_KEEPPART
         dc.l    txt_m_keep
         dc.w    MENU_MORE
@@ -4885,6 +5037,21 @@ menu_hatch:
         dc.l    0
         dc.w    M_HATCH
         dc.l    txt_ha_none
+        dc.w    -1
+menu_arrows:                                    ; (as arrow_ticks makes them)
+        dc.l    txt_m_arrows
+        dc.w    M_BENT
+        dc.l    txt_ar_bent
+        dc.w    M_STRAIGHT
+        dc.l    txt_ar_straight
+        dc.w    0
+        dc.l    0
+        dc.w    M_HEADEND
+        dc.l    txt_ar_end
+        dc.w    M_HEADBOTH
+        dc.l    txt_ar_both
+        dc.w    M_HEADNONE
+        dc.l    txt_ar_none
         dc.w    -1
 menu_layers:                                    ; (the first eight as layer_menu makes them)
         dc.l    txt_m_layers
@@ -5003,6 +5170,7 @@ sheet_names:
         dc.l    txt_b_a4l,txt_b_a4p,txt_b_a3l,txt_b_a3p
 type_names:
         dc.l    txt_i_line,txt_i_rect,txt_i_circle,txt_i_arc,txt_i_dim,txt_i_text,txt_i_radius,txt_i_angle
+        dc.l    txt_i_arrow
 hints:  dc.l    txt_h_choose,txt_h_choose,txt_h_choose
         dc.l    txt_h_line,txt_h_line2,txt_h_line2
         dc.l    txt_h_rect,txt_h_rect2,txt_h_rect2
@@ -5012,6 +5180,7 @@ hints:  dc.l    txt_h_choose,txt_h_choose,txt_h_choose
         dc.l    txt_h_text,txt_h_text2,txt_h_text2
         dc.l    txt_h_radius,txt_h_radius2,txt_h_radius2
         dc.l    txt_h_angle,txt_h_angle2,txt_h_angle3
+        dc.l    txt_h_arrow,txt_h_arrow2,txt_h_arrow2
         dc.l    txt_h_trim,txt_h_trim,txt_h_trim
         dc.l    txt_h_beside,txt_h_beside2,txt_h_beside2
         dc.l    txt_h_parts,txt_h_part,txt_h_part
@@ -5115,7 +5284,7 @@ sign_centre:    dc.b    -2,-5,2,-5, 2,-5,5,-2, 5,-2,5,2, 5,2,2,5, 2,5,-2,5, -2,5
 sign_cross:     dc.b    -5,-5,5,5, -5,5,5,-5, 127
 sign_quarter:   dc.b    0,-5,5,0, 5,0,0,5, 0,5,-5,0, -5,0,0,-5, 127
 
-tool_keys:      dc.b    "vlrcadtunxob"
+tool_keys:      dc.b    "vlrcadtunwxob"
 fonts_folder:   dc.b    "/system/fonts",0
 txt_n68o:       dc.b    ".n68o",0
 txt_bold_end:   dc.b    "_bold",0
@@ -5186,6 +5355,8 @@ txt_m_paste:    dc.b    "Paste",9,"Cmd+V",0
 txt_m_double:   dc.b    "Duplicate",9,"Cmd+D",0
 txt_m_delete:   dc.b    "Delete",9,"Backspace",0
 txt_m_all:      dc.b    "Choose All",9,"Cmd+A",0
+txt_m_group:    dc.b    "Group",9,"Cmd+G",0
+txt_m_ungroup:  dc.b    "Ungroup",9,"Shift+Cmd+G",0
 txt_m_mirrorx:  dc.b    "Mirror Left to Right",0
 txt_m_mirrory:  dc.b    "Mirror Top to Bottom",0
 txt_m_quarter:  dc.b    "Turn a Quarter",0
@@ -5228,6 +5399,13 @@ txt_m_dim:      dc.b    "Measure",9,"D",0
 txt_m_text:     dc.b    "Text",9,"T",0
 txt_m_radius:   dc.b    "Radius",9,"U",0
 txt_m_angle:    dc.b    "Angle",9,"N",0
+txt_m_arrow:    dc.b    "Arrow",9,"W",0
+txt_m_arrows:   dc.b    "Arrows",0
+txt_ar_bent:    dc.b    "With Corners",0
+txt_ar_straight: dc.b   "Straight",0
+txt_ar_end:     dc.b    "A Head at the End",0
+txt_ar_both:    dc.b    "Heads at Both Ends",0
+txt_ar_none:    dc.b    "No Head",0
 txt_m_trim:     dc.b    "Trim",9,"X",0
 txt_m_parallel: dc.b    "Parallel",9,"O",0
 txt_m_part:     dc.b    "Box of Parts",9,"B",0
@@ -5285,6 +5463,7 @@ txt_i_dim:      dc.b    "Measure: ",0
 txt_i_text:     dc.b    "Text: ",0
 txt_i_radius:   dc.b    "Radius: ",0
 txt_i_angle:    dc.b    "Angle: ",0
+txt_i_arrow:    dc.b    "Arrow: drag an end to another place or box, or its middle aside",0
 txt_across:     dc.b    "Ø ",0
 txt_pt:         dc.b    " pt",0
 txt_h_choose:   dc.b    "Press a line to choose it, or draw a box round several",0
@@ -5307,6 +5486,10 @@ txt_h_radius2:  dc.b    "Radius: press where its number is to be; Shift: radius 
 txt_h_angle:    dc.b    "Angle: press the first line",0
 txt_h_angle2:   dc.b    "Angle: press the other line",0
 txt_h_angle3:   dc.b    "Angle: press where its arc is to be",0
+txt_h_arrow:    dc.b    "Arrow: press a box, or a place",0
+txt_h_arrow2:   dc.b    "Arrow: press the box it goes to, or a place",0
+txt_fewgroup:   dc.b    "Choose what the group is to be made of: two things at least",0
+txt_manygroups: dc.b    "There are 255 groups already: no more",0
 txt_h_trim:     dc.b    "Trim: press the part to take away; with Shift, an end to make longer",0
 txt_h_parts:    dc.b    "Parts: take one out of the box at the right, or drag it to its place",0
 txt_h_part:     dc.b    "Press where it goes. Space turns it, M mirrors it, Esc puts it back",0
@@ -5427,6 +5610,7 @@ ex_b:           ds.l    1
 ex_r:           ds.l    1
 ex_t:           ds.l    1
 rd_r:           ds.l    1
+rd_it:          ds.l    1
 rd_a:           ds.l    4
 round_r:        ds.l    1
 turn_a:         ds.l    1

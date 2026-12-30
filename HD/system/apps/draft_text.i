@@ -281,14 +281,63 @@ text_units:
         movem.l (sp)+,d1-d2/a2/a4
         rts
 
+; How wide the line that begins at A4 is in tx_font → D0, in thousandths of its size
+line_units:
+        movem.l d1/a2/a4,-(sp)
+        moveq   #0,d1
+.char:  bsr     utf8
+        tst.l   d0
+        beq.s   .end
+        cmp.l   #10,d0
+        beq.s   .end
+        bsr     find_letter
+        beq.s   .char
+        moveq   #0,d0
+        move.w  2(a2),d0
+        add.l   d0,d1
+        bra.s   .char
+.end:   move.l  d1,d0
+        movem.l (sp)+,d1/a2/a4
+        rts
+
+; Where that line begins → tx_pen: at the text's place, or half its width to the left of it (tx_middle)
+line_pen:
+        clr.l   tx_pen
+        tst.w   tx_middle
+        beq.s   .done
+        move.l  d0,-(sp)
+        bsr.s   line_units
+        lsr.l   #1,d0
+        neg.l   d0
+        move.l  d0,tx_pen
+        move.l  (sp)+,d0
+.done:  rts
+
+; … and its first line, A4 all its lines → tx_down: as far over the place as the last one is under it
+first_line:
+        clr.l   tx_down
+        tst.w   tx_middle
+        beq.s   .done
+        movem.l d0/a4,-(sp)
+        move.l  #716/2,d0                       ; (half as high as a capital)
+.byte:  tst.b   (a4)
+        beq.s   .end
+        cmp.b   #10,(a4)+
+        bne.s   .byte
+        sub.l   #LEADING/2,d0
+        bra.s   .byte
+.end:   move.l  d0,tx_down
+        movem.l (sp)+,d0/a4
+.done:  rts
+
 ; The text A0 in tx_font (tx_slant: italic): its letters' edges to em_to as lines, the first line's
 ; baseline from tx_x, tx_y, tx_k pixels for a thousandth of the size, turned by tx_cos, tx_sin; tx_ex,
 ; tx_ey (and tx_tx, tx_ty at the letters' top) are where a letter after it would be
 letters:
         movem.l d0-d7/a0-a6,-(sp)
         move.l  a0,a4
-        clr.l   tx_pen
-        clr.l   tx_down
+        bsr.s   line_pen
+        bsr.s   first_line
         clr.w   tx_open
         fmove.d tx_k,fp0                        ; a curve in more lines the larger it is
         fmul.d  c_curve,fp0
@@ -304,7 +353,7 @@ letters:
         cmp.l   #10,d0
         bne.s   .letter
         add.l   #LEADING,tx_down
-        clr.l   tx_pen
+        bsr     line_pen
         bra.s   .char
 .letter:
         bsr     find_letter
@@ -705,6 +754,11 @@ text_ready:
         beq.s   .upright
         move.w  #1,tx_slant
 .upright:
+        clr.w   tx_middle
+        cmp.b   #S_MIDDLE,IT_STYLE(a5)
+        bne.s   .begins
+        move.w  #1,tx_middle
+.begins:
         move.l  IT_X1(a5),d0
         bsr     to_sx
         fmove.d fp0,tx_x
@@ -737,7 +791,10 @@ text_end:
         bsr     text_units
         fmove.l d0,fp0
         bsr.s   .size
-        fmove.x fp0,fp1
+        tst.w   tx_middle                       ; (from its middle)
+        beq.s   .all
+        fmul.d  half,fp0
+.all:   fmove.x fp0,fp1
         fmul.d  tx_cos,fp0
         fmul.d  tx_sin,fp1
         bra.s   text_place
@@ -812,6 +869,7 @@ word_width:
         fmul.d  v_ppm,fp0
         fdiv.d  c_100000,fp0
         fmove.d fp0,tx_k
+        clr.w   tx_middle
         clr.w   tx_slant
         moveq   #0,d0
         moveq   #0,d1
@@ -872,6 +930,7 @@ begin_text:
         bsr     end_text
         move.l  cur_x,ed_x
         move.l  cur_y,ed_y
+        clr.w   ed_middle
         clr.l   ed_angle
         clr.b   ed_buf
         clr.l   ed_n
@@ -893,6 +952,11 @@ edit_text:
         move.l  IT_X1(a2),ed_x
         move.l  IT_Y1(a2),ed_y
         move.l  IT_Y2(a2),ed_angle
+        clr.w   ed_middle
+        cmp.b   #S_MIDDLE,IT_STYLE(a2)
+        bne.s   .begins
+        move.w  #1,ed_middle
+.begins:
         move.l  IT_X2(a2),tx_size
         move.l  IT_Y3(a2),tx_look
         bsr     text_at
@@ -912,6 +976,10 @@ text_ghost:
         lea     ghost,a0
         move.b  #T_TEXT,IT_TYPE(a0)
         clr.b   IT_STYLE(a0)
+        tst.w   ed_middle
+        beq.s   .begins
+        move.b  #S_MIDDLE,IT_STYLE(a0)
+.begins:
         clr.w   IT_CHOSEN(a0)
         move.l  ed_x,IT_X1(a0)
         move.l  ed_y,IT_Y1(a0)

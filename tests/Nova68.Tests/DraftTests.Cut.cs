@@ -6,7 +6,7 @@ namespace Nova68.Tests;
 /// the next one, another is drawn beside it, and a circle's radius and the angle of two lines are measured.</summary>
 public partial class DraftTests
 {
-    private const int Radius = 7, Angle = 8, TrimTool = 9, ParallelTool = 10, Thin = 1;
+    private const int Radius = 7, Angle = 8, Arrow = 9, TrimTool = 10, ParallelTool = 11, Thin = 1;
 
     private static Session With(params Item[] items)
     {
@@ -310,10 +310,10 @@ public partial class DraftTests
     public void The_tools_are_at_the_left_and_in_the_menu_and_fit_a_small_window()
     {
         using var s = WithParts(("Flags/Flag", Part(0, 0, false, Flag)));
-        var high = (s.Long("win_h") - 50) / 12;
+        var high = (s.Long("win_h") - 45) / 13;
         for (var i = PartTool; i >= 0; i--)
         {
-            s.PressAt(12, 34 + (i * 2 + 1) * high / 2);
+            s.PressAt(12, 29 + (i * 2 + 1) * high / 2);
             Assert.Equal(i, s.Word("tool"));
         }
         Choose(s, 140 + ParallelTool);

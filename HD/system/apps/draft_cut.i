@@ -935,6 +935,8 @@ unhatch:
 picking:
         cmp.w   #T_PART,tool
         bhs.s   .no
+        cmp.w   #T_ARROW,tool
+        beq.s   .no
         cmp.w   #T_TRIM,tool
         beq.s   .yes
         cmp.w   #T_TEXT,tool
@@ -1130,6 +1132,7 @@ beside: move.l  a0,a3
         clr.w   IT_CHOSEN(a3)
         clr.b   IT_HATCH(a3)
         clr.b   IT_PATTERN(a3)
+        clr.b   IT_GROUP(a3)
         move.l  a3,a0
         bsr     layer_flags_of
         btst    #1,d0

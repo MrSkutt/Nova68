@@ -141,6 +141,7 @@ public partial class DraftTests
     [InlineData("shelf")]
     [InlineData("bracket")]
     [InlineData("cabin")]
+    [InlineData("flowchart")]
     public void The_examples_are_as_Draft_saves_them_with_their_pictures(string name)
     {
         using var s = new Session();

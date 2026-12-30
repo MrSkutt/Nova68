@@ -166,6 +166,7 @@ Digits, Return	The next point: 120, 120<45, 50,30
 Shift	Straight, or halfway between
 Esc	Leave the tool
 Arrows	Move what is chosen a step of the grid
+Return	Write in the box chosen, or on the text
 Alt+drag	Move the sheet
 A part in the hand
 Space	Turn it a quarter

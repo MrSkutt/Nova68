@@ -7,7 +7,7 @@ namespace Nova68.Tests;
 /// turned, mirrored and put in the drawing, signs that are as large on the paper whatever the scale, and one's own.</summary>
 public partial class DraftTests
 {
-    private const int PartTool = 11, HoldTool = 12, KeepPart = 20, ScaleItem = 60, Down = 0x51, Left = 0x50;
+    private const int PartTool = 12, HoldTool = 13, KeepPart = 20, ScaleItem = 60, Down = 0x51, Left = 0x50;
 
     private static string Box => Path.Combine(Root(), "HD", "system", "parts");
 
@@ -104,6 +104,7 @@ public partial class DraftTests
         s.Press(148, 101);
         Assert.Equal([.. FlagAt(50, 50), .. FlagAt(150, 100)], s.Items);
         Assert.Equal((2, 2), (More(s, 0).Layer, More(s, 3).Layer));
+        Assert.True(Group(s, 0) != 0 && Group(s, 0) == Group(s, 1) && Group(s, 2) == Group(s, 3) && Group(s, 2) != Group(s, 0) && Group(s, 2) != 0);
         Assert.Empty(s.Chosen);
         s.Key(KeyZ, Cmd);                                       // each a change of its own
         Assert.Equal(FlagAt(50, 50), s.Items);

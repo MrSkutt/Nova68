@@ -34,6 +34,8 @@ extents:
         beq.s   .not
         cmp.l   #2,d7
         bne.s   .walk
+        cmp.b   #T_ARROW,IT_TYPE(a0)
+        beq.s   .walk
         lea     IT_X1(a0),a1
         moveq   #1-1,d5                         ; (a radius, an angle: where its middle is)
         cmp.b   #T_TEXT,IT_TYPE(a0)
@@ -169,9 +171,10 @@ mirror_x:
         bra.s   mirror
 mirror_y:
         moveq   #1,d7
-mirror: moveq   #2,d0
+mirror: jsr     join_marks                      ; (and what is joined to it goes along)
+        moveq   #2,d0
         bsr     extents
-        beq     nothing
+        beq     unjoined
         move.l  ex_l,d4
         add.l   ex_r,d4
         tst.l   d7
@@ -182,8 +185,13 @@ mirror: moveq   #2,d0
         bsr     sum_grid
         move.l  d0,d4
         bsr     mirror_items
+        jsr     join_take
         bsr     changed
         bra     redraw
+; Nothing was chosen after all
+unjoined:
+        jsr     join_take
+        bra     nothing
 
 ; Each chosen, D4 less its places along (D7 = 0) or up (1)
 mirror_items:
@@ -195,7 +203,9 @@ mirror_items:
         beq     .next
         bsr     radius_keep
         cmp.b   #T_TEXT,IT_TYPE(a2)
-        beq.s   .text
+        beq     .text
+        cmp.b   #T_ARROW,IT_TYPE(a2)
+        beq     .arrow
         lea     IT_X1(a2),a1
         moveq   #3-1,d5
         cmp.b   #T_CIRCLE,IT_TYPE(a2)
@@ -217,8 +227,21 @@ mirror_items:
         clr.l   IT_X3(a2)
         clr.l   IT_Y3(a2)
         bra.s   .next
+.arrow: jsr     arrow_mirror
+        bra     .next
+.middle:
+        lea     IT_X1(a2),a1
+        tst.l   d7
+        beq.s   .along
+        addq.l  #4,a1
+.along: move.l  d4,d0
+        sub.l   (a1),d0
+        move.l  d0,(a1)
+        bra.s   .angle
 .text:  move.l  a2,a0                           ; a text can still be read: from its other end, or as
-        tst.l   d7                              ;   high as a capital further down
+        jsr     middle_text                     ;   high as a capital further down
+        beq.s   .middle
+        tst.l   d7
         bne.s   .under
         bsr     text_end
         move.l  d4,d0
@@ -250,9 +273,10 @@ round_angle:
 
 ; A quarter against the clock, about its middle
 turn_quarter:
+        jsr     join_marks
         moveq   #2,d0
         bsr     extents
-        beq     nothing
+        beq     unjoined
         move.l  ex_l,d4
         add.l   ex_r,d4
         move.l  ex_b,d5
@@ -269,6 +293,7 @@ turn_quarter:
         bsr     sum_grid
         move.l  d0,d5
         bsr     quarter_items
+        jsr     join_take
         bsr     changed
         bra     redraw
 
@@ -287,6 +312,8 @@ quarter_items:
         beq.s   .points
         cmp.b   #T_TEXT,IT_TYPE(a2)
         beq.s   .text
+        cmp.b   #T_ARROW,IT_TYPE(a2)
+        beq.s   .arrow
         moveq   #1,d7
         cmp.b   #T_ARC,IT_TYPE(a2)
         blo.s   .points
@@ -305,6 +332,7 @@ quarter_items:
         bsr     round_angle
         move.l  d0,IT_Y2(a2)
         bra.s   .points
+.arrow: jsr     arrow_quarter
 .next:  bsr     radius_back
         lea     IT_SIZE(a2),a2
         bra     .item
@@ -317,9 +345,10 @@ turn_by:
         beq     redraw
         cmp.l   #9000,d7
         beq     turn_quarter
+        jsr     join_marks
         moveq   #2,d0
         bsr     extents
-        beq     nothing
+        beq     unjoined
         fmove.l ex_l,fp0
         fadd.l  ex_r,fp0
         fmul.d  half,fp0
@@ -329,9 +358,12 @@ turn_by:
         fmul.d  half,fp0
         fmove.d fp0,tu_y
         bsr     turn_items
-        bne     full
+        bne.s   .full
+        jsr     join_take
         bsr     changed
         bra     redraw
+.full:  jsr     join_take
+        bra     full
 
 ; Each chosen by D7 hundredths of a degree about tu_x, tu_y → Z clear, and nothing done, if there is no
 ; room for the rectangles' sides
@@ -356,10 +388,12 @@ turn_items:
         cmp.b   #T_CIRCLE,IT_TYPE(a2)
         beq.s   .points
         cmp.b   #T_TEXT,IT_TYPE(a2)
-        beq.s   .text
+        beq     .text
         moveq   #1,d5
         cmp.b   #T_ARC,IT_TYPE(a2)
         blo.s   .points
+        cmp.b   #T_ARROW,IT_TYPE(a2)            ; (an arrow: its ends, and its corners as they come)
+        beq.s   .arrow
         moveq   #2,d5
 .points:
         fmove.l (a1),fp0
@@ -386,6 +420,9 @@ turn_items:
         add.l   d7,d0
         bsr     round_angle
         move.l  d0,IT_Y2(a2)
+        bra     .points
+.arrow: clr.l   IT_X3(a2)
+        and.l   #AR_ALL&(~$3F),IT_Y3(a2)
         bra     .points
 .next:  bsr     radius_back
         lea     IT_SIZE(a2),a2
@@ -474,9 +511,9 @@ item_after:
 ; Two lines chosen meet in an arc of the radius D0 (0: in a corner); one rectangle: all its four
 round_corner:
         move.l  d0,rd_r
-        bsr     how_many
-        cmp.l   #1,d0
+        bsr     chosen_one                      ; (with a text in its middle, or without)
         beq.s   .rect
+        bsr     how_many
         cmp.l   #2,d0
         bne     .cannot
         sub.l   a3,a3                           ; A2, A3 the two
@@ -498,8 +535,7 @@ round_corner:
         bne     .cannot
         bsr     changed
         bra     redraw
-.rect:  bsr     chosen_one
-        cmp.b   #T_RECT,IT_TYPE(a0)
+.rect:  cmp.b   #T_RECT,IT_TYPE(a0)
         bne     .cannot
         move.l  count,d0
         addq.l  #7,d0
@@ -521,7 +557,13 @@ round_corner:
         tst.l   rd_r
         beq     .cannot
         move.l  a0,a3
-        bsr     open_rects                      ; its sides: itself, and the three last
+        move.l  a0,rd_it
+        jsr     box_middle                      ; (one with a text in it is still a box: a group)
+        jsr     text_in
+        beq.s   .opens
+        jsr     free_group
+        move.b  d0,IT_GROUP(a3)
+.opens: bsr     open_rects                      ; its sides: itself, and the three last
         move.l  count,d0
         subq.l  #3,d0
         lsl.l   #5,d0
@@ -541,12 +583,7 @@ round_corner:
         bsr     round_two
         bsr     changed
         bra     redraw
-.first: move.l  items,a0                        ; (itself comes before the three last)
-.look:  tst.w   IT_CHOSEN(a0)
-        bne.s   .it
-        lea     IT_SIZE(a0),a0
-        bra.s   .look
-.it:    move.l  a0,a3
+.first: move.l  rd_it,a3
         rts
 .cannot:
         move.l  #txt_noround,msg
@@ -1516,22 +1553,14 @@ typed_chosen:
         fmove.l fp0,d4
         fmove.l fp1,d5
 .move:  clr.b   typed
-        move.l  items,a0
-        move.l  count,d6
-        bra.s   .next
-.item:  tst.w   IT_CHOSEN(a0)
-        beq.s   .not
-        bsr     move_item
-.not:   lea     IT_SIZE(a0),a0
-.next:  subq.l  #1,d6
-        bpl.s   .item
+        jsr     move_all
         bsr     changed
         bra     redraw
 .turn:  addq.l  #1,a0
         bsr     read_number
         bne     .bad
         tst.b   (a0)
-        bne.s   .bad
+        bne     .bad
         clr.b   typed
         bra     turn_by
 .long:  clr.b   typed
@@ -1540,9 +1569,16 @@ typed_chosen:
         bsr     chosen_one
         bne     nothing
         cmp.b   #T_CIRCLE,IT_TYPE(a0)
-        beq.s   .radius
+        beq.s   .may
         cmp.b   #T_LINE,IT_TYPE(a0)
         bne     nothing
+.may:   jsr     join_note                       ; (what is on it goes along)
+        move.l  a0,jo_lead
+        lea     jo_new,a1
+        jsr     one_item
+        lea     jo_new,a0
+        cmp.b   #T_CIRCLE,IT_TYPE(a0)
+        beq.s   .radius
         fmove.l IT_X2(a0),fp0
         fsub.l  IT_X1(a0),fp0
         fmove.l IT_Y2(a0),fp1
@@ -1558,7 +1594,8 @@ typed_chosen:
         bra.s   .done
 .radius:
         move.l  d4,IT_X2(a0)
-.done:  bsr     changed
+.done:  jsr     point_put
+        bsr     changed
         bra     redraw
 .bad:   clr.b   typed
         bra     nothing

@@ -888,8 +888,11 @@ hold_part:
         bne.s   .text
         moveq   #3-1,d2
 .text:  cmp.b   #T_TEXT,IT_TYPE(a0)
-        bne.s   .place
+        bne.s   .arrow
         moveq   #2-1,d2
+.arrow: cmp.b   #T_ARROW,IT_TYPE(a0)
+        bne.s   .place
+        moveq   #5-1,d2
 .place: lea     IT_X1(a0),a1
 .each:  move.l  (a1),d1
         muls.l  d0,d1
@@ -933,7 +936,7 @@ part_over:
 .done:  movem.l (sp)+,d4-d6/a0-a2
         rts
 
-; It put at cur_x, cur_y, on the layer drawn on
+; It put at cur_x, cur_y, on the layer drawn on; several things together: a group
 place_part:
         movem.l d0/d4-d6/a0-a2,-(sp)
         clr.b   typed
@@ -952,7 +955,11 @@ place_part:
         jsr     move_item
         clr.w   IT_CHOSEN(a0)
         move.b  cur_layer+1,IT_LAYER(a0)
-        jsr     one_more
+        clr.b   IT_GROUP(a0)
+        cmp.l   #1,part_n
+        beq.s   .alone
+        move.b  #1,IT_GROUP(a0)                 ; (one_more gives it one of its own)
+.alone: jsr     one_more
         lea     IT_SIZE(a2),a2
         subq.l  #1,d6
         bne.s   .item

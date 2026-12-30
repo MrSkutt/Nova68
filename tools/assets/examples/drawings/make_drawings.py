@@ -11,8 +11,9 @@ import struct
 import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..")
-LINE, RECT, CIRCLE, ARC, MEASURE, TEXT = 1, 2, 3, 4, 5, 6
-THICK, THIN, DASHED, CENTRE = 0, 1, 2, 3
+LINE, RECT, CIRCLE, ARC, MEASURE, TEXT, ARROW = 1, 2, 3, 4, 5, 6, 9
+THICK, THIN, DASHED, CENTRE, MIDDLE = 0, 1, 2, 3, 4                 # (MIDDLE: a text round its place)
+RIGHT, UP, LEFT, DOWN = 0, 1, 2, 3
 A4, A4_UP, A3, A3_UP = 0, 1, 2, 3
 RISING, FALLING, CROSSED, CLOSE = 1, 2, 3, 4
 SANS, SERIF, BOLD, ITALIC = 0, 1, 1, 2
@@ -23,22 +24,32 @@ class Drawing:
         self.sheet, self.scale, self.grid, self.items = sheet, scale, grid, []
         self.layers = ["Drawing", "Red", "Blue", "Green", "Orange", "Violet", "Turquoise", "Grey"]
         self.layer, self.group, self.pattern, self.groups, self.letters = 0, 0, 0, 0, b""
+        self.one, self.ones = 0, 0
 
     def add(self, kind, style, *mm):
         v = [round(x * 100) for x in mm] + [0] * (6 - len(mm))
         self.put(kind, style, v)
 
     def put(self, kind, style, v):
-        self.items.append((kind, style, 0, *v, self.layer, self.group, self.pattern))
+        self.items.append((kind, style, 0, *v, self.layer, self.group, self.pattern, self.one))
 
     def hatched(self, pattern):
         """What is drawn from here on is the edge of one part with that hatching; 0: of none."""
         self.groups += 1 if pattern else 0
         self.group, self.pattern = self.groups if pattern else 0, pattern
 
-    def text(self, x, y, size, letters, angle=0, font=SANS, look=0):
-        """Letters of so many points on paper, from x, y on."""
-        self.put(TEXT, 0, [round(x * 100), round(y * 100), round(size * 10), round(angle * 100), len(self.letters), look << 16 | font])
+    def together(self, more=True):
+        """What is drawn from here on is chosen as one thing; False: each for itself."""
+        self.ones += 1 if more else 0
+        self.one = self.ones if more else 0
+
+    def arrow(self, x1, y1, way1, x2, y2, way2):
+        """From a box's edge to another's, the ways out of them."""
+        self.put(ARROW, THICK, [round(v * 100) for v in (x1, y1, x2, y2)] + [0, (way1 | 4) | (way2 | 4) << 3])
+
+    def text(self, x, y, size, letters, angle=0, font=SANS, look=0, style=0):
+        """Letters of so many points on paper, from x, y on (or round it: MIDDLE)."""
+        self.put(TEXT, style, [round(x * 100), round(y * 100), round(size * 10), round(angle * 100), len(self.letters), look << 16 | font])
         self.letters += letters.encode("utf-8") + b"\0"
 
     def line(self, x1, y1, x2, y2, style=THICK):
@@ -61,12 +72,12 @@ class Drawing:
     def save(self, path, version=1, sign=0, held=(0, 0)):
         """A part of the box is held somewhere, in hundredths of a millimetre, and is a sign or not."""
         tail = b""
-        if version == 2:                                            # the layers, the fonts and the letters
+        if version >= 2:                                            # the layers, the fonts and the letters
             tail = b"".join(struct.pack(">H18s", 0, n.encode("utf-8")) for n in self.layers)
             tail += struct.pack(">HH24s24s", 0, 2, b"sans", b"serif") + self.letters
         with open(path, "wb") as f:
             f.write(struct.pack(">4sHHHHiiiii", b"N68D", version, self.sheet, self.scale, sign, round(self.grid * 100), len(self.items), len(tail), *held))
-            f.write(b"".join(struct.pack(">BBH6iBBBx", *i) for i in self.items) + tail)
+            f.write(b"".join(struct.pack(">BBH6iBBBB", *i) for i in self.items) + tail)
 
 
 def shelf():
@@ -205,11 +216,72 @@ def cabin():
     return d
 
 
+def flowchart():
+    """How a game is made, as boxes and arrows: move a box, and its arrows come along."""
+    d = Drawing(A4, 1, 5)
+    words, blue, green, orange, grey = 0, 2, 3, 4, 7
+    d.layers = ["Words", "Red", "Steps", "Start and End", "Question", "Violet", "Turquoise", "Arrows"]
+    w, h, r = 50, 20, 8
+
+    def inside(x, y, letters):
+        d.layer = words
+        d.text(x, y, 14, letters, style=MIDDLE)
+
+    def step(x, y, letters):
+        d.layer = blue
+        d.rect(x - w / 2, y - h / 2, w, h)
+        inside(x, y, letters)
+
+    def end(x, y, letters):                                         # (with round corners: lines and arcs, together)
+        d.layer = green
+        d.together()
+        a, b = w / 2 - r, h / 2 - r
+        for s in (1, -1):
+            d.line(x - a, y + s * h / 2, x + a, y + s * h / 2)
+            d.line(x + s * w / 2, y - b, x + s * w / 2, y + b)
+        for n, (i, j) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
+            d.arc(x + i * a, y + j * b, r, n * 90, n * 90 + 90)
+        d.together(False)
+        inside(x, y, letters)
+
+    def question(x, y, letters):
+        d.layer = orange
+        d.together()
+        p = ((x - 30, y), (x, y + 20), (x + 30, y), (x, y - 20))
+        for n in range(4):
+            d.line(*p[n], *p[(n + 1) % 4])
+        d.together(False)
+        inside(x, y, letters)
+
+    end(45, 140, "An idea")
+    step(115, 140, "Write a little")
+    question(190, 140, "Is it fun?")
+    step(190, 75, "Try it on a friend")
+    step(115, 75, "Take a walk")
+    end(260, 75, "Give it away")
+    d.layer = grey
+    d.arrow(70, 140, RIGHT, 90, 140, LEFT)
+    d.arrow(140, 140, RIGHT, 160, 140, LEFT)
+    d.arrow(190, 120, DOWN, 190, 85, UP)
+    d.arrow(215, 75, RIGHT, 235, 75, LEFT)
+    d.arrow(165, 75, LEFT, 140, 75, RIGHT)
+    d.arrow(115, 85, UP, 115, 130, DOWN)
+    d.arrow(190, 160, UP, 115, 150, UP)
+    d.layer = words
+    d.text(193, 110, 12, "yes", look=ITALIC)
+    d.text(146, 174, 12, "not yet", look=ITALIC)
+    d.text(218, 78, 12, "it is", look=ITALIC)
+    d.text(142, 78, 12, "hm ...", look=ITALIC)
+    d.text(20, 183, 24, "How a Game Is Made", font=SERIF, look=BOLD)
+    return d
+
+
 def main(folder):
     os.makedirs(folder, exist_ok=True)
     shelf().save(os.path.join(folder, "shelf.n68d"))
     bracket().save(os.path.join(folder, "bracket.n68d"))
     cabin().save(os.path.join(folder, "cabin.n68d"), 2)
+    flowchart().save(os.path.join(folder, "flowchart.n68d"), 3)
 
 
 if __name__ == "__main__":

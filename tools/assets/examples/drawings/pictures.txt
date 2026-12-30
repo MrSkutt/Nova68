@@ -26,3 +26,11 @@ frames 90
 key 0x16 0xE3
 frames 90
 fetch examples/drawings/cabin.n68d
+key 0x12 0xE3
+frames 20
+type flowchart.n68d
+key 0x28
+frames 60
+key 0x16 0xE3
+frames 60
+fetch examples/drawings/flowchart.n68d

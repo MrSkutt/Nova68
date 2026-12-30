@@ -44,7 +44,9 @@ public partial class DraftTests
             if (v == 0) { row += 7; continue; }
             if (v == 0x7FFE)
             {
-                var inner = 3;
+                var (inner, high) = (3, 6);
+                for (var z = text + 4; (short)s.M.Bus.Read16(z) is var w and not -1; z += 6) high += w == 0 ? 7 : 17;
+                var top = Math.Min(15 + row, 360 - high - 4);                           // (level with its item, or as far down as it has room)
                 for (var z = text + 4; (short)s.M.Bus.Read16(z) is var w and not -1; z += 6)
                 {
                     if (w == 0) { inner += 7; continue; }
@@ -54,7 +56,7 @@ public partial class DraftTests
                         s.M.Input.MouseMove(titles[menu] + 20, 27 + row); s.Frames(25);
                         var x = menu == 3 ? titles[menu] - 40 : titles[menu] + 200;     // (the last menu's open to the left)
                         s.M.Input.MouseMove(x, 27 + row); s.Frames(4);
-                        Press(x, 24 + row + inner); s.Frames(12);
+                        Press(x, top + inner + 9); s.Frames(12);
                         return;
                     }
                     inner += 17;
@@ -321,7 +323,7 @@ public partial class DraftTests
         var text = 32 + Enumerable.Range(0, 70).First(i => good[32 + i * 32] == 6) * 32;
         var bad = new List<byte[]>
         {
-            good[..^1], good[..items], With(5, 1), With(23, good[23] + 1), With(5, 3),
+            good[..^1], good[..items], With(5, 1), With(23, good[23] + 1), With(5, 4), With(5, 0),
             With(text + 21, 1), With(text + 12, 1), With(text + 24, 1), With(text + 27, 2),                     // where its letters are, its size, its looks, its font
             With(32 + 28, 8), With(32 + 30, 5),                                                                 // its layer, its pattern
             With(items, 1), With(items + 2, 0), With(items + 161, 8), With(items + 163, 0), With(items + 163, 200), With(items + 164, '/'),

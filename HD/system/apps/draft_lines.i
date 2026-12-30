@@ -374,6 +374,8 @@ walk:   movem.l d0-d7/a0-a6,-(sp)
         beq.s   .radius
         cmp.w   #T_ANGLE,d0
         beq.s   .angle
+        cmp.w   #T_ARROW,d0
+        beq.s   .arrow
         cmp.w   #T_DIM,d0
         bne.s   .done
         bsr     walk_dim
@@ -385,6 +387,8 @@ walk:   movem.l d0-d7/a0-a6,-(sp)
         bsr     walk_radius
         bra.s   .done
 .angle: bsr     walk_angle
+        bra.s   .done
+.arrow: jsr     walk_arrow
         bra.s   .done
 .line:  movem.l IT_X1(a5),d0-d3
         bsr     world_line
@@ -906,8 +910,8 @@ dim_arrow:
         fmove.d fp0,dm_ty
         fmove.d c_thin,fp0
         fmove.d fp0,st_half
-        fmove.d dm_arrow,fp0                    ; a sixth of its length to each side
-        fmul.d  c_sixth,fp0
+        fmove.d dm_arrow,fp0                    ; a sixth of its length to each side (dm_slim)
+        fmul.d  dm_slim,fp0
         fmove.d fp0,dm_side
         fmove.l fp0,d1
         addq.l  #1,d1
@@ -1035,6 +1039,8 @@ style_of:
         beq.s   .measure
         cmp.b   #T_TEXT,IT_TYPE(a0)
         bls.s   .layer
+        cmp.b   #T_ARROW,IT_TYPE(a0)
+        beq.s   .layer
 .measure:
         moveq   #S_THIN,d0
         tst.w   d1

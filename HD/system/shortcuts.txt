@@ -221,6 +221,8 @@ Cmd+V	Paste
 Cmd+D	Duplicate
 Backspace	Delete
 Cmd+A	Choose All
+Cmd+G	Group
+Shift+Cmd+G	Ungroup
 Tools
 V	Choose
 L	Line
@@ -231,6 +233,7 @@ D	Measure
 T	Text
 U	Radius
 N	Angle
+W	Arrow
 X	Trim
 O	Parallel
 B	Box of Parts
@@ -245,6 +248,7 @@ Digits, Return	The next point: 120, 120<45, 50,30
 Shift	Straight, or halfway between
 Esc	Leave the tool
 Arrows	Move what is chosen a step of the grid
+Return	Write in the box chosen, or on the text
 Alt+drag	Move the sheet
 A part in the hand
 Space	Turn it a quarter

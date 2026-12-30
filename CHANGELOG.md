@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Draft: flow charts
+
+- *Arrow* (`W`): press one box, then another, and the arrow goes from side to side, round its corners. Its ends stay on the boxes when those are moved, made larger, turned or mirrored, with the mouse, the arrow keys or by numbers. An end is dragged to another box, and the middle part aside. With corners or straight, a head at one end, both or none: *Tools → Arrows*.
+- A text in the middle of a box, a circle or a group: press twice in it and type, or press Return when it is chosen. It goes along with its box.
+- *Edit → Group* (Cmd+G) and *Ungroup* (Shift+Cmd+G). Parts from the box are grouped when they are put in, so the signs for flow charts take arrows and texts as they are.
+- `/examples/drawings/flowchart.n68d`.
+- 0.18.0 does not open a drawing with arrows or with texts in boxes; others it opens as before, but without their groups.
+
 ### Write
 
 - Spelling: *Write → Spelling → English*, and words that are not in the list are underlined in red once they are typed. Cmd+K goes through them, with a bar of up to five words each may be (Return takes the first, 1 to 5 one of them), and *Next*, *Ignore* and *Learn*; the right button on such a word has the same. The list has 91,000 words, American and British, and the lists are text files in `/system/words`: put another language's there and it is in the menu.
