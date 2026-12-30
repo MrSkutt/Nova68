@@ -126,7 +126,17 @@ handle_keys:
         moveq   #ACT_RENAME,d0
         bsr     do_action
         bra     .next
-.notf2: cmp.w   #KEY_ESC,d0
+.notf2: cmp.w   #KEY_F,d0                       ; a picture in front: on the whole screen
+        bne.s   .notf
+        bsr     front
+        bmi     .next
+        bsr     win_ptr
+        cmp.w   #KIND_PICTURE,W_KIND(a0)
+        bne     .next
+        moveq   #ACT_WHOLE,d0
+        bsr     do_action
+        bra     .next
+.notf:  cmp.w   #KEY_ESC,d0
         bne.s   .notesc
         tst.w   menu_open
         bmi     .next

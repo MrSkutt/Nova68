@@ -3868,248 +3868,27 @@ crc_make:
 ; ── The whole screen ─────────────────────────────────────────────────────────
 
 ; F: the picture alone on the screen in all its colours, until a key or a button is pressed
-SCREEN_W        equ     640                     ; (mode 7: red, green, blue, a byte each)
-SCREEN_H        equ     360
-FULL_COLS       equ     SCREEN_W*SCREEN_H*3+4   ; (after it: for each column the two it is between, bytes away, and how
-FULL_LINE       equ     FULL_COLS+(SCREEN_W*6)   ;   far, of 256, a word each; and a row of the picture)
 pic_whole:
         bsr     pic_whole_yet
-        beq     .out
+        beq.s   .out
         movem.l d1-d7/a0-a6,-(sp)
-        move.l  #FULL_LINE+(PIC_MAX_W*4)+16,d1
+        move.l  #WHOLE_ROOM+(PIC_MAX_W*4),d1
         moveq   #MEM_CLEAR,d2
         rom     ROM_MEMALLOC
         move.l  d0,full_mem
-        beq     .full
-        move.l  #SCREEN_W,d2                    ; as large as there is room for: D2 × D3
-        move.l  d2,d3
-        mulu.l  pic_h,d3
-        divu.l  pic_w,d3
-        cmp.l   #SCREEN_H,d3
-        ble.s   .sized
-        move.l  #SCREEN_H,d3
-        move.l  d3,d2
-        mulu.l  pic_w,d2
-        divu.l  pic_h,d2
-.sized: tst.l   d2
-        beq     .shut
-        tst.l   d3
-        beq     .shut
-        movem.l d2-d3,full_w
-        move.l  pic_w,d0
-        swap    d0
-        divu.l  d2,d0
-        move.l  d0,full_dx
-        move.l  pic_h,d0
-        swap    d0
-        divu.l  d3,d0
-        move.l  d0,full_dy
-        move.l  #SCREEN_H,d0
-        sub.l   d3,d0
-        lsr.l   #1,d0
-        mulu.l  #SCREEN_W,d0
-        move.l  #SCREEN_W,d1
-        sub.l   d2,d1
-        lsr.l   #1,d1
-        add.l   d1,d0
-        move.l  d0,a3
-        add.l   d0,a3
-        add.l   d0,a3
-        add.l   full_mem,a3                     ; A3 where its first pixel goes
-        move.l  full_mem,a2                     ; the columns, once
-        add.l   #FULL_COLS,a2
-        moveq   #0,d7
-.column:
-        move.l  full_dx,d0
-        move.l  pic_w,d1
-        bsr     .between
-        lsl.l   #2,d0
-        lsl.l   #2,d1
-        move.w  d0,(a2)+
-        move.w  d1,(a2)+
-        move.w  d2,(a2)+
-        addq.l  #1,d7
-        cmp.l   full_w,d7
-        blo.s   .column
-        moveq   #0,d7
-.row:   move.l  d7,-(sp)
-        move.l  full_dy,d0                      ; the two rows it is between, and how far (D2 of 256)
-        move.l  pic_h,d1
-        bsr     .between
-        move.l  pic_w,d3
-        lsl.l   #2,d3
-        mulu.l  d3,d0
-        mulu.l  d3,d1
+        beq.s   .full
         move.l  pic_rgb,a0
-        lea     (a0,d1.l),a1
-        add.l   d0,a0
-        move.l  #$00FF00FF,d7
-        tst.w   d2
-        beq.s   .one
-        move.l  full_mem,a2                     ; … mixed
-        add.l   #FULL_LINE,a2
-        move.l  a2,a6
-        move.l  pic_w,d3
-        subq.w  #1,d3
-.mixed: move.l  (a0)+,d0
-        move.l  (a1)+,d1
-        bsr     .mix
-        move.l  d0,(a6)+
-        dbf     d3,.mixed
-        move.l  a2,a0
-.one:   move.l  full_mem,a2
-        add.l   #FULL_COLS,a2
-        move.l  a3,a4
-        move.l  full_w,d3
-        subq.w  #1,d3
-.pixel: moveq   #0,d0
-        move.w  (a2)+,d0
-        move.l  (a0,d0.l),d0
-        moveq   #0,d1
-        move.w  (a2)+,d1
-        move.l  (a0,d1.l),d1
-        move.w  (a2)+,d2
-        bsr     .mix
-        cmp.b   #255,d0                         ; (not all of it there: over black)
-        beq.s   .there
-        moveq   #0,d5
-        move.b  d0,d5
-        moveq   #2,d4
-.less:  rol.l   #8,d0
-        moveq   #0,d1
-        move.b  d0,d1
-        mulu.w  d5,d1
-        divu.w  #255,d1
-        move.b  d1,(a4)+
-        dbf     d4,.less
-        bra.s   .pnext
-.there: rol.l   #8,d0
-        move.b  d0,(a4)+
-        rol.l   #8,d0
-        move.b  d0,(a4)+
-        rol.l   #8,d0
-        move.b  d0,(a4)+
-.pnext: dbf     d3,.pixel
-        lea     SCREEN_W*3(a3),a3
-        move.l  (sp)+,d7
-        addq.l  #1,d7
-        cmp.l   full_h,d7
-        blo     .row
-        ; shown, without NovaOS's pointer
-        lea     VID,a5
-        move.w  VID_MODE(a5),-(sp)
-        move.w  VID_CTRL(a5),-(sp)
-        move.l  VID_BITMAP(a5),-(sp)
-        move.l  VID_BACKDROP(a5),-(sp)
-        rom     ROM_WAITVBL
-        clr.l   VID_BACKDROP(a5)
-        move.l  full_mem,VID_BITMAP(a5)
-        move.w  #VID_CTRL_BITMAP,VID_CTRL(a5)
-        move.w  #7,VID_MODE(a5)
-        moveq   #1,d6                           ; the button let go first; a key, or the button: enough
-        bsr     .drain
-.wait:  bsr     .frame
-        bsr     .drain
-        bne.s   .enough
-        move.w  INP+INP_MOUSE_CLICKS,d0
-        and.w   #3,d0
-        bne.s   .enough
-        move.w  INP+INP_MOUSE_BTN,d0
-        and.w   #3,d0
-        beq.s   .up
-        tst.w   d6
-        bne.s   .wait
-        bra.s   .enough
-.up:    moveq   #0,d6
-        bra.s   .wait
-.enough:
-        bsr     .frame                          ; (it is NovaOS's again when it is let go)
-        move.w  INP+INP_MOUSE_BTN,d0
-        and.w   #3,d0
-        bne.s   .enough
-        move.w  INP+INP_MOUSE_CLICKS,d0
-        bsr     .drain
-        move.l  (sp)+,VID_BACKDROP(a5)
-        move.l  (sp)+,VID_BITMAP(a5)
-        move.w  (sp)+,VID_CTRL(a5)
-        move.w  (sp)+,VID_MODE(a5)
-        rom     ROM_WAITVBL
-.shut:  lea     full_mem,a0
+        move.l  d0,a1
+        movem.l pic_w,d0-d1
+        moveq   #0,d2
+        jsr     whole_show
+        lea     full_mem,a0
         bsr     give_back
         bra.s   .done
 .full:  move.l  #txt_nomemory,msg
         jsr     beep
 .done:  movem.l (sp)+,d1-d7/a0-a6
 .out:   jmp     redraw
-.frame: rom     ROM_WAITVBL                     ; a frame, and no sprite in it
-        lea     VID+VID_SPRITE,a0
-        move.w  #VID_SPRITES-1,d0
-.off:   clr.w   SPR_CTRL(a0)
-        lea     VID_SPRITE_SIZE(a0),a0
-        dbf     d0,.off
-        rts
-.drain: moveq   #0,d1                           ; the keys pressed until now → Z clear if there were any
-.chars: tst.l   INP+INP_CHAR
-        bne.s   .chars
-.key:   move.l  INP+INP_KEY,d0
-        beq.s   .none
-        bpl.s   .key
-        and.l   #$FFFF,d0
-        cmp.w   #$E0,d0                         ; (Shift, Cmd … by themselves: no)
-        bhs.s   .key
-        moveq   #1,d1
-        bra.s   .key
-.none:  tst.w   d1
-        rts
-; pixel D7 of steps D0 (16.16) among D1 → D0, D1 the two it is between, D2 how far, of 256
-.between:
-        move.l  d1,-(sp)
-        move.l  d0,d2
-        lsr.l   #1,d2
-        mulu.l  d7,d0
-        add.l   d2,d0
-        sub.l   #$8000,d0
-        bpl.s   .inside
-        moveq   #0,d0
-.inside:
-        moveq   #0,d2
-        move.w  d0,d2
-        lsr.w   #8,d2
-        clr.w   d0
-        swap    d0
-        move.l  d0,d1
-        addq.l  #1,d1
-        cmp.l   (sp),d1
-        blo.s   .both
-        move.l  (sp),d1
-        subq.l  #1,d1
-.both:  addq.l  #4,sp
-        rts
-; D0 and D1 mixed, D2 of 256 of D1 → D0 (D7 = $00FF00FF; D1, D4, D5 lost)
-.mix:   tst.w   d2
-        beq.s   .same
-        ext.l   d2
-        move.l  d0,d4                           ; (two of the four at a time: what one borrows of the other comes
-        and.l   d7,d4                           ;   back when the first is added again)
-        move.l  d1,d5
-        and.l   d7,d5
-        sub.l   d4,d5
-        mulu.l  d2,d5
-        lsr.l   #8,d5
-        add.l   d5,d4
-        and.l   d7,d4
-        lsr.l   #8,d0
-        and.l   d7,d0
-        lsr.l   #8,d1
-        and.l   d7,d1
-        sub.l   d0,d1
-        mulu.l  d2,d1
-        lsr.l   #8,d1
-        add.l   d1,d0
-        and.l   d7,d0
-        lsl.l   #8,d0
-        or.l    d4,d0
-.same:  rts
 
         data
         even
@@ -4380,10 +4159,6 @@ pr_lamps:       ds.b    LP_SIZE*LAMPS
 pr_colours:     ds.b    256*12
 png_mem:        ds.l    1
 full_mem:       ds.l    1                       ; the whole screen's pixels, the picture's size there (in this order)
-full_w:         ds.l    1
-full_h:         ds.l    1
-full_dx:        ds.l    1
-full_dy:        ds.l    1
 chunk_at:       ds.l    1
 crc_table:      ds.l    256
 pr_stack:       ds.b    PR_STACK+16

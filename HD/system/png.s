@@ -5,7 +5,8 @@
 ;    PNG_MAXW, PNG_MAXH, PNG_PIXELS   the largest picture it takes (its width, height, pixels)
 ;    PNG_RAW_MAX                      png_raw's room: (width × 8 + 1) × height bytes at most
 ;    PNG_TRUE                         0, or 1: its pixels are to be as they are, four bytes each (red,
-;                                     green, blue, how much of it is there), not NovaOS's colours
+;                                     green, blue, how much of it is there), not NovaOS's colours; or 2:
+;                                     as png_true (a word) says each time, 0 or 1
 ;    png_raw                          (set to) where its pixels are unpacked
 ;    dither                           (PNG_TRUE 0) NovaOS's dither.bin: the colour cube's parts for each place
 ;                                     in a 4 × 4 Bayer matrix
@@ -404,11 +405,20 @@ png_pixels:
         lea     png_zeros,a3
 .ready:
         if      PNG_TRUE
+        if      PNG_TRUE-1
+        tst.w   png_true
+        beq.s   .cube
+        endif
         move.l  png_w,d7
         subq.w  #1,d7
 .true:  move.l  (a3)+,(a1)+
         dbf     d7,.true
-        else
+        if      PNG_TRUE-1
+        bra     .next
+        endif
+        endif
+        if      PNG_TRUE-1
+.cube:
         move.l  png_rows,d4                     ; the row's four places in the Bayer matrix, 256 bytes
         and.l   #3,d4                           ; each …
         lsl.l   #8,d4
@@ -462,8 +472,7 @@ png_pixels:
         blo     .row
         movem.l (sp)+,d0-d7/a0-a6
         rts
-        if      PNG_TRUE
-        else
+        if      PNG_TRUE-1
 .near:  move.l  a0,-(sp)                        ; a colour of NovaOS's with this hash: the same?
         lea     png_pals,a0
 .probe: cmp.l   (a0,d3.w*4),d0
@@ -1388,6 +1397,7 @@ png_count:  ds.w    1                           ; the pixels of a row − 1, as 
 png_bytes:  ds.w    1
 png_depth:  ds.w    1
 png_ctype:  ds.w    1
+png_true:   ds.w    1                           ; (PNG_TRUE 2) 1: its pixels as they are
 png_pal:    ds.l    256
 png_pals:   ds.l    256                         ; NovaOS's colours, $00RRGGBB
 png_near:   ds.b    4096

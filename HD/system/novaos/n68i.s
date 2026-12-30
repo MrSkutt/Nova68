@@ -1,6 +1,6 @@
 
 ; An .n68i picture: A0 = it, D0 = its length, A1 = where its pixels go → D0 = width << 16 | height, or −1.
-; Its first frame; a byte a pixel (with its palette), RGB565 or RGB888
+; Its first frame; a byte a pixel (with its palette), RGB565 or RGB888. png_true 1: four bytes a pixel, as png.s has them
 n68i_decode:
         movem.l d1-d7/a0-a6,-(sp)
         moveq   #0,d4
@@ -62,6 +62,15 @@ n68i_decode:
         move.w  d3,d2
         lsl.w   #3,d2
         and.w   #$F8,d2
+        move.w  d0,d3                           ; (all of a colour is all of it: $F8 $FF)
+        lsr.w   #5,d3
+        or.w    d3,d0
+        move.w  d1,d3
+        lsr.w   #6,d3
+        or.w    d3,d1
+        move.w  d2,d3
+        lsr.w   #5,d3
+        or.w    d3,d2
         bra.s   .cube
 .notword:
         cmp.w   #IMGF_RGB888,d3
@@ -72,7 +81,18 @@ n68i_decode:
         move.b  (a3)+,d1
         moveq   #0,d2
         move.b  (a3)+,d2
-.cube:  move.w  d7,d3                           ; dithered into the cube, as a PNG's
+.cube:  tst.w   png_true
+        beq.s   .dither
+        lsl.w   #8,d0                           ; all its colours: red, green, blue, and all of it there
+        move.b  d1,d0
+        swap    d0
+        move.b  d2,d0
+        lsl.w   #8,d0
+        st      d0
+        move.l  d0,(a1)+
+        bra.s   .nextpx
+.dither:
+        move.w  d7,d3                           ; dithered into the cube, as a PNG's
         and.w   #3,d3
         lsl.w   #2,d3
         move.w  d6,-(sp)
@@ -90,7 +110,11 @@ n68i_decode:
         add.b   (a6,d3.w),d0
         move.b  d0,(a1)+
         bra.s   .nextpx
-.clear: clr.b   (a1)+
+.clear: tst.w   png_true
+        beq.s   .none
+        clr.l   (a1)+
+        bra.s   .nextpx
+.none:  clr.b   (a1)+
 .nextpx:
         addq.w  #1,d6
         cmp.w   d4,d6

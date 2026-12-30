@@ -293,6 +293,7 @@ ACT_MIXER       equ     92                      ; … and the mixer opened
 ACT_INFO        equ     94                      ; what the file or folder chosen is, in a box (info.s)
 ACT_INPAINT     equ     95                      ; the picture chosen opened in Paint, to be changed
 ACT_REFRESH     equ     96                      ; the folders shown read again
+ACT_WHOLE       equ     97                      ; the picture in front on the whole screen, in all its colours
 ACT_SHUTDOWN    equ     93                      ; Shut Down, asked about first (power.s)
 DRAG_VOLUME     equ     14                      ; the volume's slider held
 VOL_W           equ     16                      ; the speaker in the menu bar
@@ -485,6 +486,8 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         include "novaos/power.s"                   ; the machine's power button, and Shut Down
         include "novaos/info.s"                    ; Info: what a file or a folder is
         include "novaos/refresh.s"                 ; Refresh, and folders read again when their files change
+        include "novaos/whole_picture.s"           ; a picture on the whole screen, in all its colours (whole.s)
+        include "whole.s"
         include "novaos/cannot.s"                  ; an app that cannot be opened says why
         include "png.s"                            ; PNG pictures read (Paint, Folio and Maps read them with it too)
         data

@@ -106,6 +106,67 @@ public class PaintTests
         finally { Directory.Delete(dir, true); }
     }
 
+    // Cmd+F: the picture alone on the whole screen, as its PNG has it until it is changed; then as it is painted
+    [Fact]
+    public void A_PNG_opened_is_seen_on_the_whole_screen_in_all_its_colours_until_it_is_painted_on()
+    {
+        const int W = 640, H = 360, F = 0x09, Esc = 0x29;
+        var photo = new uint[W * H];
+        for (var y = 0; y < H; y++)
+            for (var x = 0; x < W; x++) photo[y * W + x] = 0xFF000000 | (uint)(x * 255 / W) << 16 | (uint)(y * 255 / H) << 8 | (uint)((x * 5 + y) & 255);
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" }) File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "paint.app"), Path.Combine(dir, "system", "apps", "paint.app"));
+        File.WriteAllBytes(Path.Combine(dir, "photo.png"), BasicTests.MakePng(W, H, photo));
+        try
+        {
+            using var m = new Machine();
+            uint app = 0;
+            m.Host.AppLoaded += (_, a) => { if (app == 0) app = a; };
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "system/apps/paint.app";
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(90);
+            uint At(string n) => app + (uint)Symbols.Value[n];
+            void Key(int code, int held = 0) { if (held != 0) m.Input.KeyDown(held); m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); if (held != 0) m.Input.KeyUp(held); Frames(5); }
+            uint Mode() => m.Video.Read(Video.Mode, 2) & 0xFF;
+            void Whole()
+            {
+                Key(F, 0xE3);
+                for (var i = 0; i < 600 && Mode() != 7; i++) Frames(1);
+                Assert.Equal(7u, Mode()); Frames(3);
+            }
+            void Back() { Key(Esc); Frames(20); Assert.Equal(1u, Mode()); }
+            uint Seen(int x, int y) => m.Screen[y * 640 + x] & 0xFFFFFF;
+            // A picture without a file: what is there, white, its pixels square
+            int pw = m.Bus.Read16(At("pw")), ph = m.Bus.Read16(At("ph"));
+            Whole();
+            Assert.Equal(0xFFFFFFu, Seen(320, 180));
+            Back();
+            Key(0x12, 0xE3); Frames(10);
+            foreach (var c in "photo") { m.Input.Text(c.ToString()); Frames(3); }
+            Key(0x28); Frames(120);
+            Assert.Equal((W, H), (m.Bus.Read16(At("pw")), m.Bus.Read16(At("ph"))));
+            Whole();
+            for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) Assert.Equal(photo[y * W + x] & 0xFFFFFF, Seen(x, y));
+            Back();
+            Assert.Equal(0, m.Bus.Read16(At("modified")));
+            // Painted on: what is painted, in NovaOS's colours
+            var pic = m.Bus.Read32(At("pic"));
+            for (var x = 0; x < W; x++) m.Bus.Write8(pic + (uint)(100 * W + x), 76 + 150);
+            m.Bus.Write16(At("modified"), 1);
+            Whole();
+            for (var y = 0; y < H; y++)
+                for (var x = 0; x < W; x++) Assert.Equal(m.Bus.Read32(At("pal") + 4u * m.Bus.Read8(pic + (uint)(y * W + x))) & 0xFFFFFF, Seen(x, y));
+            Assert.Equal(0xFF0000u, Seen(300, 100));
+            Back();
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // Cmd+C puts the brush, or the picture, on the scrap (/system/scrap.n68i) for Folio, with its colours; Cmd+V takes
     // the scrap's as the brush: in NovaOS's colours, or in the picture's own
     [Fact]
@@ -344,7 +405,7 @@ public class PaintTests
                 int x = m.Bus.Read16(0x100000 + (uint)Nova.Value["menu_x"] + (uint)Nova.Value["APP_SLOT"] * 2);
                 int bar = (int)Nova.Value["MENU_H"];
                 Click(x + 4, 8);
-                m.Input.MouseMove(x + 30, bar + 3 + 18 * 17 + 3 * 7 + 8); Frames(20);
+                m.Input.MouseMove(x + 30, bar + 3 + 15 * 17 + 2 * 7 + 8); Frames(20);
                 int left = m.Bus.Read16(0x100000 + (uint)Nova.Value["sub_left"]), top = m.Bus.Read16(0x100000 + (uint)Nova.Value["sub_top"]);
                 Click(left + 30, top + 3 + item * 17 + lines * 7 + 8);
             }

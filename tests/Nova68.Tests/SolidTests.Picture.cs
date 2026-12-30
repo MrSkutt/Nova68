@@ -236,6 +236,37 @@ public partial class SolidTests
     }
 
     [Fact]
+    public void F_shows_it_on_the_whole_screen_and_leaves_it_as_it_was()
+    {
+        using var s = new Session(files: ("cube.n68m", Cube()));
+        s.Open("cube"); s.Side(1);
+        s.Key(Return, Cmd); s.Made();
+        s.Choose(60, 1);                                        // 320 × 180: twice as large there
+        uint Mode() => s.M.Video.Read(Nova68.Core.Video.Mode, 2) & 0xFF;
+        uint[] Made() => [.. Enumerable.Range(0, 320 * 180).Select(i => s.M.Bus.Read32((uint)(s.Long("pic_rgb") + i * 4)))];
+        var (made, window) = (Made(), s.M.Screen.AsSpan(640 * 20).ToArray());
+        s.M.Input.Text("f");
+        for (var i = 0; i < 300 && Mode() != 7; i++) s.Frames(1);
+        Assert.Equal(7u, Mode()); s.Frames(2);
+        for (var y = 1; y < 179; y++)
+            for (var x = 1; x < 319; x++)
+                for (var c = 0; c < 24; c += 8)
+                {
+                    // four pixels of the screen are, together, the one they are made from and a little of those round it
+                    uint At(int i, int j) => made[(y + j) * 320 + x + i] >> (c + 8) & 255;
+                    var (least, most) = (255u, 0u);
+                    for (var j = -1; j <= 1; j++) for (var i = -1; i <= 1; i++) (least, most) = (Math.Min(least, At(i, j)), Math.Max(most, At(i, j)));
+                    for (var j = 0; j < 2; j++)
+                        for (var i = 0; i < 2; i++)
+                            Assert.InRange(s.M.Screen[(y * 2 + j) * 640 + x * 2 + i] >> c & 255, least < 2 ? 0 : least - 2, most);
+                }
+        s.Key(Esc); s.Frames(20);
+        Assert.Equal(1u, Mode());
+        Assert.Equal(made, Made());
+        Assert.Equal(window, s.M.Screen.AsSpan(640 * 20).ToArray());
+    }
+
+    [Fact]
     public void It_is_saved_as_a_PNG_and_copied_for_the_other_programs()
     {
         using var s = new Session(files: ("cube.n68m", Cube()));

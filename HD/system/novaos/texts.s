@@ -127,6 +127,8 @@ items_view:
         dc.l    0
         dc.w    ACT_REFRESH
         dc.l    txt_i_refresh
+        dc.w    ACT_WHOLE
+        dc.l    txt_i_whole
         dc.w    0
         dc.l    0
         dc.w    ACT_NEWWIN
@@ -464,6 +466,7 @@ txt_i_bysize:   dc.b    "by Size",0
 txt_i_bydate:   dc.b    "by Date Modified",0
 txt_i_reverse:  dc.b    "Reverse Order",0
 txt_i_newwin:   dc.b    "Folders in New Windows",0
+txt_i_whole:    dc.b    "On the Whole Screen",9,"F",0
 txt_i_refresh:  dc.b    "Refresh",9,"Cmd+U",0
 txt_i_newfolder:
                 dc.b    "New Folder",9,"Shift+Cmd+N",0

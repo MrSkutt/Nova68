@@ -40,8 +40,9 @@
 ; there (Paint, Folio, a chart of Calc's): the next click draws it.
 ;
 ; Its Picture menu: Save (Cmd+S), Save As (Shift+Cmd+S), Open (Cmd+O) and Export PNG ask for a
-; name in the status line, from the drive's top; New Picture and New Sprite of a few sizes; Zoom
-; In and Out; Clear. A picture is a .n68i (IMGF_INDEXED, its palette NovaOS's), one with frames as
+; name in the status line, from the drive's top; New, a picture or a sprite of a few sizes; Zoom
+; In and Out; On the Whole Screen (Cmd+F: the picture alone, a PNG not changed since it was opened
+; in all its colours, paint_whole.i); Clear. A picture is a .n68i (IMGF_INDEXED, its palette NovaOS's), one with frames as
 ; they are under each other; one made elsewhere gets the nearest of NovaOS's colours. A PNG opens
 ; too (read by NovaOS's png.s: a colour NovaOS has stays itself, the others dithered in its cube,
 ; half see-through or less see-through), and is saved as a PNG again; so do the Atari ST's and the
@@ -84,7 +85,7 @@ PNG_MAXW        equ     PIC_MAXW                ; (png.s: the largest PNG read, 
 PNG_MAXH        equ     PIC_MAXH
 PNG_PIXELS      equ     PIC_MAX
 PNG_RAW_MAX     equ     ((PIC_MAXW*8)+1)*PIC_MAXH
-PNG_TRUE        equ     0
+PNG_TRUE        equ     2                       ; (as png_true says: painted in NovaOS's colours, looked at in all)
 ASK_W           equ     300                     ; the question when it closes with changes
 ASK_H           equ     92
 BTN_W           equ     82
@@ -178,6 +179,7 @@ M_PLAY          equ     62                      ; … all played, or not (4)
 M_NEWFRAME      equ     63                      ; an empty frame after this one …
 M_COPYFRAME     equ     64                      ; … a copy of it …
 M_DELFRAME      equ     65                      ; … this one taken away
+M_WHOLE         equ     74                      ; the picture alone on the whole screen (Cmd+F)
 M_FRAMESOF      equ     66                      ; … to M_FRAMESOF+7: cut into frames of a height
 KEY_P           equ     $13
 PRN_W           equ     576                     ; the printer's line: 8 inches at 72 dots an inch
@@ -4384,6 +4386,9 @@ key:    move.l  d3,d4
         moveq   #M_PASTE,d1
         cmp.w   #KEY_V,d0
         beq     menu_chosen
+        moveq   #M_WHOLE,d1                     ; F: on the whole screen
+        cmp.w   #KEY_F,d0
+        beq     menu_chosen
         cmp.w   #KEY_P,d0                       ; P: printed (as it was last)
         beq     print_picture
         bra     none
@@ -4630,6 +4635,8 @@ menu_chosen:
         move.w  #A_OPEN,d0
         bra.s   .ask
 .notopen:
+        cmp.w   #M_WHOLE,d1
+        beq     whole_view
         cmp.w   #M_ZOOMIN,d1
         beq     zoom_in
         cmp.w   #M_ZOOMOUT,d1
@@ -6319,6 +6326,10 @@ beep:   movem.l d0/a0,-(sp)
 ; PNG: png_decode, as NovaOS reads them
         include "../png.s"
 
+; The picture on the whole screen
+        include "../whole.s"
+        include "paint_whole.i"
+
 ; Open, Save As and Export PNG: the file sheet
         include "../files.s"
 
@@ -6336,24 +6347,16 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_export
         dc.w    MENU_SUB
         dc.l    print_menu
-        dc.w    0
-        dc.l    0
-        dc.w    M_NEW1
-        dc.l    txt_m_new1
-        dc.w    M_NEW1+1
-        dc.l    txt_m_new2
-        dc.w    M_NEW1+2
-        dc.l    txt_m_new3
-        dc.w    M_NEW1+3
-        dc.l    txt_m_new4
-        dc.w    M_NEW1+4
-        dc.l    txt_m_new5
+        dc.w    MENU_SUB
+        dc.l    new_menu
         dc.w    0
         dc.l    0
         dc.w    M_ZOOMIN
         dc.l    txt_m_zoomin
         dc.w    M_ZOOMOUT
         dc.l    txt_m_zoomout
+        dc.w    M_WHOLE
+        dc.l    txt_m_whole
 mi_magnify:                                     ; (MENU_CHECKED while on: ticks)
         dc.w    M_MAGNIFY
         dc.l    txt_m_magnify
@@ -6554,6 +6557,22 @@ tool_menu:
         dc.w    -1
 
 ; Print's submenu
+new_menu:                                       ; (its own: with these in it the menu was longer than the screen)
+        dc.l    txt_m_new
+        dc.w    M_NEW1
+        dc.l    txt_m_new1
+        dc.w    M_NEW1+1
+        dc.l    txt_m_new2
+        dc.w    0
+        dc.l    0
+        dc.w    M_NEW1+2
+        dc.l    txt_m_new3
+        dc.w    M_NEW1+3
+        dc.l    txt_m_new4
+        dc.w    M_NEW1+4
+        dc.l    txt_m_new5
+        dc.w    -1
+
 print_menu:
         dc.l    txt_m_print
         dc.w    M_PRINT
@@ -6610,11 +6629,12 @@ bayer8:         dc.b    0,32,8,40,2,34,10,42,48,16,56,24,50,18,58,26,12,44,4,36,
                 dc.b    3,35,11,43,1,33,9,41,51,19,59,27,49,17,57,25,15,47,7,39,13,45,5,37,63,31,55,23,61,29,53,21
 bayer8k:        dc.b    63,31,55,23,61,29,53,21,15,47,7,39,13,45,5,37,51,19,59,27,49,17,57,25,3,35,11,43,1,33,9,41
                 dc.b    60,28,52,20,62,30,54,22,12,44,4,36,14,46,6,38,48,16,56,24,50,18,58,26,0,32,8,40,2,34,10,42
-txt_m_new1:     dc.b    "New Picture 320 x 180",0
-txt_m_new2:     dc.b    "New Picture 640 x 360",0
-txt_m_new3:     dc.b    "New Sprite 64 x 64",0
-txt_m_new4:     dc.b    "New Sprite 32 x 32",0
-txt_m_new5:     dc.b    "New Sprite 16 x 16",0
+txt_m_new:      dc.b    "New",0
+txt_m_new1:     dc.b    "Picture 320 x 180",0
+txt_m_new2:     dc.b    "Picture 640 x 360",0
+txt_m_new3:     dc.b    "Sprite 64 x 64",0
+txt_m_new4:     dc.b    "Sprite 32 x 32",0
+txt_m_new5:     dc.b    "Sprite 16 x 16",0
 txt_m_zoomin:   dc.b    "Zoom In",9,"+",0
 txt_m_zoomout:  dc.b    "Zoom Out",9,"-",0
 txt_m_clear:    dc.b    "Clear",0

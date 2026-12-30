@@ -58,8 +58,10 @@ pointer_vbl:
         cmp.w   #WAIT_FRAMES,waited
         bhs.s   .busy
         addq.w  #1,waited
-        rts
-.busy:  addq.w  #1,spin
+.none:  rts
+.busy:  cmp.w   #7,VID+VID_MODE                 ; (a picture alone on the screen: no pointer over it, whole.s)
+        beq.s   .none
+        addq.w  #1,spin
         move.w  INP+INP_MOUSE_X,d0              ; the mouse's place, on the screen
         bpl.s   .x0
         moveq   #0,d0

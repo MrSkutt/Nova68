@@ -20,6 +20,7 @@
 
 - A slide can have a picture, a PNG or an `.n68i` (Cmd+I), or one pasted from Paint, Solid, Folio or Calc (Cmd+V). It has the whole slide to itself, or stands under the title, beside the text, or above the title on a title page.
 - What is see-through in a picture shows the slide's colour.
+- *Play* has the whole screen, without the menu bar and the Dock, and shows the pictures in sixteen million colours. The right button goes back a slide.
 - `/examples/shows/solid.show`, a short talk with four pictures made in Solid.
 
 ### Draft: on paper, texts, layers and hatching
@@ -48,6 +49,8 @@
 
 - A folder that is shown is read again by itself when something in it changes, also from the computer the drive is on, with what is chosen in it still chosen. *View → Refresh* (Cmd+U) reads them all at once.
 - Cmd+S, Cmd+P, Cmd+F, Cmd+T, Cmd+B, Cmd+R and Cmd+G reach NovaOS's apps: Cmd+S saves, Cmd+P prints and Cmd+F finds, as their menus say. The machine's window took them for its own (a screenshot, the scaling, full screen …). While NovaOS runs, the window's need Alt too, Alt+Cmd+S for a screenshot and Alt+Cmd+R for a recording; in a game they are as they were, and work with Alt as well.
+- `F` in a picture's window, or *View → On the Whole Screen*, shows it alone on the whole screen in all its colours, not in the 256 the desktop has. Paint does it with Cmd+F.
+- Paint's menu is short enough for the smallest screen: its last two lines were under the screen's edge. *New* is a submenu.
 - Files and folders with å, ä, ö or any accent in their names, made on a Mac, are shown with them: an å was shown as an a and a sign of its own.
 - A recording stops by itself, and is saved, when the disk is nearly full.
 - The system's own letters have Ø and °, in every app: they were drawn as Ö and o.

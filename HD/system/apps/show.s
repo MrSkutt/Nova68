@@ -16,7 +16,7 @@
 ; Forest) and Serif (its letters Serif, else Sans). The menu has Duplicate Slide (Cmd+D), Delete
 ; Slide (Cmd+Backspace), Move Up and Move Down (Cmd+Up, Cmd+Down) too.
 ;
-; Play shows the slides from the one chosen: Space, Return, Right, Down or a click the next (after
+; Play shows the slides on the whole screen, in all colours, from the one chosen: Space, Return, Right, Down or a click the next (after
 ; the last it ends), Left, Up or Backspace the one before, Esc ends it.
 ;
 ; A slide may have a picture (show_picture.i): Picture… (Cmd+I) puts a PNG or an .n68i there, Paste
@@ -1502,8 +1502,6 @@ draw_slide:
 draw:   move.w  d1,win_w
         move.w  d2,win_h
         bsr     get_canvas
-        tst.w   playing
-        bne     draw_play
         bsr     geom
         bsr     draw_bar
         bsr     draw_strip
@@ -2045,8 +2043,6 @@ line_start:
 ; ── Keys ─────────────────────────────────────────────────────────────────────
 
 key:    clr.w   closing
-        tst.w   playing
-        bne     play_key
         btst    #3,d3                           ; Cmd
         bne     cmd_key
         btst    #1,d3
@@ -2393,59 +2389,13 @@ swap_next:
 
 ; ── Shown ────────────────────────────────────────────────────────────────────
 
-; Play: the slides from the one chosen, the window as large as there is room for
-play:   tst.w   playing
-        bne     none
-        move.w  #1,playing
-        clr.w   field
-        move.w  win_w,old_w
-        move.w  win_h,old_h
-        move.l  #(4000<<16)+3000,a1
-        move.l  #APP_RESIZE|APP_REDRAW,d0
-        rts
-
-; … ended: the window as it was
-stop_play:
-        clr.w   playing
-        moveq   #0,d0
-        move.w  old_w,d0
-        swap    d0
-        move.w  old_h,d0
-        move.l  d0,a1
-        move.l  #APP_RESIZE|APP_REDRAW,d0
-        rts
-
-play_key:
-        cmp.w   #KEY_ESC,d2
-        beq     stop_play
-        cmp.w   #KEY_LEFT,d2
-        beq.s   play_back
-        cmp.w   #KEY_UP,d2
-        beq.s   play_back
-        cmp.w   #KEY_BACKSPACE,d2
-        beq.s   play_back
-        cmp.w   #KEY_PAGEUP,d2
-        beq.s   play_back
-play_next:
-        move.w  cur,d0
-        addq.w  #1,d0
-        cmp.w   count,d0
-        bhs     stop_play
-        move.w  d0,cur
-        bra     redraw
-play_back:
-        tst.w   cur
-        beq     none
-        subq.w  #1,cur
-        bra     redraw
+; (Play is in show_play.i)
 
 ; ── The pointer ──────────────────────────────────────────────────────────────
 
 press:  clr.w   closing
         move.l  d1,d5
         move.l  d2,d6
-        tst.w   playing
-        bne     play_next
         clr.l   msg
         cmp.l   #BAR_H,d6
         bhs     .below
@@ -2539,13 +2489,7 @@ press:  clr.w   closing
         bra     redraw
 
 ; The wheel: the slide before, after
-wheel:  tst.w   playing
-        beq.s   .slides
-        tst.l   d1
-        bmi     play_back
-        bra     play_next
-.slides:
-        tst.l   d1
+wheel:  tst.l   d1
         bmi     slide_up
         bra     slide_down
 
@@ -2553,8 +2497,6 @@ wheel:  tst.w   playing
 tick:   addq.l  #1,frames
         tst.l   d1
         beq     none
-        tst.w   playing
-        bne     none
         tst.w   field
         beq     none
         move.l  frames,d0
@@ -2594,10 +2536,7 @@ menu_chosen:
 ; Its window closes: with changes, asked first
 closed: tst.w   modified
         beq     none
-        tst.w   playing
-        beq.s   .ask
-        clr.w   playing
-.ask:   lea     txt_ask,a0
+        lea     txt_ask,a0
         lea     txt_ask_buttons,a1
         sub.l   a2,a2
         moveq   #ALERT_QUESTION,d1
@@ -3155,6 +3094,8 @@ beep:   movem.l d0/a0,-(sp)
 ; The slides' pictures
         include "show_picture.i"
         include "../png.s"
+        include "../whole.s"
+        include "show_play.i"
 
         data
 
@@ -3268,8 +3209,6 @@ blend:          ds.b    8                       ; the palette's colour for each 
                 even
 win_w:          ds.w    1
 win_h:          ds.w    1
-old_w:          ds.w    1                       ; its size before it was shown
-old_h:          ds.w    1
 count:          ds.w    1                       ; the slides
 cur:            ds.w    1                       ; the one chosen
 theme:          ds.w    1

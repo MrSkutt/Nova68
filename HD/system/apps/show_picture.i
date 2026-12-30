@@ -1,7 +1,7 @@
 ; show_picture.i — pictures on Show's slides: a PNG or an .n68i, a file of its own that the show names (a line
 ; "! ship.png" in it: beside the show, or a path from the drive's top). A picture is read once, as red, green, blue
 ; and how much of it is there, and made as large as it is to be seen from that, dithered in NovaOS's colours: once
-; for its miniature, once for the slide shown large and once for Play, each kept until it is to be another size.
+; for its miniature, once for the slide shown large and once for Play (in all its colours: show_play.i), each kept until it is to be another size.
 ;
 ; Where it is follows from what the slide has: alone, the whole slide; under a title, all there is; beside a text,
 ; the right half; on a title page, above the title.
@@ -97,8 +97,13 @@ pic_draw:
         move.l  d6,d4
         bsr     pic_sized                       ; → A0
         beq.s   .missing
+        tst.w   playing
+        bne.s   .play
         rom     ROM_GFXPICTURE
-        bra.s   .out
+        bra     .out
+.play:  move.l  a0,play_pic                     ; (put there when the slide has all its colours)
+        movem.l d1-d4,play_box
+        bra     .out
 .missing:                                       ; a frame where it would be, and which it is
         tst.w   playing
         bne.s   .out
@@ -440,7 +445,12 @@ pic_sized:
         bhi     .done
         move.l  d3,d1
         mulu.l  d4,d1
-        bsr     pic_memory
+        tst.w   playing
+        beq.s   .bytes
+        move.l  d1,d0                           ; (in Play red, green and blue)
+        add.l   d0,d1
+        add.l   d0,d1
+.bytes: bsr     pic_memory
         beq     .done
         move.l  d0,PV_PTR(a2)
         move.w  d3,PV_W(a2)
@@ -465,6 +475,7 @@ pic_sized:
         moveq   #0,d0
         move.b  (a0),d0
         mulu.w  #255,d0
+        addq.w  #2,d0                           ; (rounded, as NovaOS's palette)
         lsr.w   #2,d0
         move.b  d0,d1
         move.l  d1,pic_ground
@@ -579,7 +590,13 @@ pic_sized:
         swap    d6
         move.l  d6,d3
         lsr.l   d0,d3
-.ink:   move.l  pic_y,d0                        ; NovaOS's colour: which of the two steps it is between, by its
+.ink:   tst.w   playing
+        beq.s   .cube
+        move.b  d3,(a6)+
+        move.b  d2,(a6)+
+        move.b  d1,(a6)+
+        rts
+.cube:  move.l  pic_y,d0                        ; NovaOS's colour: which of the two steps it is between, by its
         and.l   #7,d0                           ;   place
         lsl.l   #3,d0
         move.l  pic_x,d4
@@ -642,7 +659,9 @@ pic_sized:
         and.l   d7,d4
         add.l   d4,d6
         cmp.w   #4*255,d5
-        bne.s   .slow
+        bne     .slow
+        tst.w   playing
+        bne.s   .colours
         move.w  a1,d0
         and.w   #7,d0
         moveq   #0,d4
@@ -676,6 +695,17 @@ pic_sized:
         cmp.l   pic_w,a1
         blo     .four
         bra     .rowed
+.colours:
+        swap    d6
+        lsr.w   #2,d6
+        move.b  d6,(a6)+
+        swap    d5
+        lsr.w   #2,d5
+        move.b  d5,(a6)+
+        swap    d6
+        lsr.w   #2,d6
+        move.b  d6,(a6)+
+        bra.s   .qnext
 .slow:  subq.l  #8,a2                           ; (not all there)
         move.l  a1,pic_x
         movem.l a0-a1/a4-a5,-(sp)
@@ -685,6 +715,8 @@ pic_sized:
         bra.s   .qnext
         ; not all of it there: nothing, or the ground through it
 .thin:  tst.w   d5
+        bne.s   .some
+        tst.w   playing
         bne.s   .some
         clr.b   (a6)+
         rts

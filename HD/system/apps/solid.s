@@ -2166,6 +2166,7 @@ beep:   movem.l d0/a0,-(sp)
         include "../mesh.s"
         include "solid_light.i"                 ; (far from the first ones: called with jsr)
         include "solid_picture.i"
+        include "../whole.s"
 
         data
         even

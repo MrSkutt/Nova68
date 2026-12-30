@@ -203,6 +203,11 @@ do_action:
         jsr     refresh_folders
         bra     .done
 .notrefresh:
+        cmp.w   #ACT_WHOLE,d0
+        bne.s   .notwhole
+        jsr     whole_picture
+        bra     .done
+.notwhole:
         move.w  d0,d2
         bsr     front
         bmi     .nowin

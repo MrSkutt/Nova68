@@ -389,7 +389,14 @@ enabled:
         tst.w   W_SEL(a3)
         bmi.s   .known
         addq.w  #4,d2
-.known: cmp.w   #ACT_CLOSE,d5                   ; a window in front
+.known: cmp.w   #ACT_WHOLE,d5                   ; a picture in front
+        bne.s   .notwhole
+        btst    #0,d2
+        beq     .no
+        cmp.w   #KIND_PICTURE,W_KIND(a3)
+        bra     .done
+.notwhole:
+        cmp.w   #ACT_CLOSE,d5                   ; a window in front
         beq     .window
         cmp.w   #ACT_MINIMIZE,d5
         beq     .window

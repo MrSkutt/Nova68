@@ -8,7 +8,7 @@ namespace Nova68.Tests;
 /// the bar, its letters drawn from the outline fonts with smooth edges, the slides shown one after the other, and
 /// the pictures on them (show_picture.i).</summary>
 [Collection(nameof(CpuCollection))]
-public class ShowTests
+public partial class ShowTests
 {
     private static string Root()
     {
@@ -192,6 +192,61 @@ public class ShowTests
             Assert.Equal(0x000000u, s.Pixel(40, 200));
             s.Key(Right); s.Frames(30);
             Assert.NotEqual(0x000000u, s.Pixel(40, 200));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Play_has_the_whole_screen_and_shows_a_picture_in_colours_NovaOS_does_not_have()
+    {
+        var dir = Drive();
+        try
+        {
+            // 480 × 360: a slide of its own, a pixel for a pixel; and one under a title, half of it see-through
+            var photo = new uint[480 * 360];
+            for (var y = 0; y < 360; y++)
+                for (var x = 0; x < 480; x++) photo[y * 480 + x] = 0xFF000000 | (uint)(x / 2) << 16 | (uint)(y / 2) << 8 | (uint)((x + y) & 255);
+            File.WriteAllBytes(Path.Combine(dir, "photo.png"), BasicTests.MakePng(480, 360, photo));
+            File.WriteAllBytes(Path.Combine(dir, "clear.png"), BasicTests.MakePng(40, 40,
+                [.. Enumerable.Range(0, 1600).Select(i => i % 40 < 20 ? 0u : 0xFF123457u)]));
+            File.WriteAllText(Path.Combine(dir, "talk.show"), "NovaOS Show 1\ntheme 1\nserif 0\n\n--- text\n# \n! photo.png\n\n--- bullets\n# Two\n! clear.png\n\n--- bullets\n# Three\n- A point\n");
+            using var s = new Session(dir);
+            uint Mode() => s.M.Video.Read(Video.Mode, 2) & 0xFF;
+            void Until(uint mode) { for (var i = 0; i < 600 && Mode() != mode; i++) s.Frames(1); Assert.Equal(mode, Mode()); s.Frames(3); }
+            void Photo()
+            {
+                for (var y = 0; y < 360; y++)
+                    for (var x = 0; x < 640; x++)
+                        Assert.Equal(x is < 80 or >= 560 ? 0 : photo[y * 480 + x - 80] & 0xFFFFFF, s.Pixel(x, y));
+            }
+            s.Open("talk"); s.Frames(120);
+            Assert.Equal(1u, Mode());
+            var window = s.M.Screen.AsSpan(640 * 20).ToArray();
+            s.Key(F5); Until(7);
+            Photo();
+            s.Key(Right); s.Frames(60);
+            Assert.Equal(Night, s.Pixel(100, 340));                             // the slide's ground, and through the picture
+            var own = Enumerable.Range(0, 640 * 360).Where(i => s.Pixel(i % 640, i / 640) == 0x123457).ToArray();
+            Assert.NotEmpty(own);
+            var (left, right, high) = (own.Min(i => i % 640), own.Max(i => i % 640) + 1, own.Length / (own.Max(i => i % 640) + 1 - own.Min(i => i % 640)));
+            Assert.InRange(high, (right - left) * 2 - 4, (right - left) * 2 + 4);
+            Assert.Equal(Night, s.Pixel(left - 20, own[own.Length / 2] / 640));
+            // The right button goes back, the left one on; after the last slide the window as it was, but at that slide
+            void Click(int button) { s.M.Input.MouseButton(button, true); s.Frames(3); s.M.Input.MouseButton(button, false); s.Frames(60); }
+            Click(1);
+            Photo();
+            Click(0); Click(0);
+            Assert.Equal(7u, Mode());
+            Assert.DoesNotContain(0x123457u, Enumerable.Range(0, 640 * 360).Select(i => s.Pixel(i % 640, i / 640)));
+            Click(0);
+            Until(1);
+            s.Key(PageUp); s.Key(PageUp); s.Frames(120);
+            Assert.Equal(window, s.M.Screen.AsSpan(640 * 20).ToArray());
+            // Esc ends it, anywhere
+            s.Key(F5); Until(7);
+            s.Key(Esc); Until(1);
+            s.Frames(120);
+            Assert.Equal(window, s.M.Screen.AsSpan(640 * 20).ToArray());
         }
         finally { Directory.Delete(dir, true); }
     }

@@ -109,7 +109,7 @@ Its apps, each in windows of its own beside the others ([HD/system/apps](HD/syst
 | Calc | A spreadsheet: numbers, texts and formulas (`SUM`, `IF`, `ROUND` …) worked out at each change, number formats, colours, sorting, rows frozen, a chart of the cells chosen; CSV in and out |
 | Cards | A card file: cards with up to 8 fields, found as you type and sorted as Swedish sorts; printed as a list, as labels, or as a letter to each card |
 | Base | A database: tables with fields and rows typed in a grid, and questions asked as in SQL (`select Name from People where Born > 1960 order by Name`); `db.s` is the database itself, for any app to include |
-| Show | Slides: a title, points and a picture on each, five themes, in outline fonts at any size; F5 shows them as large as the screen |
+| Show | Slides: a title, points and a picture on each, five themes, in outline fonts at any size; F5 shows them on the whole screen, pictures in sixteen million colours |
 | Folio | Page layout as on the Atari ST: frames of text and pictures on a page, outline fonts from 4 to 200 points, a size and a font for each letter, columns, text flowing from frame to frame and round pictures, frames turned, a line along an arc; a Calamus document (`.cdk`) opens whole, and its fonts (`.cfn`) are used |
 | Terminal | A shell as on Linux: `ls`, `cd`, `cp`, `mv`, `rm`, `grep`, `cat` and more, `*` and `?`, `>` into a file, Tab to complete and a history; a program's name runs it |
 | Music player | A list of songs (MOD, XM, YM, SID, SNDH, MP3, the tracker's and `.n68s`), what each file says about itself, a scope and a spectrum |
