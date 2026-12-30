@@ -124,6 +124,7 @@ N68_API void n68_set_written(uint8_t *pages)
 }
 
 static void debugger_clear(void);
+void n68_fpu_reset(void);           /* nova68fpu.c */
 
 N68_API void n68_init(uint32_t cpu_type)
 {
@@ -136,6 +137,7 @@ N68_API void n68_init(uint32_t cpu_type)
 N68_API void n68_reset(uint32_t ssp, uint32_t pc)
 {
     m68k_pulse_reset();
+    n68_fpu_reset();
     m68k_set_reg(M68K_REG_SR, 0x2700);
     m68k_set_reg(M68K_REG_VBR, 0);
     m68k_set_reg(M68K_REG_SP, ssp);

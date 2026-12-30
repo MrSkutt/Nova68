@@ -1695,21 +1695,32 @@ pic_none:
 ; under its last. Its dots are the printer's finest; those of a printer with four toners one toner after another, the
 ; sheet from its top again for each
 prn_picture:
+        movem.l d0-d1/d6,-(sp)
+        jsr     po_ready
+        bsr.s   prn_high
+        and.l   #$FFFF,d6
+        mulu.l  d0,d6
+        move.l  po_dpi,d0                       ; (three lines over the page's first)
+        lsr.l   #1,d0
+        add.l   d0,d6
+        bsr.s   prn_pic_at
+        movem.l (sp)+,d0-d1/d6
+        rts
+; How far apart the lines are printed → D0, in dots
+prn_high:
+        moveq   #2,d0
+        add.w   spacing,d0
+        mulu.l  po_dpi,d0
+        divu.l  #12,d0
+        rts
+; The same, with the paper D6 dots from the sheet's top
+prn_pic_at:
         movem.l d0-d7/a0-a6,-(sp)
         jsr     po_ready
         moveq   #0,d0
         jsr     po_sized
-        move.w  spacing,d0                      ; a line in its dots
-        addq.w  #2,d0
-        and.l   #$FF,d0
-        mulu.l  po_dpi,d0
-        divu.l  #12,d0
+        bsr.s   prn_high
         move.l  d0,d5
-        and.l   #$FFFF,d6
-        mulu.l  d5,d6
-        move.l  po_dpi,d0                       ; (three lines over the page's first)
-        lsr.l   #1,d0
-        add.l   d0,d6
         move.l  d6,pr_top                       ; how far down the sheet it is
         move.l  d7,d0
         bsr     pic_line

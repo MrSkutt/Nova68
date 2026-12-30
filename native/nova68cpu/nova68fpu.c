@@ -24,6 +24,16 @@ N68_API double n68_get_fp(int32_t i)
     return d;
 }
 
+/*
+ * A reset's: the control registers, and with them how it rounds. That is softfloat's own variable, one for all of
+ * the process: the last machine's would go on (Musashi's reset, which the ST's 68000 has too, leaves it alone).
+ */
+void n68_fpu_reset(void)
+{
+    REG_FPCR = REG_FPSR = REG_FPIAR = 0;
+    float_rounding_mode = float_round_nearest_even;
+}
+
 /* 0 = FPCR, 1 = FPSR, 2 = FPIAR */
 N68_API uint32_t n68_get_fp_control(int32_t which)
 {
@@ -105,5 +115,6 @@ N68_API int32_t n68_load_state(const uint8_t *in, int32_t length)
 #define LOAD_FIELD(f) f = get_word(&p);
     STATE_FIELDS(LOAD_FIELD)
 #undef LOAD_FIELD
+    float_rounding_mode = (m68ki_cpu.fpcr >> 4) & 3;    /* (softfloat's own: as this state's FPCR has it) */
     return 1;
 }

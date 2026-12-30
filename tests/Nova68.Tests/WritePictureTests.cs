@@ -67,6 +67,8 @@ public class WritePictureTests
             Frames(2);
         }
         public void Type(string text) { foreach (var ch in text) { M.Input.Text(ch.ToString()); Frames(1); } Frames(3); }
+        /// <summary>The font (0 the typewriter, 1 Serif), the size (its row in the menu, 0 is 12 points) and the style typed next.</summary>
+        public void Look(int font, int size, int style = 0) { M.Bus.Write16(At("tlook"), (ushort)(font << 4 | size)); M.Bus.Write16(At("tstyle"), (ushort)style); }
         public void Press(int x, int y, int held = 3) { M.Input.MouseMove(x, y); Frames(4); M.Input.MouseButton(0, true); Frames(held); M.Input.MouseButton(0, false); Frames(4); }
         public void Drag(int x0, int y0, int x1, int y1, int steps = 10)
         {
@@ -83,6 +85,7 @@ public class WritePictureTests
         public int Word(string name) => (short)M.Bus.Read16(At(name));
         private byte[] Table(string name, int n) => Enumerable.Range(0, n).Select(i => (byte)M.Bus.Read8((uint)(Long(name) + i))).ToArray();
         public string Text => Encoding.UTF8.GetString(Table("text", Long("len"))).Replace('\x01', '□');
+        public int[] Bytes(string name) => Table(name, Long("nlines")).Select(b => (int)b).ToArray();
         public byte[] Styles => Table("styles", Long("len"));
         public byte[] Looks => Table("looks", Long("len"));
         /// <summary>The picture drawn last: its place on the screen, and its size.</summary>
@@ -438,6 +441,80 @@ public class WritePictureTests
                 Assert.DoesNotContain(all, d => d.Colour != 0 && d.Y < first + Line * 0.9f);
             }
             else Assert.All(all, d => Assert.Equal(0, d.Colour));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>With letters in fonts: every line as wide on the paper, and as far down it, as on the screen; the
+    /// typewriter's letters, the printer's own, on the same line as the others; a picture where it is.</summary>
+    [Theory]
+    [InlineData("0", 9, 0)]
+    [InlineData("32", 24, 1)]
+    [InlineData("64", 300, 0)]
+    [InlineData("64", 300, 2)]
+    [InlineData("96", Nova68.Printer.PrintJob.ColourLaser, 0)]
+    public void Letters_in_fonts_are_printed_where_they_are_on_the_screen(string printer, int pins, int spacing)
+    {
+        var dir = Drive();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "system", "printer.cfg"), printer);
+            byte[] prn;
+            int[] tops, bases, pages;
+            var wide = new List<(float L, float R)>();
+            using (var s = new Session(dir))
+            {
+                s.M.Bus.Write16(s.At("spacing"), (ushort)spacing);
+                s.Look(1, 9); s.Type("HHH HH"); s.Key(Return);                                  // 0: 24 points
+                s.Look(1, 0); s.Type(string.Concat(Enumerable.Repeat("HHHH HH ", 13)) + "H"); s.Key(Return);      // 1–2: twelve, two lines
+                s.Type("HHH"); s.Look(0, 0); s.Type("HHH "); s.Look(1, 6); s.Type("HH"); s.Look(0, 0, 1); s.Type(" HH"); s.Key(Return);     // 3
+                s.Look(1, 0, 4); s.Type("HHHH"); s.Look(1, 0); s.Key(Return);                   // 4: underlined
+                s.Place("sketch"); s.Type("HH H");                                              // 5, 6
+                var lines = s.Pages.Length;
+                Assert.Equal(7, lines);
+                while (s.Pages[^1] == 0) s.Key(Return);
+                s.Look(1, 12); s.Type("HH");                                                    // on the next page: 36 points
+                (tops, bases, pages) = (s.Tops, s.Bytes("lbase"), s.Pages);
+                s.Key(Up, Cmd); s.Frames(20);
+                for (var i = 0; i < 4; i++)
+                {
+                    // (the text's left edge is at 151, where the cursor is, its first line's top at 150)
+                    var xs = Enumerable.Range(152, 400).Where(x => Enumerable.Range(152 + tops[i], tops[i + 1] - tops[i] - 3).Any(y => (s.Pixel(x, y) & 0xFF) < 0xD0)).ToList();
+                    wide.Add(((xs.Min() - 151) / 60f, (xs.Max() + 1 - 151) / 60f));
+                }
+                s.SaveAs("page");
+                s.Key(KeyP, Cmd); s.Frames(20); s.Key(Return);
+                var outs = Path.Combine(dir, "Printouts");
+                for (var i = 0; i < 300 && !(Directory.Exists(outs) && Directory.EnumerateFiles(outs, "*.prn").Any()); i++) s.Frames(10);
+                prn = File.ReadAllBytes(Assert.Single(Directory.GetFiles(outs, "*.prn")));
+            }
+            var job = Nova68.Printer.PrintJob.Print(prn, pins: pins);
+            Assert.Equal(2, job.Pages);
+            var all = job.Laser ? job.Marks.Select(m => (m.X, m.Y, R: m.X + m.W, B: m.Y + m.H)).ToList()
+                : job.Dots.Select(d => (d.X, d.Y, R: d.X, B: d.Y)).ToList();
+            // each line's baseline: the lines as far apart as asked for, the picture as high as it is (fewer of them)
+            float Down(int line) => 1f + (tops[line] - tops[Array.IndexOf(pages, pages[line])] - (line == 6 ? 144 - 288 / (2 + spacing) : 0)) * (2 + spacing) / 144f
+                + bases[line] / 72f + 11 * pages[line];
+            List<(float X, float Y, float R, float B)> Line(int i) => all.Where(d => d.B < Down(i) + 0.03f && d.Y > Down(i) - bases[i] / 72f).ToList();
+            var left = Line(0).Min(d => d.X) - wide[0].L;                                       // the paper's margin
+            for (var i = 0; i < 4; i++)
+            {
+                var ink = Line(i);
+                Assert.InRange(ink.Max(d => d.B), Down(i) - 0.012f, Down(i) + 0.012f);
+                Assert.InRange(ink.Min(d => d.X) - left, wide[i].L - 0.03f, wide[i].L + 0.03f);
+                Assert.InRange(ink.Max(d => d.R) - left, wide[i].R - (i == 3 ? 0.04f : 0.03f), wide[i].R + (i == 3 ? 0.05f : 0.035f));      // (the printer's bold is wider)
+            }
+            // the typewriter's letters among the others, all on their line
+            foreach (var part in Line(3).GroupBy(d => (int)((d.X - left) / 0.12f)))
+                if (part.Count() > 12) Assert.InRange(part.Max(d => d.B), Down(3) - 0.015f, Down(3) + 0.012f);
+            var under = all.Where(d => d.Y > Down(4) + 0.005f && d.Y < Down(4) + 0.04f).ToList();
+            Assert.InRange(under.Max(d => d.R) - under.Min(d => d.X), 0.45f, 0.51f);
+            var sketch = all.Where(d => d.Y > Down(4) + 0.05f && d.B < Down(6) - bases[6] / 72f).ToList();
+            Assert.InRange(sketch.Max(d => d.R) - sketch.Min(d => d.X), 98.5f / 25.4f - 0.03f, 98.5f / 25.4f + 0.03f);
+            Assert.InRange(Line(6).Max(d => d.B), Down(6) - 0.012f, Down(6) + 0.012f);
+            var last = Array.FindLastIndex(pages, p => p == 1);
+            Assert.InRange(Line(last).Max(d => d.B), Down(last) - 0.012f, Down(last) + 0.012f);
+            Assert.InRange(Line(last).Max(d => d.B) - Line(last).Min(d => d.Y), 0.29f, 0.36f);  // (a capital of 36 points)
         }
         finally { Directory.Delete(dir, true); }
     }

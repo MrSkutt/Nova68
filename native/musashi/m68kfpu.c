@@ -1689,6 +1689,45 @@ static void fmove_fpcr(uint16 w2)
 	int ea = REG_IR & 0x3f;
 	int dir = (w2 >> 13) & 0x1;
 	int reg = (w2 >> 10) & 0x7;
+	int imode = (ea >> 3) & 0x7;
+
+	if ((reg & (reg - 1)) && imode >= 2 && !(imode == 7 && (ea & 7) == 4))
+	{
+		// several (the manual, 5-91): FPCR, FPSR, FPIAR from the lowest address up, whatever the mode
+		// (Nova 68: Musashi wrote them all to one place for (An), and in the opposite order to -(An))
+		int an = ea & 7, bit, bytes = 0;
+		uint32 at = 0;
+		for (bit = 4; bit; bit >>= 1) if (reg & bit) bytes += 4;
+		switch (imode)
+		{
+			case 2: case 3:	at = REG_A[an]; break;
+			case 4:	at = REG_A[an] -= bytes; break;
+			case 5:	at = EA_AY_DI_32(); break;
+			case 6:	at = EA_AY_IX_32(); break;
+			default:
+				if (an == 0) at = EA_AW_32();
+				else if (an == 1) at = EA_AL_32();
+				else if (an == 2) at = EA_PCDI_32();
+				else if (an == 3) at = EA_PCIX_32();
+				else fatalerror("M68kFPU: FMOVEM.L: unhandled mode %d, reg %d, at %08X\n", imode, an, REG_PC);
+		}
+		for (bit = 4; bit; bit >>= 1)
+		{
+			if (!(reg & bit)) continue;
+			if (dir) m68ki_write_32(at, bit == 4 ? REG_FPCR : bit == 2 ? REG_FPSR : REG_FPIAR);
+			else
+			{
+				uint32 v = m68ki_read_32(at);
+				if (bit == 4) { REG_FPCR = v; float_rounding_mode = (REG_FPCR >> 4) & 0x3; }
+				else if (bit == 2) REG_FPSR = v;
+				else REG_FPIAR = v;
+			}
+			at += 4;
+		}
+		if (imode == 3) REG_A[an] = at;
+		USE_CYCLES(10);
+		return;
+	}
 
 	if (dir)	// From system control reg to <ea>
 	{
@@ -1711,94 +1750,74 @@ static void fmove_fpcr(uint16 w2)
 	USE_CYCLES(10);
 }
 
+/* FMOVEM of data registers (M68000 Family Programmer's Reference Manual, 5-86): to -(An) from FP7 down to FP0,
+   otherwise from FP0 up to FP7, 12 bytes apart, so that FP0 always is at the lowest address. The list's bit 0 is
+   FP0 in the predecrement form of the instruction (mode 0x), FP7 in the other (1x); it is in the instruction, or
+   in a data register (mode x1). (Nova 68: Musashi wrote all of them to one place for (An) and the absolute
+   addresses, and had them in the opposite order in memory.) */
 static void fmovem(uint16 w2)
 {
 	int i;
-	int ea = REG_IR & 0x3f;
+	int imode = (REG_IR >> 3) & 0x7;
+	int reg = REG_IR & 0x7;
 	int dir = (w2 >> 13) & 0x1;
 	int mode = (w2 >> 11) & 0x3;
-	int reglist = w2 & 0xff;
+	int reglist = ((mode & 1) ? REG_D[(w2 >> 4) & 0x7] : w2) & 0xff;
+	int regs = 0;
+	uint32 ea = 0;
 
-	if (dir)	// From FP regs to mem
+	for (i = 0; i < 8; i++)		// regs: bit n is FPn, whichever the form
 	{
-		switch (mode)
-	{
-	  	case 2:		// (JFF): Static register list, postincrement or control addressing mode.     
-	    {
-	      int imode = (ea >> 3) & 0x7;
-	      int reg = (ea & 0x7);
-	      int di_mode = imode == 5;	      
-	      uint32 di_mode_ea = di_mode ? (REG_A[reg]+MAKE_INT_16(m68ki_read_imm_16())) : 0;
-	      for (i=0; i < 8; i++)
-			{
-			  if (reglist & (1 << i))
-			    {
-			      WRITE_EA_FPE(imode,reg, REG_FP[7-i],di_mode_ea);
-			      USE_CYCLES(2);
-			      if (di_mode)
-				{
-				  di_mode_ea += 12;
-				}
-		    	}
-			}
-	      break;
-	   	 }
-			case 0:		// Static register list, predecrement addressing mode
-			{
-	      int imode = (ea >> 3) & 0x7;
-	      int reg = (ea & 0x7);
-	      // the "di_mode_ea" parameter kludge is required here else WRITE_EA_FPE would have
-	      // to call EA_AY_DI_32() (that advances PC & reads displacement) each time
-	      // when the proper behaviour is 1) read once, 2) increment ea for each matching register
-	      // this forces to pre-read the mode (named "imode") so we can decide to read displacement, only once
-	      int di_mode = imode == 5;	      
-	      uint32 di_mode_ea =  di_mode ? (REG_A[reg]+MAKE_INT_16(m68ki_read_imm_16())) : 0;
-				for (i=0; i < 8; i++)
-				{
-					if (reglist & (1 << i))
-					{
-		 			    WRITE_EA_FPE(imode,reg, REG_FP[i],di_mode_ea);
-						USE_CYCLES(2);
-					    if (di_mode)
-						{
-						  di_mode_ea += 12;
-						}
-					}
-				}
-				break;
-			}
-
-			default:	fatalerror("040fpu0: FMOVEM: mode %d unimplemented at %08X\n", mode, REG_PC-4);
-		}
+		if (reglist & (1 << i)) regs |= 1 << ((mode & 2) ? 7 - i : i);
 	}
-	else		// From mem to FP regs
+
+	if (imode == 4)			// -(An)
 	{
-		switch (mode)
+		for (i = 7; i >= 0; i--)
 		{
-			case 2:		// Static register list, postincrement addressing mode
-			{
-		      int imode = (ea >> 3) & 0x7;
-		      int reg = (ea & 0x7);
-		      int di_mode = imode == 5;	    
-		      uint32 di_mode_ea = di_mode ? (REG_A[reg]+MAKE_INT_16(m68ki_read_imm_16())) : 0;
-				for (i=0; i < 8; i++)
-				{
-					if (reglist & (1 << i))
-					{
-		   			   	REG_FP[7-i] = READ_EA_FPE(imode,reg,di_mode_ea);
-						USE_CYCLES(2);
-					    if (di_mode)
-						{
-						  di_mode_ea += 12;
-						}
-					}
-				}
-				break;
-			}
-
-			default:	fatalerror("040fpu0: FMOVEM: mode %d unimplemented at %08X\n", mode, REG_PC-4);
+			if (!(regs & (1 << i))) continue;
+			REG_A[reg] -= 12;
+			if (dir) store_extended_float80(REG_A[reg], REG_FP[i]);
+			else REG_FP[i] = load_extended_float80(REG_A[reg]);
+			USE_CYCLES(2);
 		}
+		return;
 	}
+
+	switch (imode)
+	{
+		case 2:			// (An)
+		case 3:			// (An)+
+			ea = REG_A[reg];
+			break;
+		case 5:			// (d16,An)
+			ea = EA_AY_DI_32();
+			break;
+		case 6:			// (d8,An,Xn) and the longer forms
+			ea = EA_AY_IX_32();
+			break;
+		case 7:
+			switch (reg)
+			{
+				case 0:	ea = EA_AW_32(); break;
+				case 1:	ea = EA_AL_32(); break;
+				case 2:	ea = EA_PCDI_32(); break;
+				case 3:	ea = EA_PCIX_32(); break;
+				default:	fatalerror("M68kFPU: FMOVEM: unhandled mode %d, reg %d, at %08X\n", imode, reg, REG_PC);
+			}
+			break;
+		default:	fatalerror("M68kFPU: FMOVEM: unhandled mode %d, reg %d, at %08X\n", imode, reg, REG_PC);
+	}
+
+	for (i = 0; i < 8; i++)
+	{
+		if (!(regs & (1 << i))) continue;
+		if (dir) store_extended_float80(ea, REG_FP[i]);
+		else REG_FP[i] = load_extended_float80(ea);
+		ea += 12;
+		USE_CYCLES(2);
+	}
+	if (imode == 3) REG_A[reg] = ea;
 }
 
 static void fscc(void)
@@ -1967,6 +1986,7 @@ static void do_frestore_null(void)
 	REG_FPCR = 0;
 	REG_FPSR = 0;
 	REG_FPIAR = 0;
+	float_rounding_mode = float_round_nearest_even;
 	for (i = 0; i < 8; i++)
 	{
 		REG_FP[i].high = 0x7fff;

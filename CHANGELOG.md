@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Write
+
+- A text with fonts is printed as it is on the screen: every letter in its font, as large as its points say, and every line where it is on the page, on all four printers. The fonts' letters are drawn in dots as fine as the printer has them (216 an inch with pins, thinner than on a laser printer, for a pin's dot is wide), the typewriter's among them are the printer's own, on the same line. Before, all of a text was printed in the printer's own letters. A text without fonts is printed as it was.
+
+### The machine
+
+- `fmovem.x` with several registers stores and reads each at a place of its own, in the 68881's order (FP0 at the lowest address). With `(An)`, an absolute or an indexed address all of them were at one place, and with `-(An)` and `(An)+` in the opposite order. The registers can be named in a data register too.
+- `fmovem.l` with several of FPCR, FPSR and FPIAR, likewise.
+- A reset begins with the FPU rounding to nearest. How the last program rounded went on until Nova 68 was closed, and a saved state did not bring its own back.
+
 ## 0.18.0 (preview)
 
 Solid and Draft, first steps in 0.17.1, are workshops now. In Solid objects are made, in four views, with the mouse or by numbers, lit with lamps, and made into pictures in sixteen million colours, with soft shadows and a floor that mirrors. Draft trims, measures, writes and hatches, keeps things in layers, has a box of 129 ready parts, and prints in true size. Both go into what one writes: Write has pictures for the first time, and drawings are pictures in Write, Folio and Show, sharp in every size and on all four printers. Show plays its slides on the whole screen in all the pictures' colours.

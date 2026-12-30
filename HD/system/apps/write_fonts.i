@@ -1,7 +1,7 @@
 ; write_fonts.i — Write's letters in outline fonts, of any size: each letter's look (its font and its size, a
 ; byte beside its style), the fonts read as they are needed, how wide letters are and how tall lines, and the
 ; letters drawn (outline.s). A letter whose look is 0 is the typewriter's: as wide as all others, drawn by the
-; ROM and printed by the printer itself, as all letters once were.
+; ROM and printed by the printer itself, as all letters once were (the others: write_print.i).
 
 ; ── Looks ───────────────────────────────────────────────────────────────────
 
@@ -425,9 +425,9 @@ use_key:
         moveq   #0,d0
         move.b  (a0,d2.w),d0
         move.w  d0,lk_pt
-        mulu.w  #40,d0                          ; 60 pixels an inch: 12 points are 10 (in sixteenths)
-        divu.w  #3,d0
-        and.l   #$FFFF,d0
+        mulu.l  lk_dpi,d0                       ; 60 pixels an inch: 12 points are 10 (in sixteenths); printed, the
+        add.l   d0,d0                           ; printer's dots
+        divu.l  #9,d0
         move.l  d0,gl_em
 .done:  movem.l (sp)+,d0-d3/a0
 .same:  rts

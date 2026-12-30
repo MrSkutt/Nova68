@@ -14,8 +14,9 @@
 ; of the typewriter's, its end dashed. Text is chosen by dragging, a double-click (a word), Shift with a click or with
 ; the moving keys; Cmd+X, C and V cut, copy and paste (the host's clipboard, plain text), Cmd+A
 ; chooses all. Cmd+S saves (an .n68w keeps the letters' styles and fonts, any other file is saved as plain
-; text), Shift+Cmd+S saves as, Cmd+O opens an .n68w or a text, Cmd+P prints on the dot matrix
-; printer, bold, italic and underlined as it has them, a page number under each page. Two menus in
+; text), Shift+Cmd+S saves as, Cmd+O opens an .n68w or a text, Cmd+P prints: in the printer's own
+; letters, bold, italic and underlined as it has them, or with fonts in the text the page as it is on
+; the screen (write_print.i), a page number under each page. Two menus in
 ; the bar (MENU_MORE): Write (its file, Page Setup, Print, Find) and Format (the styles and the
 ; paragraph's place; and Place Picture, Shift+Cmd+I), ticked as the text is where the cursor is.
 ;
@@ -85,6 +86,7 @@ ASK_H           equ     92
 BTN_W           equ     82
 BTN_H           equ     22
 TW_BASE         equ     9                       ; the typewriter's letters: their baseline in their line
+SCREEN_DPI      equ     60                      ; the screen's pixels an inch, across
 UNIT_LETTER     equ     7200                    ; … how wide they are, 72000 an inch (ten an inch)
 UNIT_PX         equ     1200                    ; a pixel across the screen, so
 L_SIZE          equ     $0F                     ; a letter's look: its size (sz_pt; 0: 12 points) …
@@ -3554,9 +3556,11 @@ print_doc:
         movem.l (sp)+,d0-d2/a1                  ; (the flags as they are)
         bne.s   .pask
         jmp     none                            ; (Cancel)
-.pask:  bsr     any_font                        ; (fonts: printed in the printer's own letters, laid out so)
+.pask:  bsr     any_font                        ; (letters in fonts: printed as they are, write_print.i)
         beq.s   .typed
-        move.w  #1,plain
+        jsr     print_pages
+        bne     .laid
+        move.w  #1,plain                        ; (no memory for that: in the printer's own letters, laid out so)
         bsr     layout
 .typed:
         lea     prn_reset,a0
@@ -4302,6 +4306,7 @@ beep:   movem.l d0/a0,-(sp)
         include "../vector.s"
         include "../png.s"
         include "../printout.s"
+        include "write_print.i"
 
         data
 

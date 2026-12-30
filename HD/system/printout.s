@@ -7,6 +7,9 @@
 ;   po_sized    the same, with nothing sent: for dots among a printout's letters (po_look and po_send, then
 ;               po_fed how far down the paper is, in rows)
 ;   po_page     A0 = the page: 0 white, else an ink's number, from 1 on; then the paper is fed out
+;   po_hook     0, or a routine of the program's that po_send calls before each strike and once after the last: D7 the
+;               row the paper is to be fed to next, D5 where it is; what it prints itself up to there, it feeds the
+;               paper for (→ D5 where it is then; all else as it was)
 ;   po_end      A0 = the printout's name → D0 = what an event answers so that the Printer shows it (A0
 ;               its path), or −1 if it was not printed
 ;
@@ -182,6 +185,7 @@ po_send:
         moveq   #0,d7                           ; D7 the strike's first row
         moveq   #0,d6                           ; D6 the pass
 .strike:
+        bsr     .between
         lea     po_buf,a5
         lea     5(a5),a4                        ; A4 its columns, cleared
         move.l  a4,a0
@@ -259,9 +263,16 @@ po_send:
         add.l   #21,d7
 .on:    cmp.l   po_h,d7
         blo     .strike
+        bsr     .between
         move.l  d5,po_fed
         movem.l (sp)+,d0-d7/a0-a6
         rts
+.between:
+        move.l  po_hook,d0                      ; (the program's own, between them)
+        beq.s   .alone
+        move.l  d0,a0
+        jsr     (a0)
+.alone: rts
 ; Row D0's dots into the columns A4, the bit 7 − D4 of each; D3 set if there were any
 .dots:  movem.l d0-d2/d4-d7/a0-a3,-(sp)
         moveq   #0,d6
@@ -342,6 +353,7 @@ po_w:           ds.l    1
 po_h:           ds.l    1
 po_pix:         ds.l    1
 po_fed:         ds.l    1
+po_hook:        ds.l    1
 po_laser:       ds.w    1
 po_colour:      ds.w    1
 po_cols:        ds.w    PO_LINE
