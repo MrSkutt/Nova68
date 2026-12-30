@@ -588,6 +588,10 @@ atan2:  fabs.x  fp1,fp2
 
 ; ar_…'s arc in lines so short that it is nowhere more than a tenth of a pixel from round
 walk_arc:
+        cmp.w   #3,recording                    ; (for a DXF: as an arc)
+        bne.s   .drawn
+        jmp     dw_arced
+.drawn:
         movem.l d0-d1/a1,-(sp)
         fmove.d ar_r,fp0
         fcmp.d  half,fp0
@@ -913,6 +917,10 @@ dim_arrow:
         fmove.d dm_arrow,fp0                    ; a sixth of its length to each side (dm_slim)
         fmul.d  dm_slim,fp0
         fmove.d fp0,dm_side
+        cmp.w   #3,recording                    ; (for a DXF)
+        bne.s   .drawn
+        jmp     dw_headed
+.drawn:
         fmove.l fp0,d1
         addq.l  #1,d1
         move.l  d1,d2
@@ -957,7 +965,10 @@ unit:   fmove.x fp0,fp2
 
 ; The text A0 with its middle at D1, D2, on a ground of its own, in the ramp's darkest colour; near
 ; enough, and on paper, in letters as large as they are printed
-number: tst.w   printing
+number: cmp.w   #3,recording                    ; (for a DXF: draft_dxfout.i)
+        bne.s   .drawn
+        jmp     dw_number
+.drawn: tst.w   printing
         bne.s   .large
         fmove.d v_ppm,fp0
         fcmp.d  c_near,fp0

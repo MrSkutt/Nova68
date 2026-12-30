@@ -7,7 +7,7 @@ namespace Nova68.Tests;
 /// one, and texts in the middle of a box.</summary>
 public partial class DraftTests
 {
-    private const int GroupIt = 24, Apart = 25, Bent = 52, StraightOn = 53, HeadEnd = 54, HeadBoth = 55, HeadNone = 56;
+    private const int GroupIt = 24, Apart = 25, Bent = 55, StraightOn = 56, HeadEnd = 57, HeadBoth = 58, HeadNone = 59;
     private const int KeyG = 0x0A, W1 = 4, W2 = 0x20;                                       // (W1, W2: an arrow's ways out, bits 0–2 and 3–5)
 
     private static int Group(Session s, int item) => s.M.Bus.Read8((uint)(s.Long("items") + item * 32 + 31));

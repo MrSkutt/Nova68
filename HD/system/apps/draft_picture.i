@@ -151,6 +151,10 @@ rec_draw:
 
 ; seg's, while recording: the line ln, st_half to each side of it
 rec_seg:
+        cmp.w   #3,recording                    ; (for a DXF: draft_dxfout.i)
+        blo.s   .picture
+        jmp     dw_seg
+.picture:
         movem.l d0-d5/a0-a1,-(sp)
         cmp.w   #1,recording
         beq     rec_reach

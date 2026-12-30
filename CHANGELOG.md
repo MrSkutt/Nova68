@@ -10,6 +10,12 @@
 - `/examples/drawings/flowchart.n68d`.
 - 0.18.0 does not open a drawing with arrows or with texts in boxes; others it opens as before, but without their groups.
 
+### Draft: DXF, to and from other CAD programs
+
+- A `.dxf` is opened as a drawing is, by a double-click too: text files (ASCII) from release 9 to today's. Lines, polylines with bulges, circles, arcs, ellipses, splines, texts in one line and in several, solids, leaders and measures, and blocks put in turned, mirrored, stretched, in rows and in each other. Units, layers with their names, colours and what is turned off, kinds of line. The sheet and the scale are chosen to fit, and the line at the bottom says what was left out. `/examples/drawings/house.dxf` is one to try.
+- *Draft → Save as DXF* writes the drawing in millimetres for release 12, which every program reads.
+- Up to 16,000 lines and shapes in a drawing, before 4,000 (which 0.18.0 opens at most); scales to 1:1000 and a grid to 10 m, with the rulers in metres when it is seen from that far away.
+
 ### Dots, a demo
 
 - After a contest on the Atari ST: as many dots as a frame has room for, every one drawn by the CPU at a new place 60 times a second, at 640 × 480. 171,392 whose light adds up, 300,304 plain ones, and a planet of 58,964 with a place in space each. *Apps → Demos → Dots*, or `/examples/asm/dots`.

@@ -59,7 +59,7 @@ IT_PATTERN      equ     30                      ; B  its layer; the hatched part
                                                 ;    that one's pattern (0 none)
 IT_GROUP        equ     31                      ; B  those with the same number are chosen as one (0: alone)
 IT_SIZE         equ     32
-ITEMS_MAX       equ     4000
+ITEMS_MAX       equ     16000
 T_LINE          equ     1
 T_RECT          equ     2
 T_CIRCLE        equ     3
@@ -102,7 +102,7 @@ TAIL_LAYERS     equ     0                       ; the tail: each layer's flags.w
 TAIL_LAYER      equ     (LAYERS*(LAYER_NAME+2)) ; the one drawn on.w;
 TAIL_FONTS      equ     (TAIL_LAYER+2)          ; the fonts.w, their names, FAM_NAME each (a text's font is
 TAIL_HEAD       equ     (TAIL_FONTS+2)          ; its number there); then the texts, each ending with 0
-HIST_MAX        equ     1600000                 ; what it was before: whole drawings, the last ones
+HIST_MAX        equ     4000000                 ; what it was before: whole drawings, the last ones
 HIST_N          equ     100
 UNIT            equ     100                     ; a millimetre
 
@@ -136,6 +136,7 @@ M_COPY          equ     22
 M_PASTE         equ     23
 M_GROUP         equ     24
 M_UNGROUP       equ     25
+M_DXF           equ     26
 M_UNDO          equ     5
 M_REDO          equ     6
 M_DOUBLE        equ     7
@@ -158,13 +159,11 @@ M_ROUND         equ     28
 M_STYLE         equ     30                      ; … + S_…
 M_HATCH         equ     34                      ; … + the pattern, 0 none
 M_GRID          equ     40                      ; … + its number in grids
-M_BOLD          equ     50
-M_ITALIC        equ     51
-M_BENT          equ     52                      ; an arrow's looks, in arrow_sets' order
-M_STRAIGHT      equ     53
-M_HEADEND       equ     54
-M_HEADBOTH      equ     55
-M_HEADNONE      equ     56
+M_BENT          equ     55                      ; an arrow's looks, in arrow_sets' order
+M_STRAIGHT      equ     56
+M_HEADEND       equ     57
+M_HEADBOTH      equ     58
+M_HEADNONE      equ     59
 M_SCALE         equ     60                      ; … in scales
 M_LAYER         equ     70                      ; … + the layer
 M_HIDE          equ     78
@@ -173,6 +172,8 @@ M_SHEET         equ     80                      ; … in sheets
 M_SHOWALL       equ     84
 M_LOCK          equ     85
 M_LAYERNAME     equ     86
+M_BOLD          equ     87
+M_ITALIC        equ     88
 M_SIZE          equ     90                      ; … in text_sizes
 M_FONT          equ     110                     ; … + the font
 M_TOOL          equ     140                     ; … + the tool
@@ -314,7 +315,10 @@ close:  bsr     end_text
 ; NovaOS makes way for a program: changes saved in the file, or put by if it has none
 leave:  bsr     end_text
         tst.w   modified
+        bne.s   .changed
+        tst.b   offered                         ; (from a DXF: not in a file that opens as it is here)
         beq     none
+.changed:
         lea     keep,a0
         tst.b   (a0)
         beq.s   .left
@@ -329,6 +333,7 @@ leave:  bsr     end_text
 ; An empty A4 on its side, 1:1
 new_doc:
         clr.b   keep
+        clr.b   offered
         clr.w   sheet
         move.w  #1,den
         move.l  #10*UNIT,grid
@@ -1478,7 +1483,8 @@ draw_frame:
         rom     ROM_GFXTEXT
 .wide:  rts
 
-; The rulers: millimetres from the sheet's bottom left, a number at each long line
+; The rulers: millimetres from the sheet's bottom left, a number at each long line; metres when it is a metre or
+; more from one to the next
 draw_rulers:
         movem.l d0-d7/a0-a4,-(sp)
         bsr     rom_noclip
@@ -1540,7 +1546,7 @@ draw_rulers:
         bsr     .mark
         lea     line,a1
         move.l  d6,d0
-        bsr     put_mm
+        bsr     .number
         clr.b   (a1)
         lea     line,a0
         addq.l  #3,d1
@@ -1588,7 +1594,7 @@ draw_rulers:
         bsr     .mark2
         lea     line,a1
         move.l  d6,d0
-        bsr     put_mm
+        bsr     .number
         clr.b   (a1)
         lea     line,a0
         moveq   #TOOLS_W+2,d1
@@ -1615,7 +1621,10 @@ draw_rulers:
         move.l  #C_RULER,d5
         rom     ROM_GFXFILL
         lea     txt_mm,a0
-        moveq   #TOOLS_W+8,d1
+        cmp.l   #100000,a2
+        blt.s   .unit
+        lea     txt_metre,a0
+.unit:  moveq   #TOOLS_W+8,d1
         moveq   #BAND_H+1,d2
         move.l  #C_TICK,d3
         moveq   #0,d4
@@ -1646,6 +1655,12 @@ draw_rulers:
         rom     ROM_GFXFILL
         movem.l (sp)+,d4/d5
         rts
+; The number D0 at (A1)+, in metres if they are that far apart (A2)
+.number:
+        cmp.l   #100000,a2
+        blt     put_mm
+        divs.l  #1000,d0
+        bra     put_mm
 ; D0 down to a multiple of D1
 .floor: move.l  d2,-(sp)
         tst.l   d0
@@ -2385,8 +2400,12 @@ draw_band:
         lea     txt_grid,a0
         bsr     append
         move.l  grid,d0
-        bsr     put_mm
         lea     txt_mm,a0
+        cmp.l   #100000,d0
+        blt.s   .fine
+        divs.l  #1000,d0
+        lea     txt_metre,a0
+.fine:  bsr     put_mm
         bsr     append
         clr.b   (a1)
         lea     line,a0
@@ -3908,6 +3927,8 @@ menu_chosen:
         beq     menu_save
         cmp.w   #M_SAVEAS,d1
         beq     menu_saveas
+        cmp.w   #M_DXF,d1
+        beq     .dxf
         cmp.w   #M_UNDO,d1
         beq     undo
         cmp.w   #M_REDO,d1
@@ -3933,6 +3954,7 @@ menu_chosen:
 .zoom:  clr.w   seen_whole
         bsr     zoom_middle
         bra     redraw
+.dxf:   jmp     menu_dxf
 .keeps: jmp     ask_part
 .cut:   jmp     cut
 .copy:  jmp     copy
@@ -3981,10 +4003,7 @@ menu_chosen:
         move.w  (a0,d1.l*2),d0
         move.w  d0,den
         mulu.l  #10*UNIT,d0                     ; (the grid ten millimetres of paper)
-        cmp.l   #500*UNIT,d0
-        ble.s   .suits
-        move.l  #500*UNIT,d0
-.suits: move.l  d0,grid
+        move.l  d0,grid
         jsr     part_scaled
         bra.s   .paper
 .sheet: sub.w   #M_SHEET,d1
@@ -4167,7 +4186,7 @@ menu_open:
         tst.b   (a0)
         bne.s   .from
         lea     txt_drawings,a0
-.from:  lea     kinds,a1
+.from:  lea     kinds_open,a1
         lea     txt_t_open,a2
         bsr     fs_start
         bra     redraw
@@ -4199,6 +4218,9 @@ ask_save_as:
         lea     keep,a0
         tst.b   (a0)
         bne.s   .named
+        lea     offered,a0                      ; (opened from a DXF: by its name)
+        tst.b   (a0)
+        bne.s   .named
         lea     txt_untitled,a0
 .named: moveq   #FS_SAVE,d0
         moveq   #M_SAVEAS,d1
@@ -4213,7 +4235,14 @@ fs_chosen:
         bsr     ticks
         bsr     make_title
         bra     redraw
-.save:  bsr     save_doc
+.save:  cmp.w   #M_DXF,d1
+        beq.s   .dxf
+        jsr     is_dxf                          ; (a name that says it is one)
+        bne.s   .own
+.dxf:   clr.w   after_save
+        jsr     save_dxf
+        bra     redraw
+.own:   bsr     save_doc
 saved:  bne     redraw
         tst.w   after_save
         beq.s   .stay
@@ -4234,6 +4263,7 @@ save_doc:
         beq.s   .same
         bsr     append
 .same:  clr.w   modified
+        clr.b   offered
         move.l  #txt_saved,msg
         movem.l (sp)+,a0-a1
         cmp.w   d0,d0
@@ -4492,7 +4522,10 @@ put_tail:
 ; looked through, and only then taken
 LOAD_MAX        equ     (DOC_MAX+TAIL_HEAD+(NFONTS*FAM_NAME)+TEXTS_MAX)
 load_doc:
-        movem.l d0-d7/a0-a6,-(sp)
+        jsr     is_dxf
+        bne.s   .own
+        jmp     load_dxf
+.own:   movem.l d0-d7/a0-a6,-(sp)
         move.l  a0,a3
         bsr     read_doc
         bne     .not
@@ -4522,6 +4555,7 @@ load_doc:
         beq.s   .path
         bsr     append
 .path:  clr.w   modified
+        clr.b   offered
         clr.l   msg
         bsr     fresh
         move.l  d5,a0
@@ -4795,6 +4829,10 @@ take_fonts:
 make_title:
         movem.l d0/a0-a3,-(sp)
         lea     keep,a0
+        tst.b   (a0)
+        bne.s   .its
+        lea     offered,a0
+.its:
         move.l  a0,a2
 .last:  move.b  (a0)+,d0
         beq.s   .found
@@ -4906,6 +4944,8 @@ fs_app: pea     app_event
         include "../files.s"
         include "draft_picture.i"
         include "draft_join.i"
+        include "draft_dxf.i"
+        include "draft_dxfout.i"
         include "../vector.s"
 
         data
@@ -4920,6 +4960,8 @@ menu:   dc.l    txt_title
         dc.l    txt_m_save
         dc.w    M_SAVEAS
         dc.l    txt_m_saveas
+        dc.w    M_DXF
+        dc.l    txt_m_dxf
         dc.w    0
         dc.l    0
         dc.w    M_PRINT
@@ -5105,7 +5147,7 @@ pop_style:
         dc.w    M_STYLE+3
         dc.l    txt_centre
         dc.w    -1
-GRIDS           equ     10
+GRIDS           equ     14
 pop_grid:
         dc.w    M_GRID
         dc.l    txt_g1
@@ -5127,8 +5169,16 @@ pop_grid:
         dc.l    txt_g9
         dc.w    M_GRID+9
         dc.l    txt_g10
+        dc.w    M_GRID+10
+        dc.l    txt_g11
+        dc.w    M_GRID+11
+        dc.l    txt_g12
+        dc.w    M_GRID+12
+        dc.l    txt_g13
+        dc.w    M_GRID+13
+        dc.l    txt_g14
         dc.w    -1
-SCALES          equ     7
+SCALES          equ     10
 pop_scale:
         dc.w    M_SCALE
         dc.l    txt_s1
@@ -5144,6 +5194,12 @@ pop_scale:
         dc.l    txt_s50
         dc.w    M_SCALE+6
         dc.l    txt_s100
+        dc.w    M_SCALE+7
+        dc.l    txt_s200
+        dc.w    M_SCALE+8
+        dc.l    txt_s500
+        dc.w    M_SCALE+9
+        dc.l    txt_s1000
         dc.w    -1
 pop_sheet:
         dc.w    M_SHEET
@@ -5157,8 +5213,8 @@ pop_sheet:
         dc.w    -1
 
         even
-grids:  dc.l    50,100,200,500,1000,2000,5000,10000,20000,50000,0
-scales: dc.w    1,2,5,10,20,50,100,0
+grids:  dc.l    50,100,200,500,1000,2000,5000,10000,20000,50000,100000,200000,500000,1000000,0
+scales: dc.w    1,2,5,10,20,50,100,200,500,1000,0
 text_sizes:
         dc.w    70,80,100,120,140,180,240,360,480,720,0
 sheets: dc.w    297,210,210,297,420,297,297,420
@@ -5293,8 +5349,9 @@ txt_serif:      dc.b    "serif",0
 txt_sans_n:     dc.b    "Sans",0
 txt_serif_n:    dc.b    "Serif",0
 txt_layer_names: dc.b   "Drawing",0,"Red",0,"Blue",0,"Green",0,"Orange",0,"Violet",0,"Turquoise",0,"Grey",0
-kinds_app:      dc.b    "n68d",0,0
+kinds_app:      dc.b    "n68d",0,"dxf",0,0
 kinds:          dc.b    ".n68d",0,0
+kinds_open:     dc.b    ".n68d",0,".dxf",0,0
 kept_path:      dc.b    "/system/draft.kept",0
 txt_title:      dc.b    "Draft",0
 txt_drawings:   dc.b    "/examples/drawings/",0
@@ -5308,7 +5365,7 @@ txt_asknew_buttons: dc.b "Throw Away|Cancel",0
 txt_saved:      dc.b    "Saved",0
 txt_notsaved:   dc.b    "It could not be saved",0
 txt_notdrawing: dc.b    "That is not a drawing, or it is damaged",0
-txt_full:       dc.b    "No more: a drawing has at most 4000 lines and shapes",0
+txt_full:       dc.b    "No more: a drawing has at most 16000 lines and shapes",0
 txt_noround:    dc.b    "Choose two lines that meet, or one rectangle, and a radius there is room for",0
 txt_notround:   dc.b    "The lines chosen do not go all the way round: their ends must meet",0
 txt_nohatch:    dc.b    "Choose what goes round it first: a rectangle, a circle, or lines that meet",0
@@ -5430,6 +5487,10 @@ txt_g7:         dc.b    "50 mm",0
 txt_g8:         dc.b    "100 mm",0
 txt_g9:         dc.b    "200 mm",0
 txt_g10:        dc.b    "500 mm",0
+txt_g11:        dc.b    "1 m",0
+txt_g12:        dc.b    "2 m",0
+txt_g13:        dc.b    "5 m",0
+txt_g14:        dc.b    "10 m",0
 txt_s1:         dc.b    "1:1",0
 txt_s2:         dc.b    "1:2",0
 txt_s5:         dc.b    "1:5",0
@@ -5437,6 +5498,9 @@ txt_s10:        dc.b    "1:10",0
 txt_s20:        dc.b    "1:20",0
 txt_s50:        dc.b    "1:50",0
 txt_s100:       dc.b    "1:100",0
+txt_s200:       dc.b    "1:200",0
+txt_s500:       dc.b    "1:500",0
+txt_s1000:      dc.b    "1:1000",0
 txt_a4l:        dc.b    "A4 on Its Side",0
 txt_a4p:        dc.b    "A4 Upright",0
 txt_a3l:        dc.b    "A3 on Its Side",0
@@ -5451,6 +5515,7 @@ txt_grid:       dc.b    "Grid ",0
 txt_c_grid:     dc.b    "To Grid",0
 txt_c_points:   dc.b    "To Points",0
 txt_mm:         dc.b    " mm",0
+txt_metre:      dc.b    " m",0
 txt_by:         dc.b    " × ",0
 txt_degree:     dc.b    "°",0
 txt_y:          dc.b    "  Y ",0
