@@ -3847,6 +3847,9 @@ copy_chart:
         rom     ROM_CLOSE
         cmp.l   #PC_W*PC_H,d4
         bne.s   .fail
+        clr.l   HOST+HOST_ARG0                  ; (the text copied before it is not what Cmd+V means now)
+        clr.l   HOST+HOST_ARG1
+        move.l  #HOST_CLIPPUT,HOST+HOST_CMD
         move.l  #txt_chcopied,msg
         movem.l (sp)+,d1-d7/a0-a4
         bra     chart_close

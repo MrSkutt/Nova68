@@ -712,7 +712,8 @@ public sealed class PrintJob
     {
         if (rows && inches > 0.0005f && inches < _rows - 0.0005f) _rows = inches;
         var down = _down + inches;
-        if (down > _page - _bottom)                             // (over the fold: the next page's top)
+        if (down > _page - _bottom + 0.001f)                    // (over the fold: the next page's top. Many small feeds
+                                                                // add up to a line a hair past it: that is on it)
         {
             _pageNo++;
             down = _top;

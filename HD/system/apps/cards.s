@@ -2859,8 +2859,10 @@ expand:
         cmp.b   #13,d0
         beq.s   .ch
         cmp.b   #9,d0
-        bne.s   .brace
+        bne.s   .shown
         moveq   #' ',d0
+.shown: cmp.b   #' ',d0                         ; (a picture of Write's, or no letter: left out)
+        blo.s   .ch
 .brace: cmp.b   #'{',d0
         bne.s   .put
         bsr     field_named                     ; A3 after the brace → D1 the field (−1), D2 its name's bytes

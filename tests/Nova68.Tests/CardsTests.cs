@@ -179,7 +179,8 @@ public class CardsTests
     public void A_letter_from_Write_is_printed_to_each_card_found_its_fields_put_in()
     {
         var dir = Drive();
-        var text = "Dear {name},\n\nThe {CITY} meeting is on Friday. We would be glad to see you there, and it would be good if you could bring something warm to drink, as the hall is cold.\n\n{Nobody} knows, {Name}.\n"u8.ToArray();
+        var text = "Dear {name},\n\nThe {CITY} meeting is on Friday. We would be glad to see you there, and it would be good if you could bring something warm to drink, as the hall is cold.\n\u0001\n{Nobody} knows, {Name}.\n"u8.ToArray();
+        // (\u0001: a picture in Write's text, left out here)
         var n68w = new List<byte>("N68W"u8.ToArray()) { 0, 1, 0, 65 };
         n68w.AddRange(BitConverter.GetBytes(text.Length).Reverse());
         n68w.AddRange(text);

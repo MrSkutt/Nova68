@@ -256,7 +256,7 @@ public partial class DraftTests
         Assert.Equal(Flag, s.Items);
         s.Type("l"); s.Press(10, 10); s.Press(20, 10); s.Key(Esc); s.Key(KeyZ, Cmd);
         s.Key(KeyS, Cmd); s.Frames(20);
-        Assert.Equal(part, File.ReadAllBytes(Path.Combine(s.Dir, "examples", "drawings", "part.n68d")));
+        Assert.Equal(part, Drawing(File.ReadAllBytes(Path.Combine(s.Dir, "examples", "drawings", "part.n68d"))));
         s.Key(KeyN, Cmd); s.Frames(20);
         Assert.Equal((0, 0, 0), (s.Word("base_kind"), s.Long("base_x"), s.Long("base_y")));
     }

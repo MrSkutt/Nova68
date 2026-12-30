@@ -15,11 +15,13 @@
 ; Alt and a drag moves the sheet.
 ;
 ; A drawing is an .n68d: 32 bytes of head (DOC_HEAD), then 32 bytes an item (IT_…); with texts,
-; layers or hatching (version 2) a tail after them (TAIL_…).
+; layers or hatching (version 2) a tail after them (TAIL_…); and last, for the programs that show a
+; drawing as a picture, one of all that is shown (../vector.s). Cmd+C copies, for them too.
 ;
 ; draft_lines.i draws lines, draft_text.i letters, draft_edit.i has the layers, the hatching and what
 ; is done with what is chosen, draft_cut.i the tools that begin with a line there is (trimmed, beside
-; it, a radius, an angle), draft_parts.i the box of parts, draft_print.i prints (../printout.s sends it).
+; it, a radius, an angle), draft_parts.i the box of parts, draft_print.i prints (../printout.s sends it),
+; draft_picture.i copies, pastes and makes the picture.
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -i.. -o draft.app draft.s
 
@@ -125,6 +127,9 @@ M_OPEN          equ     2
 M_SAVE          equ     3
 M_SAVEAS        equ     4
 M_KEEPPART      equ     20
+M_CUT           equ     21
+M_COPY          equ     22
+M_PASTE         equ     23
 M_UNDO          equ     5
 M_REDO          equ     6
 M_DOUBLE        equ     7
@@ -3656,15 +3661,21 @@ read_number:
 
 command:
         cmp.l   #KEY_Z,d2
-        beq.s   .undo
+        beq     .undo
         cmp.l   #KEY_S,d2
-        beq.s   .save
+        beq     .save
         cmp.l   #KEY_O,d2
         beq     menu_open
         cmp.l   #KEY_N,d2
         beq     menu_new
         cmp.l   #KEY_D,d2
         beq     double
+        cmp.l   #KEY_X,d2
+        beq.s   .cut
+        cmp.l   #KEY_C,d2
+        beq.s   .copy
+        cmp.l   #KEY_V,d2
+        beq.s   .paste
         cmp.l   #KEY_A,d2
         beq     all
         cmp.l   #KEY_P,d2
@@ -3674,6 +3685,12 @@ command:
         cmp.l   #KEY_I,d2
         beq     flip_italic
         bra     none
+.cut:   bsr     end_text
+        jmp     cut
+.copy:  bsr     end_text
+        jmp     copy
+.paste: bsr     end_text
+        jmp     paste
 .print: btst    #0,d3
         bne     print_fit
         bra     print_scale
@@ -3736,6 +3753,12 @@ menu_chosen:
         beq     ask_name
         cmp.w   #M_KEEPPART,d1
         beq     .keeps
+        cmp.w   #M_CUT,d1
+        beq     .cut
+        cmp.w   #M_COPY,d1
+        beq     .copy
+        cmp.w   #M_PASTE,d1
+        beq     .paste
         moveq   #0,d0
         move.w  d1,d0
         sub.w   #M_LAYER,d0
@@ -3787,6 +3810,9 @@ menu_chosen:
         bsr     zoom_middle
         bra     redraw
 .keeps: jmp     ask_part
+.cut:   jmp     cut
+.copy:  jmp     copy
+.paste: jmp     paste
 .kind:  moveq   #0,d0
         move.w  d1,d0
         sub.w   #M_KIND,d0
@@ -4139,19 +4165,42 @@ write_doc:
         bmi.s   .fail
         move.l  d0,d3
         add.l   d5,d4
-        move.l  d3,d1
+        btst    #0,d4                           ; its picture after it, on an even place
+        beq.s   .even
+        move.l  d6,a0
+        clr.b   (a0,d4.l)
+.even:  moveq   #0,d0
+        move.l  doc_stamp,d1
+        jsr     make_picture
+        beq.s   .alone
+        move.l  a0,a5                           ; A5 it, D5 its bytes
+        move.l  d0,d5
+        addq.l  #1,d4
+        and.b   #$FE,d4
+        bra.s   .write
+.alone: sub.l   a5,a5
+.write: move.l  d3,d1
         move.l  d6,a0
         move.l  d4,d2
         rom     ROM_WRITE
+        sub.l   d4,d0                           ; D7 0: all of it is there
         move.l  d0,d7
+        move.l  a5,d0
+        beq.s   .close
         move.l  d3,d1
+        move.l  a5,a0
+        move.l  d5,d2
+        rom     ROM_WRITE
+        sub.l   d5,d0
+        or.l    d0,d7
+        move.l  a5,a0
+        rom     ROM_MEMFREE
+.close: move.l  d3,d1
         rom     ROM_CLOSE
         tst.l   d0
         bmi.s   .fail
-        cmp.l   d4,d7
-        bne.s   .fail
-        moveq   #0,d7
-        bra.s   .free
+        tst.l   d7
+        beq.s   .free
 .fail:  moveq   #1,d7
 .free:  move.l  d6,a0
         rom     ROM_MEMFREE
@@ -4209,14 +4258,32 @@ tail_size:
         bpl.s   .item
         tst.l   d4
         beq.s   .none
-        moveq   #0,d0
-        move.w  nfams,d0
+        bsr.s   used_fams
         mulu.w  #FAM_NAME,d0
         add.l   d0,d5
         add.l   #TAIL_HEAD,d5
         bra.s   .done
 .none:  moveq   #0,d5
 .done:  movem.l (sp)+,d0-d4/a0-a3
+        rts
+
+; How many of the fonts a file names → D0: those up to the last its texts are in, one at least
+used_fams:
+        movem.l d1/a0,-(sp)
+        moveq   #0,d0
+        move.l  items,a0
+        move.l  count,d1
+        bra.s   .next
+.item:  cmp.b   #T_TEXT,IT_TYPE(a0)
+        bne.s   .not
+        cmp.w   IT_Y3+2(a0),d0
+        bhs.s   .not
+        move.w  IT_Y3+2(a0),d0
+.not:   lea     IT_SIZE(a0),a0
+.next:  subq.l  #1,d1
+        bpl.s   .item
+        addq.w  #1,d0
+        movem.l (sp)+,d1/a0
         rts
 
 ; Has an item before A2 the same letters? → Z clear, A3 the first that has
@@ -4254,9 +4321,8 @@ put_tail:
         cmp.l   #LAYERS,d1
         blo.s   .layer
         move.w  cur_layer,(a1)+
-        move.w  nfams,(a1)+
-        moveq   #0,d0
-        move.w  nfams,d0
+        bsr     used_fams
+        move.w  d0,(a1)+
         mulu.w  #FAM_NAME,d0
         lea     fams,a0
         bra.s   .fnext
@@ -4341,13 +4407,13 @@ load_doc:
 read_doc:
         movem.l d0/d2-d5/a0/a2-a3,-(sp)
         move.l  a0,a3
-        move.l  #LOAD_MAX+4,d1
+        move.l  #LOAD_MAX+8,d1
         moveq   #0,d2
         rom     ROM_MEMALLOC
         move.l  d0,d5
         beq     .not
         move.l  d5,a1
-        move.l  #LOAD_MAX+1,d1
+        move.l  #LOAD_MAX+6,d1                  ; (its picture need not all be read)
         move.l  a3,a0
         rom     ROM_LOAD
         move.l  d5,a1
@@ -4394,7 +4460,17 @@ read_doc:
         move.l  d2,d3
         add.l   d7,d3
         cmp.l   d0,d3
+        beq.s   .long
+        bhi     .wrong
+        addq.l  #1,d3                           ; more: only its picture
+        and.b   #$FE,d3
+        move.l  d3,d4
+        addq.l  #4,d4
+        cmp.l   d0,d4
+        bhi     .wrong
+        cmp.l   #"N68V",(a1,d3.l)
         bne     .wrong
+.long:
         moveq   #0,d6                           ; D6 the letters' bytes, A5 them
         tst.l   d7
         beq.s   .looked
@@ -4687,6 +4763,8 @@ beep:   movem.l d0/a0,-(sp)
 fs_app: pea     app_event
         rts
         include "../files.s"
+        include "draft_picture.i"
+        include "../vector.s"
 
         data
         even
@@ -4714,6 +4792,12 @@ menu:   dc.l    txt_title
         dc.l    txt_m_redo
         dc.w    0
         dc.l    0
+        dc.w    M_CUT
+        dc.l    txt_m_cut
+        dc.w    M_COPY
+        dc.l    txt_m_copy
+        dc.w    M_PASTE
+        dc.l    txt_m_paste
         dc.w    M_DOUBLE
         dc.l    txt_m_double
         dc.w    M_DELETE
@@ -5096,6 +5180,9 @@ txt_m_printfit: dc.b    "Print to Fit the Paper",9,"Shift+Cmd+P",0
 txt_m_edit:     dc.b    "Edit",0
 txt_m_undo:     dc.b    "Undo",9,"Cmd+Z",0
 txt_m_redo:     dc.b    "Redo",9,"Shift+Cmd+Z",0
+txt_m_cut:      dc.b    "Cut",9,"Cmd+X",0
+txt_m_copy:     dc.b    "Copy",9,"Cmd+C",0
+txt_m_paste:    dc.b    "Paste",9,"Cmd+V",0
 txt_m_double:   dc.b    "Duplicate",9,"Cmd+D",0
 txt_m_delete:   dc.b    "Delete",9,"Backspace",0
 txt_m_all:      dc.b    "Choose All",9,"Cmd+A",0

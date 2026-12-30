@@ -8,7 +8,7 @@ namespace Nova68.Tests;
 /// picture (.cvg) placed and drawn, the texts of a Calamus document (.cdk) read from its Atari characters, the page
 /// saved, opened again and saved the same. The Calamus files are made here, after the formats as Folio reads them.</summary>
 [Collection(nameof(CpuCollection))]
-public class FolioTests
+public partial class FolioTests
 {
     private static string Root()
     {
@@ -138,8 +138,8 @@ public class FolioTests
     private sealed record Doc(int Pages, int[] Guides, List<Frame> Frames, List<Pixels> Pixels, int Paper = 0, int Landscape = 0, int Dpi = 2, string[]? Fonts = null);
 
     /// <summary>A picture of pixels kept after a page's frames: its number (what a frame's picture names), its size, its
-    /// bytes (NovaOS's colours, 0 see-through).</summary>
-    private sealed record Pixels(int Id, int W, int H, byte[] Bytes)
+    /// bytes (NovaOS's colours, 0 see-through); or a drawing from Draft: its picture of lines.</summary>
+    private sealed record Pixels(int Id, int W, int H, byte[] Bytes, bool Drawing = false)
     {
         public byte At(int x, int y) => Bytes[y * W + x];
     }
@@ -208,9 +208,9 @@ public class FolioTests
             for (var i = 0; i < n; i++)
             {
                 int w = Be16(b, o + 2), h = Be16(b, o + 4), len = (b[o + 8] << 24) | (b[o + 9] << 16) | (b[o + 10] << 8) | b[o + 11];
-                Assert.Equal(0, Be16(b, o + 6));                        // (its bytes as they are)
-                Assert.Equal(w * h, len);
-                pixels.Add(new Pixels(Be16(b, o), w, h, b[(o + 12)..(o + 12 + len)]));
+                Assert.InRange(Be16(b, o + 6), 0, 1);                   // (its bytes as they are, or a drawing's picture)
+                if (Be16(b, o + 6) == 0) Assert.Equal(w * h, len);
+                pixels.Add(new Pixels(Be16(b, o), w, h, b[(o + 12)..(o + 12 + len)], Be16(b, o + 6) == 1));
                 o += 12 + len;
             }
         }

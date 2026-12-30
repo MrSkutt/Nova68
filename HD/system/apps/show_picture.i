@@ -5,6 +5,10 @@
 ;
 ; Where it is follows from what the slide has: alone, the whole slide; under a title, all there is; beside a text,
 ; the right half; on a title page, above the title.
+;
+; A drawing of Draft's (an .n68d) is a picture too: what is kept of it is the picture of lines Draft has put in its
+; file (../vector.s), and it is drawn from that in each size, on the slide's own ground. On a dark one what is black
+; in it is as light as the slide's text.
 
 PICS            equ     24                      ; so many are kept, the one not seen for longest let go
 PIC_FILE_MAX    equ     $1000000
@@ -13,10 +17,10 @@ PNG_MAXH        equ     1200
 PNG_PIXELS      equ     (PNG_MAXW*PNG_MAXH)
 PNG_RAW_MAX     equ     ((PNG_MAXW*8)+1)*PNG_MAXH
 PNG_TRUE        equ     1
-PI_STATE        equ     0                       ; W  0 none, 1 read, −1 it could not be
+PI_STATE        equ     0                       ; W  0 none, 1 read, 2 a drawing, −1 it could not be read
 PI_W            equ     4                       ; L
 PI_H            equ     8                       ; L
-PI_RGB          equ     12                      ; L  its pixels
+PI_RGB          equ     12                      ; L  its pixels, or the drawing's picture of lines
 PI_USED         equ     16                      ; L  when it was last seen
 PI_SIZES        equ     20                      ; three × as it is seen: PV_…
 PV_W            equ     0                       ; W
@@ -69,8 +73,8 @@ pic_draw:
         blt     .out
         movem.l d1-d4,pic_box
         bsr     pic_find                        ; → A3
-        cmp.w   #1,PI_STATE(a3)
-        bne.s   .missing
+        tst.w   PI_STATE(a3)
+        ble.s   .missing
         move.l  d3,d5                           ; D5 × D6
         move.l  d3,d6
         mulu.l  PI_H(a3),d6
@@ -257,10 +261,15 @@ pic_read:
         movem.l d0-d7/a0-a6,-(sp)
         move.w  #-1,PI_STATE(a3)
         clr.l   pic_file
+        move.l  #txt_badpic,pic_bad
         lea     PI_NAME(a3),a0
         bsr     file_whole                      ; → pic_file, D7 its length
         beq     .done
         move.l  pic_file,a2
+        cmp.l   #32,d7
+        blo     .done
+        cmp.l   #"N68D",(a2)
+        beq     .drawing
         cmp.l   #40,d7
         blo     .done
         cmp.l   #"N68I",(a2)
@@ -350,12 +359,37 @@ pic_read:
         beq.s   .none
         move.l  d0,a0
         rom     ROM_MEMFREE
-.none:  cmp.w   #1,PI_STATE(a3)                 ; (what there was room for: given back)
-        beq.s   .out
+.none:  tst.w   PI_STATE(a3)                    ; (what there was room for: given back)
+        bgt.s   .out
         bsr     pic_forget
         move.w  #-1,PI_STATE(a3)
 .out:   movem.l (sp)+,d0-d7/a0-a6
         rts
+.drawing:
+        move.l  #txt_nodrawing,pic_bad
+        move.l  a2,a0
+        move.l  d7,d0
+        jsr     vec_find                        ; → A0, D0 its picture
+        beq.s   .done
+        move.l  d0,d5
+        move.l  d0,d1
+        addq.l  #1,d1
+        bsr     pic_memory
+        beq.s   .done
+        move.l  d0,PI_RGB(a3)
+        move.l  d0,a1
+        moveq   #0,d0
+        move.w  VH_W(a0),d0
+        move.l  d0,PI_W(a3)
+        move.w  VH_H(a0),d0
+        move.l  d0,PI_H(a3)
+        addq.l  #1,d5
+        lsr.l   #1,d5
+.line:  move.w  (a0)+,(a1)+
+        subq.l  #1,d5
+        bne.s   .line
+        move.w  #2,PI_STATE(a3)
+        bra.s   .done
 ; Room for D1 × D2 pixels, at most D3 × D4 → Z set if they are none, too many, or there is none
 .room:  tst.l   d1
         beq.s   .no
@@ -479,6 +513,8 @@ pic_sized:
         lsr.w   #2,d0
         move.b  d0,d1
         move.l  d1,pic_ground
+        cmp.w   #2,PI_STATE(a3)
+        beq     .lines
         ; every pixel: 2 × 2 places in the picture, or 4 × 4 where it is much smaller
         moveq   #2,d5
         moveq   #2,d6
@@ -558,6 +594,13 @@ pic_sized:
         movem.l (sp)+,d0-d7/a1-a6
         cmp.l   #0,a0
         rts
+.lines: bsr     pic_lines
+        movem.l (sp)+,d3-d4/a2
+        beq.s   .done
+        move.l  PV_PTR(a2),a0                   ; (there was no memory to draw them)
+        clr.l   PV_PTR(a2)
+        rom     ROM_MEMFREE
+        bra.s   .done
         ; a pixel, its columns at A2, pic_x across
 .one:   moveq   #0,d5                           ; green, and how much of it is there; red, blue
         moveq   #0,d6
@@ -766,6 +809,102 @@ pic_sized:
         add.l   d1,-(a1)
         rts
 
+; The drawing A3 at A6, pic_w × pic_h, on the slide's ground (pic_ground; A0 at the theme's last part of it) → Z set
+; if it was
+pic_lines:
+        move.l  pic_ground,d0
+        moveq   #-1,d1
+        move.l  d0,d2                           ; is it dark? (more green than red, and little blue, make it light)
+        and.l   #$FF,d2
+        move.l  d0,d3
+        lsr.l   #8,d3
+        and.l   #$FF,d3
+        mulu.w  #5,d3
+        add.l   d3,d2
+        move.l  d0,d3
+        swap    d3
+        and.l   #$FF,d3
+        add.l   d3,d3
+        add.l   d3,d2
+        cmp.l   #4*255,d2
+        bhs.s   .light
+        addq.l  #4,a0                           ; … then black is the slide's text's colour
+        bsr     .colour
+.light: move.l  PI_RGB(a3),a0
+        lea     pic_pal,a1
+        jsr     vec_colours
+        movem.l pic_w,d0-d1
+        move.l  d0,d5
+        mulu.l  d1,d5                           ; D5 its pixels
+        move.l  a6,a1
+        tst.w   playing
+        bne.s   .play
+        jsr     vec_draw
+        beq     .no
+        lea     pic_pal,a0
+        lea     vec_table,a1
+        move.w  #256-1,d3
+.each:  move.l  (a0)+,d0
+        jsr     vec_cube
+        move.b  d0,(a1)+
+        dbf     d3,.each
+        clr.b   vec_table                       ; (nothing there: see-through)
+        move.l  a6,a1
+        move.l  d5,d1
+        jsr     vec_map
+        cmp.w   d0,d0
+        rts
+.play:  move.l  d1,d4                           ; in Play each of those bytes is red, green and blue
+        move.l  d0,d3
+        move.l  d5,d1
+        bsr     pic_memory
+        beq.s   .no
+        move.l  d0,a5
+        move.l  a5,a1
+        move.l  d3,d0
+        move.l  d4,d1
+        jsr     vec_draw
+        beq.s   .free
+        move.l  a5,a0
+        lea     pic_pal,a2
+.pixel: moveq   #0,d0
+        move.b  (a0)+,d0
+        move.l  (a2,d0.l*4),d1
+        swap    d1
+        move.b  d1,(a6)+
+        rol.l   #8,d1
+        move.b  d1,(a6)+
+        rol.l   #8,d1
+        move.b  d1,(a6)+
+        subq.l  #1,d5
+        bne.s   .pixel
+        move.l  a5,a0
+        rom     ROM_MEMFREE
+        cmp.w   d0,d0
+        rts
+.free:  move.l  a5,a0
+        rom     ROM_MEMFREE
+.no:    moveq   #1,d0
+        rts
+; The theme's colour whose red, green and blue are at A0 → D1 $00RRGGBB
+.colour:
+        moveq   #0,d1
+        move.b  (a0)+,d1
+        mulu.w  #51,d1
+        lsl.l   #8,d1
+        moveq   #0,d2
+        move.b  (a0)+,d2
+        mulu.w  #51,d2
+        move.b  d2,d1
+        lsl.l   #8,d1
+        moveq   #0,d2
+        move.b  (a0),d2
+        mulu.w  #255,d2
+        addq.w  #2,d2
+        lsr.w   #2,d2
+        move.b  d2,d1
+        rts
+
 ; ── Which it is ──────────────────────────────────────────────────────────────
 
 ; The path A0 as a slide has it → A1 from the drive's top
@@ -921,10 +1060,10 @@ pic_use:                                        ; (A0: a file; read again if it 
         clr.w   field
         bsr     touched
         bsr     pic_find                        ; (read now, to say if it could not be)
-        cmp.w   #1,PI_STATE(a3)
-        beq.s   .done
+        tst.w   PI_STATE(a3)
+        bgt.s   .done
         bsr     beep
-        move.l  #txt_badpic,msg
+        move.l  pic_bad,msg
         bra.s   .done
 .long:  bsr     beep
         move.l  #txt_longpath,msg
@@ -940,7 +1079,8 @@ pic_remove:
         bsr     touched
         bra     redraw
 
-; Paste Picture (Cmd+V): what was copied in Paint, Solid, Folio or Calc, put beside the show as a file of its own
+; Paste Picture (Cmd+V): what was copied in Paint, Draft, Solid, Folio or Calc, put beside the show as a file of its
+; own: a drawing as one, so that Draft can go on with it
 pic_paste:
         tst.b   keep
         bne.s   .named
@@ -952,7 +1092,12 @@ pic_paste:
         move.l  pic_file,a0
         cmp.l   #"N68I",(a0)
         bne     .drop
-        ; a name there is none of yet: the show's, and a number
+        move.l  #txt_dotn68i,pic_ext
+        move.l  d7,d0
+        jsr     vec_scrap                       ; (it says that a drawing was copied, and which)
+        beq.s   .which
+        bsr     .drawn
+.which: ; a name there is none of yet: the show's, and a number
         moveq   #1,d5
 .name:  lea     keep,a0
         lea     pic_new,a1
@@ -970,7 +1115,7 @@ pic_paste:
         move.b  #'-',(a1)+
         move.l  d5,d0
         bsr     dec
-        lea     txt_dotn68i,a0
+        move.l  pic_ext,a0
         bsr     append
         clr.b   (a1)
         lea     pic_new,a0
@@ -1017,6 +1162,30 @@ pic_paste:
 .give:  move.l  pic_file,a0
         rom     ROM_MEMFREE
         rts
+; The drawing copied with the picture in pic_file, D0 its number, there instead (pic_file, D7), if it is that one
+; still
+.drawn: move.l  d0,d6
+        move.l  pic_file,-(sp)
+        move.l  d7,-(sp)
+        lea     txt_scrapdoc,a0
+        bsr     file_whole
+        beq.s   .pixels
+        move.l  pic_file,a0
+        move.l  d7,d0
+        jsr     vec_find
+        beq.s   .other
+        cmp.l   VH_STAMP(a0),d6
+        bne.s   .other
+        move.l  #txt_dotn68d,pic_ext
+        addq.l  #4,sp
+        move.l  (sp)+,a0
+        rom     ROM_MEMFREE
+        rts
+.other: bsr.s   .give
+.pixels:
+        move.l  (sp)+,d7
+        move.l  (sp)+,pic_file
+        rts
 
         data
 
@@ -1024,11 +1193,14 @@ txt_nopic:      dc.b    "No picture: ",0
 txt_badpic:     dc.b    "That picture could not be read",0
 txt_longpath:   dc.b    "Its path is too long",0
 txt_nameit:     dc.b    "Save this show first (Cmd+S): the picture goes beside it",0
-txt_noscrap:    dc.b    "There is no picture to paste: copy one in Paint, Solid or Folio",0
+txt_noscrap:    dc.b    "There is no picture to paste: copy one in Paint, Draft, Solid or Folio",0
+txt_nodrawing:  dc.b    "There is no picture in that drawing yet: open it in Draft, and save it",0
 txt_t_picture:  dc.b    "A Picture for This Slide",0
 txt_scrap:      dc.b    "/system/scrap.n68i",0
+txt_scrapdoc:   dc.b    "/system/scrap.n68d",0
 txt_dotn68i:    dc.b    ".n68i",0
-pic_kinds:      dc.b    ".png",0,".n68i",0,0
+txt_dotn68d:    dc.b    ".n68d",0
+pic_kinds:      dc.b    ".png",0,".n68i",0,".n68d",0,0
 pic_bayer:      dc.b    5,128,32,160,8,136,40,168,192,64,224,96,200,72,232,104
                 dc.b    48,176,16,144,56,184,24,152,240,112,208,80,248,120,216,88
                 dc.b    12,140,44,172,5,132,36,164,204,76,236,108,196,68,228,100
@@ -1040,6 +1212,8 @@ pic_bayer:      dc.b    5,128,32,160,8,136,40,168,192,64,224,96,200,72,232,104
 pic_box:        ds.l    4
 pic_clock:      ds.l    1
 pic_file:       ds.l    1
+pic_bad:        ds.l    1                       ; why the last one could not be read
+pic_ext:        ds.l    1
 pic_w:          ds.l    1                       ; (these two together)
 pic_h:          ds.l    1
 pic_x:          ds.l    1

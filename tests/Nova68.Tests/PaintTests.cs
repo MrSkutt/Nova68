@@ -200,7 +200,9 @@ public class PaintTests
             var pic = m.Bus.Read32(At("pic"));
             for (var y = 10; y < 14; y++)
                 for (var x = 10; x < 16; x++) m.Bus.Write8(pic + (uint)(y * pw + x), (byte)(x == 15 && y == 13 ? 0 : x < 12 ? Red : Blue));
+            m.Host.Clipboard = "old words"u8.ToArray();
             Key(C);                                             // no brush taken: all of the picture
+            Assert.Empty(m.Host.Clipboard);                     // (what is pasted now is the picture, not words copied before)
             var b = File.ReadAllBytes(scrap);
             int Be16(int o) => (b[o] << 8) | b[o + 1];
             Assert.Equal(("N68I", 1, pw, ph, 256, 1056), (System.Text.Encoding.ASCII.GetString(b, 0, 4), Be16(6), Be16(8), Be16(10), Be16(18), Be16(22)));

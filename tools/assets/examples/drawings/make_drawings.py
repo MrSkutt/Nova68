@@ -2,7 +2,9 @@
 """Makes the example drawings for Draft (HD/examples/drawings/*.n68d; the format is in the manual's chapter on
 the assembler, "An .n68d file"):
 
-    python3 tools/assets/examples/drawings/make_drawings.py"""
+    python3 tools/assets/examples/drawings/make_drawings.py
+
+They have no pictures in them yet, which Folio, Show and Write take them by: pictures.txt has Draft put them there."""
 import math
 import os
 import struct

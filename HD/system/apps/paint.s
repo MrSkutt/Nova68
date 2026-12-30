@@ -5042,8 +5042,12 @@ scrap_copy:
         beq.s   .copied
         bsr     beep
         move.l  #txt_notcopied,a3
+        bra.s   .said
 .copied:
-        move.l  a3,msg
+        clr.l   HOST+HOST_ARG0                  ; (the text copied before it is not what Cmd+V means now)
+        clr.l   HOST+HOST_ARG1
+        move.l  #HOST_CLIPPUT,HOST+HOST_CMD
+.said:  move.l  a3,msg
         movem.l (sp)+,d1-d7/a0-a3
         bra     redraw
 

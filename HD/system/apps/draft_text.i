@@ -473,6 +473,8 @@ fill_begin:
 
 ; em_to: the line ln an edge of what is to be filled
 fill_edge:
+        tst.w   recording
+        bne     rec_edge
         movem.l d0/a0,-(sp)
         fmove.d ln,fp0
         fmove.d ln+8,fp1
@@ -527,7 +529,9 @@ fill_edge:
 
 ; What the edges go round filled in st_ramp's colours, as seg draws: each row four times, each time how
 ; much of a pixel is to the right of each edge added up along it
-fill:   movem.l d0-d7/a0-a6,-(sp)
+fill:   tst.w   recording
+        bne     rec_fill
+        movem.l d0-d7/a0-a6,-(sp)
         tst.l   fe_n
         beq     .out
         fmove.d fe_left,fp0                     ; D4 its first column, D5 after its last, within the clip
@@ -824,7 +828,9 @@ word_width:
         rts
 
 ; D1, D2 a place, D3 × D4 pixels: paper there again
-wipe:   movem.l d0-d5/a0-a1,-(sp)
+wipe:   tst.w   recording
+        bne     rec_wipe
+        movem.l d0-d5/a0-a1,-(sp)
         add.l   d1,d3
         add.l   d2,d4
         cmp.l   clip_l,d1

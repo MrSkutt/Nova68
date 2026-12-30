@@ -19,8 +19,9 @@
 ; Play shows the slides on the whole screen, in all colours, from the one chosen: Space, Return, Right, Down or a click the next (after
 ; the last it ends), Left, Up or Backspace the one before, Esc ends it.
 ;
-; A slide may have a picture (show_picture.i): Picture… (Cmd+I) puts a PNG or an .n68i there, Paste
-; Picture (Cmd+V) what was copied in Paint, Solid, Folio or Calc, Remove Picture takes it away. It
+; A slide may have a picture (show_picture.i): Picture… (Cmd+I) puts a PNG, an .n68i or a drawing of
+; Draft's there, Paste Picture (Cmd+V) what was copied in Paint, Draft, Solid, Folio or Calc, Remove
+; Picture takes it away. It
 ; fills a slide with nothing else on it, or what there is under the title; it is beside a text, and
 ; above the title on a title page.
 ;
@@ -3096,6 +3097,7 @@ beep:   movem.l d0/a0,-(sp)
         include "../png.s"
         include "../whole.s"
         include "show_play.i"
+        include "../vector.s"
 
         data
 

@@ -78,7 +78,7 @@ public class WriteFontsTests
         }
         private uint At(string name) => _app + (uint)Symbols.Value[name];
         public int Long(string name) => (int)M.Bus.Read32(At(name));
-        public int Word(string name) => (short)M.Bus.Read16(At(name));
+        public int Word(string name, int i = 0) => (short)M.Bus.Read16(At(name) + (uint)(2 * i));
         private byte[] Table(string name, int n) => Enumerable.Range(0, n).Select(i => (byte)M.Bus.Read8((uint)(Long(name) + i))).ToArray();
         public string Text => System.Text.Encoding.UTF8.GetString(Table("text", Long("len")));
         public string Chosen { get { var (a, b) = (Math.Min(Long("cur"), Long("anchor")), Math.Max(Long("cur"), Long("anchor"))); return System.Text.Encoding.UTF8.GetString(Table("text", b)[a..]); } }
@@ -110,6 +110,24 @@ public class WriteFontsTests
         var s = "";
         for (int i = 0, j; i < b.Length; i = j) { for (j = i; j < b.Length && b[j] == b[i]; j++) { } s += $"{j - i}×{b[i]:X2} "; }
         return s.TrimEnd();
+    }
+
+    [Fact]
+    public void The_Format_menu_has_the_fonts_and_the_sizes_beside_it_and_ticks_one_place()
+    {
+        using var s = new Session();
+        s.Type("Hill"); s.Key(KeyA, Cmd);
+        int Row(string first, int i) => s.Word(first, 3 * i);
+        Assert.Equal((0x7FFE, 0x7FFE), (Row("mi_bold", 4), Row("mi_bold", 5)));         // (MENU_SUB: not lost by the ticks, as in 0.17.1)
+        int[] Ticks() => [.. new[] { 0, 1, 2, 7, 8, 9 }.Where(i => (Row("mi_bold", i) & 0x4000) != 0)];
+        Assert.Equal([7], Ticks());
+        s.Key(0x08, Cmd); s.Key(0x05, Cmd); Assert.Equal([0, 8], Ticks());              // in the middle, bold
+        s.Key(0x15, Cmd); s.Key(0x05, Cmd); Assert.Equal([9], Ticks());                 // at the right
+
+        s.Key(Down, Cmd); s.Key(Return); s.Key(0x05, Cmd); s.Key(Period, Cmd, Shift);   // bold and then larger, before anything is typed: both
+        s.Type("News");
+        Assert.Contains(0, Ticks());
+        Assert.EndsWith("×15", s.Looks);
     }
 
     [Fact]

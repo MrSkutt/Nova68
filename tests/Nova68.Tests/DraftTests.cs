@@ -49,6 +49,16 @@ public partial class DraftTests
         return b;
     }
 
+    /// <summary>A file Draft has saved without the picture of the drawing at its end (HD/system/vector.s), which must be there.</summary>
+    private static byte[] Drawing(byte[] file)
+    {
+        var end = 32 + 32 * BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(16)) + BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(20));
+        var picture = end + 1 & ~1;
+        Assert.Equal("N68V", Encoding.ASCII.GetString(file, picture, 4));
+        Assert.Equal(file.Length, picture + BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(picture + 16)));
+        return file[..end];
+    }
+
     private static Item[] Items(ReadOnlySpan<byte> b)
     {
         var all = new List<Item>();
@@ -348,12 +358,12 @@ public partial class DraftTests
         s.Key(KeyS, Cmd); s.Frames(10);
         s.Key(KeyA, Cmd); s.Type("plate.n68d"); s.Frames(8); s.Key(Return); s.Frames(20);
         var path = Directory.GetFiles(s.Dir, "plate.n68d", SearchOption.AllDirectories).Single();
-        Assert.Equal(File_(0, 1, 10, new Item(Rect, 0, 30, 30, 90, 70)), File.ReadAllBytes(path));
+        Assert.Equal(File_(0, 1, 10, new Item(Rect, 0, 30, 30, 90, 70)), Drawing(File.ReadAllBytes(path)));
         Assert.Equal(("plate.n68d", "Saved"), (s.Title, s.Said));
         s.Press(60, 30); s.Key(Right);                          // changed: NovaOS starting again keeps it as it is
         Assert.Equal("* plate.n68d", s.Title);
         s.Key(KeyS, Cmd);
-        Assert.Equal([new Item(Rect, 0, 40, 30, 100, 70)], Items(File.ReadAllBytes(path)[32..]));
+        Assert.Equal([new Item(Rect, 0, 40, 30, 100, 70)], Items(Drawing(File.ReadAllBytes(path))[32..]));
         s.Key(KeyN, Cmd);
         Assert.Equal(("Draft", 0), (s.Title, s.Long("count")));
         s.Open("shelf");

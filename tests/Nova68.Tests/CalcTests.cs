@@ -537,7 +537,9 @@ public class CalcTests
             for (var i = 0; i < 2; i++) s.Key(Right, Shift);
             s.Key(KeyG, Cmd); s.Frames(30);
             var rain = Px(122, 141);
+            s.M.Host.Clipboard = "old words"u8.ToArray();
             s.Key(KeyC, Cmd); s.Frames(60);                                 // copied: the sheet closes
+            Assert.Empty(s.M.Host.Clipboard);                               // (what is pasted now is the chart, not words copied before)
             Assert.NotEqual(rain, Px(122, 141));
             var b = File.ReadAllBytes(Path.Combine(dir, "system", "scrap.n68i"));
             Assert.Equal("N68I", System.Text.Encoding.ASCII.GetString(b, 0, 4));

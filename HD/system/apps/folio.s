@@ -89,8 +89,8 @@
 ; Place Text puts a text in the chosen text frame (or a new one): a .txt, a Write .n68w (its bold and italic with it),
 ; a 1st Word .doc of the Atari ST's (wp_text), or the texts of a Calamus document (.cdk: read from its Atari characters). Open takes a Calamus document whole (the host reads it
 ; as a page, HOST_DOCREAD: its pages, frames, texts, lines, rectangles and vector pictures), as a new page. Place
-; Picture puts a picture in the chosen picture frame (or a new one): a .cvg, an .ol of Outline Art's (ol_cvg: made a .cvg), or pixels (a PNG, an
-; .n68i, or by HOST_PICREAD one of the Atari ST's and the Amiga's), kept in NovaOS's colours and saved
+; Picture puts a picture in the chosen picture frame (or a new one): a .cvg, an .ol of Outline Art's (ol_cvg: made a
+; .cvg), a drawing of Draft's (an .n68d: folio_drawing.i), or pixels (a PNG, an .n68i, or by HOST_PICREAD one of the Atari ST's and the Amiga's), kept in NovaOS's colours and saved
 ; after the page's frames (see Pictures of pixels); Place Symbol the same, from the
 ; symbols in system/symbols (made by tools/assets/system/make_symbols.py), as do a picture or a text dropped on
 ; the window. Cmd+S saves, Shift+Cmd+S saves as, Cmd+O opens: a .folio keeps the frames with their
@@ -244,7 +244,7 @@ MAX_PX          equ     64                      ; so many of them at once (those
 PXT_PTR         equ     0                       ; L one of them: its pixels (a block of its own; 0 none) …
 PXT_W           equ     4                       ; W … its size
 PXT_H           equ     6
-PXT_SIZE        equ     8
+PXT_SIZE        equ     8                       ;   (or it is a drawing from Draft, a picture of lines: px_vec)
 PD_ID           equ     4                       ; W in its frame's picture, "PIXS" first: which of them …
 PD_W            equ     18                      ; W … its size (where a Calamus picture has its own)
 PD_H            equ     20
@@ -727,6 +727,8 @@ kind_of:
         move.b  -1(a1),d1
         or.l    #$20202020,d1
         cmp.l   #"n68i",d1
+        beq.s   .four
+        cmp.l   #"n68d",d1                      ; … and .n68d, Draft's
         beq.s   .four
         cmp.l   #"ilbm",d1
         bne.s   .write
@@ -4775,6 +4777,9 @@ pic_tint:
 ; and how large. Its frame's picture is only what says which ("PIXS", its number, its size), so a
 ; page kept to go back to, or a frame copied, is small; the pixels are let go when a page is opened,
 ; and when there is no room, those no frame shows. Saved, they come after the page's frames.
+;
+; A drawing of Draft's is one of them too, but has in its block the picture of lines Draft made of it
+; (../vector.s), px_vec its bytes: it is drawn as large as it is wanted, on the screen and on paper.
 
 ; A frame's picture A0 (D0 bytes) drawn at pic_bm, pic_dw × pic_dh: a Calamus picture, or pixels.
 ; Pixels drawn larger: each the one of its own that is there. Drawn smaller: each the mean of those
@@ -4794,6 +4799,14 @@ render_pic:
         move.l  PXT_PTR(a1),d0
         beq     .done
         move.l  d0,a3                           ; A3 its pixels
+        moveq   #0,d0
+        move.w  PD_ID(a0),d0
+        lea     px_vec,a2
+        tst.l   (a2,d0.l*4)
+        beq.s   .pixels
+        jsr     draw_vec
+        bra     .done
+.pixels:
         moveq   #0,d6
         move.w  PXT_W(a1),d6
         move.l  d6,px_w
@@ -5015,6 +5028,8 @@ px_make:
         move.l  a1,PXT_PTR(a2)
         move.w  d3,PXT_W(a2)
         move.w  d4,PXT_H(a2)
+        lea     px_vec,a2
+        clr.l   (a2,d0.l*4)
         bra.s   .done
 .fail:  moveq   #-1,d0
 .done:  movem.l (sp)+,d1-d4/a2
@@ -5127,11 +5142,13 @@ px_sweep:
 .done:  movem.l (sp)+,d0-d2/a0-a2
         rts
 
-; The picture in fbuf (D7 bytes: a PNG or an .n68i) read as pixels of NovaOS's colours, one of
-; px_tab's → D0 which, or −1 (N set; msg says why)
+; The picture in fbuf (D7 bytes: a PNG or an .n68i) read as pixels of NovaOS's colours, or Draft's
+; drawing there as it is, one of px_tab's → D0 which, or −1 (N set; msg says why)
 read_pixels:
         movem.l d1-d7/a0-a6,-(sp)
         move.l  fbuf,a2
+        cmp.l   #"N68D",(a2)
+        beq     .drawing
         cmp.l   #"N68I",(a2)
         beq     .n68i
         move.l  #txt_toobig,msg                 ; a PNG: its size (IHDR's) first
@@ -5208,6 +5225,17 @@ read_pixels:
 .done:  movem.l (sp)+,d1-d7/a0-a6
         tst.l   d0
         rts
+.drawing:
+        move.l  #txt_nodrawing,msg
+        move.l  a2,a0
+        move.l  d7,d0
+        jsr     vec_find                        ; → A0, D0 its picture
+        beq.s   .no
+        move.l  #txt_nomem,msg
+        jsr     vec_new
+        bmi.s   .no
+        move.l  d0,d6
+        bra.s   .read
 
 ; The .n68i A2's pixels (its first frame, D1 × D2) → A1 in NovaOS's colours, as a PNG's are: a
 ; colour NovaOS has is itself, another is dithered in its cube; 0 and see-through ones are 0
@@ -5322,12 +5350,15 @@ own_size:
         movem.l d0-d2,-(sp)
         moveq   #0,d0
         move.w  PD_W(a0),d0
-        mulu.l  #254,d0
-        divu.l  #96,d0                          ; tenths of a millimetre
         moveq   #0,d1
         move.w  PD_H(a0),d1
+        jsr     vec_size                        ; (a drawing: as it is on its own paper)
+        bne.s   .sized
+        mulu.l  #254,d0
+        divu.l  #96,d0                          ; tenths of a millimetre
         mulu.l  #254,d1
         divu.l  #96,d1
+.sized:
         cmp.l   #1600,d0
         bls.s   .wide
         mulu.l  #1600,d1
@@ -5352,7 +5383,8 @@ own_size:
         rts
 
 ; The pictures of pixels the page's frames show written after the page (file D3): "RAST", how
-; many, then each: its number, its width and height, 0 (its bytes as they are), how many, its bytes
+; many, then each: its number, its width and height, 0 (its bytes as they are) or 1 (a drawing's
+; picture of lines), how many, its bytes
 ; → px_bad 0 if all were written
 save_pixels:
         movem.l d0-d6/a0-a2,-(sp)
@@ -5397,7 +5429,12 @@ save_pixels:
         moveq   #0,d6
         move.w  PXT_W(a2),d6
         mulu.w  PXT_H(a2),d6
-        move.l  d6,8(a0)
+        lea     px_vec,a1
+        tst.l   (a1,d5.l*4)
+        beq.s   .bytes
+        move.l  (a1,d5.l*4),d6
+        move.w  #1,6(a0)
+.bytes: move.l  d6,8(a0)
         move.l  d3,d1
         moveq   #12,d2
         rom     ROM_WRITE
@@ -5462,6 +5499,8 @@ load_pixels:
         move.w  (a0),d4                         ; D4 its number in the file
         cmp.w   #MAX_PX,d4
         bhs     .close
+        cmp.w   #1,6(a0)
+        beq     .drawing
         moveq   #0,d1
         move.w  2(a0),d1
         beq     .close
@@ -5495,6 +5534,23 @@ load_pixels:
         move.w  d3,(a0,d4.w)
         subq.w  #1,d6
         bra     .each
+.drawing:
+        move.l  8(a0),d5                        ; a drawing's: read, and looked through
+        cmp.l   #FILE_MAX-1,d5
+        bhi.s   .close
+        move.l  d7,d1
+        move.l  fbuf,a0
+        move.l  d5,d2
+        rom     ROM_READ
+        cmp.l   d5,d0
+        bne.s   .close
+        move.l  fbuf,a0
+        jsr     vec_find
+        beq.s   .close
+        jsr     vec_new                         ; → D0 its number here
+        bmi.s   .close
+        move.l  d0,d3
+        bra.s   .got
 .close: move.l  d7,d1
         rom     ROM_CLOSE
 .fix:   moveq   #0,d6                           ; the frames: the file's numbers → here
@@ -9256,7 +9312,7 @@ z_out:  movem.l d0-d2/a0,-(sp)
 ; The frame chosen over all the others
 to_front:
         move.w  sel,d0
-        bmi     none
+        bmi     none2
         bsr     z_out
         lea     zorder,a0
         move.w  nz,d1
@@ -9267,7 +9323,7 @@ to_front:
 ; The frame chosen under all the others
 to_back:
         move.w  sel,d0
-        bmi     none
+        bmi     none2
         bsr     z_out
         lea     zorder,a0
         move.w  nz,d1
@@ -10075,6 +10131,8 @@ place_file:
         beq     place_pixels
         cmp.l   #"N68I",(a0)
         beq     place_pixels
+        cmp.l   #"N68D",(a0)
+        beq     place_pixels
 .nopx:  cmp.w   #S_PIC,d4
         bne.s   .text
         move.l  a3,HOST+HOST_ARG0               ; one of the Atari ST's or the Amiga's pictures: a PNG
@@ -10169,7 +10227,7 @@ place_pixels:
         bmi.s   .pframe
         moveq   #0,d0
         move.w  sel,d0
-        bsr     frame_at
+        jsr     frame_at
         cmp.b   #K_PICTURE,FR_KIND(a2)
         bne.s   .pframe
         moveq   #0,d3
@@ -10177,7 +10235,7 @@ place_pixels:
         moveq   #K_PICTURE,d6
         bsr     target_frame
         bmi.s   .pnone
-        bsr     frame_at
+        jsr     frame_at
         bsr     pic_of
         move.l  #"PIXS",(a0)
         clr.l   4(a0)
@@ -10211,6 +10269,9 @@ scrap_put:
         movem.l d0-d5/a0-a2,-(sp)
         moveq   #0,d0
         move.w  FR_SIZE+PD_ID(a3),d0
+        lea     px_vec,a2                       ; (a drawing has no pixels: only here it is pasted)
+        tst.l   (a2,d0.l*4)
+        bne     .no
         lsl.l   #3,d0
         lea     px_tab,a2
         add.l   d0,a2
@@ -10274,6 +10335,7 @@ scrap_read:
         bne.s   .done
         cmp.l   #SCRAP_HEAD,IMG_DATA(a0)
         bne.s   .theirs
+        jsr     scrap_drawing                   ; (Draft's: the drawing itself)
         cmp.l   #"FOLI",IMG_PALETTE(a0)
         bne.s   .theirs
         move.l  IMG_PALETTE+4(a0),d0
@@ -13097,6 +13159,8 @@ fs_app: pea     app_event
 
 ; PNG: png_decode, as NovaOS reads them
         include "../png.s"
+        include "folio_drawing.i"
+        include "../vector.s"
 
 ; ---- A text frame's lines along an arc ----
 ; FR_CURVE: its lines lie along an arch (1: over the top of a circle) or a bowl (2: under it), each letter
@@ -19022,7 +19086,9 @@ txt_large:      dc.b    "That Calamus picture is too large (32 kB at most).",0
 txt_toobig:     dc.b    "That picture is too large (2048 x 2048 pixels at most).",0
 txt_badpic:     dc.b    "That picture could not be read.",0
 txt_nomem:      dc.b    "There is not enough memory for that picture.",0
+txt_nodrawing:  dc.b    "There is no picture in that drawing yet: open it in Draft, and save it.",0
 txt_scrap:      dc.b    "/system/scrap.n68i",0
+txt_scrapdoc:   dc.b    "/system/scrap.n68d",0
 txt_nocdk:      dc.b    "No text was found in that Calamus document.",0
 txt_calamus:    dc.b    "Read from a Calamus document: Save keeps it as a new .folio.",0
 txt_nofonts:    dc.b    "The fonts are missing from /system/fonts/.",0
@@ -19033,7 +19099,7 @@ txt_cancel:     dc.b    "Cancel",0
 exts:           dc.b    "folio",0,"cvg",0,"cdk",0,0
 save_kinds:     dc.b    ".folio",0,0
 open_kinds:     dc.b    ".folio",0,".cdk",0,0
-pic_kinds:      dc.b    ".png",0,".n68i",0,".cvg",0,".pi1",0,".pi2",0,".pi3",0,".pc1",0,".pc2",0,".pc3",0
+pic_kinds:      dc.b    ".png",0,".n68i",0,".n68d",0,".cvg",0,".pi1",0,".pi2",0,".pi3",0,".pc1",0,".pc2",0,".pc3",0
                 dc.b    ".neo",0,".spu",0,".spc",0,".iff",0,".ilbm",0,".lbm",0,".img",0,".crg",0,".ol",0,0
 text_kinds:     dc.b    ".txt",0,".n68w",0,".cdk",0,".doc",0,0
         even
@@ -19190,6 +19256,7 @@ doc_end:    ds.l    1
 px_tab:     ds.b    MAX_PX*PXT_SIZE             ; the pictures of pixels
 px_rgb:     ds.l    256
 px_map:     ds.w    MAX_PX
+px_vec:     ds.l    MAX_PX                      ; … the bytes of one that is a drawing's, 0: it is pixels
 scrap_no:   ds.l    1                           ; the number of the scrap's picture written here last
 scrap_head: ds.b    SCRAP_HEAD
 px_head:    ds.b    12

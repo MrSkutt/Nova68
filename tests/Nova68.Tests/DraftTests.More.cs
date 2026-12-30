@@ -287,7 +287,7 @@ public partial class DraftTests
         using var s = new Session(files: ("t.n68d", File_(0, 1, 10, new Item(Rect, 0, 40, 40, 100, 100))));
         var path = Path.Combine(s.Dir, "examples", "drawings", "t.n68d");
         s.Open("t"); s.Press(70, 40); s.Enter("10,0"); s.Key(KeyS, Cmd); s.Frames(40);
-        Assert.Equal(File_(0, 1, 10, new Item(Rect, 0, 50, 40, 110, 100)), File.ReadAllBytes(path));
+        Assert.Equal(File_(0, 1, 10, new Item(Rect, 0, 50, 40, 110, 100)), Drawing(File.ReadAllBytes(path)));
         Choose(s, Hatch + 4); s.Key(Esc);
         s.Type("t"); s.Press(50, 120); s.Type("Gone"); s.Key(Return);                       // (one taken away is not in the file)
         s.Press(50, 140); s.Type("Kept å"); s.Key(Return);
@@ -295,7 +295,7 @@ public partial class DraftTests
         s.Press(51, 141); s.Key(KeyD, Cmd);                     // (two with the same letters: once)
         s.Key(KeyS, Cmd); s.Frames(40);
         Assert.Equal("t.n68d", s.Title);
-        var b = File.ReadAllBytes(path);
+        var b = Drawing(File.ReadAllBytes(path));
         var tail = BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(20));
         Assert.Equal((2, 3, b.Length), (b[5], BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(16)), 32 + 96 + tail));
         Assert.DoesNotContain("Gone", Encoding.UTF8.GetString(b));
@@ -315,7 +315,7 @@ public partial class DraftTests
     [Fact]
     public void A_damaged_drawing_with_texts_is_refused()
     {
-        var good = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "drawings", "cabin.n68d"));
+        var good = Drawing(File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "drawings", "cabin.n68d")));
         byte[] With(int at, int v) { var b = (byte[])good.Clone(); b[at] = (byte)v; return b; }
         var items = 32 + 70 * 32;
         var text = 32 + Enumerable.Range(0, 70).First(i => good[32 + i * 32] == 6) * 32;

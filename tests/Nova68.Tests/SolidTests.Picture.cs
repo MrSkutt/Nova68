@@ -288,8 +288,10 @@ public partial class SolidTests
         Assert.Equal((0, 255), (clear.At(4, 4) >> 24 & 255, clear.At(160, 90) >> 24 & 255));
         Assert.True((clear.At(160, 90) >> 16 & 255) > 120);
         // Copied: NovaOS's colours, what is not there see-through
+        s.M.Host.Clipboard = "old words"u8.ToArray();
         s.Key(KeyC, Cmd); s.Frames(30);
         Assert.StartsWith("Copied", s.Said);
+        Assert.Empty(s.M.Host.Clipboard);                               // (what is pasted now is the picture, not words copied before)
         var scrap = File.ReadAllBytes(Path.Combine(s.Dir, "system", "scrap.n68i"));
         int W(int at) => BinaryPrimitives.ReadUInt16BigEndian(scrap.AsSpan(at));
         Assert.Equal(("N68I", 1, 320, 180, 0, 32 + 320 * 180), (System.Text.Encoding.ASCII.GetString(scrap, 0, 4), W(6), W(8), W(10), W(18), scrap.Length));

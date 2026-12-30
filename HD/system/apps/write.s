@@ -17,7 +17,10 @@
 ; text), Shift+Cmd+S saves as, Cmd+O opens an .n68w or a text, Cmd+P prints on the dot matrix
 ; printer, bold, italic and underlined as it has them, a page number under each page. Two menus in
 ; the bar (MENU_MORE): Write (its file, Page Setup, Print, Find) and Format (the styles and the
-; paragraph's place), ticked as the text is where the cursor is.
+; paragraph's place; and Place Picture, Shift+Cmd+I), ticked as the text is where the cursor is.
+;
+; A picture (a drawing of Draft's, a PNG, an .n68i, or one pasted) is a letter of its own in the text, PIC_MARK, on
+; a line to itself: write_picture.i has them.
 ;
 ; Unsaved changes are asked about when the window closes, and saved when NovaOS makes way for a
 ; program (a page without a file in a new one at the drive's top, untitled.n68w …). NovaOS keeps the
@@ -27,6 +30,9 @@
 ;   0 L "N68W"   4 W 1 (its version)   6 W the line's width in letters (65)   8 L the text's length
 ;  12   the text (UTF-8, each paragraph ending with 10), then a byte for each of its bytes: bit 0
 ;       bold, 1 italic, 2 underlined; a paragraph's 10 its place in bits 4–5 (0 left, 1 middle, 2 right)
+;       and a picture's (a byte 1 in the text) which one it is. Then what there is of these:
+;       PAGE (its lines, header and footer), LOOK (the letters' fonts and sizes, the pictures' sizes:
+;       looks_save) and PICS (the pictures' files: pics_save)
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o write.app write.s
 
@@ -167,6 +173,7 @@ M_FINDNEXT      equ     16
 M_SETUP         equ     17
 M_LARGER        equ     18
 M_SMALLER       equ     19
+M_PICTURE       equ     20
 M_FONT          equ     32                      ; … the fonts (do_font)
 M_SIZE          equ     64                      ; … the sizes, the smallest first
 SU_W            equ     380                     ; Page Setup's sheet
@@ -176,6 +183,39 @@ SU_FX           equ     86
 SU_FW           equ     276
 S_OPEN          equ     1                       ; what the file sheet is for
 S_SAVE          equ     2
+S_PICTURE       equ     3
+
+; the pictures in it (write_picture.i)
+PIC_MARK        equ     1                       ; the letter in the text that is a picture
+PIC_HIGH        equ     (PAGE_LINES*LINE_H)     ; how high one is at most: a page
+PIC_LEAST       equ     5                       ; … and how wide at least, in hundredths of the text's width
+PIC_GRIP        equ     7                       ; the corner it is made larger or smaller by
+WP_MAX          equ     64                      ; so many pictures; each:
+WP_KIND         equ     0                       ;   W WPK_…, 0 none
+WP_W            equ     4                       ;   L its pixels across and down (a drawing: its shape)
+WP_H            equ     8
+WP_WIDE         equ     12                      ;   L how wide it is by itself, 72000 an inch
+WP_FILE         equ     16                      ;   L its file's bytes, how many
+WP_BYTES        equ     20
+WP_SIZE         equ     24
+WPK_LINES       equ     1                       ; a drawing's picture of lines, a PNG, an .n68i
+WPK_PNG         equ     2
+WPK_N68I        equ     3
+WP_FILE_MAX     equ     $2000000                ; a file read, at most
+WV_MAX          equ     24                      ; so many are kept as they are shown; each:
+WV_PTR          equ     0                       ;   L its pixels, 0 none
+WV_PIC          equ     4                       ;   L the picture
+WV_W            equ     8                       ;   W its size
+WV_H            equ     10
+WV_USED         equ     12                      ;   L when it was shown last
+WV_SIZE         equ     16
+SCRAP_HEAD      equ     40                      ; the scrap's picture: an .n68i's head, whose it is, its number
+PNG_MAXW        equ     1920                    ; (png.s: the largest picture, its pixels as they are)
+PNG_MAXH        equ     1200
+PNG_PIXELS      equ     (PNG_MAXW*PNG_MAXH)
+PNG_RAW_MAX     equ     (((PNG_MAXW*8)+1)*PNG_MAXH)
+PNG_TRUE        equ     1
+PO_INKS         equ     15                      ; (printout.s: the inks of a page of dots)
 
         text
 
@@ -308,6 +348,8 @@ empty:  move.l  text,a0
         clr.l   cur
         clr.l   anchor
         clr.l   top
+        clr.l   top_px
+        jsr     pics_forget
         clr.w   tstyle
         move.w  #-1,goal
         clr.w   modified
@@ -319,7 +361,13 @@ empty:  move.l  text,a0
         bra     layout
 
 ; A file given (D1 its path, D2 = 1 dropped)
-file:   move.l  d1,a2
+file:   tst.l   d2                              ; a picture dropped: at the cursor
+        beq.s   .text
+        move.l  d1,a0
+        jsr     is_picture
+        bne.s   .text
+        jmp     pic_from_file
+.text:  move.l  d1,a2
         lea     keep,a0                         ; the one it has
         move.l  a2,a1
         bsr     same_text
@@ -397,6 +445,10 @@ free_name:
 
 ; Each frame: the cursor blinks in the window in front (D1 = 1)
 tick:   addq.l  #1,frames
+        cmp.w   #4,dragging                     ; (a picture's corner held)
+        bne.s   .on
+        jmp     pic_tick
+.on:
         move.l  cur,keep+K_CUR                  ; (kept where it is)
         move.l  top,keep+K_TOP
         move.w  d1,d2
@@ -420,8 +472,11 @@ tick:   addq.l  #1,frames
 ; The menu's ticks: the style where the cursor is (the first letter chosen), its paragraph's place
 ticks:  movem.l d0-d1/a0,-(sp)
         lea     mi_bold,a0
-        moveq   #7-1,d1                         ; (three styles, the line between, three places)
-.clear: and.w   #$FFFF-MENU_CHECKED,(a0)
+        moveq   #10-1,d1                        ; (three styles, a line, Font and Size, a line, three places)
+.clear: cmp.w   #MENU_SUB,(a0)                  ; (Font and Size: menus of their own, no ticks)
+        beq.s   .kept
+        and.w   #$FFFF-MENU_CHECKED,(a0)
+.kept:
         addq.l  #6,a0
         dbf     d1,.clear
         tst.l   text                            ; (not opened yet)
@@ -431,13 +486,13 @@ ticks:  movem.l d0-d1/a0,-(sp)
         btst    #0,d0
         beq.s   .ital
         or.w    #MENU_CHECKED,mi_bold
-.ital:     btst    #1,d0
+.ital:  btst    #1,d0
         beq.s   .undl
         or.w    #MENU_CHECKED,mi_italic
-.undl:     btst    #2,d0
+.undl:  btst    #2,d0
         beq.s   .plc
         or.w    #MENU_CHECKED,mi_under
-.plc:     move.l  cur,d0
+.plc:   move.l  cur,d0
         bsr     place_of
         mulu.w  #6,d0
         lea     mi_left,a0
@@ -449,6 +504,9 @@ ticks:  movem.l d0-d1/a0,-(sp)
 shown_style:
         movem.l d1/a0,-(sp)
         bsr     sel_range
+        beq.s   .typed
+        move.l  text,a0
+        cmp.b   #PIC_MARK,(a0,d0.l)
         beq.s   .typed
         move.l  styles,a0
         move.b  (a0,d0.l),d0
@@ -497,6 +555,7 @@ line_y: move.l  a0,-(sp)
         move.l  (a0,d1.l*4),d1
         neg.l   d1
         add.l   (a0,d0.l*4),d1
+        sub.l   top_px,d1
         move.l  (sp)+,a0
         add.w   page_y0,d1
         add.w   #TOP_PAD,d1
@@ -645,7 +704,8 @@ draw_page:
         rom     ROM_GFXFILL
         bsr     type_canvas
         bsr     page_clip
-        tst.l   top                             ; its top: a little of the ground over it
+        move.l  top,d1                          ; its top: a little of the ground over it
+        or.l    top_px,d1
         bne.s   .lines
         move.w  paper_x,d1
         subq.w  #1,d1
@@ -678,16 +738,24 @@ draw_page:
         bra.s   .each
 .cursor:
         bsr     sel_range                       ; nothing chosen, in front: it blinks
-        bne.s   .done
+        bne     .done
         tst.w   infront
-        beq.s   .done
+        beq     .done
         tst.w   blink
-        bne.s   .done
+        bne     .done
         move.l  cur,d0
         bsr     line_of
         move.l  d0,d6
         bsr     line_y
         move.l  d1,d2                           ; as tall as the letters typed, on its line's baseline
+        move.l  lhigh,a0
+        tst.b   (a0,d6.l)
+        bne.s   .letters
+        move.l  ltop,a0                         ; (beside a picture: as tall as it)
+        move.l  4(a0,d6.l*4),d4
+        sub.l   (a0,d6.l*4),d4
+        bra.s   .high
+.letters:
         move.l  lbase,a0
         moveq   #0,d0
         move.b  (a0,d6.l),d0
@@ -705,7 +773,7 @@ draw_page:
         ext.l   d0
         divu.w  #5,d0
 .tall:  sub.w   d0,d2
-        move.l  cur,d1
+.high:  move.l  cur,d1
         move.l  d6,d0
         bsr     pos_x                           ; → D0
         bsr     px_of
@@ -926,6 +994,7 @@ thumb_place:
         move.l  d0,d5
         move.l  top,d0
         bsr     y_of
+        add.l   top_px,d0
         mulu.l  d0,d2
         divul.l d5,d1:d2
         cmp.l   d3,d2
@@ -1158,6 +1227,11 @@ press:  tst.w   asking
         move.w  #-1,ffocus                      ; (typing on the page again)
         cmp.w   area_w,d5
         bge     bar_press
+        jsr     pic_press                       ; on a picture: it
+        bne.s   .letters
+        bsr     take_style
+        bra     redraw_only
+.letters:
         bsr     point_pos                       ; → D0 the byte there
         btst    #4,d7                           ; a double-click: its word
         bne.s   .word
@@ -1237,9 +1311,77 @@ page_top:
         movem.l d0-d2,-(sp)
         move.l  d0,d2
         move.l  top,d0
-        bsr     page_step
-        move.l  d0,top
+        bsr     y_of
+        add.l   top_px,d0
+        move.w  rows,d1
+        mulu.w  #LINE_H,d1
+        tst.l   d2
+        bpl.s   .down
+        neg.l   d1
+.down:  add.l   d1,d0
+        bsr.s   top_at
         movem.l (sp)+,d0-d2
+        rts
+
+; What is D0 pixels down the text the first shown: its line (top), and as much of a picture as is past the top (top_px)
+top_at: movem.l d0-d1/a0,-(sp)
+        tst.l   d0
+        bpl.s   .in
+        moveq   #0,d0
+.in:    move.l  d0,d1
+        bsr     line_at_y
+        move.l  d0,top
+        clr.l   top_px
+        move.l  lhigh,a0
+        tst.b   (a0,d0.l)
+        bne.s   .done
+        move.l  ltop,a0
+        sub.l   (a0,d0.l*4),d1
+        divu.l  #LINE_H,d1
+        mulu.l  #LINE_H,d1
+        move.l  d1,top_px
+.done:  movem.l (sp)+,d0-d1/a0
+        rts
+
+; Scrolled a line down or up; through a picture as much of it at a time as a line is
+top_down:
+        movem.l d0-d1/a0,-(sp)
+        move.l  top,d0
+        cmp.l   nlines,d0
+        bhs.s   .line
+        move.l  lhigh,a0
+        tst.b   (a0,d0.l)
+        bne.s   .line
+        move.l  ltop,a0
+        move.l  4(a0,d0.l*4),d1
+        sub.l   (a0,d0.l*4),d1
+        add.l   #LINE_H,top_px
+        cmp.l   top_px,d1
+        bhi.s   .done
+.line:  clr.l   top_px
+        addq.l  #1,top
+.done:  movem.l (sp)+,d0-d1/a0
+        rts
+top_up: movem.l d0-d1/a0,-(sp)
+        tst.l   top_px
+        beq.s   .line
+        sub.l   #LINE_H,top_px
+        bra.s   .done
+.line:  move.l  top,d0
+        beq.s   .done
+        subq.l  #1,d0
+        move.l  d0,top
+        cmp.l   nlines,d0
+        bhs.s   .done
+        move.l  lhigh,a0
+        tst.b   (a0,d0.l)
+        bne.s   .done
+        move.l  ltop,a0
+        move.l  4(a0,d0.l*4),d1
+        sub.l   (a0,d0.l*4),d1
+        sub.l   #LINE_H,d1
+        move.l  d1,top_px
+.done:  movem.l (sp)+,d0-d1/a0
         rts
 
 ; Line D0 → D0 the one a window further down (D2 1) or up (−1)
@@ -1263,20 +1405,22 @@ drag:   move.l  d1,d5
         move.l  d2,d6
         cmp.w   #2,dragging
         beq     .thumb
+        cmp.w   #4,dragging                     ; a picture's corner
+        bne.s   .text
+        jmp     pic_drag
+.text:
         tst.w   dragging
         beq     none
         move.w  page_y0,d0                      ; at the edges: scrolled
         add.w   #TOP_PAD,d0
         cmp.w   d0,d6
         bge.s   .low
-        tst.l   top
-        beq.s   .low
-        subq.l  #1,top
+        bsr     top_up
 .low:   move.w  page_y1,d0
         subq.w  #2,d0
         cmp.w   d0,d6
         blt.s   .at
-        addq.l  #1,top
+        bsr     top_down
         bsr     clamp_top
 .at:    bsr     point_pos
         cmp.w   #3,dragging                     ; (a word chosen: on by whole words)
@@ -1314,15 +1458,22 @@ drag:   move.l  d1,d5
         mulu.l  d0,d6
         divul.l d1,d2:d6
         move.l  d6,d0
-        bsr     line_at_y
-        move.l  d0,top
+        bsr     top_at
         bsr     clamp_top
         bra     redraw_only
 
 ; The wheel: three lines a step
 wheel:  muls.w  #3,d1
-        add.l   d1,top
-        bsr     clamp_top
+        beq.s   .done
+        bmi.s   .up
+.down:  bsr     top_down
+        subq.l  #1,d1
+        bne.s   .down
+        bra.s   .done
+.up:    bsr     top_up
+        addq.l  #1,d1
+        bne.s   .up
+.done:  bsr     clamp_top
         bra     redraw_only
 
 ; The point D5, D6 on the page → D0 the byte at it (the nearest)
@@ -1338,6 +1489,7 @@ point_pos:
         move.l  d0,d1
         move.l  top,d0
         bsr     y_of
+        add.l   top_px,d0
         add.l   d1,d0
         bsr     line_at_y
         moveq   #0,d1
@@ -1613,7 +1765,11 @@ cmd_key:
         cmp.w   #KEY_B,d2
         beq     do_bold
         cmp.w   #KEY_I,d2
+        bne.s   .u
+        btst    #0,d3                           ; (Shift: a picture)
         beq     do_italic
+        jmp     pic_sheet
+.u:
         cmp.w   #KEY_U,d2
         beq     do_under
         moveq   #1,d0                           ; Shift+Cmd+. a size larger, Shift+Cmd+, smaller
@@ -1669,6 +1825,10 @@ menu_chosen:
         beq     find_again
         cmp.w   #M_SETUP,d1
         beq     open_setup
+        cmp.w   #M_PICTURE,d1
+        bne.s   .sizes
+        jmp     pic_sheet
+.sizes:
         moveq   #1,d0
         cmp.w   #M_LARGER,d1
         beq     do_step
@@ -1721,6 +1881,8 @@ do_style:
         bra.s   .test
 .all:   cmp.b   #10,(a1,d2.l)
         beq.s   .t1
+        cmp.b   #PIC_MARK,(a1,d2.l)
+        beq.s   .t1
         move.b  (a0,d2.l),d3
         and.b   d4,d3
         beq.s   .set
@@ -1733,6 +1895,8 @@ do_style:
 .apply: move.l  d0,d2
         bra.s   .next
 .each:  cmp.b   #10,(a1,d2.l)                   ; (a paragraph's end keeps its place, no style)
+        beq.s   .n1
+        cmp.b   #PIC_MARK,(a1,d2.l)             ; (a picture's is which it is)
         beq.s   .n1
         move.b  (a0,d2.l),d3
         or.b    d4,d3
@@ -1783,7 +1947,7 @@ do_all: clr.l   anchor
         move.l  d0,cur
         bra     redraw
 
-; Cut, copy, paste: the host's clipboard, plain text
+; Cut, copy, paste: the host's clipboard, plain text (and the scrap, for pictures: write_picture.i)
 do_cut: bsr     sel_range
         beq     beep_none
         move.l  d0,-(sp)
@@ -1804,7 +1968,9 @@ do_paste:
         move.l  #CLIP_MAX,HOST+HOST_ARG1
         move.l  #HOST_CLIPGET,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d1
-        ble     beep_none
+        bgt.s   .letters
+        jmp     pic_paste                       ; no letters there: a picture
+.letters:
         cmp.l   #CLIP_MAX,d1
         bls.s   .some
         move.l  #CLIP_MAX,d1
@@ -1826,6 +1992,12 @@ do_paste:
         move.l  a1,d1
         sub.l   clip,d1
         beq     beep_none
+        moveq   #0,d5
+        jsr     own_match                       ; copied here, with pictures: they too
+        bne.s   paste_clip
+paste_own:
+        moveq   #1,d5
+paste_clip:                                     ; (D1 bytes in clip; D5 1: there are pictures among them)
         moveq   #U_OTHER,d0
         bsr     remember
         bsr     del_sel
@@ -1850,18 +2022,23 @@ do_paste:
 .e1:    addq.l  #1,d7
         bra.s   .ends
 .pasted:
-        bsr     layout
+        tst.l   d5
+        beq.s   .laid
+        jsr     own_marks
+.laid:  bsr     layout
         bra     redraw
 
 ; What is chosen (D0 to D1) onto the host's clipboard
 clip_put:
         movem.l d0-d1,-(sp)
+        jsr     pic_copy
+        bne.s   .done
         sub.l   d0,d1
         add.l   text,d0
         move.l  d0,HOST+HOST_ARG0
         move.l  d1,HOST+HOST_ARG1
         move.l  #HOST_CLIPPUT,HOST+HOST_CMD
-        movem.l (sp)+,d0-d1
+.done:  movem.l (sp)+,d0-d1
         rts
 
 ; The letter D0 (a code point) typed, in the style typed
@@ -2140,14 +2317,23 @@ take_style:
         bne.s   .take
         clr.w   tstyle                          ; (an empty paragraph's: its look)
         bra.s   .look
-.take:  moveq   #0,d1
+.take:  cmp.b   #PIC_MARK,(a0,d0.l)             ; (a picture has neither: what is after it)
+        bne.s   .letter
+        clr.w   tstyle
+        addq.l  #1,d0
+        cmp.b   #PIC_MARK,(a0,d0.l)
+        bne.s   .look
+        clr.w   tlook
+        bra.s   .done
+.letter:
+        moveq   #0,d1
         move.b  (a1,d0.l),d1
         and.w   #B_STYLE,d1
         move.w  d1,tstyle
 .look:  moveq   #0,d1
         move.b  (a2,d0.l),d1
         move.w  d1,tlook
-        movem.l (sp)+,d0-d1/a0-a2
+.done:  movem.l (sp)+,d0-d1/a0-a2
         rts
 
 ; The word at byte D0 chosen (letters to the spaces at each side)
@@ -2285,15 +2471,33 @@ x_off:  movem.l d1-d4/a0,-(sp)
 
 ; The first line shown, as far as it may go; and the cursor in sight after a change
 clamp_top:
-        movem.l d0-d1,-(sp)
-        bsr     max_top
-        cmp.l   top,d0
+        movem.l d0-d3/a0,-(sp)
+        bsr     max_top                         ; → D0, D1
+        move.l  top,d2
+        cmp.l   d2,d0
+        bgt.s   .low
+        blt.s   .far
+        cmp.l   top_px,d1
         bge.s   .low
-        move.l  d0,top
-.low:   tst.l   top
-        bpl.s   .done
+.far:   move.l  d0,top
+        move.l  d1,top_px
+.low:   move.l  top,d2
+        bpl.s   .in
         clr.l   top
-.done:  movem.l (sp)+,d0-d1
+        clr.l   top_px
+        bra.s   .done
+.in:    tst.l   top_px                          ; (a picture still, and as tall?)
+        beq.s   .done
+        move.l  lhigh,a0
+        tst.b   (a0,d2.l)
+        bne.s   .not
+        move.l  ltop,a0
+        move.l  4(a0,d2.l*4),d3
+        sub.l   (a0,d2.l*4),d3
+        cmp.l   top_px,d3
+        bhi.s   .done
+.not:   clr.l   top_px
+.done:  movem.l (sp)+,d0-d3/a0
         rts
 
 ; After a change: the cursor in sight, its title as it is, the cursor not blinking
@@ -2305,8 +2509,22 @@ changed:
         move.l  cur,d0
         bsr     line_of
         cmp.l   top,d0
-        bge.s   .below
+        bgt.s   .below
+        beq.s   .first
         move.l  d0,top
+        clr.l   top_px
+        bra.s   .shown
+.first: move.l  d0,d1                           ; (the first, a picture: all of it, if there is room)
+        addq.l  #1,d0
+        bsr     y_of
+        exg     d0,d1
+        bsr     y_of
+        sub.l   d0,d1
+        moveq   #0,d3
+        move.w  band,d3
+        cmp.l   d3,d1
+        bhi.s   .shown
+        clr.l   top_px
         bra.s   .shown
 .below: move.l  d0,d2                           ; as far down as it takes to show all of its line
         addq.l  #1,d0
@@ -2318,11 +2536,12 @@ changed:
         cmp.l   d2,d0
         bge.s   .shown
         bsr     y_of
+        add.l   top_px,d0
         neg.l   d0
         add.l   d1,d0
         cmp.l   d3,d0
         ble.s   .shown
-        addq.l  #1,top
+        bsr     top_down
         bra.s   .down
 .shown: bsr     clamp_top
         movem.l (sp)+,d0-d3
@@ -2514,6 +2733,8 @@ open_find:
         subq.l  #1,d2
 .cp:    move.b  (a0)+,d0
         cmp.b   #10,d0
+        beq.s   .cur
+        cmp.b   #PIC_MARK,d0
         beq.s   .cur
         move.b  d0,(a1)+
         dbf     d2,.cp
@@ -2959,7 +3180,10 @@ open_sheet:
 ; The sheet's file chosen (A0, D1 what for): opened (here if this one is empty and has no file, an
 ; .n68w in a window of its own otherwise); or the text saved as it
 fs_chosen:
-        cmp.w   #S_OPEN,d1
+        cmp.w   #S_PICTURE,d1
+        bne.s   .text
+        jmp     pic_from_file
+.text:  cmp.w   #S_OPEN,d1
         bne.s   .save
         tst.w   modified
         bne.s   .other
@@ -3048,14 +3272,19 @@ is_n68w:
 load_doc:
         movem.l d1-d4/a0-a2,-(sp)
         lea     keep,a0
-        move.l  fbuf,a1
+        jsr     wp_load                         ; (all of it, its pictures too, in memory of its own)
+        bmi.s   .part
+        move.l  wp_file,doc_at
+        bra.s   .have
+.part:  move.l  fbuf,a1                         ; (too large: as much of it as a text can be)
+        move.l  a1,doc_at
         move.l  #FILE_MAX,d1
         rom     ROM_LOAD
         tst.l   d0
         bmi     .fail
-        move.l  d0,d3                           ; its size
+.have:  move.l  d0,d3                           ; its size
         bsr     empty
-        move.l  fbuf,a0
+        move.l  doc_at,a0
         cmp.l   #FILE_HEAD,d3
         blo     .text
         cmp.l   #"N68W",(a0)
@@ -3122,9 +3351,10 @@ load_doc:
         addq.l  #4,sp
 .nopage:
         move.l  d1,len
-        move.l  fbuf,a2                         ; after that, its letters' fonts and sizes
+        move.l  doc_at,a2                       ; after that, its letters' fonts and sizes, its pictures
         add.l   d3,a2
-        bsr     looks_load
+        bsr     looks_load                      ; → A1 after them
+        jsr     pics_load
         bra     .ended
 .hf:    moveq   #FB_ROOM-2,d0                   ; a 0-ended text at A1 (no further than the end pushed before) → A2
 .hfc:   cmp.l   4(sp),a1
@@ -3194,12 +3424,14 @@ load_doc:
         clr.l   cur
         clr.l   anchor
         clr.l   top
+        clr.l   top_px
         bsr     take_style
         bsr     layout
         moveq   #0,d0
         bra.s   .done
 .fail:  moveq   #1,d0
-.done:  movem.l (sp)+,d1-d4/a0-a2
+.done:  jsr     wp_drop
+        movem.l (sp)+,d1-d4/a0-a2
         tst.l   d0
         rts
 
@@ -3215,7 +3447,7 @@ save_doc:
         move.l  d0,d3
         lea     keep,a0
         bsr     is_n68w
-        bne.s   .text
+        bne     .text
         lea     file_head,a0                    ; its head: "N68W", 1, its line's letters, its length
         move.w  cols,6(a0)
         move.l  len,8(a0)
@@ -3223,7 +3455,7 @@ save_doc:
         moveq   #FILE_HEAD,d2
         rom     ROM_WRITE
         cmp.l   #FILE_HEAD,d0
-        bne.s   .close
+        bne     .close
         move.l  d3,d1
         move.l  text,a0
         move.l  len,d2
@@ -3246,13 +3478,19 @@ save_doc:
 .looks: bsr     looks_save                      ; its letters' fonts and sizes, if they have any
         tst.l   d0
         bne.s   .close
+        jsr     pics_save                       ; its pictures
+        tst.l   d0
+        bne.s   .close
         move.l  len,d0
         bra.s   .close
-.text:  move.l  d3,d1
-        move.l  text,a0
-        move.l  len,d2
+.text:  jsr     pic_none                        ; (without its pictures) → D2
+        move.l  d3,d1
+        move.l  fbuf,a0
         rom     ROM_WRITE
         move.l  #txt_plain,msg
+        cmp.l   d2,d0
+        bne.s   .close
+        move.l  len,d0
 .close: move.l  d0,-(sp)
         move.l  d3,d1
         rom     ROM_CLOSE
@@ -3316,7 +3554,7 @@ print_doc:
         movem.l (sp)+,d0-d2/a1                  ; (the flags as they are)
         bne.s   .pask
         jmp     none                            ; (Cancel)
-.pask:  bsr     any_look                        ; (fonts: printed in the printer's own letters, laid out so)
+.pask:  bsr     any_font                        ; (fonts: printed in the printer's own letters, laid out so)
         beq.s   .typed
         move.w  #1,plain
         bsr     layout
@@ -3345,10 +3583,26 @@ print_doc:
         bhs.s   .foot
         cmp.w   d5,d6
         bhs.s   .foot
+        move.l  lhigh,a0
+        tst.b   (a0,d7.l)
+        beq.s   .picture
         move.l  d7,d0
         bsr     prn_line
         addq.l  #1,d7
         addq.w  #1,d6
+        bra.s   .line
+.picture:
+        move.l  d7,d0
+        jsr     pic_line                        ; → D1 the lines it takes
+        tst.w   d6
+        beq.s   .fits
+        move.w  d6,d0
+        add.w   d1,d0
+        cmp.w   d5,d0                           ; no room for it: the next page's first
+        bhi.s   .foot
+.fits:  jsr     prn_picture
+        add.w   d1,d6
+        addq.l  #1,d7
         bra.s   .line
 .foot:  move.w  d5,d0                           ; (a short last page's lines made up, so its foot is in its place)
         sub.w   d6,d0
@@ -3891,7 +4145,7 @@ prn_style:
         beq.s   .bld
         move.b  #'E',(a1)
 .bld:     addq.l  #1,a1
-.ital:     btst    #1,d3
+.ital:  btst    #1,d3
         beq.s   .undl
         move.b  #27,(a1)+
         move.b  #'5',(a1)
@@ -3899,7 +4153,7 @@ prn_style:
         beq.s   .ital2
         move.b  #'4',(a1)
 .ital2:    addq.l  #1,a1
-.undl:     btst    #2,d3
+.undl:  btst    #2,d3
         beq.s   .set
         move.b  #27,(a1)+
         move.b  #'-',(a1)+
@@ -4044,6 +4298,10 @@ beep:   movem.l d0/a0,-(sp)
         include "../files.s"
         include "write_fonts.i"
         include "../outline.s"
+        include "write_picture.i"
+        include "../vector.s"
+        include "../png.s"
+        include "../printout.s"
 
         data
 
@@ -4090,6 +4348,10 @@ mi_left:
         dc.l    txt_m_middle
         dc.w    M_RIGHT
         dc.l    txt_m_right
+        dc.w    0
+        dc.l    0
+        dc.w    M_PICTURE
+        dc.l    txt_m_picture
         dc.w    -1
 
 ; The sizes: a menu beside Format's, and the band's popup (type_menus ticks the one in use)
@@ -4335,6 +4597,8 @@ cur:        ds.l    1                           ; the cursor: a byte
 anchor:     ds.l    1                           ; where what is chosen starts (cur: nothing)
 nlines:     ds.l    1
 top:        ds.l    1                           ; the first line shown
+top_px:     ds.l    1                           ; … a picture: how much of it is past the top
+doc_at:     ds.l    1                           ; its file read
 msg:        ds.l    1
 frames:     ds.l    1
 t0:         ds.l    1

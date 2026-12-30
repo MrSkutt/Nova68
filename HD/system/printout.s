@@ -4,6 +4,8 @@
 ;   po_ready    what printer it is: po_dpi pixels an inch, po_laser, po_colour
 ;   po_begin    D0 ≠ 0: its pages lie. A printout begins: po_w × po_h the pixels of a page (8 by 10
 ;               inches, or 10 by 8), a byte each in the page's buffer, row after row
+;   po_sized    the same, with nothing sent: for dots among a printout's letters (po_look and po_send, then
+;               po_fed how far down the paper is, in rows)
 ;   po_page     A0 = the page: 0 white, else an ink's number, from 1 on; then the paper is fed out
 ;   po_end      A0 = the printout's name → D0 = what an event answers so that the Printer shows it (A0
 ;               its path), or −1 if it was not printed
@@ -34,17 +36,26 @@ po_ready:
 
 po_begin:
         movem.l d0-d3/a0-a1,-(sp)
-        moveq   #8,d1
-        moveq   #10,d2
         lea     po_c_upright,a0
         tst.l   d0
         beq.s   .way
-        exg     d1,d2
         lea     po_c_lying,a0
 .way:   move.l  d0,d3
         moveq   #6,d0
         bsr     po_bytes
-        mulu.l  po_dpi,d1
+        move.l  d3,d0
+        bsr.s   po_sized
+        movem.l (sp)+,d0-d3/a0-a1
+        rts
+
+po_sized:
+        movem.l d0-d3/a0-a1,-(sp)
+        moveq   #8,d1
+        moveq   #10,d2
+        move.l  d0,d3
+        beq.s   .size
+        exg     d1,d2
+.size:  mulu.l  po_dpi,d1
         move.l  d1,po_w
         mulu.l  po_dpi,d2
         move.l  d2,po_h
@@ -248,6 +259,7 @@ po_send:
         add.l   #21,d7
 .on:    cmp.l   po_h,d7
         blo     .strike
+        move.l  d5,po_fed
         movem.l (sp)+,d0-d7/a0-a6
         rts
 ; Row D0's dots into the columns A4, the bit 7 − D4 of each; D3 set if there were any
@@ -329,6 +341,7 @@ po_dpi:         ds.l    1
 po_w:           ds.l    1
 po_h:           ds.l    1
 po_pix:         ds.l    1
+po_fed:         ds.l    1
 po_laser:       ds.w    1
 po_colour:      ds.w    1
 po_cols:        ds.w    PO_LINE

@@ -10,6 +10,9 @@ shown_look:
         movem.l d1/a0,-(sp)
         bsr     sel_range
         beq.s   .typed
+        move.l  text,a0
+        cmp.b   #PIC_MARK,(a0,d0.l)             ; (a picture: it has none)
+        beq.s   .typed
         move.l  looks,a0
         move.b  (a0,d0.l),d0
         and.l   #$FF,d0
@@ -31,6 +34,24 @@ any_look:
         bpl.s   .each
         moveq   #0,d0
 .some:  movem.l (sp)+,d0/a0
+        rts
+
+; Any letter (a picture is none) in a font of its own? → Z set: none
+any_font:
+        movem.l d0/a0-a1,-(sp)
+        move.l  text,a1
+        move.l  looks,a0
+        move.l  len,d0
+        bra.s   .next
+.each:  cmp.b   #PIC_MARK,(a1)+
+        beq.s   .on
+        tst.b   (a0)
+        bne.s   .some
+.on:    addq.l  #1,a0
+.next:  subq.l  #1,d0
+        bpl.s   .each
+        moveq   #0,d0
+.some:  movem.l (sp)+,d0/a0-a1
         rts
 
 ; The look D0 changed as asked: ch_font (−1: as it is), ch_size (a size's place in the menu, −1: as it is) or
@@ -92,6 +113,12 @@ do_size:
         clr.w   ch_step
         bra.s   do_look
 do_step:
+        move.l  d0,-(sp)                        ; (a picture chosen: it larger or smaller)
+        jsr     pic_alone
+        movem.l (sp)+,d0
+        beq.s   .letters
+        jmp     pic_step
+.letters:
         move.w  d0,ch_step
         move.w  #-1,ch_size
         move.w  #-1,ch_font
@@ -139,17 +166,23 @@ do_look:
         bsr     remember
         move.l  looks,a0
         move.b  tlook+1,(a0,d1.l)
-        bra.s   .laid
+        move.w  tstyle,-(sp)                    ; (bold asked for before it stays so)
+        bsr.s   .laid
+        move.w  (sp)+,tstyle
+        bra     redraw
 .chosen:
         move.l  d0,d2
         moveq   #U_OTHER,d0
         bsr     remember
         move.l  looks,a0
-.each:  moveq   #0,d0
+        move.l  text,a1
+.each:  cmp.b   #PIC_MARK,(a1,d2.l)             ; (a picture's is how large it is)
+        beq.s   .on
+        moveq   #0,d0
         move.b  (a0,d2.l),d0
         bsr     new_look
         move.b  d0,(a0,d2.l)
-        addq.l  #1,d2
+.on:    addq.l  #1,d2
         cmp.l   d1,d2
         blo.s   .each
 .laid:  move.w  #1,modified
@@ -181,7 +214,7 @@ fam_of: movem.l d1-d3/a0-a2,-(sp)
         moveq   #2,d0
         lea     txt_sans_f,a1
         bsr     same_text
-        beq.s   .done
+        beq     .done
         moveq   #3,d0
         lea     fam_names,a1
 .own:   bsr     same_text
@@ -191,11 +224,14 @@ fam_of: movem.l d1-d3/a0-a2,-(sp)
         cmp.w   #NFAM,d0
         blo.s   .own
         moveq   #0,d2                           ; D2 the fonts letters have, a bit each
+        move.l  text,a1
         move.l  looks,a0
         move.l  len,d1
         bra.s   .used
 .look:  moveq   #0,d3
         move.b  (a0)+,d3
+        cmp.b   #PIC_MARK,(a1)+
+        beq.s   .used
         lsr.b   #L_SHIFT,d3
         bset    d3,d2
 .used:  subq.l  #1,d1
@@ -400,6 +436,8 @@ use_key:
 
 ; The letter at byte D0 (A0 the text, A1 its styles, A4 its looks) → D3 its width (72000 an inch), D0 after it
 letter_w:
+        cmp.b   #PIC_MARK,(a0,d0.l)
+        beq.s   .picture
         tst.b   (a4,d0.l)
         bne.s   .own
 .plain: move.l  #UNIT_LETTER,d3
@@ -432,6 +470,12 @@ letter_w:
         rts
 .tw:    movem.l (sp)+,d1-d2/a2
         bra.s   .plain
+.picture:
+        move.l  d4,-(sp)
+        jsr     pic_size
+        move.l  (sp)+,d4
+        addq.l  #1,d0
+        rts
 
 ; Byte D0's look and style → D1 (use_key's)
 key_at: moveq   #0,d1
@@ -614,9 +658,10 @@ y_of:   move.l  a0,-(sp)
         move.l  (sp)+,a0
         rts
 
-; The first line shown when the text's last is at the foot of the window → D0
+; The first line shown when the text's last is at the foot of the window → D0, and if it is a picture how much of it is
+; past the top then → D1 (as far as it takes, by lines of the typewriter's)
 max_top:
-        movem.l d1-d3/a0,-(sp)
+        movem.l d2-d3/a0-a1,-(sp)
         move.l  ltop,a0
         move.l  nlines,d0
         move.l  (a0,d0.l*4),d2
@@ -630,7 +675,32 @@ max_top:
         bgt.s   .done
         subq.l  #1,d0
         bra.s   .up
-.done:  movem.l (sp)+,d1-d3/a0
+.done:  moveq   #0,d1
+        move.l  lhigh,a1
+        cmp.l   (a0,d0.l*4),d2                  ; (the last line taller than the window)
+        bgt.s   .in
+        tst.l   d0                              ; or the line before it, if some of that fits as well
+        beq.s   .all
+        tst.b   -1(a1,d0.l)
+        bne.s   .all
+        cmp.l   (a0,d0.l*4),d2
+        beq.s   .all
+        subq.l  #1,d0
+.in:    tst.b   (a1,d0.l)
+        bne.s   .all
+        move.l  d2,d1
+        sub.l   (a0,d0.l*4),d1
+        bmi.s   .none
+        add.l   #LINE_H-1,d1
+        divu.l  #LINE_H,d1
+        mulu.l  #LINE_H,d1
+        move.l  4(a0,d0.l*4),d3
+        sub.l   (a0,d0.l*4),d3
+        cmp.l   d3,d1
+        blo.s   .all
+        addq.l  #1,d0                           ; (all of it past the top: the next)
+.none:  moveq   #0,d1
+.all:   movem.l (sp)+,d2-d3/a0-a1
         rts
 
 ; Line D0's page → D0 (0 the first)
@@ -925,6 +995,8 @@ lay_run:
 .char:  move.b  (a0,d0.l),d6
         cmp.b   #10,d6
         beq.s   .para
+        cmp.b   #PIC_MARK,d6
+        beq     .picture
         move.l  d0,d4                           ; D4 the letter
         bsr     letter_w                        ; → D3, D0 after it
         add.l   d1,d3
@@ -968,8 +1040,16 @@ lay_run:
         cmp.l   la_end,d0
         blo     .line
 .done:  rts
+.picture:
+        cmp.l   (a2,d7.l*4),d0                  ; a line to itself: what is before it is one, what is after it the next
+        bne     .broken
+        addq.l  #1,d0
+        cmp.b   #10,(a0,d0.l)
+        beq     .para
+        bra     .broken
 
-; lay_run's: line D7 is the bytes from where it starts to D0: as tall as its tallest letters. D7 the next
+; lay_run's: line D7 is the bytes from where it starts to D0: as tall as its tallest letters (a picture: 0, pic_line
+; says). D7 the next
 line_made:
         movem.l d0-d6/a3,-(sp)
         move.l  d0,d6                           ; D6 its end
@@ -979,6 +1059,8 @@ line_made:
         moveq   #-1,d5                          ; D5 the look before it
         moveq   #0,d0
         move.l  w_own,a3
+        cmp.b   #PIC_MARK,(a0,d2.l)
+        beq.s   .picture
         clr.b   (a3,d7.l)
 .each:  cmp.l   d6,d2
         bhs.s   .all
@@ -1013,6 +1095,9 @@ line_made:
         movem.l (sp)+,d0-d6/a3
         addq.l  #1,d7
         rts
+.picture:
+        st      (a3,d7.l)
+        bra.s   .all
 
 ; From line D0 on: how far down the text each is (ltop: after the last, how tall all of it is), and its page
 lay_flow:
@@ -1033,15 +1118,19 @@ lay_flow:
         bmi.s   .found
         cmp.w   (a3,d4.l*2),d3
         beq.s   .first
-.found: move.l  d1,d2
-        sub.l   4(a2,d4.l*4),d2
+.found: addq.l  #1,d4                           ; from there: a picture takes as much of the page as its lines are
+        move.l  d4,d7                           ; printed, not as it is on the screen
+        move.l  (a2,d7.l*4),d1
+        moveq   #0,d2
 .each:  cmp.l   nlines,d7
         bhs.s   .end
         moveq   #0,d0
         move.b  (a1,d7.l),d0
         move.l  d1,(a2,d7.l*4)
+        tst.b   d0
+        beq.s   .picture
         add.l   d0,d1
-        tst.l   d2
+.taken: tst.l   d2
         beq.s   .on
         move.l  d2,d4
         add.l   d0,d4
@@ -1056,6 +1145,15 @@ lay_flow:
 .end:   move.l  d1,(a2,d7.l*4)
         movem.l (sp)+,d0-d4/d7/a1-a3
         rts
+.picture:
+        move.l  d1,d4
+        move.l  d7,d0
+        jsr     pic_line                        ; → D0 its height, D1 the lines it takes when it is printed
+        add.l   d0,d4
+        move.l  d1,d0
+        mulu.l  #LINE_H,d0
+        move.l  d4,d1
+        bra.s   .taken
 
 ; ── Drawn ───────────────────────────────────────────────────────────────────
 
@@ -1093,6 +1191,13 @@ type_canvas:
 
 ; Line D0 drawn: its letters in runs of the same look and style, what is chosen lit behind them
 draw_line:
+        move.l  a0,-(sp)
+        move.l  lhigh,a0
+        tst.b   (a0,d0.l)
+        movem.l (sp)+,a0
+        bne.s   .letters
+        jmp     draw_pic_line
+.letters:
         movem.l d0-d7/a0-a4,-(sp)
         move.l  d0,d7
         bsr     line_y
@@ -1450,7 +1555,7 @@ looks_save:
 .done:  movem.l (sp)+,d1-d2/d4/a0-a2
         rts
 
-; From A1 in the file read, up to A2 (len the text's bytes): its looks, if they are there
+; From A1 in the file read, up to A2 (len the text's bytes): its looks, if they are there → A1 after them
 looks_load:
         movem.l d0-d3/a0-a3,-(sp)
         moveq   #0,d3
@@ -1495,10 +1600,13 @@ looks_load:
         sub.l   a1,d0
         cmp.l   len,d0
         blo.s   .done                           ; (not all of them: none)
+        move.l  text,a3
         move.l  looks,a0
         move.l  len,d0
         bra.s   .next
 .look:  move.b  (a1)+,d1
+        cmp.b   #PIC_MARK,(a3)+                 ; (a picture's: how large it is)
+        beq.s   .size
         and.b   #L_FONT+L_SIZE,d1
         move.b  d1,d2
         and.b   #L_FONT,d2
@@ -1507,5 +1615,10 @@ looks_load:
 .put:   move.b  d1,(a0)+
 .next:  subq.l  #1,d0
         bpl.s   .look
+        move.l  a1,20(sp)                       ; (A1 after them)
 .done:  movem.l (sp)+,d0-d3/a0-a3
         rts
+.size:  cmp.b   #100,d1
+        bls.s   .put
+        moveq   #0,d1
+        bra.s   .put

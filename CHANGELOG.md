@@ -18,7 +18,7 @@
 
 ### Show: pictures
 
-- A slide can have a picture, a PNG or an `.n68i` (Cmd+I), or one pasted from Paint, Solid, Folio or Calc (Cmd+V). It has the whole slide to itself, or stands under the title, beside the text, or above the title on a title page.
+- A slide can have a picture, a PNG or an `.n68i` (Cmd+I), or one pasted from another program (Cmd+V). It has the whole slide to itself, or stands under the title, beside the text, or above the title on a title page.
 - What is see-through in a picture shows the slide's colour.
 - *Play* has the whole screen, without the menu bar and the Dock, and shows the pictures in sixteen million colours. The right button goes back a slide.
 - `/examples/shows/solid.show`, a short talk with four pictures made in Solid.
@@ -30,20 +30,30 @@
 - Eight layers with a colour and a name each, hidden, shown alone or locked.
 - Hatching, in four patterns, of whatever lines, arcs, rectangles and circles go all the way round, with holes in it.
 - What is chosen is mirrored, turned a quarter or by any angle, and moved as far as is typed: `10,5`, `10<45`, `<30`. Two lines meet in a rounded corner, or a sharp one, and a rectangle's four are rounded at once.
-- `/examples/drawings` has a cabin from above with all of it. Drawings with texts, layers or hatching are a new version of `.n68d`, which 0.17.1 cannot open; the others are as before.
+- `/examples/drawings` has a cabin from above with all of it.
 
 ### Draft: trimming, parallels, radii and angles
 
 - *Trim* (`X`) takes away the part of a line, a circle, an arc or a rectangle's side between those that cross it, and shows it first. With Shift a line or an arc is made longer to the next one it meets.
 - *Parallel* (`O`) draws another beside a line, or a larger or smaller rectangle, circle or arc, where it is pressed or as far away as is typed.
 - *Radius* (`U`) measures a circle's diameter or an arc's radius, `Ø 80` and `R 40`, and *Angle* (`N`) the angle of two lines on the side that is pressed.
-- The tools are as high as there is room for, so that all of them are seen in the smallest window. A drawing with a radius or an angle is of the new version of `.n68d`.
+- The tools are as high as there is room for, so that all of them are seen in the smallest window.
 
 ### Draft: a box of ready parts
 
 - The box (`B`) at the window's right has 129 parts of seven kinds: doors and windows, furniture, kitchen and bath, garden and street, screws and nuts, and signs for electrical circuits and flow charts, each with its picture and its size.
 - A part is dragged to its place, or taken in the hand and put in as many times as it is wanted, turned (Space, `<30`), mirrored (`M`), or at a place that is typed. Things are as large as in reality; signs are as large on the paper in every scale.
 - *Tools → Keep as a Part…* puts what is chosen in the box, with its texts and hatching, held where one says. The parts are drawings in `/system/parts`, and a folder there is a kind.
+
+### Drawings and pictures in Write, Folio and Show
+
+- A drawing of Draft's is a picture in all three: *Place Picture* in Write and Folio and *Picture…* in Show take an `.n68d`. It stays lines, so it is sharp in every size, on the screen, on the whole screen in *Play* and on paper, in its layers' colours where there are colours.
+- *Cut*, *Copy* and *Paste* in Draft, there and into another drawing. Pasted in Write, Folio or Show it is a drawing, in Paint pixels.
+- **Write has pictures**, for the first time: a drawing, a PNG or an `.n68i` (*Format → Place Picture…*, Shift+Cmd+I), one dropped on the window, or what was copied in another program. A picture has a line to itself, left, in the middle or at the right, and is cut, pasted, deleted and undone as any letter is. Its corner makes it larger or smaller. All four printers print it, as finely as they can.
+- Every drawing saved has its picture in its file. The Draft of 0.17.1 cannot open such a file; this one opens the older ones, and saving one gives it its picture. In 0.17.1 a page or a text with these pictures opens without them.
+- What is pasted is what was copied last: a picture copied in Draft, Paint, Solid or Calc puts the words copied before it away.
+- Write's *Format → Font* and *Size* had lost their names and opened nothing, and the ticks at Left, Centre and Right stayed where they had been. Bold chosen on an empty line is still chosen when a size is chosen after it.
+- A page printed on pins could run over to the next by a hair, and with it all that came after.
 
 ### NovaOS
 
@@ -61,6 +71,7 @@
 - `HOST_POWER` has `POWER_LEAVE`, for a program that sees to the power button and starts another in its place.
 - `HOST_DIRSTAMP` gives a number for what is in a folder, another one when that changes.
 - `HD/system/printout.s`, included as source, prints pages of dots on any of the four printers.
+- `HD/system/vector.s`, included as source, draws a drawing's picture in any size with smooth edges. What a drawing's picture and the scrap are made of is in the manual's chapter on the assembler.
 - An item with the number 90 in a menu of an app's own was drawn as the volume's slider.
 
 ## 0.17.1 (preview)

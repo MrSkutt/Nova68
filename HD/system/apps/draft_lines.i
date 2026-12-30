@@ -64,7 +64,11 @@ make_dark:
 ; ln drawn, st_half pixels to each side of it, in st_ramp's colours (17, by how much of a pixel is
 ; covered; 0 leaves it). st_over = 0: over what is lighter only. Along x or y, whichever is longer,
 ; a pixel's middle at a time: two lines that follow each other share no column
-seg:    movem.l d0-d7/a0-a6,-(sp)
+seg:    tst.w   recording                       ; (a picture is being made of it: draft_picture.i)
+        beq.s   .drawn
+        jmp     rec_seg
+.drawn:
+        movem.l d0-d7/a0-a6,-(sp)
         moveq   #0,d6                           ; D6 the way along in a point (0 x, 8 y), D7 aside
         moveq   #8,d7
         fmove.d ln+16,fp0

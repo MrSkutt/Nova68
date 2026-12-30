@@ -119,7 +119,8 @@ NovaOS's Draft keeps its drawings in `.n68d` files. The numbers are big endian, 
 |---|---|---|
 | The header | 32 bytes | `"N68D"`, a word for the version (1; 2 with a tail), a word for the sheet (0 A4 on its side, 1 A4 upright, 2 A3 on its side, 3 A3 upright), a word n for the scale 1:n, a word 1 for a part that is as large on the paper in every scale (a sign), else 0, a long for the grid's step, a long how many items (at most 4000), a long how many bytes the tail has (0 in version 1), two longs for the place where a part is held, x and y (0, 0: the lower left corner of what is drawn) |
 | For each item | 32 bytes | a byte for its kind, a byte for its line (0 thick, 1 thin, 2 dashed, 3 centre line), a word 0, six longs, a byte for its layer (0–7), a byte for the hatched part it goes round (1–255, else 0), a byte for that part's pattern (0 none, 1 rising, 2 falling, 3 crossed, 4 rising and close), a byte 0 |
-| The tail, version 2 | | for each of the eight layers a word (1 hidden, 2 locked, 3 both) and its name, 18 bytes with a 0 at its end; a word for the layer drawn on; a word for how many fonts; each font's name in `/system/fonts` without `.n68o`, 24 bytes with a 0 at its end; the texts, UTF-8, a 0 after each |
+| The tail, version 2 | | for each of the eight layers a word (1 hidden, 2 locked, 3 both) and its name, 18 bytes with a 0 at its end; a word for the layer drawn on; a word for how many fonts the texts use; each font's name in `/system/fonts` without `.n68o`, 24 bytes with a 0 at its end; the texts, UTF-8, a 0 after each |
+| The picture | | from the next even address, if it is there: the drawing as a picture (below) |
 
 | Kind | The six longs |
 |---|---|
@@ -132,7 +133,21 @@ NovaOS's Draft keeps its drawings in `.n68d` files. The numbers are big endian, 
 | 7, a radius | the circle's centre x, y; x + r, y for one that says the radius, or x, y + r for the diameter; where its number is |
 | 8, an angle | where its two lines meet, and where its arc meets each of them |
 
-Draft writes version 1 when a drawing has no texts, radii or angles, no hatching and nothing on another layer than the first, so that older versions of it can open it. `tools/assets/examples/drawings/make_drawings.py` makes the examples in `/examples/drawings`.
+Draft writes version 1 when a drawing has no texts, radii or angles, no hatching and nothing on another layer than the first. `tools/assets/examples/drawings/make_drawings.py` makes the examples in `/examples/drawings`; `pictures.txt` beside it has Draft save them, which gives them their pictures.
+
+**The picture** is how Folio, Show and Write have a drawing without knowing what a measure or a hatching is: only lines and filled shapes, of what is drawn and not hidden. A file without it is a drawing all the same, so a program that writes one can leave it out; Draft puts it there when the drawing is saved. (The Draft of 0.17.1 and earlier does not open a file that has one.) It begins `"N68V"`, a word 1 (its version), a word for how many colours (1–15), its width and height, a word each, a word for how large one of those units is, in hundredths of a millimetre of paper, a word 0, a long with all its bytes, a long that is 0 but on the scrap, and two longs 0; then its colours, a long each (`$00RRGGBB`). Then what it is made of, each with a word for what it is, a word for its colour's number (from 0), a word for how wide its line is, a word for how many points, and the points, x and y, a word each, from the top left and y down:
+
+| What | |
+|---|---|
+| 1, a line | through its points, its ends and its bends round |
+| 2, an edge | once round what is to be filled, back to its first point by itself |
+| 3, filled | what the edges since the last one filled go round, a hole where one is inside another; no points |
+| 4, emptied | the rectangle from its first point to its second: nothing there again (under a measure's number) |
+| 0, the end | that word alone |
+
+`system/vector.s` draws one at any size with its edges smoothed, for an app that includes it: its beginning says how.
+
+**The scrap** is what is copied from one program and pasted in another. A picture is `/system/scrap.n68i`, an `.n68i` in NovaOS's colours; the program that puts one there empties the text clipboard (`HOST_CLIPPUT` with 0 bytes), so that what is pasted is what was copied last. A drawing is there twice, for the programs that only know pixels and for those that know lines: the pixels begin 40 bytes into `scrap.n68i`, after a head whose last two longs are `"DRAF"` and a number, and the drawing is `/system/scrap.n68d`. They belong together if the picture in it has the same number in the long that is else 0.
 
 The parts in Draft's box are such drawings too, one in each file: the folders in `/system/parts` are the kinds it lists (up to 16), and the drawings in them their parts (up to 100 in each), by the files' names. All that is drawn in the file is the part, whatever layer it is on. `tools/assets/system/make_parts.py` makes those that come with Nova 68, and shows how a program can make a set of its own.
 

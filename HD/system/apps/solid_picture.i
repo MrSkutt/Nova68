@@ -3629,6 +3629,9 @@ pic_copy:
         jsr     beep
         bra.s   .free
 .copied:
+        clr.l   HOST+HOST_ARG0                  ; (the text copied before it is not what Cmd+V means now)
+        clr.l   HOST+HOST_ARG1
+        move.l  #HOST_CLIPPUT,HOST+HOST_CMD
         move.l  #txt_copied,msg
 .free:  move.l  d4,a0
         rom     ROM_MEMFREE

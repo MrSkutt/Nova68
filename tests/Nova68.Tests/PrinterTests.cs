@@ -160,6 +160,11 @@ public class PrinterTests
         Assert.Equal(2, PrintJob.Print(PrintJob.FromText("one\fTWO"), pins: 300).Pages);
         Assert.Equal(2, PrintJob.Print(PrintJob.FromText("one\fTWO"), pins: 300).Feeds.Count);
 
+        // a page fed down to its last line in many small steps (as Write prints a picture): the line is on it, not over the fold
+        foreach (var step in new byte[] { 1, 2, 3, 5, 9, 12, 15, 20 })
+            foreach (var pins in new[] { 9, 24, 300 })
+                Assert.Equal(1, PrintJob.Print([.. Enumerable.Repeat(new byte[] { 27, (byte)'J', step }, 10 * 216 / step).SelectMany(b => b), (byte)'x'], pins: pins).Pages);
+
         // graphics: a dot the whole square of its row and column (72 an inch: 4 or 5 of the printer's dots),
         // black where they are next to each other; a colour ribbon's ink a grey, a smaller square
         byte[] Picture(byte ink) => [27, (byte)'r', ink, 27, (byte)'*', 5, 4, 0, 0xFF, 0xFF, 0xFF, 0xFF];
