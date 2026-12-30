@@ -38,6 +38,7 @@ public class WriteSpellTests
         return dir;
     }
 
+    private static string Swedish => File.ReadAllText(Path.Combine(Root(), "HD", "system", "words", "Svenska.txt"));
     private static string English => File.ReadAllText(Path.Combine(Root(), "HD", "system", "words", "English.txt"));
 
     private sealed class Session : IDisposable
@@ -272,7 +273,7 @@ public class WriteSpellTests
                     .Where(w => Math.Abs(w.Word.Length - word.Length) <= 2 && Unlike(word, w.Word) <= far)
                     .ToDictionary(w => w.Word, w => Unlike(word, w.Word) * 4 + (w.Rare ? 3 : 0) + (w.Word[0] != word[0] ? 3 : 0));
                 var best = ranks.Values.Order().Take(5).ToArray();
-                Assert.Equal(best, s.Suggested.Select(w => ranks.GetValueOrDefault(w, -1)).ToArray());
+                Assert.True(best.SequenceEqual(s.Suggested.Select(w => ranks.GetValueOrDefault(w, -1))), $"{word}: {string.Join(' ', s.Suggested.Select(w => $"{w} {ranks.GetValueOrDefault(w, -1)}"))}, and not {string.Join(' ', ranks.OrderBy(r => r.Value).Take(8).Select(r => $"{r.Key} {r.Value}"))}");
             }
         }
         finally { Directory.Delete(dir, true); }
@@ -285,10 +286,9 @@ public class WriteSpellTests
                 for (var j = 0; j <= b.Length; j++)
                 {
                     if (i == 0 || j == 0) { d[i, j] = 4 * (i + j); continue; }
-                    if (a[i - 1] == b[j - 1]) { d[i, j] = d[i - 1, j - 1]; continue; }
-                    var least = d[i - 1, j - 1] + (V(a[i - 1]) && V(b[j - 1]) ? 3 : 4);
-                    least = Math.Min(least, d[i - 1, j] + (i > 1 && a[i - 2] == a[i - 1] ? 3 : 4));
-                    least = Math.Min(least, d[i, j - 1] + (a[i - 1] == b[j - 1] ? 3 : 4));
+                    var least = d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : V(a[i - 1]) && V(b[j - 1]) ? 3 : 4);
+                    least = Math.Min(least, d[i - 1, j] + (i > 1 && a[i - 2] == a[i - 1] ? 2 : 4));
+                    least = Math.Min(least, d[i, j - 1] + (j > 1 && b[j - 2] == b[j - 1] ? 2 : 4));
                     if (i > 1 && j > 1 && a[i - 2] == b[j - 1] && a[i - 1] == b[j - 2]) least = Math.Min(least, d[i - 2, j - 2] + 3);
                     d[i, j] = least;
                 }
@@ -383,6 +383,153 @@ public class WriteSpellTests
             Assert.Empty(s.Underlined());
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>What Write is to do with a list's marks, done simply: the words of the list, and those put together of them.</summary>
+    private sealed class Known
+    {
+        private readonly Dictionary<string, string> _marks = [];
+        public Known(string list)
+        {
+            foreach (var line in list.Split('\n').Where(l => l != "" && l[0] != '#'))
+            {
+                var end = line.Length;
+                while (line[end - 1] < '@' && line[end - 1] != '\'') end--;
+                _marks[line[..end]] = line[end..];
+            }
+        }
+        public IReadOnlyDictionary<string, string> Marks => _marks;
+        private bool Has(string word, char mark) => _marks.TryGetValue(word, out var m) && m.Contains(mark);
+        public bool Alone(string word) => _marks.TryGetValue(word, out var m) ? !m.Contains(';') && !m.Contains('/')
+            : word[^1] == 's' && Has(word[..^1], '=') && !Has(word[..^1], ';');
+        public bool Is(string word) => Either(word) || Either(char.ToLowerInvariant(word[0]) + word[1..]);
+        private bool Either(string word) => Alone(word) || (!_marks.ContainsKey(word) && Joined(word));
+        public bool Joined(string word) => Enumerable.Range(2, Math.Max(0, word.Length - 3)).Any(i => Has(word[..i], '<') && Rest(word, i, 2, word[..i]));
+        private bool Rest(string word, int i, int parts, string before)
+        {
+            // a letter there three times where they meet is written twice
+            if (i > 1 && word[i - 1] == word[i - 2] && From(word, i - 1, parts, before)) return true;
+            if (i < word.Length && i > 1 && word[i] == word[i - 1] && word[i - 1] == word[i - 2]) return false;
+            if (i + 1 < word.Length && word[i - 1] == word[i] && word[i] == word[i + 1]) return false;
+            return From(word, i, parts, before);
+        }
+        private bool From(string word, int i, int parts, string before)
+        {
+            var rest = word[i..];
+            if (rest.Length < 3) return false;
+            if (rest != before && (Has(rest, '>') || (rest[^1] == 's' && Has(rest[..^1], '>') && Has(rest[..^1], '=')))) return true;
+            return parts < 4 && Enumerable.Range(3, Math.Max(0, rest.Length - 4)).Any(j => Has(rest[..j], '<') && Rest(word, i + j, parts + 1, rest[..j]));
+        }
+    }
+
+    [Fact]
+    public void Swedish_words_are_put_together_of_those_in_the_list()
+    {
+        var known = new Known(Swedish);
+        var random = new Random(1230);
+        var words = known.Marks.Keys.Where(w => w.Length is > 1 and < 17 && w == w.ToLowerInvariant()).OrderBy(w => w, StringComparer.Ordinal).ToArray();
+        var first = words.Where(w => known.Marks[w].Contains('<')).ToArray();
+        var last = words.Where(w => known.Marks[w].Contains('>')).ToArray();
+        const string letters = "abdefghijklmnoprstuv\u00e5\u00e4\u00f6";
+        string Any(string[] of) => of[random.Next(of.Length)];
+        string Wrong(string w) { var i = random.Next(w.Length); return random.Next(3) switch { 0 => w.Remove(i, 1), 1 => w.Insert(i, $"{letters[random.Next(letters.Length)]}"), _ => w.Insert(i, w[i..(i + 1)]) }; }
+        string[] Made(int n) => Enumerable.Range(0, n).Select(i => (i % 8) switch
+        {
+            0 => Any(words), 1 => Any(words) + "s", 2 or 3 => Any(first) + Any(last), 4 => Any(first) + Any(first) + Any(last),
+            5 => Any(first) + Any(last) + "s", 6 => Wrong(Any(words)), _ => Wrong(Any(first) + Any(last)),
+        }).Where(w => w.Length is > 1 and < 40).ToArray();
+        var dir = Drive(("Svenska.txt", Swedish));
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "system", "write.cfg"), "1Svenska");
+            using var s = new Session(dir);
+            Assert.Equal(1, s.Word("sp_joins"));
+            int right = 0, wrong = 0;
+            for (var page = 0; page < 18; page++)
+            {
+                var made = Made(13);
+                s.Key(KeyA, Cmd);
+                s.Type(string.Join(' ', made) + " .");
+                var expected = made.Where(w => !known.Is(w)).ToArray();
+                Assert.InRange(s.Long("nlines"), 1, 6);
+                Assert.Equal(expected, s.Underlined());
+                wrong += expected.Length; right += made.Length - expected.Length;
+            }
+            Assert.True(wrong > 20 && right > 100, $"{wrong} {right}");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Theory]
+    [InlineData("Det var en g\u00e5ng en liten flicka som bodde i ett hus vid havet. Hon hette Karin.", "")]
+    [InlineData("Fotbollsspelaren sk\u00f6t bollen, och barnvaktens kaffebryggare gick s\u00f6nder p\u00e5 k\u00f6ksbordet.", "")]
+    [InlineData("H\u00e4lso- och sjukv\u00e5rden, flick- och pojkskola, damfotbollsspelarens tangentbordsgenv\u00e4gar", "")]
+    [InlineData("h\u00e4lso och flick", "h\u00e4lso flick")]                       // (parts alone: no words)
+    [InlineData("fallucka falllucka mattallrik matttallrik", "falllucka matttallrik")]
+    [InlineData("jag skrev ett bref med fell stafning i Stokholm", "bref fell stafning Stokholm")]
+    public void Swedish_is_looked_up(string text, string wrong)
+    {
+        var dir = Drive(("Svenska.txt", Swedish));
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "system", "write.cfg"), "1Svenska");
+            using var s = new Session(dir);
+            s.Type(text + " ");
+            Assert.Equal(wrong.Split(' ', StringSplitOptions.RemoveEmptyEntries), s.Underlined());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Theory]
+    [InlineData("bref", "brev")]
+    [InlineData("stafning", "stavning")]
+    [InlineData("intresant", "intressant")]
+    [InlineData("tillsamans", "tillsammans")]
+    [InlineData("eftesom", "eftersom")]
+    [InlineData("kontrolera", "kontrollera")]
+    [InlineData("medelande", "meddelande")]
+    [InlineData("Svrige", "Sverige")]
+    [InlineData("flikcas", "flickas")]                                      // (the list has flicka, and that it may have an s)
+    [InlineData("barnvgn", "barnvagn")]                                     // put together: the last part wrong …
+    [InlineData("fotbolspelare", "fotbollspelare")]                         // … the first …
+    [InlineData("damfotbolsspelare", "damfotbollsspelare")]                 // … and one in the middle
+    [InlineData("jultomtnen", "jultomten")]
+    [InlineData("matttallrik", "mattallrik")]
+    [InlineData("Utbildningsdepartemang", "Utbildningsdepartement")]
+    public void Common_Swedish_mistakes_are_understood(string wrong, string right)
+    {
+        var dir = Drive(("Svenska.txt", Swedish));
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "system", "write.cfg"), "1Svenska");
+            using var s = new Session(dir);
+            s.Type(wrong + " ");
+            s.Key(KeyK, Cmd);
+            s.Frames(150);
+            Assert.Equal(wrong, s.Chosen);
+            Assert.True(Array.IndexOf(s.Suggested, right) is 0 or 1, string.Join(' ', s.Suggested));
+            Assert.Equal(s.Suggested.Length, s.Suggested.Distinct().Count());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_Swedish_list_is_in_order_and_has_what_it_should()
+    {
+        var lines = Swedish.Split('\n');
+        Assert.Equal(["#Svenska", "#compounds"], lines[..2]);
+        Assert.Equal("", lines[^1]);
+        Assert.StartsWith("# From Den stora svenska ordlistan", lines[2]);
+        var words = lines[3..^1];
+        Assert.InRange(words.Length, 300_000, 400_000);
+        Assert.All(words, w => Assert.Matches("^[A-Za-z\u00c0-\u00ff]+(/|<?>?=?!?;?[?]?)$", w));
+        var bare = words.Select(w => w.TrimEnd('/', '<', '>', '=', '!', ';', '?')).ToArray();
+        for (var i = 1; i < bare.Length; i++) Assert.True(string.CompareOrdinal(bare[i - 1], bare[i]) < 0, bare[i]);
+        Assert.All(bare, w => Assert.True(w.Length < 48, w));
+        var known = new Known(Swedish);
+        foreach (var w in "och att \u00e5r \u00f6ar flicka flickas Stockholm Stockholms barnvagn fotbollsspelare inbjudan tillsammans jultomtarnas sjuksk\u00f6terskornas".Split(' ')) Assert.True(known.Is(w), w);
+        foreach (var w in "nogrann intresant stockholm Stokholm h\u00e4lso stafning eftersomm s\u00e5nn\u00e4".Split(' ')) Assert.False(known.Is(w), w);
+        Assert.All(known.Marks.Where(m => m.Value == "/"), m => Assert.True(known.Joined(m.Key), m.Key));   // (only those needed)
     }
 
     [Fact]

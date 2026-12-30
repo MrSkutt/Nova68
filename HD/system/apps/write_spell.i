@@ -1,7 +1,11 @@
 ; Write's spelling (write.s includes this). A word list is a text file in /system/words, a word a line, sorted
-; by its bytes (UTF-8), lines beginning with # at its top left alone; a word with a ? after it is a rarer
-; one. Its file's name is the language's (English.txt): the menu Write → Spelling has them all. Own words
-; are in "My Words.txt" there, in any order. The language in use is kept in /system/write.cfg.
+; by its bytes (UTF-8), lines beginning with # at its top left alone. After a word there may be marks (SM_ below):
+; a ? after a rarer one. Its file's name is the language's (English.txt): the menu Write → Spelling has them
+; all. Own words are in "My Words.txt" there, in any order. The language in use is kept in /system/write.cfg.
+;
+; With the line #compounds at its top (Svenska.txt) words are known that are put together of two to SP_PARTS in the
+; list: a first one (<), more of them, of three letters or more, and a last one (>); where a letter would be there
+; three times it is written twice. Then what a word may be is looked for in its parts, too.
 ;
 ; With a language in use a word that is not in its list, nor in the user's, is underlined in red, but not
 ; while it is typed. Cmd+K goes to the next one and shows the bar: the words it may be (1–5, Return the first), Next
@@ -17,10 +21,20 @@ SP_SUGS         equ     5                       ; words suggested, at most; each
 SG_RANK         equ     0                       ;   W how unlike it is (the least first)
 SG_TEXT         equ     2                       ;   its letters (Latin-1), 0 after them
 SG_SIZE         equ     (SG_TEXT+SP_WORD)
+SM_RARE         equ     0                       ; a word's marks, bits:   ? suggested after the others
+SM_HIDE         equ     1                       ;   ! never suggested
+SM_S            equ     2                       ;   = it may have an s after it
+SM_FIRST        equ     3                       ;   < the first part of a word, or one in the middle
+SM_LAST         equ     4                       ;   > the last part
+SM_PART         equ     5                       ;   ; only a part, or before a hyphen (or after one)
+SM_WRONG        equ     6                       ;   / no word, though it could be put together
+SP_PARTS        equ     4                       ; the parts of a word at most
+SP_PART         equ     3                       ; … one not the first: its letters at least
 SP_LANGS        equ     12                      ; languages listed, at most, their names' bytes
 SP_NAME         equ     32
 SP_OWN_MAX      equ     $8000                   ; the user's own words, those ignored: their bytes at most
 SP_SKIP_MAX     equ     $1000
+SP_WAIT         equ     4                       ; the frame the list is read in, the window opened
 SP_CACHE        equ     2048                    ; words looked up are remembered (a power of two)
 SP_FAR          equ     8                       ; suggested: no more unlike than this (a letter is 4)
 SP_BIG          equ     $40
@@ -61,6 +75,7 @@ spell_open:
 .vowels:
         bsr     sp_list
         move.w  #-1,sp_lang
+        move.w  #-1,sp_wait
         lea     txt_sp_cfg,a0                   ; "1English" (0: known, not in use)
         lea     sp_cfg,a1
         moveq   #SP_NAME,d1
@@ -73,11 +88,25 @@ spell_open:
         move.w  d0,sp_last
         cmp.b   #'1',sp_cfg
         bne.s   .menu
-        tst.w   d0
-        bmi.s   .menu
-        bsr     sp_use
+        move.w  d0,sp_wait                      ; (its list read when the window is there)
 .menu:  bsr     sp_menus
         movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; Once a frame, soon after the window opened: the list of the language in use read → Z set if there was none to read
+spell_tick:
+        movem.l d0,-(sp)
+        moveq   #0,d0
+        tst.w   sp_wait
+        bmi.s   .done
+        cmp.l   #SP_WAIT,frames
+        blo.s   .done
+        move.w  sp_wait,d0
+        bsr     sp_use
+        bsr     sp_menus
+        moveq   #1,d0
+.done:  tst.w   d0
+        movem.l (sp)+,d0
         rts
 
 ; The word lists in /system/words → sp_langs their names (without .txt), sp_nlangs
@@ -147,6 +176,8 @@ sp_menus:
         movem.l d0-d2/a0-a1,-(sp)
         lea     sp_menu+4,a1
         moveq   #M_SPELLOFF,d0
+        move.w  sp_wait,d2
+        bpl.s   .off
         move.w  sp_lang,d2
         bpl.s   .off
         or.w    #MENU_CHECKED,d0
@@ -173,6 +204,7 @@ sp_menus:
 ; Language D0 in use (−1 none), its list read (if it cannot be: none in use)
 sp_use: movem.l d0-d2/a0-a1,-(sp)
         move.w  d0,d2
+        move.w  #-1,sp_wait
         bsr     sp_drop
         move.w  #-1,sp_lang
         tst.w   d2
@@ -196,11 +228,15 @@ sp_use: movem.l d0-d2/a0-a1,-(sp)
         move.l  a0,sp_mem
         bsr     sp_latin
         move.l  a1,sp_to
+        clr.w   sp_joins
 .top:   move.l  a0,sp_from                      ; (the lines at its top with a #)
         cmp.l   sp_to,a0
         bhs.s   .read
         cmp.b   #'#',(a0)
         bne.s   .read
+        cmp.b   #'c',1(a0)                      ; (#compounds)
+        bne.s   .line
+        move.w  #1,sp_joins
 .line:  cmp.b   #10,(a0)+
         bne.s   .line
         bra.s   .top
@@ -234,17 +270,20 @@ sp_latin:
         movem.l d0-d3/a0/a2-a3,-(sp)
         move.l  a0,a1
         lea     (a0,d0.l),a2
-        lea     -4(a2),a3
+        lea     -8(a2),a3
         move.l  #$80808080,d3
-.four:  cmp.l   a3,a0                           ; (four letters at a time, while they are ASCII)
+.eight: cmp.l   a3,a0                           ; (eight letters at a time, while they are ASCII)
         bhi.s   .each
         move.l  (a0)+,d1
-        move.l  d1,d2
-        and.l   d3,d2
+        move.l  (a0)+,d2
+        move.l  d1,d0
+        or.l    d2,d0
+        and.l   d3,d0
         bne.s   .apart
         move.l  d1,(a1)+
-        bra.s   .four
-.apart: subq.l  #4,a0
+        move.l  d2,(a1)+
+        bra.s   .eight
+.apart: subq.l  #8,a0
 .each:  cmp.l   a2,a0
         bhs.s   .end
         move.b  (a0)+,d1
@@ -263,7 +302,7 @@ sp_latin:
         lsl.b   #6,d1
         or.b    d2,d1
         move.b  d1,(a1)+
-        bra.s   .four
+        bra.s   .eight
 .other: move.b  #$FF,(a1)+
         bra.s   .each
 .end:   move.l  4*4(sp),a0                      ; (its start)
@@ -464,6 +503,18 @@ sp_next_word:
         bsr.s   .plain
         beq.s   .on
         move.w  d3,sp_n
+        moveq   #0,d1                           ; a hyphen after it, one before it
+        cmp.l   len,d5
+        bhs.s   .after
+        cmp.b   #'-',(a3,d5.l)
+        bne.s   .after
+        moveq   #1<<SM_FIRST,d1
+.after: tst.l   d6
+        beq.s   .dash
+        cmp.b   #'-',-1(a3,d6.l)
+        bne.s   .dash
+        or.w    #1<<SM_LAST,d1
+.dash:  move.w  d1,sp_dash
         move.l  d6,d0
         move.l  d5,d1
         moveq   #1,d2                           ; (Z clear)
@@ -530,6 +581,9 @@ sp_known:
         lea     sp_word,a0                      ; looked up before? (a number made of its letters)
         move.l  #$811C9DC5,d0
         moveq   #0,d1
+        move.w  sp_dash,d1
+        eor.l   d1,d0
+        moveq   #0,d1
 .hash:  move.b  (a0)+,d1
         beq.s   .hashed
         eor.l   d1,d0
@@ -593,7 +647,7 @@ sp_known:
 .unknown:
         moveq   #1,d0
         rts
-.lists: bsr.s   sp_in_list
+.lists: bsr.s   sp_in_lang
         beq.s   .found
         lea     sp_ownbuf,a0
         move.l  sp_ownlen,d0
@@ -603,9 +657,174 @@ sp_known:
         move.l  sp_skiplen,d0
         bra     sp_in_lines
 
-; Is sp_try in the language's list (by halves)? → Z set if it is
-sp_in_list:
-        movem.l d0-d2/a0-a4,-(sp)
+; Does the language know sp_try? → Z set if it does
+sp_in_lang:
+        movem.l d0-d1/d7/a0/a4,-(sp)
+        lea     sp_try,a4                       ; A4 its letters, D7 how many
+        move.l  a4,a0
+.count: tst.b   (a0)+
+        bne.s   .count
+        move.l  a0,d7
+        sub.l   a4,d7
+        subq.l  #1,d7
+        ble.s   .no
+        move.l  a4,a0
+        move.l  d7,d1
+        bsr     sp_find
+        bmi.s   .with
+        btst    #SM_WRONG,d0
+        bne.s   .no
+        btst    #SM_PART,d0
+        beq.s   .yes
+        and.w   sp_dash,d0                      ; a part: with a hyphen where the rest was
+        beq.s   .no
+.yes:   movem.l (sp)+,d0-d1/d7/a0/a4
+        cmp.w   d0,d0                           ; (Z set)
+        rts
+.with:  cmp.b   #'s',-1(a4,d7.l)                ; with its s
+        bne.s   .joined
+        subq.l  #1,d1
+        beq.s   .no
+        bsr     sp_find
+        bmi.s   .joined
+        btst    #SM_PART,d0
+        bne.s   .joined
+        btst    #SM_S,d0
+        bne.s   .yes
+.joined:
+        tst.w   sp_joins
+        beq.s   .no
+        bsr.s   sp_compound
+        beq.s   .yes
+.no:    movem.l (sp)+,d0-d1/d7/a0/a4
+        moveq   #1,d0                           ; (Z clear; D0 changed)
+        rts
+
+; Are the D7 letters at A4 parts put together? → Z set if they are
+sp_compound:
+        movem.l d0-d6/a0-a3,-(sp)
+        moveq   #2,d3                           ; D3 where the first ends
+.each:  move.l  d7,d0
+        sub.l   d3,d0
+        cmp.l   #SP_PART-1,d0                   ; (a letter of the first may be the last's, too)
+        blt.s   .no
+        move.l  a4,a0
+        move.l  d3,d1
+        bsr     sp_find
+        bmi.s   .on
+        btst    #SM_FIRST,d0
+        beq.s   .on
+        move.l  a4,a1                           ; A1, D5 the part before
+        move.l  d3,d5
+        moveq   #2,d4                           ; D4 the parts, with the next
+        bsr.s   sp_ends
+        beq.s   .yes
+.on:    addq.l  #1,d3
+        bra.s   .each
+.no:    moveq   #1,d0
+        bra.s   .done
+.yes:   moveq   #0,d0
+.done:  tst.w   d0
+        movem.l (sp)+,d0-d6/a0-a3
+        rts
+
+; Are the letters from the D3rd on, of the D7 at A4, the rest of such a word? The part before is D5 letters at A1, this
+; one the D4th → Z set if they are
+sp_ends:
+        movem.l d0-d6/a0-a3,-(sp)
+        lea     (a4,d3.l),a2                    ; A2 where it starts
+        move.b  -1(a2),d0                       ; does the one before end with a letter twice? It may be this one's first,
+        cmp.b   -2(a2),d0                       ; … too, and must be if this one starts with it
+        bne.s   .not2
+        subq.l  #1,a2
+        bsr.s   .rest
+        beq.s   .yes
+        addq.l  #1,a2
+        cmp.b   (a2),d0
+        beq.s   .no
+.not2:  move.b  -1(a2),d0
+        cmp.b   (a2),d0                         ; (its own first two the same as the last before: written twice)
+        bne.s   .apart
+        lea     1(a2),a0
+        move.l  a0,d1
+        sub.l   a4,d1
+        cmp.l   d7,d1
+        bhs.s   .apart
+        cmp.b   (a0),d0
+        beq.s   .no
+.apart: bsr.s   .rest
+        beq.s   .yes
+.no:    moveq   #1,d0
+        bra.s   .done
+.yes:   moveq   #0,d0
+.done:  tst.w   d0
+        movem.l (sp)+,d0-d6/a0-a3
+        rts
+; From A2 on: a last part, or one more and the rest → Z set
+.rest:  movem.l d0/d3/d5/a1,-(sp)
+        lea     (a4,d7.l),a0
+        move.l  a0,d6
+        sub.l   a2,d6                           ; D6 the letters left
+        cmp.l   #SP_PART,d6
+        blt.s   .rno
+        cmp.l   d5,d6                           ; the same word twice: no
+        bne.s   .last
+        move.l  a2,a0
+        move.l  d6,d1
+.twice: cmp.b   (a0)+,(a1)+
+        bne.s   .last
+        subq.l  #1,d1
+        bne.s   .twice
+        bra.s   .more
+.last:  move.l  a2,a0
+        move.l  d6,d1
+        bsr     sp_find
+        bmi.s   .with
+        btst    #SM_LAST,d0
+        bne.s   .ryes
+.with:  cmp.b   #'s',-1(a2,d6.l)
+        bne.s   .more
+        subq.l  #1,d1
+        bsr     sp_find
+        bmi.s   .more
+        btst    #SM_LAST,d0
+        beq.s   .more
+        btst    #SM_S,d0
+        bne.s   .ryes
+.more:  cmp.w   #SP_PARTS,d4
+        bhs.s   .rno
+        moveq   #SP_PART,d5                     ; D5 how long one more is
+.each:  move.l  d6,d1
+        sub.l   d5,d1
+        cmp.l   #SP_PART-1,d1
+        blt.s   .rno
+        move.l  a2,a0
+        move.l  d5,d1
+        bsr     sp_find
+        bmi.s   .on
+        btst    #SM_FIRST,d0
+        beq.s   .on
+        move.l  a2,a1
+        move.l  a2,d3
+        sub.l   a4,d3
+        add.l   d5,d3
+        addq.w  #1,d4
+        bsr     sp_ends
+        beq.s   .deep
+        subq.w  #1,d4
+.on:    addq.l  #1,d5
+        bra.s   .each
+.deep:  subq.w  #1,d4
+.ryes:  moveq   #0,d1
+        bra.s   .rdone
+.rno:   moveq   #1,d1
+.rdone: tst.w   d1
+        movem.l (sp)+,d0/d3/d5/a1
+        rts
+
+; The D1 letters at A0 in the language's list (by halves) → D0 their marks (SM_), −1 not in it, and the flags of it
+sp_find:
+        movem.l d1-d4/a0-a5,-(sp)
         move.l  sp_from,a1                      ; A1, A2 the lines it may be among
         move.l  sp_to,a2
 .half:  cmp.l   a2,a1
@@ -621,34 +840,44 @@ sp_in_list:
         subq.l  #1,a3
         bra.s   .back
 .line:  move.l  a3,a4
-        lea     sp_try,a0
-.each:  move.b  (a4)+,d1
-        move.b  (a0)+,d2
-        cmp.b   #'?',d1
-        beq.s   .ends
-        cmp.b   #10,d1
-        beq.s   .ends
-        cmp.b   #13,d1
-        beq.s   .ends
-        cmp.b   d1,d2
+        move.l  a0,a5
+        move.w  d1,d3                           ; D3 its letters left
+.each:  move.b  (a4)+,d4
+        cmp.b   #'@',d4                         ; (what is no letter, but for an apostrophe, ends the list's)
+        bhs.s   .letter
+        cmp.b   #$27,d4
+        bne.s   .ends
+.letter:
+        tst.w   d3
+        beq.s   .before
+        subq.w  #1,d3
+        cmp.b   (a5)+,d4
         beq.s   .each
-        blo.s   .before
-.after: cmp.b   #10,d1                          ; after it: from the next line on
-        beq.s   .next
-        move.b  (a4)+,d1
-        bra.s   .after
+        bhi.s   .before
+.after: cmp.b   #10,(a4)+                       ; after it: from the next line on
+        bne.s   .after
 .next:  move.l  a4,a1
         bra.s   .half
 .before:
         move.l  a3,a2
         bra.s   .half
-.ends:  tst.b   d2
-        bne.s   .after
-        movem.l (sp)+,d0-d2/a0-a4
-        cmp.w   d0,d0                           ; (Z set)
-        rts
-.no:    movem.l (sp)+,d0-d2/a0-a4
-        moveq   #1,d0                           ; (Z clear; D0 changed)
+.ends:  tst.w   d3
+        beq.s   .here
+        cmp.b   #10,d4
+        beq.s   .next
+        bra.s   .after
+.here:  lea     sp_bits,a5
+        moveq   #0,d0
+        moveq   #$3F,d2
+.mark:  cmp.b   #10,d4
+        beq.s   .done
+        and.w   d2,d4
+        or.b    (a5,d4.w),d0
+        move.b  (a4)+,d4
+        bra.s   .mark
+.no:    moveq   #-1,d0
+.done:  movem.l (sp)+,d1-d4/a0-a5
+        tst.l   d0
         rts
 
 ; Is sp_try one of the lines in the D0 bytes at A0? → Z set if it is
@@ -773,27 +1002,32 @@ sp_suggest:
         movem.l d0-d7/a0-a6,-(sp)
         clr.w   sp_nsugs
         lea     sp_word,a0                      ; it in small letters
-        lea     sp_fold,a1
+        lea     sp_whole,a1
         lea     sp_small,a2
         moveq   #0,d0
-        moveq   #0,d1
 .fold:  move.b  (a0)+,d0
-        bset    d0,d1                           ; (D1 a bit for each letter in it)
         move.b  (a2,d0.w),(a1)+
         bne.s   .fold
-        bclr    #0,d1                           ; (its 0)
-        move.l  d1,sp_mask
         move.w  #SP_FAR,sp_most
         cmp.w   #3,sp_n                         ; (a short one: not so far)
         bhi.s   .lists
         move.w  #SP_FAR/2,sp_most
-.lists: move.l  sp_from,a5
-        move.l  sp_to,a6
-        bsr.s   .scan
+.lists: clr.w   sp_prelen                       ; all of it
+        clr.w   sp_postlen
+        clr.w   sp_after
+        clr.b   sp_need
+        moveq   #0,d0
+        moveq   #0,d1
+        move.w  sp_n,d1
+        bsr     .part
         lea     sp_ownbuf,a5
         move.l  a5,a6
         add.l   sp_ownlen,a6
-        bsr.s   .scan
+        bsr     .scan
+        tst.w   sp_joins
+        beq.s   .capital
+        bsr     .joined
+.capital:
         lea     sp_word,a0                      ; a capital first, as it has
         moveq   #0,d0
         move.b  (a0),d0
@@ -817,6 +1051,238 @@ sp_suggest:
         lea     SG_SIZE(a0),a0
 .cnext: dbf     d1,.cap
 .done:  movem.l (sp)+,d0-d7/a0-a6
+        rts
+
+; The letters D0 to D1 of sp_whole: the words like them in the language's list, with what sp_need says and
+; what is before and after them (sp_pre, sp_post) put to them
+.part:  lea     sp_whole,a0
+        add.l   d0,a0
+        sub.l   d0,d1
+        move.w  d1,sp_pn
+        lea     sp_fold,a1
+        moveq   #0,d0
+        moveq   #0,d2
+        subq.w  #1,d1
+.letter:
+        move.b  (a0)+,d0
+        bset    d0,d2                           ; (D2 a bit for each letter in it)
+        move.b  d0,(a1)+
+        dbf     d1,.letter
+        clr.b   (a1)
+        and.l   #$07FFFFFE,d2                   ; (the marks have the others)
+        move.l  d2,sp_mask
+        moveq   #0,d2                           ; one of its first two where it should be, or the two changed: in a sorted
+        moveq   #0,d3                           ; … list those are together, by their first letters. D2, D3 its two
+        move.b  sp_fold,d2
+        move.b  sp_fold+1,d3
+        cmp.w   d2,d3
+        bhs.s   .inorder
+        exg     d2,d3
+.inorder:
+        moveq   #'A',d4                         ; D4 their first letter
+        move.l  sp_from,a1
+.range: move.w  d4,d0                           ; A4, A5 those with it
+        lsl.w   #8,d0
+        move.l  sp_to,a2
+        bsr     .lower
+        move.l  a1,a4
+        move.w  d4,d0
+        addq.w  #1,d0
+        lsl.w   #8,d0
+        beq.s   .end
+        move.l  sp_to,a2
+        bsr     .lower
+        bra.s   .got
+.end:   move.l  sp_to,a1
+.got:   move.l  a1,a5
+        cmp.l   a4,a5
+        beq.s   .nofirst
+        lea     sp_small,a2
+        moveq   #0,d0
+        move.b  (a2,d4.w),d0
+        move.l  a4,a1
+        cmp.w   d2,d0
+        beq.s   .all
+        cmp.w   d3,d0
+        beq.s   .all
+        move.w  d2,d1                           ; those with one of them second
+        bsr.s   .second
+        cmp.w   d2,d3
+        beq.s   .nofirst
+        move.w  d3,d1
+        bsr.s   .second
+        bra.s   .nofirst
+.all:   move.l  a5,a6
+        bsr.s   .these
+.nofirst:
+        move.l  a5,a1
+        addq.w  #1,d4
+        cmp.w   #$100,d4
+        blo.s   .range
+        rts
+; Of those from A1 to A5, with D4 first, the ones with D1 second
+.second:
+        move.w  d4,d0
+        lsl.w   #8,d0
+        move.b  d1,d0
+        move.l  a5,a2
+        bsr.s   .lower
+        move.l  a1,a4
+        cmp.b   #$FF,d0
+        beq.s   .toend
+        addq.w  #1,d0
+        move.l  a5,a2
+        bsr.s   .lower
+        bra.s   .to2
+.toend: move.l  a5,a1
+.to2:   move.l  a1,a6
+        exg     a1,a4
+        cmp.l   a1,a6
+        beq.s   .none
+        movem.l d2-d4/a4-a5,-(sp)
+        move.l  a1,a5
+        bsr     .scan
+        movem.l (sp)+,d2-d4/a4-a5
+.none:  move.l  a4,a1
+        rts
+.these: movem.l d2-d4/a4-a5,-(sp)
+        move.l  a4,a5
+        bsr     .scan
+        movem.l (sp)+,d2-d4/a4-a5
+        rts
+; The first line from A1 on (before A2) whose two first bytes are not before D0 → A1
+.lower: movem.l d1/d5/a3,-(sp)
+.lhalf: cmp.l   a2,a1
+        bhs.s   .lowest
+        move.l  a2,d5
+        sub.l   a1,d5
+        lsr.l   #1,d5
+        lea     (a1,d5.l),a3
+.lback: cmp.l   a1,a3
+        bls.s   .lline
+        cmp.b   #10,-1(a3)
+        beq.s   .lline
+        subq.l  #1,a3
+        bra.s   .lback
+.lline: move.b  (a3),d1
+        lsl.w   #8,d1
+        move.b  1(a3),d1
+        cmp.w   d0,d1
+        blo.s   .lafter
+        move.l  a3,a2
+        bra.s   .lhalf
+.lafter:
+        cmp.b   #10,(a3)+
+        bne.s   .lafter
+        move.l  a3,a1
+        bra.s   .lhalf
+.lowest:
+        movem.l (sp)+,d1/d5/a3
+        rts
+
+; Its parts: a wrong one put right between those that are known
+.joined:
+        moveq   #0,d7
+        move.w  sp_n,d7                         ; D7 its letters
+        cmp.w   #6,d7
+        blo     .apart
+        move.w  #2,sp_after                     ; (after those as like in the list)
+        lea     sp_whole,a4                     ; how far it is first parts, put together
+        lea     sp_chain,a3
+        move.w  #SP_WORD/4-1,d0
+        move.l  a3,a0
+.clear: clr.l   (a0)+
+        dbf     d0,.clear
+        moveq   #0,d6                           ; D6 the farthest of them
+        moveq   #2,d3
+.to:    move.l  d7,d0
+        sub.l   d3,d0
+        subq.l  #SP_PART,d0
+        blt.s   .chained
+        moveq   #0,d5                           ; from where: the start, one of them
+.from:  tst.l   d5
+        beq.s   .try
+        tst.b   (a3,d5.l)
+        beq.s   .nofrom
+        move.l  d3,d0
+        sub.l   d5,d0
+        subq.l  #SP_PART,d0
+        blt.s   .nofrom
+.try:   lea     (a4,d5.l),a0
+        move.l  d3,d1
+        sub.l   d5,d1
+        bsr     sp_find
+        bmi.s   .nofrom
+        btst    #SM_FIRST,d0
+        beq.s   .nofrom
+        st      (a3,d3.l)
+        move.l  d3,d6
+        bra.s   .tonext
+.nofrom:
+        addq.l  #1,d5
+        cmp.l   d3,d5
+        blo.s   .from
+.tonext:
+        addq.l  #1,d3
+        bra.s   .to
+.chained:
+        tst.l   d6                              ; the rest a last part
+        beq.s   .head
+        clr.w   sp_postlen
+        move.b  #1<<SM_LAST,sp_need
+        bsr     .rest
+        subq.l  #SP_PART-1,d6                   ; and after fewer of them (jul|tomtnen, not only jultomt|nen)
+.fewer: subq.l  #1,d6
+        cmp.l   #2,d6
+        blt.s   .head
+        tst.b   (a3,d6.l)
+        beq.s   .fewer
+        bsr     .rest
+.head:  moveq   #SP_PART,d3                     ; from where on it is the rest of one, at the soonest: what is before that a
+.sooner:                                        ; … first part
+        move.l  d7,d0
+        sub.l   d3,d0
+        subq.l  #SP_PART,d0
+        blt     .apart
+        moveq   #0,d5                           ; (nothing before it)
+        move.l  a4,a1
+        moveq   #2,d4
+        bsr     sp_ends
+        beq.s   .tail
+        addq.l  #1,d3
+        bra.s   .sooner
+.tail:  move.w  d3,sp_postlen
+        clr.w   sp_prelen
+        move.b  #1<<SM_FIRST,sp_need
+        moveq   #0,d0
+        move.l  d3,d1
+        movem.l d3/d7/a3-a4,-(sp)
+        bsr     .part
+        movem.l (sp)+,d3/d7/a3-a4
+        cmp.w   #(4*4)+3,sp_sugs+SG_RANK        ; one a letter from it: enough
+        bhi.s   .middle
+        tst.w   sp_nsugs
+        bne.s   .apart
+.middle:
+        move.l  d3,d0                           ; one between the first parts and the rest
+        subq.l  #SP_PART,d0
+.which: cmp.l   #2,d0
+        blt.s   .apart
+        tst.b   (a3,d0.l)
+        bne.s   .between
+        subq.l  #1,d0
+        bra.s   .which
+.between:
+        move.w  d0,sp_prelen
+        move.l  d3,d1
+        bsr     .part
+.apart: rts
+.rest:  move.w  d6,sp_prelen
+        move.l  d6,d0
+        move.l  d7,d1
+        movem.l d6-d7/a3-a4,-(sp)
+        bsr     .part
+        movem.l (sp)+,d6-d7/a3-a4
         rts
 
 ; The lines from A5 to A6: those like it taken
@@ -847,16 +1313,16 @@ sp_suggest:
 .skip:  cmp.b   #10,(a5)+
         bne.s   .skip
         bra.s   .line
-.maybe: moveq   #0,d4                           ; D4 a bit for each letter in it, too
+.maybe: moveq   #10,d3
+        moveq   #0,d4                           ; D4 a bit for each letter in it, too
         bset    d1,d4
         bset    d2,d4
         bra.s   .bits
 .bit:   bset    d0,d4
 .bits:  move.b  (a5)+,d0
-        cmp.b   #10,d0
+        cmp.b   d3,d0
         bne.s   .bit
-        bclr    #0,d4                           ; (à, as there is none in the other's)
-        bclr    #31,d4                          ; (the mark, ?)
+        and.l   #$07FFFFFE,d4                   ; (its marks, à and ü: as there are none in the other's)
         move.l  sp_mask,d1                      ; three letters or more only in the one, or in the other: too unlike
         move.l  d1,d2
         not.l   d1
@@ -882,43 +1348,92 @@ sp_suggest:
         subq.l  #1,d2
         and.l   d2,d1
         bne     .no
-.near:  move.l  a5,d2                           ; D2 how long it is (its mark, a ?, not counted), D3 rarer
+.near:  move.l  a5,d2                           ; D2 how long it is, D5 its marks
         sub.l   a4,d2
         subq.l  #1,d2
-        moveq   #0,d3
-        cmp.b   #'?',-2(a5)
-        bne.s   .long
+        moveq   #0,d5
+        moveq   #0,d1
+        lea     -1(a5),a0
+        lea     sp_bits,a1
+.marks: move.b  -(a0),d1
+        cmp.b   #'@',d1
+        bhs.s   .marked
+        cmp.b   #$27,d1
+        beq.s   .marked
+        and.w   #$3F,d1
+        or.b    (a1,d1.w),d5
         subq.l  #1,d2
-        moveq   #3,d3
+        bra.s   .marks
+.marked:
+        moveq   #(1<<SM_HIDE)|(1<<SM_WRONG),d1
+        and.b   d5,d1
+        bne     .no
+        move.b  sp_need,d1
+        beq.s   .alone
+        and.b   d5,d1
+        beq     .no
+        bra.s   .long
+.alone: btst    #SM_PART,d5
+        bne     .no
 .long:  cmp.l   #SP_WORD-1,d2
         bhi     .no
+        bsr.s   .weigh
+        btst    #SM_S,d5                        ; it with an s, if the other ends so
+        beq     .no
+        tst.w   sp_postlen
+        bne     .no
+        move.w  sp_pn,d0
+        cmp.b   #'s',-1(a3,d0.w)
+        bne     .no
+        cmp.l   #SP_WORD-2,d2
+        bhi     .no
+        move.l  a4,a0
+        lea     sp_cand,a1
+        move.l  a1,a4
+        move.w  d2,d0
+        subq.w  #1,d0
+.withs: move.b  (a0)+,(a1)+
+        dbf     d0,.withs
+        move.b  #'s',(a1)
+        addq.l  #1,d2
+        bsr.s   .weigh
+.no:    moveq   #0,d0
+        bra     .line
+.scanned:
+        rts
+.weigh: movem.l d2/d5,-(sp)
+        moveq   #0,d3                           ; D3 rarer
+        btst    #SM_RARE,d5
+        beq.s   .common
+        moveq   #3,d3
+.common:
         move.l  d2,d1
-        sub.w   sp_n,d1
+        sub.w   sp_pn,d1
         addq.w  #2,d1                           ; (two letters more or less)
         cmp.w   #4,d1
-        bhi     .no
+        bhi.s   .weighed
         movem.l d6-d7,-(sp)
         bsr.s   .like                           ; → D1 how unlike
         movem.l (sp)+,d6-d7
         lea     sp_small,a2
         lea     sp_fold,a3
         cmp.w   sp_most,d1
-        bhi.s   .no
+        bhi.s   .weighed
         lsl.w   #2,d1
-        add.w   d3,d1                           ; a rarer word, another first letter: a little after
+        add.w   d3,d1                           ; a rarer word, one put together, another first letter: a little after
+        add.w   sp_after,d1
         moveq   #0,d0
         move.b  (a4),d0
         cmp.b   (a2,d0.w),d6
         beq.s   .rank
         addq.w  #3,d1
 .rank:  bsr     .take
-.no:    moveq   #0,d0
-        bra     .line
-.scanned:
+.weighed:
+        movem.l (sp)+,d2/d5
         rts
 
-; How unlike sp_fold (sp_n) is the D2 letters at A4? → D1: 4 a letter wrong, too many or too few, 3 two changed places, a
-; letter doubled or not, a vowel for a vowel. In rows, one for each letter of the first: D0–D2, D4–D7, A0–A3 used
+; How unlike sp_fold (sp_pn) is the D2 letters at A4? → D1: 4 a letter wrong, too many or too few, 3 two changed places, a
+; vowel for a vowel, 2 a letter doubled or not. In rows, one for each letter of the first: D0–D2, D4–D7, A0–A3 used
 .like:  movem.l d3/a4-a6,-(sp)
         lea     sp_vowel,a5
         lea     sp_row0,a0                      ; A0 the row before the last, A1 the last, A6 this one
@@ -960,7 +1475,7 @@ sp_suggest:
         moveq   #0,d1
         move.b  -1(a1,d6.w),d1                  ; the same, or one for the other
         cmp.b   d3,d4
-        beq.s   .set
+        beq.s   .down
         addq.w  #4,d1
         tst.b   (a5,d3.w)
         beq.s   .down
@@ -974,7 +1489,7 @@ sp_suggest:
         bne.s   .d1
         cmp.w   #1,d5
         beq.s   .d1
-        subq.w  #1,d0
+        subq.w  #2,d0
 .d1:    cmp.w   d0,d1
         bls.s   .across
         move.w  d0,d1
@@ -982,9 +1497,15 @@ sp_suggest:
         moveq   #0,d0                           ; one too few
         move.b  -1(a6,d6.w),d0
         addq.w  #4,d0
-        cmp.b   -1(a3,d5.w),d3                  ; (not doubled)
+        cmp.w   #1,d6                           ; (doubled in the other)
+        beq.s   .a1
+        move.w  d0,-(sp)
+        moveq   #0,d0
+        move.b  -2(a4,d6.w),d0
+        cmp.b   (a2,d0.w),d3
+        movem.w (sp)+,d0
         bne.s   .a1
-        subq.w  #1,d0
+        subq.w  #2,d0
 .a1:    cmp.w   d0,d1
         bls.s   .swap
         move.w  d0,d1
@@ -1010,12 +1531,14 @@ sp_suggest:
 .least: addq.w  #1,d6
         bra     .cell
 .rowed: move.b  #SP_BIG,(a6,d6.w)               ; (after the last)
-        cmp.w   sp_most,d7                      ; all too far: no more
-        bhi.s   .far
+        move.w  d7,d0                           ; all too far: no more (one more may be made good by two changed places)
+        subq.w  #1,d0
+        cmp.w   sp_most,d0
+        bgt.s   .far
         exg     a0,a1                           ; the rows one on
         exg     a1,a6
         addq.w  #1,d5
-        cmp.w   sp_n,d5
+        cmp.w   sp_pn,d5
         bls     .row
         moveq   #0,d1
         move.b  (a1,d2.w),d1
@@ -1024,8 +1547,64 @@ sp_suggest:
 .liked: movem.l (sp)+,d3/a4-a6
         rts
 
-; The word at A4 (D2 letters), D1 how unlike: put among those suggested, if it is one of the likest
-.take:  movem.l d0-d5/a0-a3,-(sp)
+; The word at A4 (D2 letters), D1 how unlike: put among those suggested, with what is before and after it, if it is
+; one of the likest and not there
+.take:  movem.l d0-d6/a0-a4,-(sp)
+        move.w  sp_prelen,d0
+        add.w   sp_postlen,d0
+        beq.s   .whole
+        lea     sp_built,a1
+        clr.w   (a1)+                           ; (two before it, to look at)
+        lea     sp_whole,a0
+        move.w  sp_prelen,d0
+        bsr.s   .piece
+        move.l  a4,a0
+        move.w  d2,d0
+        bsr.s   .piece
+        move.w  sp_postlen,d3
+        beq.s   .build
+        lea     sp_whole,a0
+        add.w   d3,a0
+        move.w  sp_n,d0
+        sub.w   d3,d0
+        bsr.s   .piece
+.build: lea     sp_built+2,a4
+        sub.l   a4,a1
+        move.w  a1,d2
+        cmp.w   #SP_WORD-1,d2
+        bhi     .taken
+        bra.s   .whole
+.piece: beq.s   .pieced                         ; (D0 letters at A0; one that would be there three times left out)
+        move.b  (a0),d3
+        cmp.b   -1(a1),d3
+        bne.s   .put
+        cmp.b   -2(a1),d3
+        beq.s   .past
+.put:   move.b  (a0)+,(a1)+
+        subq.w  #1,d0
+        bne.s   .put
+.pieced:
+        rts
+.past:  addq.l  #1,a0
+        subq.w  #1,d0
+        bne.s   .put
+        rts
+.whole: lea     sp_sugs+SG_TEXT,a2              ; there already?
+        move.w  sp_nsugs,d6
+        bra.s   .tnext
+.there: move.l  a2,a0
+        move.l  a4,a1
+        move.w  d2,d0
+.same:  move.b  (a0)+,d3
+        cmp.b   (a1)+,d3
+        bne.s   .differ
+        subq.w  #1,d0
+        bne.s   .same
+        tst.b   (a0)
+        beq     .taken
+.differ:
+        lea     SG_SIZE(a2),a2
+.tnext: dbf     d6,.there
         moveq   #0,d3                           ; D3 its place
         lea     sp_sugs,a0
 .place: cmp.w   sp_nsugs,d3
@@ -1067,7 +1646,7 @@ sp_suggest:
         cmp.w   sp_most,d0
         bhs.s   .taken
         move.w  d0,sp_most
-.taken: movem.l (sp)+,d0-d5/a0-a3
+.taken: movem.l (sp)+,d0-d6/a0-a4
         rts
 
 ; The Latin-1 A0 as UTF-8 at A1, its 0 too → A1 after that
@@ -1611,6 +2190,10 @@ txt_sp_mine:    dc.b    "My Words",0
 txt_sp_own:     dc.b    "/system/words/My Words.txt",0
 txt_sp_cfg:     dc.b    "/system/write.cfg",0
 txt_sp_vowels:  dc.b    "aeiouy",$E0,$E1,$E2,$E3,$E4,$E5,$E6,$E8,$E9,$EA,$EB,$EC,$ED,$EE,$EF,$F2,$F3,$F4,$F5,$F6,$F8,$F9,$FA,$FB,$FC,$FD,0
+sp_bits:        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 ; the marks' bits: ! / ; < = > ?
+                dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                dc.b    0,1<<SM_HIDE,0,0,0,0,0,0,0,0,0,0,0,0,0,1<<SM_WRONG
+                dc.b    0,0,0,0,0,0,0,0,0,0,0,1<<SM_PART,1<<SM_FIRST,1<<SM_S,1<<SM_LAST,1<<SM_RARE
         even
 
         bss
@@ -1618,6 +2201,7 @@ txt_sp_vowels:  dc.b    "aeiouy",$E0,$E1,$E2,$E3,$E4,$E5,$E6,$E8,$E9,$EA,$EB,$EC
 sp_menu:    ds.b    4+((SP_LANGS+1)*6)+2        ; the menu Spelling
 sp_lang:    ds.w    1                           ; the language in use, −1 none
 sp_last:    ds.w    1                           ; … the one used last
+sp_wait:    ds.w    1                           ; … the one to be read soon, −1 none
 sp_nlangs:  ds.w    1
 sp_langs:   ds.b    SP_LANGS*SP_NAME
 sp_mem:     ds.l    1                           ; its list, 0 none …
@@ -1629,6 +2213,13 @@ sp_at:      ds.l    1                           ; the word the bar or the menu i
 sp_end:     ds.l    1
 sp_bar:     ds.w    1                           ; the bar shown
 sp_n:       ds.w    1                           ; sp_word's letters
+sp_dash:    ds.w    1                           ; a hyphen after it (1<<SM_FIRST), before it (1<<SM_LAST)
+sp_joins:   ds.w    1                           ; words put together known
+sp_pn:      ds.w    1                           ; looked for: sp_fold's letters …
+sp_prelen:  ds.w    1                           ; … those of sp_whole before them
+sp_postlen: ds.w    1                           ; … where in it those after them start, 0 none
+sp_after:   ds.w    1                           ; … how much after others as like
+sp_need:    ds.b    2                           ; … the mark it must have, 0 none (a word alone)
 sp_most:    ds.w    1                           ; how unlike one may be
 sp_mask:    ds.l    1                           ; a bit for each letter in it
 sp_nsugs:   ds.w    1
@@ -1639,7 +2230,11 @@ sp_popup:   ds.b    (SP_SUGS+20)*6
 sp_word:    ds.b    SP_WORD
 sp_about:   ds.b    SP_WORD                     ; the word the bar or the menu is about
 sp_try:     ds.b    SP_WORD
-sp_fold:    ds.b    SP_WORD
+sp_whole:   ds.b    SP_WORD                     ; sp_word in small letters
+sp_fold:    ds.b    SP_WORD                     ; … the part of it looked for
+sp_cand:    ds.b    SP_WORD
+sp_chain:   ds.b    SP_WORD                     ; where first parts end
+sp_built:   ds.b    2+(3*SP_WORD)
 sp_row0:    ds.b    SP_WORD+4
 sp_row1:    ds.b    SP_WORD+4
 sp_row2:    ds.b    SP_WORD+4

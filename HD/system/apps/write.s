@@ -458,7 +458,8 @@ tick:   addq.l  #1,frames
         cmp.w   #4,dragging                     ; (a picture's corner held)
         bne.s   .on
         jmp     pic_tick
-.on:
+.on:    jsr     spell_tick                      ; (its word list, not read yet)
+        bne     redraw_only
         move.l  cur,keep+K_CUR                  ; (kept where it is)
         move.l  top,keep+K_TOP
         move.w  d1,d2
