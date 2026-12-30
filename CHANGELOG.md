@@ -10,6 +10,10 @@
 - `/examples/drawings/flowchart.n68d`.
 - 0.18.0 does not open a drawing with arrows or with texts in boxes; others it opens as before, but without their groups.
 
+### Dots, a demo
+
+- After a contest on the Atari ST: as many dots as a frame has room for, every one drawn by the CPU at a new place 60 times a second, at 640 × 480. 171,392 whose light adds up, 300,304 plain ones, and a planet of 58,964 with a place in space each. *Apps → Demos → Dots*, or `/examples/asm/dots`.
+
 ### Write
 
 - Spelling: *Write → Spelling → English*, and words that are not in the list are underlined in red once they are typed. Cmd+K goes through them, with a bar of up to five words each may be (Return takes the first, 1 to 5 one of them), and *Next*, *Ignore* and *Learn*; the right button on such a word has the same. The list has 91,000 words, American and British, and the lists are text files in `/system/words`: put another language's there and it is in the menu.

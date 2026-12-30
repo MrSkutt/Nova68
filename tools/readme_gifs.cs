@@ -1,7 +1,7 @@
 #:project ../src/Nova68.Host/Nova68.Host.csproj
 // Records the README's GIFs, as Cmd+G in the machine's window would, and its picture of NovaOS:
 //   dotnet run tools/readme_gifs.cs            all of them
-//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, echovalley, silverbox, acidbox, neondrive, grandslide, updraft, wick, threemoons, novaos, folio)
+//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, echovalley, silverbox, acidbox, neondrive, grandslide, updraft, wick, threemoons, dots, novaos, folio)
 //
 //   docs/images/greenwood.gif   Greenwood's first level, played by a bot: right held, and the jumps
 //                               that bring Pip through unhurt (found by trying, since the machine
@@ -23,6 +23,7 @@
 //                               the table in the flooded Kitchen, the Library, and the storm on the tower's top (not the end)
 //   docs/images/threemoons.gif  Three Moons: a moment of a round where all three play themselves, and moons knocked
 //                               out of the air by a bot in a bonus round
+//   docs/images/dots.png        the four shapes of Dots, when each has as many dots as there is room for
 //   docs/images/novaos.png      NovaOS at 640 × 360, its pixels doubled: the editor, the terminal and
 //                               the calculator, opened and laid out with the mouse and the keys, the
 //                               drive's window and the music player (playing) put away in the Dock
@@ -50,6 +51,7 @@ if (Wanted("grandslide")) GrandSlide(Path.Combine(root, "HD", "examples", "asm",
 if (Wanted("updraft")) Updraft(root, Path.Combine(root, "HD", "examples", "asm", "updraft", "updraft.n68"), Path.Combine(images, "updraft.gif"));
 if (Wanted("wick")) Wick(root, Path.Combine(root, "HD", "examples", "asm", "wick", "wick.n68"), Path.Combine(images, "wick.gif"));
 if (Wanted("threemoons")) ThreeMoons(root, Asm("threemoons"), Path.Combine(images, "threemoons.gif"));
+if (Wanted("dots")) Dots(Asm("dots"), Path.Combine(images, "dots.png"));
 if (Wanted("novaos")) NovaOS(root, Path.Combine(images, "novaos.png"));
 if (Wanted("folio")) Folio(root, Path.Combine(images, "folio.png"));
 
@@ -461,6 +463,31 @@ static void ThreeMoons(string root, string program, string gifPath)
 }
 
 // ── NovaOS ───────────────────────────────────────────────────────────
+
+// ── Dots ─────────────────────────────────────────────────────────────
+
+// Its four shapes beside and under each other, each when the counter has stopped
+static void Dots(string program, string pngPath)
+{
+    using var m = Start(program);
+    int w = 640, h = 480;
+    var pixels = new uint[w * 2 * h * 2];
+    int[] at = [900, 900, 1500, 1400];                  // (a scene is 1792 frames, and goes the same way every time)
+    var frame = 0;
+    void Frames(int n) { for (var i = 0; i < n; i++, frame++) m.RunFrame(); }
+    Frames(90);
+    for (var k = 0; k < at.Length; k++)
+    {
+        Frames(at[k]);
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+                pixels[(k / 2 * h + y) * w * 2 + k % 2 * w + x] = 0xFF00_0000 | (m.Screen[y * w + x] & 0xFF_FFFF);
+        m.Input.KeyDown(44); Frames(4); m.Input.KeyUp(44); Frames(4);
+    }
+    using var composer = new PictureComposer();
+    File.WriteAllBytes(pngPath, PictureComposer.Png(composer.Compose(pixels, w * 2, h * 2, null, null, w * 2, h * 2)));
+    Console.WriteLine($"{Path.GetFileName(pngPath)}: {w * 2} × {h * 2}, {new FileInfo(pngPath).Length / 1e3:0} kB");
+}
 
 // A drive of HD's own files, as git has them: no one's desktop or settings
 static string CleanDrive(string root)
