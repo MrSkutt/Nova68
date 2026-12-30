@@ -32,7 +32,7 @@ handle_keys:
         beq     .done
         bpl.s   .next                           ; let go of
         and.l   #$FFFF,d0
-        move.w  INP+INP_MODS,d1
+        move.w  key_mods,d1                     ; (held when it was pressed, also if that was a while ago)
         and.w   #INP_CTRL_KEY|INP_GUI,d1
         bsr     front_app                       ; an app in front: its keys, but Cmd+W and Cmd+M
         bne.s   .notapp
@@ -45,8 +45,8 @@ handle_keys:
 .appkey:
         move.l  d0,d2
         moveq   #0,d1
-        moveq   #15,d3
-        and.w   INP+INP_MODS,d3
+        move.w  key_mods,d3
+        ext.l   d3
         moveq   #EV_KEY,d0
         bsr     app_event
         bsr     app_answer
@@ -63,13 +63,13 @@ handle_keys:
         moveq   #ACT_NEWFOLDER,d2
         cmp.w   #KEY_N,d0
         bne.s   .notn
-        btst    #0,INP+INP_MODS+1               ; (Shift)
+        btst    #0,key_mods+1                   ; (Shift)
         bne.s   .act
         bra     .next
 .notn:  cmp.w   #KEY_BACKSPACE,d0
         bne.s   .notbs
         moveq   #ACT_TRASH,d2
-        btst    #0,INP+INP_MODS+1
+        btst    #0,key_mods+1
         beq.s   .act
         moveq   #ACT_EMPTY,d2
 .act:   move.l  d2,d0
@@ -283,9 +283,11 @@ type_select:
 ; ── A key held: pressed again and again, as the OS does it (the keyboard tells each press once) ──
 
 ; → D0: the next key (as INP_KEY gives it: its code, INP_PRESSED when pressed), or the key held
-; pressed again when it is time (key_repeat_tick), 0 none; N and Z as D0
+; pressed again when it is time (key_repeat_tick), 0 none; N and Z as D0. key_mods: MOD_… held then. The keys
+; come in the order they were pressed, Shift and Cmd too, so an app that was busy takes a quick Cmd+Z for that
 next_key:
         move.l  INP+INP_KEY,d0
+        bsr.s   mods_then
         beq.s   .again
         movem.l d1,-(sp)
         move.l  d0,d1
@@ -313,6 +315,39 @@ next_key:
         or.l    #INP_PRESSED,d0
         rts
 .none:  moveq   #0,d0
+        rts
+
+; key_held, key_mods: after D0 from INP_KEY; 0, nothing waits: as they are now → Z as D0
+mods_then:
+        movem.l d0-d2/a0,-(sp)
+        tst.l   d0
+        bne.s   .one
+        move.b  INP+INP_KEYS+($E0/8),key_held
+        bra.s   .mods
+.one:   move.w  d0,d1
+        sub.w   #$E0,d1                         ; $E0–$E7: Ctrl, Shift, Alt, Cmd at the left, and at the right
+        cmp.w   #7,d1
+        bhi.s   .done
+        lea     key_held,a0
+        bset    d1,(a0)
+        tst.l   d0
+        bmi.s   .mods
+        bclr    d1,(a0)
+.mods:  move.b  key_held,d0
+        move.b  d0,d1
+        lsr.b   #4,d1
+        or.b    d1,d0
+        moveq   #INP_ALT|INP_GUI,d2
+        and.b   d0,d2
+        lsr.b   #1,d0                           ; (Shift is bit 0 there, Ctrl bit 1)
+        bcc.s   .noctrl
+        addq.w  #INP_CTRL_KEY,d2
+.noctrl:
+        and.w   #INP_SHIFT,d0
+        or.w    d0,d2
+        move.w  d2,key_mods
+.done:  movem.l (sp)+,d0-d2/a0
+        tst.l   d0
         rts
 
 ; Z set if key D1 repeats when held: the arrows, Backspace, Delete, Tab, Page Up and Down

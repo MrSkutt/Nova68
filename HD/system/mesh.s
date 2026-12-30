@@ -22,6 +22,16 @@
 ;    ms_draw    A0 = the view's top left pixel, D1 = bytes a line: drawn as ms_yaw, ms_pitch, ms_zoom,
 ;               ms_panx, ms_pany, ms_look and ms_flat say; ms_whole ≠ 0: the ground everywhere (else
 ;               only where the object was and is)
+;    ms_none    no object: only the ground is drawn
+;    ms_far     ms_radius from ms_mid, wherever that is
+;    ms_normals each face's light, when ms_verts has been changed
+;    ms_pick_at D1, D2 = a pixel of the view, seen as it would be drawn → D0 = the face there, −1 none
+;
+;  An app may show it in a room of its own: ms_mid is what is in the view's middle, ms_seen how far from
+;  there it shows without perspective, ms_radius how far the furthest point is (ms_open sets all three
+;  to what the object is). ms_under ≠ 0: a routine called when the ground is there and nothing else
+;  yet. A face whose word has bit 15 set (MS_CHOSEN) has its edges in MS_MARK, whatever ms_look is, unless
+;  ms_unmarked ≠ 0.
 ;
 ;  How it draws: every point is turned and put in perspective, x and y in sixteenths of a pixel, so
 ;  that a slow turn is smooth, and with how near it is (31 bits, the nearest the largest). That is
@@ -45,6 +55,9 @@ MS_HIDDEN       equ     2
 MS_WIRE         equ     3
 MS_CUBE         equ     76                      ; NovaOS's 6 × 6 × 5 colours
 MS_BIAS         equ     $00600000               ; an edge is so much nearer than its face
+MS_CHOSEN       equ     $8000                   ; (in a face's last word)
+MS_MARK         equ     (MS_CUBE+(5*30)+(3*5))  ; what is chosen: orange, and at its back
+MS_MARKDIM      equ     (MS_CUBE+(3*30)+(1*5))
 MO_NAME         equ     0                       ; an object in ms_objs: its name …
 MO_V            equ     16                      ; … its first point and how many …
 MO_NV           equ     20
@@ -330,9 +343,17 @@ ms_measure:
         asr.l   #1,d0
         move.l  d0,(a2)+
         dbf     d6,.mid
-        move.l  ms_verts,a0
-        move.l  ms_nv,d7
+        bsr.s   ms_far
+        move.l  ms_radius,ms_seen
+        move.l  ms_radius+4,ms_seen+4
+        rts
+
+; How far from ms_mid the furthest point is → ms_radius
+ms_far: movem.l d0/d7/a0,-(sp)
         fmove.l #1,fp7                          ; (the square of the furthest)
+        move.l  ms_nv,d7
+        beq     .none
+        move.l  ms_verts,a0
 .far:   move.w  (a0)+,d0
         ext.l   d0
         sub.l   ms_mid,d0
@@ -356,12 +377,28 @@ ms_measure:
 .nearer:
         subq.l  #1,d7
         bne.s   .far
-        fsqrt.x fp7,fp7
+.none:  fsqrt.x fp7,fp7
         fmove.d fp7,ms_radius
+        movem.l (sp)+,d0/d7/a0
+        rts
+
+; No object any more
+ms_none:
+        movem.l d0/a0,-(sp)
+        move.l  ms_mem,d0
+        beq.s   .none
+        move.l  d0,a0
+        rom     ROM_MEMFREE
+.none:  clr.l   ms_mem
+        clr.l   ms_nv
+        clr.l   ms_nf
+        clr.l   ms_nobj
+        movem.l (sp)+,d0/a0
         rts
 
 ; Which way each face looks: a word an axis, 16384 long
 ms_normals:
+        movem.l d0/d7/a0-a5,-(sp)
         move.l  ms_faces,a4
         move.l  ms_norms,a5
         move.l  ms_verts,a3
@@ -428,6 +465,7 @@ ms_normals:
         clr.w   (a5)+
 .next:  subq.l  #1,d7
         bne     .face
+        movem.l (sp)+,d0/d7/a0-a5
         rts
 
 ; ── Colours ──────────────────────────────────────────────────────────────────
@@ -673,13 +711,17 @@ ms_draw:
         clr.l   ms_y0
         clr.l   ms_x1
         clr.l   ms_y1
+        bsr     ms_turn
         tst.l   ms_mem
         beq.s   .ground
-        bsr     ms_turn
         bsr     ms_place
 .ground:
         bsr     ms_erase
-        tst.l   ms_mem
+        move.l  ms_under,d0
+        beq.s   .faces
+        move.l  d0,a0
+        jsr     (a0)
+.faces: tst.l   ms_mem
         beq.s   .done
         bsr     ms_all_faces
 .done:  movem.l (sp)+,d0-d7/a0-a6
@@ -769,7 +811,7 @@ ms_turn:
         fmul.d  ms_most,fp1
         fmove.d fp1,ms_near
         bra.s   .middle
-.flat:  fdiv.d  ms_radius,fp0
+.flat:  fdiv.d  ms_seen,fp0
         fmove.d fp0,ms_scale
         fmove.d ms_most,fp1                     ; (half of it a radius)
         fmul.d  ms_half_of,fp1
@@ -1061,8 +1103,9 @@ ms_all_faces:
         move.l  d0,ms_tile
 .tile:  bsr     ms_fill_face
         move.w  (sp)+,d6
-        cmp.w   #MS_SOLID,ms_look
-        beq.s   .next
+        bmi.s   .chosen
+.usual: cmp.w   #MS_SOLID,ms_look
+        beq     .next
         moveq   #0,d0
         move.b  d6,d0
         move.l  ms_inks,a3
@@ -1072,8 +1115,13 @@ ms_all_faces:
         moveq   #MS_CUBE,d5                     ; on a solid one: black
 .ink:   move.l  #MS_BIAS,ms_lift
         movem.l ms_corners,a0-a2
-        bsr.s   .edges
+        bsr     .edges
         bra.s   .next
+.chosen:
+        tst.w   ms_unmarked
+        bne.s   .usual
+        move.w  #MS_MARK,d5
+        bra.s   .ink
 .wire:  movem.l a0-a2,ms_corners                ; lines alone: those at its back dim, under the rest
         moveq   #0,d0
         move.b  d6,d0
@@ -1085,7 +1133,16 @@ ms_all_faces:
         addq.l  #1,a3
         move.l  #1,ms_lift
 .front: move.b  (a3),d5
-        bsr.s   .edges
+        tst.w   d6
+        bpl.s   .plain
+        tst.w   ms_unmarked
+        bne.s   .plain
+        move.w  #MS_MARK,d5
+        cmp.l   #1,ms_lift
+        bne.s   .plain
+        move.w  #MS_MARKDIM,d5
+.plain:
+        bsr     .edges
 .next:  addq.l  #8,ms_norm
         subq.l  #1,ms_left
         bne     .face
@@ -1111,6 +1168,109 @@ ms_all_faces:
         bsr     ms_edge
         movem.l (sp)+,a0-a2
 .drawn: rts
+
+; The face seen at D1, D2 (a pixel of the view) → D0 its number, −1 if there is none
+ms_pick_at:
+        movem.l d1-d7/a0-a5,-(sp)
+        move.l  #-1,ms_found
+        tst.l   ms_mem
+        beq     .done
+        lsl.l   #4,d1
+        addq.l  #8,d1
+        lsl.l   #4,d2
+        addq.l  #8,d2
+        move.l  d1,ms_pickx
+        move.l  d2,ms_picky
+        bsr     ms_turn
+        bsr     ms_place
+        fmove.l #-1,fp7                         ; (the nearest so far)
+        move.l  ms_faces,a4
+        move.l  ms_points,a3
+        moveq   #0,d7
+.face:  moveq   #0,d0
+        move.w  (a4)+,d0
+        lsl.l   #4,d0
+        lea     (a3,d0.l),a0
+        moveq   #0,d0
+        move.w  (a4)+,d0
+        lsl.l   #4,d0
+        lea     (a3,d0.l),a1
+        moveq   #0,d0
+        move.w  (a4)+,d0
+        lsl.l   #4,d0
+        lea     (a3,d0.l),a2
+        addq.l  #2,a4
+        move.l  (a0),d1                         ; its corners from there: all on one side, it is not here
+        sub.l   ms_pickx,d1
+        move.l  (a1),d2
+        sub.l   ms_pickx,d2
+        move.l  (a2),d3
+        sub.l   ms_pickx,d3
+        move.l  d1,d0
+        or.l    d2,d0
+        or.l    d3,d0
+        bpl     .next
+        move.l  d1,d0
+        and.l   d2,d0
+        and.l   d3,d0
+        bmi     .next
+        move.l  4(a0),d4
+        sub.l   ms_picky,d4
+        move.l  4(a1),d5
+        sub.l   ms_picky,d5
+        move.l  4(a2),d6
+        sub.l   ms_picky,d6
+        move.l  d4,d0
+        or.l    d5,d0
+        or.l    d6,d0
+        bpl     .next
+        move.l  d4,d0
+        and.l   d5,d0
+        and.l   d6,d0
+        bmi     .next
+        fmove.l #0,fp6
+        fmove.l d2,fp0                          ; what each corner has of it: none more than 0, it is in it
+        fmul.l  d6,fp0
+        fmove.l d3,fp3
+        fmul.l  d5,fp3
+        fsub.x  fp3,fp0
+        fcmp.x  fp6,fp0
+        fbgt    .next
+        fmove.l d3,fp1
+        fmul.l  d4,fp1
+        fmove.l d1,fp3
+        fmul.l  d6,fp3
+        fsub.x  fp3,fp1
+        fcmp.x  fp6,fp1
+        fbgt    .next
+        fmove.l d1,fp2
+        fmul.l  d5,fp2
+        fmove.l d2,fp3
+        fmul.l  d4,fp3
+        fsub.x  fp3,fp2
+        fcmp.x  fp6,fp2
+        fbgt    .next
+        fmove.x fp0,fp4
+        fadd.x  fp1,fp4
+        fadd.x  fp2,fp4
+        fcmp.x  fp6,fp4
+        fbeq    .next
+        fmul.l  8(a0),fp0                       ; how near it is there
+        fmul.l  8(a1),fp1
+        fmul.l  8(a2),fp2
+        fadd.x  fp1,fp0
+        fadd.x  fp2,fp0
+        fdiv.x  fp4,fp0
+        fcmp.x  fp7,fp0
+        fble    .next
+        fmove.x fp0,fp7
+        move.l  d7,ms_found
+.next:  addq.l  #1,d7
+        cmp.l   ms_nf,d7
+        blo     .face
+.done:  movem.l (sp)+,d1-d7/a0-a5
+        move.l  ms_found,d0
+        rts
 
 ; The face of corners A0, A1, A2 filled with ms_tile (hidden lines: only how near it is). FP0, FP1 the
 ; way from the first corner to the second, FP2, FP3 to the third, FP4 twice its area
@@ -1677,6 +1837,12 @@ ms_b:           ds.w    1
 ms_low:         ds.w    6
 ms_mid:         ds.l    3
 ms_radius:      ds.l    2
+ms_seen:        ds.l    2
+ms_under:       ds.l    1
+ms_unmarked:    ds.w    1
+ms_found:       ds.l    1
+ms_pickx:       ds.l    1
+ms_picky:       ds.l    1
 ms_yaw:         ds.w    1                       ; how it is seen: turned round, and from above, in tenths of
 ms_pitch:       ds.w    1                       ;   a degree
 ms_zoom:        ds.l    1                       ; 256: all of it

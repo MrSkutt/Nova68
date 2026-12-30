@@ -925,7 +925,7 @@ edit_keys:
         beq     .done
         bpl.s   .keys                           ; let go of
         and.l   #$FFFF,d0
-        move.w  INP+INP_MODS,d1
+        move.w  key_mods,d1
         and.w   #INP_CTRL_KEY|INP_GUI,d1
         bne.s   .keys                           ; with Cmd or Ctrl: nothing
         cmp.w   #KEY_RETURN,d0

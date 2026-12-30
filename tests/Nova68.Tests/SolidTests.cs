@@ -8,7 +8,7 @@ namespace Nova68.Tests;
 /// <summary>Solid (HD/system/apps/solid.s) and the meshes it shows (HD/system/mesh.s): Nova's .n68m and CAD-3D 2.0's
 /// .3D2, seen from every side, near things before far ones, and never drawn outside its view.</summary>
 [Collection(nameof(CpuCollection))]
-public class SolidTests
+public partial class SolidTests
 {
     private const int Cmd = 0xE3, Shift = 0xE1, KeyO = 0x12, Return = 0x28;
     private const int Red = 0xE00000, Green = 0x00E000, Blue = 0x0000E0, Yellow = 0xE0E000, Cyan = 0x00E0E0, Magenta = 0xE000E0;
@@ -29,14 +29,15 @@ public class SolidTests
         return r.Symbols;
     });
 
-    private sealed class Session : IDisposable
+    private sealed partial class Session : IDisposable
     {
         public readonly string Dir;
         public readonly Machine M = new();
         private uint _app;
 
-        /// <summary>NovaOS with Solid open, these files beside the examples; or, <paramref name="again"/>, started once more on a drive.</summary>
-        public Session(string? again = null, params (string Name, byte[] Holds)[] files)
+        /// <summary>NovaOS with Solid open, these files beside the examples; or, <paramref name="again"/>, started once more on a drive.
+        /// <paramref name="make"/>: on a larger screen, with fonts, and nothing in its four views, ready for making something.</summary>
+        public Session(string? again = null, bool make = false, params (string Name, byte[] Holds)[] files)
         {
             Dir = again ?? Path.Combine(Path.GetTempPath(), $"nova68-solid-{Guid.NewGuid():N}");
             if (again == null)
@@ -48,6 +49,7 @@ public class SolidTests
                 foreach (var f in Directory.GetFiles(Path.Combine(Root(), "HD", "examples", "models")))
                     File.Copy(f, Path.Combine(Dir, "examples", "models", Path.GetFileName(f)));
                 foreach (var (name, holds) in files) File.WriteAllBytes(Path.Combine(Dir, "examples", "models", name), holds);
+                if (make) ForMaking();
             }
             M.Host.AppLoaded += (_, at) => _app = at;
             M.LoadRom(SystemRom.Load());
@@ -55,6 +57,7 @@ public class SolidTests
             if (again == null) M.Host.BootPath = "system/apps/solid.app";
             M.Reset();
             Frames(90);
+            if (make && again == null) { Key(KeyN, Cmd); Frames(10); }
         }
 
         public void Dispose() { M.Dispose(); if (Directory.Exists(Dir)) Directory.Delete(Dir, true); }
@@ -237,7 +240,7 @@ public class SolidTests
         var many = (byte[])cube.Clone(); many[32 + 24 + 16] = 0xFF;
         var castle = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "models", "castle.3D2"));
         var none = (byte[])castle.Clone(); none[3] = 200;        // more objects than there are
-        using var s = new Session(null, ("short.n68m", cube[..^3]), ("face.n68m", face), ("many.n68m", many), ("head.n68m", cube[..20]), ("empty.n68m", []),
+        using var s = new Session(null, false, ("short.n68m", cube[..^3]), ("face.n68m", face), ("many.n68m", many), ("head.n68m", cube[..20]), ("empty.n68m", []),
             ("text.n68m", "Not an object at all, only words in a row"u8.ToArray()), ("cut.3d2", castle[..5000]), ("none.3d2", none));
         s.Open("ship");
         var before = s.Counts;

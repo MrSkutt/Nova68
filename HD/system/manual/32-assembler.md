@@ -107,7 +107,7 @@ NovaOS's Solid shows objects from `.n68m` files. The numbers are big endian:
 | its points | 6 bytes each | x to the right, y away and z up, a word each, in hundredths |
 | its faces | 8 bytes each | the numbers of its three points in the object (from 0), against the clock as seen from outside, a word each; a byte with the edges that are lines (4 from the first point to the second, 2 to the third, 1 back to the first); a byte with its colour's number |
 
-A flat face with more corners is several of three, whose edges in between are not lines. `system/mesh.s` reads, turns and draws them, for an app that includes it: its beginning says how. `tools/assets/examples/models/make_models.py` makes the examples in `/examples/models`, and shows how a program of your own can write one.
+A flat face with more corners is several of three, whose edges in between are not lines. `system/mesh.s` reads, turns and draws them, and says which face is under a pixel, for an app that includes it: its beginning says how. `tools/assets/examples/models/make_models.py` makes the examples in `/examples/models`, and shows how a program of your own can write one.
 
 ## Drawings: the .n68d file
 

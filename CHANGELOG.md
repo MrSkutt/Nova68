@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Solid: making objects
+
+- Four views at the same time, from above, the front, the right and the camera, and each of them alone.
+- Nine shapes to begin with, words in every font on the drive, a profile spun round, and an outline given depth. All of them are closed, holes and all, and the views show what is drawn while it is drawn.
+- Objects are chosen in any view, moved on a grid, sized and turned with the mouse, or by numbers: `10,0,-5`, `<30`, `*2`, `=20,10,5`. Copies in a row or round the middle, mirrored, put together, sixteen colours, names, and a hundred steps back.
+- Saved as `.n68m`. A `.3D2` can be opened, changed, and saved as one.
+
 ### Draft: on paper, texts, layers and hatching
 
 - *Print to Scale* prints a drawing in its true size, on its side if that suits it and on as many sheets as it takes, with crosses to lay them together by. *Print to Fit the Paper* prints the sheet with its frame on one. The layers have their colours on the colour laser printer.
@@ -10,6 +17,10 @@
 - Hatching, in four patterns, of whatever lines, arcs, rectangles and circles go all the way round, with holes in it.
 - What is chosen is mirrored, turned a quarter or by any angle, and moved as far as is typed: `10,5`, `10<45`, `<30`. Two lines meet in a rounded corner, or a sharp one, and a rectangle's four are rounded at once.
 - `/examples/drawings` has a cabin from above with all of it. Drawings with texts, layers or hatching are a new version of `.n68d`, which 0.17.1 cannot open; the others are as before.
+
+### NovaOS
+
+- A quick Cmd+Z, or any key with Cmd, Shift, Ctrl or Alt, is no longer taken for the key alone when an app is busy drawing as it is pressed.
 
 ### For those who write apps
 
