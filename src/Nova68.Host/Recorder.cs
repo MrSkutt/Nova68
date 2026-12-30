@@ -112,14 +112,15 @@ public sealed class Recorder : IRecording
         {
             try
             {
+                var jpeg = picture.Result;              // (also when it is not kept: what made it is not in use when StopAsync lets it go)
                 if (_error is not null || _ended is not null) continue;
                 // (looked at once a second)
                 if (_movie.Frames % Fps == Fps - 1 && _free() < LeastFree + _movie.Length / 5) _ended = DiskFull;
-                _movie.Add(picture.Result, sound);
+                _movie.Add(jpeg, sound);
             }
             catch (Exception e)
             {
-                _error = (e as AggregateException)?.InnerException?.Message ?? e.Message;
+                if (_ended is null) _error ??= (e as AggregateException)?.InnerException?.Message ?? e.Message;
             }
             finally { _room.Release(); }
         }
@@ -132,7 +133,7 @@ public sealed class Recorder : IRecording
         await _writer;
         try { _movie.Dispose(); }
         catch (IOException e) { _error ??= e.Message; }
-        foreach (var c in _composers) c.Dispose();
+        while (_composers.TryTake(out var composer)) composer.Dispose();
         if (_movie.Frames == 0)
         {
             File.Delete(_path);

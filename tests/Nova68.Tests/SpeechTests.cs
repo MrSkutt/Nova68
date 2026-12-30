@@ -4,6 +4,7 @@ using Nova68.Core;
 
 namespace Nova68.Tests;
 
+[Collection(nameof(CpuCollection))]
 public class SpeechTests
 {
     private static string Phonemes(string text) =>

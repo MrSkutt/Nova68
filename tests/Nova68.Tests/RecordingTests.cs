@@ -135,6 +135,28 @@ public class RecordingTests
         finally { File.Delete(path); }
     }
 
+    // Pictures still being made when it has ended by itself and is stopped: they are waited for (the program crashed)
+    [Fact]
+    public async Task A_recording_that_ended_itself_is_stopped_only_when_its_last_pictures_are_made()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"nova68-rec-{Guid.NewGuid():N}.mov");
+        try
+        {
+            var free = Recorder.LeastFree;
+            var recorder = new Recorder(path, 640, 360, 48000, () => Interlocked.Read(ref free));
+            var (picture, sound) = (new uint[320 * 180], new float[800 * 2]);
+            for (var i = 0; i < 59; i++) recorder.Add(picture, 320, 180, sound, null, null);
+            while (recorder.Written < 59) await Task.Delay(5);
+            free = 0;
+            for (var i = 0; i < 200; i++) recorder.Add(picture, 320, 180, sound, null, null);
+            await recorder.StopAsync(convert: false);
+            Assert.NotNull(recorder.Ended);
+            Assert.Null(recorder.Error);
+            Assert.Equal(60, recorder.Written);
+        }
+        finally { File.Delete(path); }
+    }
+
     // The window's own keys with Cmd (Ctrl elsewhere): the apps' while NovaOS runs, unless Alt is held too
     [Theory]
     [InlineData(true, SDL.SDL_Keymod.SDL_KMOD_LGUI, SDL.SDL_Keymod.SDL_KMOD_RALT)]
