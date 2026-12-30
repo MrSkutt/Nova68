@@ -36,7 +36,13 @@
 - *Trim* (`X`) takes away the part of a line, a circle, an arc or a rectangle's side between those that cross it, and shows it first. With Shift a line or an arc is made longer to the next one it meets.
 - *Parallel* (`O`) draws another beside a line, or a larger or smaller rectangle, circle or arc, where it is pressed or as far away as is typed.
 - *Radius* (`U`) measures a circle's diameter or an arc's radius, `Ø 80` and `R 40`, and *Angle* (`N`) the angle of two lines on the side that is pressed.
-- The tools are as high as there is room for, so that all eleven are seen in the smallest window. A drawing with a radius or an angle is of the new version of `.n68d`.
+- The tools are as high as there is room for, so that all of them are seen in the smallest window. A drawing with a radius or an angle is of the new version of `.n68d`.
+
+### Draft: a box of ready parts
+
+- The box (`B`) at the window's right has 129 parts of seven kinds: doors and windows, furniture, kitchen and bath, garden and street, screws and nuts, and signs for electrical circuits and flow charts, each with its picture and its size.
+- A part is dragged to its place, or taken in the hand and put in as many times as it is wanted, turned (Space, `<30`), mirrored (`M`), or at a place that is typed. Things are as large as in reality; signs are as large on the paper in every scale.
+- *Tools → Keep as a Part…* puts what is chosen in the box, with its texts and hatching, held where one says. The parts are drawings in `/system/parts`, and a folder there is a kind.
 
 ### NovaOS
 

@@ -885,7 +885,7 @@ cut_here:
         fmove.d fp0,cu_hy
         clr.w   cu_lo_cut
         bra     .put
-.done:  bsr     changed
+.done:  jsr     changed
         bra.s   .out
 .full:  move.l  #txt_full,msg
         bra.s   .beep
@@ -933,6 +933,8 @@ unhatch:
 
 ; Is it a line the tool takes now, not a place? → Z clear
 picking:
+        cmp.w   #T_PART,tool
+        bhs.s   .no
         cmp.w   #T_TRIM,tool
         beq.s   .yes
         cmp.w   #T_TEXT,tool
@@ -992,6 +994,9 @@ pick:   movem.l d0-d3/a0-a3,-(sp)
 
 ; One of these tools pressed, or let go, at the pointer's place
 more_place:
+        cmp.w   #T_PART,tool
+        beq     place_part
+        bhi     keep_part
         movem.l d0-d7/a0-a3,-(sp)
         cmp.w   #T_TRIM,tool
         bne.s   .takes
@@ -1035,6 +1040,9 @@ more_place:
 
 ; Shown over the drawing: what the tool would take, what it has, and what comes of it
 more_over:
+        cmp.w   #T_PART,tool
+        beq     part_over
+        bhi     .none
         movem.l d0-d7/a0-a4,-(sp)
         tst.w   inside
         beq.s   .held
@@ -1075,7 +1083,7 @@ more_over:
         bsr     draw_as
         bsr     tell
 .done:  movem.l (sp)+,d0-d7/a0-a4
-        rts
+.none:  rts
 
 ; ghost: what a press at the pointer's place would make → Z clear if there is something
 more_ghost:

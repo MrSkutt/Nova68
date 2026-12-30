@@ -27,7 +27,7 @@ class Drawing:
         self.put(kind, style, v)
 
     def put(self, kind, style, v):
-        self.items.append(struct.pack(">BBH6iBBBx", kind, style, 0, *v, self.layer, self.group, self.pattern))
+        self.items.append((kind, style, 0, *v, self.layer, self.group, self.pattern))
 
     def hatched(self, pattern):
         """What is drawn from here on is the edge of one part with that hatching; 0: of none."""
@@ -56,14 +56,15 @@ class Drawing:
     def measure(self, x1, y1, x2, y2, x3, y3):
         self.add(MEASURE, THIN, x1, y1, x2, y2, x3, y3)
 
-    def save(self, path, version=1):
+    def save(self, path, version=1, sign=0, held=(0, 0)):
+        """A part of the box is held somewhere, in hundredths of a millimetre, and is a sign or not."""
         tail = b""
         if version == 2:                                            # the layers, the fonts and the letters
             tail = b"".join(struct.pack(">H18s", 0, n.encode("utf-8")) for n in self.layers)
             tail += struct.pack(">HH24s24s", 0, 2, b"sans", b"serif") + self.letters
         with open(path, "wb") as f:
-            f.write(struct.pack(">4sHHHHiii8x", b"N68D", version, self.sheet, self.scale, 0, round(self.grid * 100), len(self.items), len(tail)))
-            f.write(b"".join(self.items) + tail)
+            f.write(struct.pack(">4sHHHHiiiii", b"N68D", version, self.sheet, self.scale, sign, round(self.grid * 100), len(self.items), len(tail), *held))
+            f.write(b"".join(struct.pack(">BBH6iBBBx", *i) for i in self.items) + tail)
 
 
 def shelf():
@@ -209,4 +210,5 @@ def main(folder):
     cabin().save(os.path.join(folder, "cabin.n68d"), 2)
 
 
-main(sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "HD", "examples", "drawings"))
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "HD", "examples", "drawings"))

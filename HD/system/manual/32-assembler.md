@@ -117,7 +117,7 @@ NovaOS's Draft keeps its drawings in `.n68d` files. The numbers are big endian, 
 
 | What | Size | |
 |---|---|---|
-| The header | 32 bytes | `"N68D"`, a word for the version (1; 2 with a tail), a word for the sheet (0 A4 on its side, 1 A4 upright, 2 A3 on its side, 3 A3 upright), a word n for the scale 1:n, a word 0, a long for the grid's step, a long how many items (at most 4000), a long how many bytes the tail has (0 in version 1), 8 bytes 0 |
+| The header | 32 bytes | `"N68D"`, a word for the version (1; 2 with a tail), a word for the sheet (0 A4 on its side, 1 A4 upright, 2 A3 on its side, 3 A3 upright), a word n for the scale 1:n, a word 1 for a part that is as large on the paper in every scale (a sign), else 0, a long for the grid's step, a long how many items (at most 4000), a long how many bytes the tail has (0 in version 1), two longs for the place where a part is held, x and y (0, 0: the lower left corner of what is drawn) |
 | For each item | 32 bytes | a byte for its kind, a byte for its line (0 thick, 1 thin, 2 dashed, 3 centre line), a word 0, six longs, a byte for its layer (0–7), a byte for the hatched part it goes round (1–255, else 0), a byte for that part's pattern (0 none, 1 rising, 2 falling, 3 crossed, 4 rising and close), a byte 0 |
 | The tail, version 2 | | for each of the eight layers a word (1 hidden, 2 locked, 3 both) and its name, 18 bytes with a 0 at its end; a word for the layer drawn on; a word for how many fonts; each font's name in `/system/fonts` without `.n68o`, 24 bytes with a 0 at its end; the texts, UTF-8, a 0 after each |
 
@@ -133,6 +133,8 @@ NovaOS's Draft keeps its drawings in `.n68d` files. The numbers are big endian, 
 | 8, an angle | where its two lines meet, and where its arc meets each of them |
 
 Draft writes version 1 when a drawing has no texts, radii or angles, no hatching and nothing on another layer than the first, so that older versions of it can open it. `tools/assets/examples/drawings/make_drawings.py` makes the examples in `/examples/drawings`.
+
+The parts in Draft's box are such drawings too, one in each file: the folders in `/system/parts` are the kinds it lists (up to 16), and the drawings in them their parts (up to 100 in each), by the files' names. All that is drawn in the file is the part, whatever layer it is on. `tools/assets/system/make_parts.py` makes those that come with Nova 68, and shows how a program can make a set of its own.
 
 ## The same bytes as rmac
 

@@ -309,9 +309,9 @@ public partial class DraftTests
     [Fact]
     public void The_tools_are_at_the_left_and_in_the_menu_and_fit_a_small_window()
     {
-        using var s = new Session();
-        var high = (s.Long("win_h") - 50) / 11;
-        for (var i = 10; i >= 0; i--)
+        using var s = WithParts(("Flags/Flag", Part(0, 0, false, Flag)));
+        var high = (s.Long("win_h") - 50) / 12;
+        for (var i = PartTool; i >= 0; i--)
         {
             s.PressAt(12, 34 + (i * 2 + 1) * high / 2);
             Assert.Equal(i, s.Word("tool"));

@@ -91,8 +91,13 @@ ex_point:
 ; The view (v_scale … v_ppm, and the clip) put by, and back
 keep_view:
         movem.l d0/a0-a1,-(sp)
-        lea     v_scale,a0
         lea     vk_view,a1
+        bra.s   view_into
+keep_view2:
+        movem.l d0/a0-a1,-(sp)
+        lea     vk_view2,a1
+view_into:
+        lea     v_scale,a0
         moveq   #8-1,d0
 .v:     move.l  (a0)+,(a1)+
         dbf     d0,.v
@@ -104,8 +109,13 @@ keep_view:
         rts
 back_view:
         movem.l d0/a0-a1,-(sp)
-        lea     v_scale,a0
         lea     vk_view,a1
+        bra.s   view_from
+back_view2:
+        movem.l d0/a0-a1,-(sp)
+        lea     vk_view2,a1
+view_from:
+        lea     v_scale,a0
         moveq   #8-1,d0
 .v:     move.l  (a1)+,(a0)+
         dbf     d0,.v
@@ -170,7 +180,13 @@ mirror: moveq   #2,d0
         add.l   ex_t,d4
 .sum:   move.l  d4,d0
         bsr     sum_grid
-        move.l  d0,d4                           ; D4 less each place: its new one
+        move.l  d0,d4
+        bsr     mirror_items
+        bsr     changed
+        bra     redraw
+
+; Each chosen, D4 less its places along (D7 = 0) or up (1)
+mirror_items:
         move.l  items,a2
         move.l  count,d6
 .item:  subq.l  #1,d6
@@ -222,8 +238,7 @@ mirror: moveq   #2,d0
 .next:  bsr     radius_back
         lea     IT_SIZE(a2),a2
         bra     .item
-.done:  bsr     changed
-        bra     redraw
+.done:  rts
 
 ; D0 hundredths of a degree → 0 to 35999
 round_angle:
@@ -238,7 +253,7 @@ turn_quarter:
         moveq   #2,d0
         bsr     extents
         beq     nothing
-        move.l  ex_l,d4                         ; (x, y) to (D4 − y, D5 + x)
+        move.l  ex_l,d4
         add.l   ex_r,d4
         move.l  ex_b,d5
         add.l   ex_t,d5
@@ -253,6 +268,12 @@ turn_quarter:
         move.l  d5,d0
         bsr     sum_grid
         move.l  d0,d5
+        bsr     quarter_items
+        bsr     changed
+        bra     redraw
+
+; Each chosen, (x, y) to (D4 − y, D5 + x)
+quarter_items:
         move.l  items,a2
         move.l  count,d6
 .item:  subq.l  #1,d6
@@ -287,8 +308,7 @@ turn_quarter:
 .next:  bsr     radius_back
         lea     IT_SIZE(a2),a2
         bra     .item
-.done:  bsr     changed
-        bra     redraw
+.done:  rts
 
 ; By D0 hundredths of a degree, about its middle; a rectangle becomes four lines
 turn_by:
@@ -300,14 +320,6 @@ turn_by:
         moveq   #2,d0
         bsr     extents
         beq     nothing
-        bsr     open_rects
-        bne     full
-        fmove.l d7,fp0
-        fdiv.d  c_radians,fp0
-        fcos.x  fp0,fp1
-        fmove.d fp1,tu_cos
-        fsin.x  fp0,fp1
-        fmove.d fp1,tu_sin
         fmove.l ex_l,fp0
         fadd.l  ex_r,fp0
         fmul.d  half,fp0
@@ -316,6 +328,22 @@ turn_by:
         fadd.l  ex_t,fp0
         fmul.d  half,fp0
         fmove.d fp0,tu_y
+        bsr     turn_items
+        bne     full
+        bsr     changed
+        bra     redraw
+
+; Each chosen by D7 hundredths of a degree about tu_x, tu_y → Z clear, and nothing done, if there is no
+; room for the rectangles' sides
+turn_items:
+        bsr     open_rects
+        bne     .full
+        fmove.l d7,fp0
+        fdiv.d  c_radians,fp0
+        fcos.x  fp0,fp1
+        fmove.d fp1,tu_cos
+        fsin.x  fp0,fp1
+        fmove.d fp1,tu_sin
         move.l  items,a2
         move.l  count,d6
 .item:  subq.l  #1,d6
@@ -362,8 +390,8 @@ turn_by:
 .next:  bsr     radius_back
         lea     IT_SIZE(a2),a2
         bra     .item
-.done:  bsr     changed
-        bra     redraw
+.done:  moveq   #0,d0
+.full:  rts
 
 ; So many that there is no room
 full:   move.l  #txt_full,msg
@@ -1289,6 +1317,7 @@ lock_layer:
 ASK_RADIUS      equ     1
 ASK_ANGLE       equ     2
 ASK_NAME        equ     3
+ASK_PART        equ     4
 
 ; D0 = ASK_…, A0 = what there is to begin with: a line over the drawing asks for it
 ask:    move.w  d0,asking
@@ -1306,13 +1335,13 @@ ask_key:
         cmp.l   #KEY_ESC,d2
         beq     .drop
         cmp.l   #27,d1
-        beq.s   .drop
+        beq     .drop
         cmp.l   #KEY_RETURN,d2
-        beq.s   .yes
+        beq     .yes
         cmp.l   #KEY_ENTER,d2
-        beq.s   .yes
+        beq     .yes
         cmp.l   #13,d1
-        beq.s   .yes
+        beq     .yes
         lea     ask_buf,a0
         move.l  a0,a1
 .end:   tst.b   (a1)+
@@ -1324,7 +1353,15 @@ ask_key:
         blo     none
         cmp.l   #126,d1
         bhi     none
-        tst.w   ask_fresh
+        cmp.w   #ASK_PART,asking                ; (its file's name: some letters are not for that)
+        bne.s   .may
+        lea     not_in_names,a2
+.not:   move.b  (a2)+,d0
+        beq.s   .may
+        cmp.b   d0,d1
+        bne.s   .not
+        bra     nothing
+.may:   tst.w   ask_fresh
         beq.s   .on
         clr.w   ask_fresh
         move.l  a0,a1
@@ -1346,6 +1383,8 @@ ask_key:
         clr.w   asking
         cmp.w   #ASK_NAME,d7
         beq.s   .name
+        cmp.w   #ASK_PART,d7
+        beq     part_named
         lea     ask_buf,a0
         bsr     read_number
         bne     nothing
@@ -1406,6 +1445,9 @@ draw_ask:
         beq.s   .what
         lea     txt_ask_angle,a0
         cmp.w   #ASK_ANGLE,asking
+        beq.s   .what
+        lea     txt_ask_part,a0
+        cmp.w   #ASK_PART,asking
         beq.s   .what
         lea     txt_ask_name,a0
 .what:  bsr     append
