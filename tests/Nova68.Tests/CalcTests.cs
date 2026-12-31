@@ -648,7 +648,7 @@ public class CalcTests
             Assert.Equal("N68C 1\nA1\tÅl\nB1\t12\nC1\t=B1*3\nD1\tx\nA2\tsalt\nB2\t36\nC2\t'=B1\nD2\tBlål\nA3\t=1/0\nA4\tend\n",
                 File.ReadAllText(Path.Combine(dir, "found.n68c")));
 
-            // the buttons: Next and Previous, and a press in the sheet gives it the keys, the bar still there
+            // Next, with Shift the one before, and a press in the sheet gives it the keys, the bar still there
             var (top, left) = NovaOSTests.FrontOrigin(s.M);
             void Press(int x, int y)
             {
@@ -659,15 +659,145 @@ public class CalcTests
             Found("36");
             Assert.Equal("C1", At());
             var foot = Word("grid_y1") + 9;
-            Press(200, foot);
+            Press(290, foot);
             Assert.Equal("B2", At());
-            Press(250, foot);
+            s.M.Input.KeyDown(Shift); Press(290, foot); s.M.Input.KeyUp(Shift);
             Assert.Equal("C1", At());
             Press(60, 60);
             Assert.Equal(1, Word("finding"));
             Assert.Equal(0, Word("ffocus"));
             Press(100, foot);
             Assert.Equal(1, Word("ffocus"));
+            Press(200, foot);
+            Assert.Equal(2, Word("ffocus"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // The Format menu: a format and the colours chosen in menus of their own, a tick at what the cursor's cell has
+    [Fact]
+    public void The_format_menu_has_every_format_and_colour_and_a_tick_at_the_cells_own()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            var options = new Nova68.Assembler.AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+            var sym = Nova68.Assembler.M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "calc.s"), options).Symbols;
+            string Ticked()                                             // the numbers ticked: format, colour, ground, and bold
+            {
+                bool On(string menu, int i) => (s.M.Bus.Read16(s.App + (uint)sym[menu] + (uint)(i * 6)) & 0x4000) != 0;
+                string Of(string menu) => string.Join('+', Enumerable.Range(0, 7).Where(i => On(menu, i)));
+                return $"{Of("mi_formats")} {Of("mi_inks")} {Of("mi_grounds")}{(On("mi_bold", 0) ? " bold" : "")}";
+            }
+            void Press(int x, int y)
+            {
+                s.M.Input.MouseMove(x, y); s.Frames(12);
+                s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(12);
+            }
+            void Choose(int item, int top, int number)                  // item of Format, and the one in the menu beside it
+            {
+                Press(441, 8);
+                s.M.Input.MouseMove(460, item); s.Frames(25);
+                s.M.Input.MouseMove(400, item); s.Frames(4);
+                Press(400, top + number * 17);
+            }
+            s.Row("1234.5", "x");
+            s.Key(Return, Shift);                                       // A1
+            Assert.Equal("0 0 0", Ticked());
+            Choose(28, 28, 3);                                          // 1 234.00
+            Assert.Equal("3 0 0", Ticked());
+            Choose(70, 70, 1);                                          // red
+            Choose(87, 87, 6);                                          // on orange
+            s.Key(0x05, Cmd);
+            Assert.Equal("3 1 6 bold", Ticked());
+            s.Key(Right);
+            Assert.Equal("0 0 0", Ticked());
+            s.Key(Left);
+            Choose(87, 87, 0);                                          // … and on none again
+            Assert.Equal("3 1 0 bold", Ticked());
+            s.Key(0x1D, Cmd);                                           // one step to undo
+            Assert.Equal("3 1 6 bold", Ticked());
+            s.SaveAs("ticks");
+            Assert.Equal("N68C 1\nA1\t1234.5\nF A1 27\nG A1 6\nB1\tx\n", File.ReadAllText(Path.Combine(dir, "ticks.n68c")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // Replaced: what was typed in the cells, one at a time by Return in the second field, or by All in all there are or those
+    // chosen; what a cell has no room for is left as it was; one step undoes them all
+    [Fact]
+    public void Replace_puts_another_text_in_one_cell_after_the_other_or_in_all_of_them()
+    {
+        const int KeyF = 0x09, KeyZ = 0x1D, KeyA = 0x04, Esc = 0x29, Backspace = 0x2A, Tab = 0x2B, Home = 0x4A;
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            var options = new Nova68.Assembler.AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+            var sym = Nova68.Assembler.M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "calc.s"), options).Symbols;
+            uint Sym(string name) => s.App + (uint)sym[name];
+            int Word(string name) => s.M.Bus.Read16(Sym(name));
+            string At() => $"{(char)('A' + Word("cur_c"))}{Word("cur_r") + 1}";
+            string Text(uint at) { var b = new List<byte>(); for (byte c; (c = s.M.Bus.Read8(at++)) != 0;) b.Add(c); return System.Text.Encoding.UTF8.GetString([.. b]); }
+            string Said() => s.M.Bus.Read32(Sym("msg")) is var m and not 0 ? Text(m) : "";
+            string Cell(string name) => Text(s.M.Bus.Read32(Sym("cells")) + (uint)(((int.Parse(name[1..]) - 1) * 26 + name[0] - 'A') * 80 + 12));
+            double Value(string name) => BitConverter.Int64BitsToDouble((long)((ulong)s.M.Bus.Read32(s.M.Bus.Read32(Sym("cells")) + (uint)(((int.Parse(name[1..]) - 1) * 26 + name[0] - 'A') * 80)) << 32));
+            void Fields(string find, string replace)
+            {
+                s.Key(KeyF, Cmd);
+                Assert.Equal(1, Word("ffocus"));
+                for (var i = 0; i < 30; i++) s.Key(Backspace);
+                s.Type(find); s.Key(Tab);
+                Assert.Equal(2, Word("ffocus"));
+                for (var i = 0; i < 30; i++) s.Key(Backspace);
+                s.Type(replace);
+            }
+            var (top, left) = NovaOSTests.FrontOrigin(s.M);
+            void Press(int x)
+            {
+                s.M.Input.MouseMove(left + x, top + Word("grid_y1") + 9); s.Frames(3);
+                s.M.Input.MouseButton(0, true); s.Frames(2); s.M.Input.MouseButton(0, false); s.Frames(40);
+            }
+
+            s.Row("Åsa och åsa", "2024", "=B1+1", "x");
+            s.Row("Kåsa", "12", "=B1*2", new string('å', 30));
+            s.Key(Return, Shift); s.Key(Return, Shift);                 // A1
+            Assert.Equal("A1", At());
+            Fields("ÅSA", "Öl");
+            s.Key(Return);                                              // both in the cell, and on to the next
+            Assert.Equal(("Öl och Öl", "Kåsa", "A2"), (Cell("A1"), Cell("A2"), At()));
+            s.Key(Return);
+            Assert.Equal(("KÖl", "Not found"), (Cell("A2"), Said()));
+            s.Key(Esc); s.Key(KeyZ, Cmd); s.Key(KeyZ, Cmd);
+            Assert.Equal(("Åsa och åsa", "Kåsa"), (Cell("A1"), Cell("A2")));
+
+            Fields("b1", "B2");                                         // in formulas, which are worked out again
+            Press(385);
+            Assert.Equal(("=B2+1", "=B2*2", "2 changed"), (Cell("C1"), Cell("C2"), Said()));
+            Assert.Equal((13, 24), (Value("C1"), Value("C2")));
+            s.Key(Esc); s.Key(KeyZ, Cmd);                               // (one step)
+            Assert.Equal(("=B1+1", "=B1*2"), (Cell("C1"), Cell("C2")));
+            Assert.Equal((2025, 4048), (Value("C1"), Value("C2")));
+
+            Fields("å", "aa!");                                         // no room in D2: 90 letters
+            Press(385);
+            Assert.Equal(("aa!sa och aa!sa", "Kaa!sa", new string('å', 30), "2 changed, 1 too long"), (Cell("A1"), Cell("A2"), Cell("D2"), Said()));
+            s.Key(Esc); s.Key(KeyZ, Cmd);
+
+            Fields("2", "");                                            // only in those chosen: B1 and B2; the last nothing but a number
+            s.M.Input.MouseMove(left + 100, top + 52); s.Frames(3);
+            s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseMove(left + 100, top + 66); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20);
+            Assert.Equal((1, 0, 1, 1), (Word("anc_c"), Word("anc_r"), Word("cur_c"), Word("cur_r")));
+            Press(385);
+            Assert.Equal(("04", "1", "=B1*2", "2 changed"), (Cell("B1"), Cell("B2"), Cell("C2"), Said()));
+            Assert.Equal(1, Value("B2"));
+
+            Fields("nothing like it", "x");
+            Press(385);
+            Assert.Equal("Not found", Said());
         }
         finally { Directory.Delete(dir, true); }
     }

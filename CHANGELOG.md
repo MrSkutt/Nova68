@@ -40,6 +40,11 @@
 - Swedish spelling, *Write → Spelling → Svenska*: 353,000 words from Den stora svenska ordlistan, and those put together of them (*fotbollsspelare*), which are taken apart to find what is wrong in them. Words with an *s* after them and the first half of a word before a hyphen (*hälso- och sjukvård*) are known, too.
 - A text with fonts is printed as it is on the screen: every letter in its font, as large as its points say, and every line where it is on the page, on all four printers. The fonts' letters are drawn in dots as fine as the printer has them (216 an inch with pins, thinner than on a laser printer, for a pin's dot is wide), the typewriter's among them are the printer's own, on the same line. Before, all of a text was printed in the printer's own letters. A text without fonts is printed as it was.
 
+### Calc
+
+- Replace beside Find (Cmd+F, Tab to the second field): one cell after another with Return, or *All* in the cells chosen or the whole sheet, in formulas too, as one step to undo.
+- *Format → Number Format*, *Text Colour* and *Cell Colour* are menus of all there are, with a tick at what the cell has. Cmd+1, Cmd+K and Shift+Cmd+K go to the next as before.
+
 ### Speech
 
 - A modern voice beside those of the 1980s, for games and for everyone who wants to hear what is said at once: `SAY VOICE "Eleanor"` in Basic, with her speed after it if you like, and `SPK_VOICE` in `HOST_SAY`'s block in assembler. She is a small neural network that the host runs (6 MB, and 15 to 35 MB for what runs it): a program and the machine's memory hold only the sound. The old voices are as they were, and `SAY VOICE` alone goes back to them.

@@ -100,17 +100,20 @@ Cmd+D	Fill Down
 Cmd+R	Fill Right
 Cmd+T	AutoSum
 Delete	Clear
-Cmd+F	Find...
+Cmd+F	Find and Replace...
 Sheet
 Cmd+=	Insert Rows
 Cmd+-	Delete Rows
 Cmd+]	Wider Column
 Cmd+[	Narrower Column
 Format
-Cmd+1	Number Format
 Cmd+B	Bold
-Cmd+K	Text Colour
-Shift+Cmd+K	Cell Colour
+Number Format
+Cmd+1	Next Format
+Text Colour
+Cmd+K	Next Colour
+Cell Colour
+Shift+Cmd+K	Next Colour
 Cells
 Return	Put it in, and go down
 Tab	Put it in, and go right (Shift: back)

@@ -30,9 +30,10 @@
 ; cells chosen the next of the formats: General, 0.00, 1 234, 1 234.00, 12.5 % and 1 234.00 kr (kept
 ; in an .n68c as "F B3 2").
 ;
-; Cmd+F finds: a field at the foot, and Return (or Next) goes to the next cell, a row at a time, that has
-; what is typed there in what was typed in it or in what it shows, letters' case aside, round from the
-; first again; Shift+Return (Previous) back. Esc closes it.
+; Cmd+F finds and replaces, in fields at the foot (Tab between them): Return (or Next) goes to the next cell, a row at
+; a time, that has what is typed in the first in what was typed in it or in what it shows, letters' case aside, round
+; from the first again; with Shift back. Return in the second (or Replace) puts that in its place, everywhere in what
+; was typed in the cell, and goes on; All does it in the cells chosen, or in all of them if it is one. Esc closes it.
 ;
 ; Cmd+S saves (an .n68c keeps the formulas and the widths; any other name, such as a .csv, is saved
 ; as CSV: the values as they are shown), Shift+Cmd+S saves as, Cmd+O opens an .n68c or a CSV (its
@@ -172,17 +173,24 @@ M_GROUND        equ     23
 M_FREEZE        equ     24
 M_CHART         equ     25
 M_FIND          equ     26
-FB_ROOM         equ     64                      ; the find bar: its field's bytes, its 0 too
-FB_Y            equ     2                       ; the field and the buttons: below the foot's top
+M_FMT0          equ     32                      ; the number formats, the texts' colours, the cells' colours, one after the
+M_INK0          equ     40                      ;   other (FMTS, INKS, GROUNDS of them)
+M_GROUND0       equ     48
+FB_ROOM         equ     64                      ; the find bar: a field's bytes, its 0 too
+FB_Y            equ     2                       ; its fields and buttons: below the foot's top
 FB_H            equ     14
 FB_FL           equ     8                       ; "Find", its field
 FB_FX           equ     34
-FB_W            equ     150
-FB_NX           equ     190                     ; Next, Previous
+FB_W            equ     90
+FB_RL           equ     130                     ; "Replace", its field
+FB_TX           equ     176
+FB_NX           equ     272                     ; Next, Replace, All
 FB_NW           equ     40
-FB_PX           equ     234
-FB_PW           equ     56
-FB_MSG          equ     300
+FB_RX           equ     316
+FB_RW           equ     52
+FB_AX           equ     372
+FB_AW           equ     30
+FB_MSG          equ     410
 CH_W            equ     600                     ; the chart's sheet
 CH_H            equ     400
 CH_SER          equ     6                       ; its columns of numbers, at most
@@ -214,7 +222,8 @@ S_SAVE          equ     2
         dc.l    APPF_SIZE|APPF_DOCS|APPF_RIGHT|APPK_OFFICE
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
-event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
+event:  bsr     ticks
+        tst.w   fs_on                           ; the file sheet open: it first (files.s)
         bne     fs_event
 fs_app: cmp.l   #EV_DRAW,d0
         beq     draw
@@ -2017,6 +2026,17 @@ menu_chosen:
         beq     open_chart
         cmp.w   #M_FREEZE,d1
         beq     do_freeze
+        cmp.w   #M_FMT0,d1                      ; (each kind's own)
+        blo.s   .rest
+        moveq   #7,d2
+        and.w   d1,d2
+        cmp.w   #M_GROUND0,d1
+        bhs     set_ground
+        move.l  d2,d3
+        cmp.w   #M_INK0,d1
+        bhs     set_ink
+        bra     set_format
+.rest:
         cmp.w   #M_FIND,d1
         beq     open_find
         bra     none
@@ -2025,7 +2045,7 @@ menu_chosen:
 
 ; ── Found ────────────────────────────────────────────────────────────────────
 
-; Cmd+F: the find bar at the foot, the cursor after what was found last
+; Cmd+F: the find bar at the foot, the cursor after what was looked for last
 open_find:
         move.w  #1,finding
         move.w  #1,ffocus
@@ -2036,33 +2056,43 @@ open_find:
 
 ; A key with the find bar open (D1–D3 as EV_KEY gives it) → Z set if it was the bar's
 find_key:
-        movem.l d0-d5/a0,-(sp)
+        movem.l d0-d5/a0-a1,-(sp)
         cmp.w   #KEY_ESC,d2                     ; Esc closes it
         bne.s   .focus
         clr.w   finding
         clr.w   ffocus
         bra.s   .took
 .focus: tst.w   ffocus
-        beq.s   .not
-        cmp.w   #KEY_RETURN,d2                  ; Return: the next found (Shift: the one before)
+        beq     .not
+        cmp.w   #KEY_TAB,d2                     ; Tab: the other field
+        bne.s   .ret
+        eor.w   #3,ffocus
+        bra     .took
+.ret:   cmp.w   #KEY_RETURN,d2                  ; Return: the next found (Shift: the one before)
         beq.s   .go
         cmp.w   #KEY_ENTER,d2
         bne.s   .field
-.go:    moveq   #1,d0
+.go:    cmp.w   #2,ffocus                       ; (in the second: replaced, and the next)
+        bne.s   .next
+        bsr     replace_one
+        bra.s   .took
+.next:  moveq   #1,d0
         btst    #0,d3
         beq.s   .way
         moveq   #-1,d0
 .way:   bsr     find_next
         bra.s   .took
-.field: lea     find_buf,a0
+.field: bsr     its_field
+        move.l  a1,-(sp)
         moveq   #FB_ROOM,d4
         moveq   #0,d5
-        move.w  fcurf,d5
+        move.w  (a1),d5
         rom     ROM_GUIFIELDKEY
+        move.l  (sp)+,a1
         tst.l   d0
         bmi.s   .other
-        move.w  d0,fcurf
-.took:  movem.l (sp)+,d0-d5/a0
+        move.w  d0,(a1)
+.took:  movem.l (sp)+,d0-d5/a0-a1
         cmp.w   d0,d0                           ; (Z set)
         rts
 .other: movem.l (sp),d0-d3                      ; not the field's: the Cmd keys, and those that go up and
@@ -2076,48 +2106,82 @@ find_key:
         beq.s   .not
         cmp.w   #KEY_PAGEDOWN,d2
         bne.s   .took
-.not:   movem.l (sp)+,d0-d5/a0
+.not:   movem.l (sp)+,d0-d5/a0-a1
         moveq   #1,d0                           ; (Z clear; D0 changed)
         rts
 
-; The foot pressed (D5, D6 the point): the find bar's field, Next or Previous
+; The field typed in → A0 its text, A1 where its cursor is kept
+its_field:
+        lea     find_buf,a0
+        lea     fcurf,a1
+        cmp.w   #2,ffocus
+        bne.s   .done
+        lea     repl_buf,a0
+        lea     fcurr,a1
+.done:  rts
+
+; The foot pressed (D5, D6 the point, D7 the keys held): one of the find bar's fields, Next, Replace or All
 find_press:
         tst.w   finding
         beq     none
+        moveq   #1,d4
         moveq   #FB_FX,d1
-        move.l  #FB_W,d3
-        bsr.s   .hit
+        moveq   #FB_W,d3
+        bsr     .hit
+        bne.s   .field
+        moveq   #2,d4
+        move.l  #FB_TX,d1
+        moveq   #FB_W,d3
+        bsr     .hit
         beq.s   .next
-        bsr     commit_editing
-        move.w  #1,ffocus
-        lea     find_buf,a0
+.field: bsr     commit_editing
+        move.w  d4,ffocus
+        bsr     its_field
+        move.l  a1,-(sp)
         moveq   #FB_FX,d1
-        move.l  d5,d2
-        move.l  #FB_W,d3
+        cmp.w   #1,d4
+        beq.s   .its
+        move.l  #FB_TX,d1
+.its:   move.l  d5,d2
+        moveq   #FB_W,d3
         moveq   #0,d5
-        move.w  fcurf,d5
+        move.w  (a1),d5
         rom     ROM_GUIFIELDHIT
-        move.w  d0,fcurf
+        move.l  (sp)+,a1
+        move.w  d0,(a1)
         bra     redraw
 .next:  move.l  #FB_NX,d1
         moveq   #FB_NW,d3
-        moveq   #1,d7
         bsr.s   .hit
-        bne.s   .go
-        move.l  #FB_PX,d1
-        moveq   #FB_PW,d3
-        moveq   #-1,d7
+        beq.s   .repl
+        bsr     commit_editing
+        moveq   #1,d0
+        btst    #0,d7                           ; (Shift: the one before)
+        beq.s   .way
+        moveq   #-1,d0
+.way:   bsr     find_next
+        bra     redraw
+.repl:  move.l  #FB_RX,d1
+        moveq   #FB_RW,d3
+        bsr.s   .hit
+        beq.s   .all
+        bsr     commit_editing
+        bsr     replace_one
+        bra     redraw
+.all:   move.l  #FB_AX,d1
+        moveq   #FB_AW,d3
         bsr.s   .hit
         beq     none
-.go:    bsr     commit_editing
-        move.l  d7,d0
-        bsr     find_next
+        bsr     commit_editing
+        bsr     replace_all
         bra     redraw
-.hit:   moveq   #0,d2                           ; (Z clear: pressed)
+.hit:   move.l  d4,-(sp)                        ; (Z clear: pressed)
+        moveq   #0,d2
         move.w  grid_y1,d2
         addq.w  #FB_Y,d2
         moveq   #FB_H,d4
         rom     ROM_GUIHIT
+        move.l  (sp)+,d4
         tst.l   d0
         rts
 
@@ -2173,30 +2237,168 @@ find_next:
 
 ; Has the text A0 find_buf in it, letters' case aside? → Z set if it has
 has_found:
-        movem.l d0-d4/a0-a3,-(sp)
-.from:  move.l  a0,a1
-        lea     find_buf,a3
+        move.l  a0,-(sp)
+.from:  bsr.s   starts_with
+        beq.s   .out
+        tst.b   (a0)+
+        bne.s   .from
+        cmp.l   #0,a0                           ; (Z clear)
+.out:   movem.l (sp)+,a0
+        rts
+
+; Does the text A0 start with find_buf, letters' case aside? → Z set if it does
+starts_with:
+        movem.l d0-d4/a0-a1,-(sp)
+        lea     find_buf,a1
         moveq   #0,d3                           ; the bytes before (the text's, the found's)
         moveq   #0,d4
-.each:  move.b  (a3)+,d1
-        beq.s   .yes                            ; (Z set)
-        move.b  (a1)+,d0
+.each:  move.b  (a1)+,d1
+        beq.s   .out                            ; (Z set)
+        move.b  (a0)+,d0
         beq.s   .no
         move.b  d0,d2
-        bsr.s   small                           ; (D3 the one before)
+        bsr     small                           ; (D3 the one before)
         move.b  d2,d3
         exg     d0,d1
         exg     d3,d4
         move.b  d0,d2
-        bsr.s   small
+        bsr     small
         move.b  d2,d3
         exg     d3,d4
         cmp.b   d0,d1
         beq.s   .each
-        addq.l  #1,a0
-        bra.s   .from
-.no:    moveq   #1,d0                           ; (its end came first: nowhere further on either)
-.yes:   movem.l (sp)+,d0-d4/a0-a3
+.no:    moveq   #1,d0
+.out:   movem.l (sp)+,d0-d4/a0-a1
+        rts
+
+; What was typed in cell A2 with repl_buf in the place of every find_buf → in repl_line; D2 how many there were, −1
+; if that is longer than a cell has room for
+replace_in:
+        movem.l d0-d1/d3-d4/a0-a1/a3,-(sp)
+        moveq   #0,d2
+        moveq   #TEXT_MAX-1,d4                  ; D4 the bytes there is room for
+        lea     find_buf,a0
+        moveq   #-1,d3                          ; D3 the bytes looked for
+.len:   addq.l  #1,d3
+        tst.b   (a0)+
+        bne.s   .len
+        lea     CE_TEXT(a2),a0
+        lea     repl_line,a1
+.at:    tst.b   (a0)
+        beq.s   .end
+        bsr.s   starts_with
+        beq.s   .put
+        subq.l  #1,d4
+        bmi.s   .long
+        move.b  (a0)+,(a1)+
+        bra.s   .at
+.put:   addq.l  #1,d2
+        add.l   d3,a0
+        lea     repl_buf,a3
+.byte:  move.b  (a3)+,d0
+        beq.s   .at
+        subq.l  #1,d4
+        bmi.s   .long
+        move.b  d0,(a1)+
+        bra.s   .byte
+.long:  moveq   #-1,d2
+.end:   clr.b   (a1)
+        movem.l (sp)+,d0-d1/d3-d4/a0-a1/a3
+        rts
+
+; Replace: what is looked for in the cell the cursor is in; then the next that has it
+replace_one:
+        movem.l d0-d2/a0-a2,-(sp)
+        tst.b   find_buf
+        beq.s   .out
+        move.w  cur_c,d0
+        move.w  cur_r,d1
+        bsr     cell_at
+        bsr.s   replace_in
+        tst.l   d2
+        bmi.s   .long
+        beq.s   .next
+        bsr     remember
+        lea     repl_line,a0
+        bsr     set_cell
+        bsr     recalc
+        move.w  #1,modified
+        bsr     make_title
+.next:  moveq   #1,d0
+        bsr     find_next
+        bra.s   .out
+.long:  bsr     beep
+        move.l  #txt_noroom,msg
+.out:   movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; All: what is looked for in every cell of those chosen, or in all there are if only one is; one step to undo.
+; "N changed", and how many it did not fit in
+replace_all:
+        movem.l d0-d4/a0-a2,-(sp)
+        tst.b   find_buf
+        beq     .out
+        bsr     sel_rect
+        bsr     is_range
+        bne.s   .these
+        clr.w   sc0
+        clr.w   sr0
+        move.w  #NCOLS-1,sc1
+        move.w  #NROWS-1,sr1
+.these: moveq   #0,d3                           ; D3 the cells changed, D4 those it does not fit in
+        moveq   #0,d4
+        moveq   #0,d0
+        moveq   #0,d1
+        move.w  sr0,d1
+.row:   move.w  sc0,d0
+.cell:  bsr     cell_at
+        tst.b   CE_KIND(a2)
+        beq.s   .on
+        bsr     replace_in
+        tst.l   d2
+        beq.s   .on
+        bmi.s   .long
+        tst.l   d3
+        bne.s   .set
+        bsr     remember
+.set:   addq.l  #1,d3
+        lea     repl_line,a0
+        bsr     set_cell
+        bra.s   .on
+.long:  addq.l  #1,d4
+.on:    addq.w  #1,d0
+        cmp.w   sc1,d0
+        bls.s   .cell
+        addq.w  #1,d1
+        cmp.w   sr1,d1
+        bls.s   .row
+        move.l  d3,d0
+        or.l    d4,d0
+        bne.s   .some
+        bsr     beep
+        move.l  #txt_notfound,msg
+        bra.s   .out
+.some:  tst.l   d3
+        beq.s   .say
+        bsr     recalc
+        move.w  #1,modified
+        bsr     make_title
+.say:   lea     repl_said,a1
+        move.l  d3,d0
+        bsr     number
+        lea     txt_changed,a0
+        bsr     append
+        tst.l   d4
+        beq.s   .said
+        move.b  #',',(a1)+
+        move.b  #' ',(a1)+
+        move.l  d4,d0
+        bsr     number
+        lea     txt_toolong,a0
+        bsr     append
+        bsr     beep
+.said:  move.l  #repl_said,msg
+.out:   movem.l (sp)+,d0-d4/a0-a2
         rts
 
 ; The byte D0 (D3 the byte before it) as a small letter: A–Z, and À–Þ in UTF-8 (after $C3)
@@ -2217,7 +2419,7 @@ small:  cmp.b   #'A',d0
         add.b   #$20,d0
 .done:  rts
 
-; The foot: the find bar if it is open (Find, its field, Next, Previous, a message), or the status line
+; The foot: the find bar if it is open (Find and Replace, their fields, Next, Replace, All, a message), or the status line
 draw_foot:
         tst.w   finding
         beq     draw_status
@@ -2234,25 +2436,30 @@ draw_foot:
         lea     txt_find,a0
         moveq   #FB_FL,d1
         bsr.s   .text
+        lea     txt_replace,a0
+        move.l  #FB_RL,d1
+        bsr.s   .text
         lea     find_buf,a0
         moveq   #FB_FX,d1
-        move.l  d6,d2
-        addq.l  #FB_Y,d2
-        move.l  #FB_W,d3
-        moveq   #FB_H,d4
-        moveq   #-1,d5
-        tst.w   ffocus
-        beq.s   .field
-        moveq   #0,d5
+        moveq   #1,d7
         move.w  fcurf,d5
-.field: rom     ROM_GUIFIELD
+        bsr.s   .field
+        lea     repl_buf,a0
+        move.l  #FB_TX,d1
+        moveq   #2,d7
+        move.w  fcurr,d5
+        bsr.s   .field
         lea     txt_next,a0
         move.l  #FB_NX,d1
         moveq   #FB_NW,d3
         bsr.s   .button
-        lea     txt_previous,a0
-        move.l  #FB_PX,d1
-        moveq   #FB_PW,d3
+        lea     txt_replace,a0
+        move.l  #FB_RX,d1
+        moveq   #FB_RW,d3
+        bsr.s   .button
+        lea     txt_all,a0
+        move.l  #FB_AX,d1
+        moveq   #FB_AW,d3
         bsr.s   .button
         move.l  msg,d0
         beq.s   .done
@@ -2264,6 +2471,16 @@ draw_foot:
         moveq   #0,d4
         rom     ROM_GFXTEXT
 .done:  rts
+.field: ext.l   d5                              ; (its cursor, if it is the one typed in)
+        cmp.w   ffocus,d7
+        beq.s   .typed
+        moveq   #-1,d5
+.typed: move.l  d6,d2
+        addq.l  #FB_Y,d2
+        moveq   #FB_W,d3
+        moveq   #FB_H,d4
+        rom     ROM_GUIFIELD
+        rts
 .button:
         move.l  d6,d2
         addq.l  #FB_Y,d2
@@ -7173,7 +7390,6 @@ fmt_fixed:
 
 ; Number Format (Cmd+1): the cells chosen given the format after the cursor's
 do_format:
-        bsr     remember
         move.w  cur_c,d0
         move.w  cur_r,d1
         bsr     cell_at
@@ -7182,9 +7398,12 @@ do_format:
         and.b   #FMT_MASK,d2
         addq.b  #1,d2
         cmp.b   #FMTS,d2
-        blo.s   .set
+        blo.s   set_format
         moveq   #0,d2
-.set:   lea     fmt_names,a0
+; The format D2
+set_format:
+        bsr     remember
+        lea     fmt_names,a0
         move.l  (a0,d2.w*4),msg
         move.l  d2,d3
         move.b  #~FMT_MASK,d2
@@ -7209,7 +7428,6 @@ do_bold:
 
 ; Text Colour (Cmd+K): the cells chosen given the colour after the cursor's
 do_ink:
-        bsr     remember
         move.w  cur_c,d0
         move.w  cur_r,d1
         bsr     cell_at
@@ -7219,9 +7437,12 @@ do_ink:
         and.b   #7,d3
         addq.b  #1,d3
         cmp.b   #INKS,d3
-        blo.s   .set
+        blo.s   set_ink
         moveq   #0,d3
-.set:   lea     ink_names,a0
+; The colour D3
+set_ink:
+        bsr     remember
+        lea     ink_names,a0
         move.l  (a0,d3.w*4),msg
         lsl.b   #4,d3
         move.b  #$8F,d2
@@ -7230,7 +7451,6 @@ do_ink:
 
 ; Cell Colour (Shift+Cmd+K): the cells chosen given the ground after the cursor's
 do_ground:
-        bsr     remember
         move.w  cur_c,d0
         move.w  cur_r,d1
         bsr     cell_at
@@ -7238,9 +7458,12 @@ do_ground:
         move.b  CE_GROUND(a2),d2
         addq.b  #1,d2
         cmp.b   #GROUNDS,d2
-        blo.s   .set
+        blo.s   set_ground
         moveq   #0,d2
-.set:   lea     ground_names,a0
+; The ground D2
+set_ground:
+        bsr     remember
+        lea     ground_names,a0
         move.l  (a0,d2.w*4),msg
         bsr     sel_rect
         move.w  sr0,d1
@@ -7257,6 +7480,53 @@ styled_done:
         move.w  #1,modified
         bsr     make_title
         bra     redraw
+
+; The menus' ticks: what the cell the cursor is in has, and whether rows are frozen
+ticks:  movem.l d0-d3/a0-a2,-(sp)
+        and.w   #$FFFF-MENU_CHECKED,mi_bold
+        and.w   #$FFFF-MENU_CHECKED,mi_freeze
+        tst.w   frz
+        beq.s   .cell
+        or.w    #MENU_CHECKED,mi_freeze
+.cell:  moveq   #0,d2                           ; (not opened yet: none)
+        moveq   #0,d3
+        tst.l   cells
+        beq.s   .kinds
+        move.w  cur_c,d0
+        move.w  cur_r,d1
+        bsr     cell_at
+        move.b  CE_FMT(a2),d2
+        move.b  CE_GROUND(a2),d3
+        btst    #3,d2
+        beq.s   .kinds
+        or.w    #MENU_CHECKED,mi_bold
+.kinds: moveq   #FMT_MASK,d0
+        and.w   d2,d0
+        lea     mi_formats,a0
+        moveq   #FMTS,d1
+        bsr.s   .one
+        moveq   #0,d0
+        move.b  d2,d0
+        lsr.w   #4,d0
+        and.w   #7,d0
+        lea     mi_inks,a0
+        moveq   #INKS,d1
+        bsr.s   .one
+        move.w  d3,d0
+        lea     mi_grounds,a0
+        moveq   #GROUNDS,d1
+        bsr.s   .one
+        movem.l (sp)+,d0-d3/a0-a2
+        rts
+.one:   subq.w  #1,d1                           ; the items at A0, D1 of them: number D0 ticked
+.each:  and.w   #$FFFF-MENU_CHECKED,(a0)
+        tst.w   d0
+        bne.s   .not
+        or.w    #MENU_CHECKED,(a0)
+.not:   addq.l  #6,a0
+        subq.w  #1,d0
+        dbf     d1,.each
+        rts
 
 ; The format byte of every cell chosen: D2 its bits kept, D3 those set
 style_range:
@@ -8394,18 +8664,88 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_sortdown
         dc.w    0
         dc.l    0
+mi_freeze:
         dc.w    M_FREEZE
         dc.l    txt_m_freeze
         dc.w    MENU_MORE                       ; Format
         dc.l    txt_mt_format
-        dc.w    M_FORMAT
-        dc.l    txt_m_format
+        dc.w    MENU_SUB
+        dc.l    sub_formats
         dc.w    0
         dc.l    0
+mi_bold:
         dc.w    M_BOLD
         dc.l    txt_m_bold
+        dc.w    MENU_SUB
+        dc.l    sub_inks
+        dc.w    MENU_SUB
+        dc.l    sub_grounds
+        dc.w    -1
+
+; The formats and the colours, the cursor's cell's ticked (ticks)
+sub_formats:
+        dc.l    txt_m_formats
+mi_formats:
+        dc.w    M_FMT0
+        dc.l    txt_mf0
+        dc.w    M_FMT0+1
+        dc.l    txt_mf1
+        dc.w    M_FMT0+2
+        dc.l    txt_mf2
+        dc.w    M_FMT0+3
+        dc.l    txt_mf3
+        dc.w    M_FMT0+4
+        dc.l    txt_mf4
+        dc.w    M_FMT0+5
+        dc.l    txt_mf5
+        dc.w    M_FMT0+6
+        dc.l    txt_mf6
+        dc.w    0
+        dc.l    0
+        dc.w    M_FORMAT
+        dc.l    txt_m_format
+        dc.w    -1
+sub_inks:
+        dc.l    txt_m_inks
+mi_inks:
+        dc.w    M_INK0
+        dc.l    txt_mi0
+        dc.w    M_INK0+1
+        dc.l    txt_mi1
+        dc.w    M_INK0+2
+        dc.l    txt_mi2
+        dc.w    M_INK0+3
+        dc.l    txt_mi3
+        dc.w    M_INK0+4
+        dc.l    txt_mi4
+        dc.w    M_INK0+5
+        dc.l    txt_mi5
+        dc.w    M_INK0+6
+        dc.l    txt_mi6
+        dc.w    0
+        dc.l    0
         dc.w    M_INK
         dc.l    txt_m_ink
+        dc.w    -1
+sub_grounds:
+        dc.l    txt_m_grounds
+mi_grounds:
+        dc.w    M_GROUND0
+        dc.l    txt_mg0
+        dc.w    M_GROUND0+1
+        dc.l    txt_mg1
+        dc.w    M_GROUND0+2
+        dc.l    txt_mg2
+        dc.w    M_GROUND0+3
+        dc.l    txt_mg3
+        dc.w    M_GROUND0+4
+        dc.l    txt_mg4
+        dc.w    M_GROUND0+5
+        dc.l    txt_mg5
+        dc.w    M_GROUND0+6
+        dc.l    txt_mg6
+        dc.w    0
+        dc.l    0
         dc.w    M_GROUND
         dc.l    txt_m_ground
         dc.w    -1
@@ -8461,20 +8801,48 @@ txt_m_fillright:
                 dc.b    "Fill Right",9,"Cmd+R",0
 txt_m_sum:      dc.b    "AutoSum",9,"Cmd+T",0
 txt_m_clear:    dc.b    "Clear",9,"Delete",0
-txt_m_find:     dc.b    "Find...",9,"Cmd+F",0
+txt_m_find:     dc.b    "Find and Replace...",9,"Cmd+F",0
 txt_find:       dc.b    "Find",0
 txt_next:       dc.b    "Next",0
-txt_previous:   dc.b    "Previous",0
+txt_replace:    dc.b    "Replace",0
+txt_all:        dc.b    "All",0
+txt_changed:    dc.b    " changed",0
+txt_toolong:    dc.b    " too long",0
+txt_noroom:     dc.b    "Too long for the cell",0
 txt_notfound:   dc.b    "Not found",0
 txt_m_insrows:  dc.b    "Insert Rows",9,"Cmd+=",0
 txt_m_delrows:  dc.b    "Delete Rows",9,"Cmd+-",0
 txt_m_inscols:  dc.b    "Insert Columns",0
 txt_m_sortup:   dc.b    "Sort Ascending",0
 txt_m_sortdown: dc.b    "Sort Descending",0
-txt_m_format:   dc.b    "Number Format",9,"Cmd+1",0
+txt_m_formats:  dc.b    "Number Format",0
+txt_mf0:        dc.b    "General",0
+txt_mf1:        dc.b    "0.00",0
+txt_mf2:        dc.b    "1 234",0
+txt_mf3:        dc.b    "1 234.00",0
+txt_mf4:        dc.b    "12.5 %",0
+txt_mf5:        dc.b    "1 234.00 kr",0
+txt_mf6:        dc.b    "2026-12-26",0
+txt_m_format:   dc.b    "Next Format",9,"Cmd+1",0
 txt_m_bold:     dc.b    "Bold",9,"Cmd+B",0
-txt_m_ink:      dc.b    "Text Colour",9,"Cmd+K",0
-txt_m_ground:   dc.b    "Cell Colour",9,"Shift+Cmd+K",0
+txt_m_inks:     dc.b    "Text Colour",0
+txt_mi0:        dc.b    "Black",0
+txt_mi1:        dc.b    "Red",0
+txt_mi2:        dc.b    "Orange",0
+txt_mi3:        dc.b    "Green",0
+txt_mi4:        dc.b    "Blue",0
+txt_mi5:        dc.b    "Purple",0
+txt_mi6:        dc.b    "Grey",0
+txt_m_ink:      dc.b    "Next Colour",9,"Cmd+K",0
+txt_m_grounds:  dc.b    "Cell Colour",0
+txt_mg0:        dc.b    "None",0
+txt_mg1:        dc.b    "Yellow",0
+txt_mg2:        dc.b    "Green",0
+txt_mg3:        dc.b    "Blue",0
+txt_mg4:        dc.b    "Pink",0
+txt_mg5:        dc.b    "Grey",0
+txt_mg6:        dc.b    "Orange",0
+txt_m_ground:   dc.b    "Next Colour",9,"Shift+Cmd+K",0
 txt_m_freeze:   dc.b    "Freeze Rows Above",0
 txt_frozen:     dc.b    "The rows above stay at the top",0
 txt_unfrozen:   dc.b    "No rows stay at the top",0
@@ -8683,10 +9051,14 @@ ch_line_buf: ds.b   48
 ch_sum:     ds.l    2                           ; a pie's: its sum, a whole turn, where each slice ends
 ch_turn:    ds.l    2
 ch_ends:    ds.l    2*CH_CAT
-finding:    ds.w    1                           ; the find bar open; the keys go to its field
+finding:    ds.w    1                           ; the find bar open; the keys go to a field: 1 Find, 2 Replace, 0 none
 ffocus:     ds.w    1
-fcurf:      ds.w    1                           ; … the cursor in it
+fcurf:      ds.w    1                           ; … the cursors in them
+fcurr:      ds.w    1
 find_buf:   ds.b    FB_ROOM
+repl_buf:   ds.b    FB_ROOM
+repl_line:  ds.b    TEXT_MAX+2
+repl_said:  ds.b    48
 closing:    ds.w    1
 dragging:   ds.w    1                           ; 1 cells, 2 the thumb, 3 a column's width
 grab:       ds.w    1
