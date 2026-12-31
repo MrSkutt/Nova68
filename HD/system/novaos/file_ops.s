@@ -669,7 +669,12 @@ stop_edit:
         move.w  #-1,edit_win
         bsr     win_ptr
         move.l  a0,a3
-        tst.w   d2
+        cmp.w   #KIND_INFO,W_KIND(a3)           ; (in an Info window: its own)
+        bne.s   .entry
+        move.w  d2,d0
+        jsr     info_renamed
+        bra     .done
+.entry: tst.w   d2
         beq     .redraw
         tst.w   edit_len                        ; no name, or a hidden one: not taken
         beq     .bad

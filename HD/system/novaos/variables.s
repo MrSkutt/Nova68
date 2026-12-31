@@ -217,7 +217,9 @@ look_accent: ds.w   1                           ; an accent of its own (1–8) o
 look_menus: ds.w    1                           ; the menus always shown (0), or held with the right button (1),
 look_signs: ds.w    1                           ; what is on the boxes: squares (0), crosses (1), arrows (2) or
                                                 ;   frames (3),
-look_controls: ds.w 1                           ; the controls' corners round (0), square (1), or raised (2)
+look_controls: ds.w 1                           ; the controls' corners round (0), square (1), or raised (2),
+look_icons: ds.w    1                           ; the icons NovaOS's own (0) or a set's (1 bench, 2 sixteen),
+look_pointer: ds.w  1                           ; and the pointer as well
 look_desk:  ds.b    6                           ; the desktop's colours it brings: top, bottom
 look_desks: ds.w    1                           ; (1: it does)
 theme_was:  ds.w    1                           ; the desktop's colours and the accent before a look's own
@@ -320,11 +322,17 @@ info_line:  ds.b    400                         ; … one of them, or a part of 
 info_sum:   ds.l    4                           ; several chosen: their bytes, files and folders (info_many)
 list_x:     ds.w    1                           ; a list's contents: their left …
 list_w:     ds.w    1                           ; … and their width
+icons_kept: ds.w    1                           ; the icons and the pointer as made are kept (1) …
+icons_now:  ds.w    1                           ; … the set that is in their place now, 0 none …
+pointer_now: ds.w   1                           ; … and the pointer's
+pointer_made: ds.b  P_POINTER_W*P_POINTER_H     ; … the pointer as made …
+icons_made: ds.b    ICONS*(1024+256)            ; … and the icons, large and small
 was_win:    ds.l    1                           ; keep_marks: the window whose choice is kept, 0 none
 was_scroll: ds.l    1                           ; … how far it was scrolled
 was_marks:  ds.b    MAX_ENTRIES/8               ; … a bit for each entry that was chosen
 was_count:  ds.w    1                           ; … and how many it had
 info_kind:  ds.w    1                           ; … and the icon of what is told about
+info_single: ds.w   1                           ; info_open: it is one file or folder, its path in src_buf
 open_why:   ds.w    1                           ; why an app was not opened: 1 no room in memory, 2 no window (0 another reason)
 cannot_why: ds.w    1                           ; … kept for the box the main loop shows (cannot.s), 0 none …
 cannot_title: ds.b  64                          ; … and its title: the app's file, "cannot be opened"

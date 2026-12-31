@@ -16,6 +16,8 @@ name            left
 shadow          none
 accent          orange
 menus           held
+icons           bench
+pointer         bench
 
 desktop         #0A56A8
 

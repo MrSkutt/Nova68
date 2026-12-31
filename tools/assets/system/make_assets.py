@@ -1104,6 +1104,192 @@ PICTURES = [('pointer', pointer()), ('back', back_button()), ('backdown', back_b
             ('fwddown', back_button(True, fwd=True)), ('fwdoff', back_button(fwd=True, off=True)),
             ('logo', logo())]
 
+# ── Icons and pointers of a look's own (system/themes/<set>.icons, <set>.pointer) ─────────────
+# A look may name a set (icons bench, pointer bench): the same eleven icons and the pointer, drawn again in the
+# look's manner. They are drawn in colours that stay as they are whatever the look: white, black, and the cube's.
+def box(p, x, y, w, h, fill, edge='black'):
+    p.rect(x, y, w, h, edge); p.rect(x + 1, y + 1, w - 2, h - 2, fill)
+
+def shade(p, x, y, w, h, c='black'):
+    """Every other pixel: grey, where there is only black and white."""
+    for j in range(y, y + h):
+        for i in range(x, x + w):
+            if (i + j) & 1: p.put(i, j, c)
+
+# Bench: four colours, thick black lines, flat and wide, as a home computer's desk of the middle of the eighties
+B_ORANGE, B_BLUE = 'cube530', 'cube023'
+def bench_page():
+    p = Pic(32, 32)
+    p.poly([(5, 2), (21, 2), (27, 8), (27, 30), (5, 30)], 'black')
+    p.poly([(7, 4), (20, 4), (25, 9), (25, 28), (7, 28)], 'snow')
+    p.rect(19, 4, 2, 6, 'black'); p.rect(19, 8, 7, 2, 'black')
+    return p
+
+def bench_doc(kind):
+    p = bench_page()
+    if kind == 'bas':
+        p.rect(9, 19, 14, 7, B_ORANGE); tiny(p, 'BAS', 11, 20, 'black')
+        for y in (9, 13): p.rect(9, y, 9, 2, 'black')
+    elif kind == 'src':
+        p.rect(9, 19, 14, 7, B_BLUE); tiny(p, 'ASM', 11, 20, 'snow')
+        for y, w in ((9, 6), (13, 10)): p.rect(9, y, w, 2, 'black')
+    elif kind == 'text':
+        for y, w in ((9, 8), (13, 14), (17, 11), (21, 14), (25, 7)): p.rect(9, y, w, 2, 'black')
+    elif kind == 'pic':
+        box(p, 9, 12, 14, 14, B_BLUE)
+        p.rect(17, 14, 4, 4, B_ORANGE)
+        p.poly([(10, 25), (10, 21), (14, 18), (18, 22), (22, 20), (22, 25)], 'snow')
+    elif kind == 'music':
+        p.rect(11, 21, 5, 4, 'black'); p.rect(18, 19, 5, 4, 'black')
+        p.rect(14, 11, 2, 11, 'black'); p.rect(21, 9, 2, 11, 'black'); p.rect(14, 9, 9, 3, B_ORANGE)
+    return p
+
+def bench_drive():
+    """A disk: its label up, its shutter down."""
+    p = Pic(32, 32)
+    p.poly([(3, 3), (25, 3), (29, 7), (29, 29), (3, 29)], 'black')
+    p.poly([(5, 5), (24, 5), (27, 8), (27, 27), (5, 27)], B_BLUE)
+    box(p, 8, 5, 16, 10, 'snow')
+    for y in (8, 11): p.rect(10, y, 12, 1, 'black')
+    box(p, 10, 19, 12, 9, 'snow'); p.rect(17, 21, 3, 5, 'black')
+    return p
+
+def bench_folder():
+    """A drawer: a box with a handle."""
+    p = Pic(32, 32)
+    box(p, 2, 8, 28, 18, 'snow'); p.rect(3, 9, 26, 1, 'black')
+    box(p, 4, 12, 24, 12, B_ORANGE)
+    box(p, 11, 15, 10, 5, 'snow'); p.rect(13, 17, 6, 1, 'black')
+    return p
+
+def bench_app():
+    """A window with a bar, and a hand's tool in it: a diamond."""
+    p = Pic(32, 32)
+    box(p, 3, 4, 26, 24, 'snow'); p.rect(3, 9, 26, 2, 'black')
+    p.rect(5, 6, 14, 2, B_ORANGE); box(p, 23, 5, 4, 4, 'snow')
+    p.poly([(16, 13), (22, 19), (16, 25), (10, 19)], 'black')
+    p.poly([(16, 16), (19, 19), (16, 22), (13, 19)], B_ORANGE)
+    return p
+
+def bench_trash(full):
+    p = Pic(32, 32)
+    p.poly([(6, 10), (26, 10), (24, 30), (8, 30)], 'black')
+    p.poly([(8, 12), (24, 12), (22, 28), (10, 28)], 'snow')
+    for x in (12, 16, 20): p.rect(x - 1, 14, 2, 12, 'black')
+    if full:
+        p.poly([(7, 9), (13, 1), (20, 6), (15, 10)], 'black'); p.poly([(10, 8), (13, 4), (17, 7), (14, 9)], 'snow')
+        p.poly([(15, 9), (22, 2), (27, 7), (22, 10)], 'black'); p.poly([(18, 8), (22, 5), (24, 7), (21, 9)], B_ORANGE)
+    else:
+        box(p, 12, 3, 8, 4, B_ORANGE)
+    box(p, 4, 6, 24, 5, B_ORANGE)
+    return p
+
+BENCH_ARROW = ['XX', 'XoXX', 'XoooXX', 'XoooooXX', 'XoooooooXX', 'XoooooooooXX', 'XoooooooooXX', 'XoooooooXX', 'XooooooX',
+               'XooXXoooX', 'XoX.XoooX', 'XX...XoooX', '.....XoooX', '......XoooX', '......XoooX', '.......XXX']
+def bench_pointer():
+    p = Pic(12, 19)
+    for y, r in enumerate(BENCH_ARROW):
+        for x, c in enumerate(r):
+            if c == 'X': p.put(x, y, 'black')
+            elif c == 'o': p.put(x, y, B_ORANGE)
+    return p
+
+# Sixteen: black lines on white and nothing else, grey where every other pixel is black
+def six_page():
+    p = Pic(32, 32)
+    p.poly([(6, 1), (20, 1), (26, 7), (26, 31), (6, 31)], 'black')
+    p.poly([(7, 2), (20, 2), (25, 7), (25, 30), (7, 30)], 'snow')
+    p.line(20, 1, 20, 7, 'black'); p.line(20, 7, 26, 7, 'black')
+    return p
+
+def six_doc(kind):
+    p = six_page()
+    if kind == 'bas':
+        p.rect(9, 19, 15, 8, 'black'); tiny(p, 'BAS', 11, 21, 'snow')
+        for y in (10, 13, 16): p.line(9, y, 22, y, 'black')
+    elif kind == 'src':
+        box(p, 9, 19, 15, 8, 'snow'); tiny(p, 'ASM', 11, 21, 'black')
+        for y, w in ((10, 9), (13, 13), (16, 7)): p.line(9, y, 9 + w, y, 'black')
+    elif kind == 'text':
+        for y, w in ((10, 13), (13, 15), (16, 11), (19, 15), (22, 12), (25, 9)): p.line(9, y, 9 + w, y, 'black')
+    elif kind == 'pic':
+        box(p, 9, 11, 15, 15, 'snow')
+        p.disc(19.5, 15.5, 2.2, 'black')
+        p.poly([(10, 25), (10, 21), (14, 17), (19, 22), (23, 19), (23, 25)], 'black')
+        shade(p, 10, 12, 13, 5, 'black'); p.disc(19.5, 15.5, 2.2, 'black')
+    elif kind == 'music':
+        p.disc(12.5, 23.5, 2.6, 'black'); p.disc(20.5, 21.5, 2.6, 'black')
+        p.rect(14, 11, 1, 13, 'black'); p.rect(22, 9, 1, 13, 'black')
+        p.poly([(14, 11), (23, 9), (23, 12), (14, 14)], 'black')
+    return p
+
+def six_drive():
+    """A disk drive: a flat box with a slot and a lamp."""
+    p = Pic(32, 32)
+    box(p, 2, 9, 28, 15, 'snow')
+    p.rect(2, 12, 28, 1, 'black')
+    shade(p, 3, 10, 26, 2)
+    p.rect(6, 17, 16, 2, 'black'); p.rect(12, 19, 4, 1, 'black')
+    box(p, 24, 16, 3, 3, 'snow')
+    p.rect(4, 24, 3, 2, 'black'); p.rect(25, 24, 3, 2, 'black')
+    return p
+
+def six_folder():
+    p = Pic(32, 32)
+    p.poly([(2, 6), (12, 6), (15, 9), (30, 9), (30, 28), (2, 28)], 'black')
+    p.poly([(3, 7), (12, 7), (14, 10), (29, 10), (29, 27), (3, 27)], 'snow')
+    p.line(3, 12, 29, 12, 'black')
+    shade(p, 3, 10, 26, 2)
+    return p
+
+def six_app():
+    """A window: its bar grey, a box in its corner, and lines in it."""
+    p = Pic(32, 32)
+    box(p, 3, 4, 26, 24, 'snow'); p.rect(3, 9, 26, 1, 'black')
+    shade(p, 9, 5, 19, 4); box(p, 3, 4, 6, 6, 'snow'); p.rect(5, 6, 2, 2, 'black')
+    p.poly([(16, 13), (22, 19), (16, 25), (10, 19)], 'black'); p.poly([(16, 15), (20, 19), (16, 23), (12, 19)], 'snow')
+    return p
+
+def six_trash(full):
+    p = Pic(32, 32)
+    p.poly([(7, 11), (25, 11), (23, 31), (9, 31)], 'black')
+    p.poly([(8, 12), (24, 12), (22, 30), (10, 30)], 'snow')
+    for x in (12, 16, 20): p.line(x, 14, x - (x - 16) / 8, 28, 'black')
+    if full:
+        p.poly([(8, 9), (14, 2), (19, 7), (13, 10)], 'snow'); p.line(8, 9, 14, 2, 'black'); p.line(14, 2, 19, 7, 'black')
+        p.poly([(15, 9), (23, 1), (27, 6), (21, 10)], 'snow'); p.line(15, 9, 23, 1, 'black'); p.line(23, 1, 27, 6, 'black')
+        shade(p, 17, 4, 7, 5)
+    else:
+        box(p, 13, 4, 6, 4, 'snow')
+    box(p, 5, 7, 22, 5, 'snow')
+    return p
+
+def six_pointer():
+    """The arrow black, a white line round it."""
+    p = Pic(12, 19)
+    for y, r in enumerate(ARROW):
+        for x, c in enumerate(r):
+            if c == 'X': p.put(x, y, 'snow')
+            elif c == 'o': p.put(x, y, 'black')
+    return p
+
+def small_lines(pic):
+    """An icon at half its size where a thin line is its edge: a 2 × 2 block with a black pixel of the edge in it
+    (one beside what is see-through) is black, so that the line stays all the way round."""
+    p = small(pic)
+    def edge(x, y):
+        return pic.p[y][x] == NAME['black'] and any(pic.get(x + dx, y + dy) == 0 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+    for y in range(16):
+        for x in range(16):
+            if any(edge(2 * x + i, 2 * y + j) for j in (0, 1) for i in (0, 1)): p.p[y][x] = NAME['black']
+    return p
+
+def icon_set(drive, folder, app, doc, trash):
+    return [drive(), folder(), app()] + [doc(k) for k in ('bas', 'src', 'text', 'pic', 'music', 'file')] + [trash(False), trash(True)]
+ICON_SETS = [('bench', icon_set(bench_drive, bench_folder, bench_app, bench_doc, bench_trash), bench_pointer(), small),
+             ('sixteen', icon_set(six_drive, six_folder, six_app, six_doc, six_trash), six_pointer(), small_lines)]
+assert all(len(pics) == len(ICONS) for _, pics, _, _ in ICON_SETS)
+
 # ── Writing it out ───────────────────────────────────────────────────────────────
 def u32(v): return struct.pack('>I', v & 0xFFFFFFFF)
 # dither.bin: for each of the 16 places of a 4 × 4 Bayer matrix and each value 0–255, the cube's
@@ -1149,6 +1335,9 @@ open(os.path.join('apps', 'fonts_icon.bin'), 'wb').write(icon_fonts().flat())
 open(os.path.join('apps', 'tracker_icon.bin'), 'wb').write(icon_tracker().flat())
 open(os.path.join('apps', 'paint_tools.bin'), 'wb').write(b''.join(t.flat() for t in paint_tools()))
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))
+for name, pics, arrow, half in ICON_SETS:
+    open(os.path.join('themes', name + '.icons'), 'wb').write(b''.join(pic.flat() for pic in pics) + b''.join(half(pic).flat() for pic in pics))
+    open(os.path.join('themes', name + '.pointer'), 'wb').write(arrow.flat())
 blob, offsets = b'', {}
 for name, pic in PICTURES:
     offsets[name] = (len(blob), pic.w, pic.h)
@@ -1206,3 +1395,15 @@ if len(sys.argv) > 1:
                 if bits & (0x80 >> i) and tx + i < sheet.w: sheet.p[100 + y][tx + i] = NAME['text']
         tx += widths[k] + 1
     png('novaos_assets.png', sheet, 3)
+    sets = Pic(40 * len(ICONS) + 20, 60 * len(ICON_SETS))
+    for k, (_, pics, arrow, half) in enumerate(ICON_SETS):
+        for i, pic in enumerate(pics):
+            sp = half(pic)
+            for y in range(32):
+                for x in range(32): sets.p[k * 60 + y][i * 40 + x] = pic.p[y][x]
+            for y in range(16):
+                for x in range(16): sets.p[k * 60 + 36 + y][i * 40 + x] = sp.p[y][x]
+        for y in range(arrow.h):
+            for x in range(arrow.w): sets.p[k * 60 + y][40 * len(ICONS) + x] = arrow.p[y][x]
+    png('novaos_icon_sets.png', sets, 4, back=(10, 86, 168))
+    png('novaos_icon_sets_grey.png', sets, 4)

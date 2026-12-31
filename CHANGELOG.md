@@ -8,6 +8,11 @@
 - With several files and folders chosen, Info tells of them together: how many of each, and the size of them all.
 - The drive and the Trash have *Info* in their menus: how many things they hold, and the size of all of it.
 - The drive's Info tells how much room is free on the disk it is kept on (`HOST_DRIVEFREE`, a new host call), and an app's Info shows the app's own icon.
+- A click on the name in an Info window edits it there: Return renames the file or the folder.
+
+### Themes with icons and a pointer of their own
+
+- A theme may name a set of icons and a pointer (`icons bench`, `pointer bench`): the drive, folders, files and the Trash drawn again in the theme's manner. *Bench Blue* and *Bench Grey* have a set in four colours, *Sixteen* and *Sixteen Mono* one in black lines on white.
 
 ### Quicker folders
 

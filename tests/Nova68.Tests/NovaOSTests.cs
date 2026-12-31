@@ -815,6 +815,12 @@ public partial class NovaOSTests
             Assert.Equal(0xFFFFFFu, Pixel(m, 110 + 390, 42 + 4));               // the bar's ground, and its lines:
             Assert.Equal(0x0A56A8u, Pixel(m, 110 + 390, 42 + 5));
             Assert.Equal(0xFFFFFFu, Pixel(m, 300, 2));          // the menu bar
+            // … and icons and a pointer of its own (system/themes/bench.icons, bench.pointer), in NovaOS's own's place
+            var system = Path.Combine(Root(), "HD", "system");
+            byte[] Kept(string name, int length) => [.. Enumerable.Range(0, length).Select(i => m.Bus.Read8(0x100000 + (uint)NovaSymbols.Value[name] + (uint)i))];
+            Assert.Equal(File.ReadAllBytes(Path.Combine(system, "themes", "bench.icons")), Kept("icons", 14080));
+            Assert.Equal(File.ReadAllBytes(Path.Combine(system, "themes", "bench.pointer")), Kept("pictures", 12 * 19));
+            Assert.NotEqual(File.ReadAllBytes(Path.Combine(system, "icons.bin")), Kept("icons", 14080));
             // Bench Grey: a desktop too, but no accent: the one there was
             Look(1);
             Assert.Equal((0xB4B4B4u, 0x8A8E96u, Blue), (Role(2), Desk(), Role(9)));
@@ -840,6 +846,7 @@ public partial class NovaOSTests
             // Sixteen: a bar of dots, and an accent that is none of the eight, black
             Look(10);
             Assert.Equal((0xFFFFFFu, 0x2DB84Fu, 0u), (Role(2), Desk(), Role(9)));
+            Assert.Equal(File.ReadAllBytes(Path.Combine(system, "themes", "sixteen.icons")), Kept("icons", 14080));
             for (var x = 0; x < 8; x++)
                 Assert.NotEqual(Pixel(m, 110 + 300 + x, 42 + 7), Pixel(m, 110 + 301 + x, 42 + 7));
             Click(110 + 230 + 2 * 22 + 8, Box + 11);            // (another of the eight: that one)
@@ -857,6 +864,8 @@ public partial class NovaOSTests
             // Light again: what there was before them
             Look(3);
             Assert.Equal((0xFFFFFFu, ocean, Blue), (Role(2), Desk(), Role(9)));
+            Assert.Equal(File.ReadAllBytes(Path.Combine(system, "icons.bin")), Kept("icons", 14080));   // (NovaOS's own icons again,
+            Assert.Equal(File.ReadAllBytes(Path.Combine(system, "pictures.bin"))[..(12 * 19)], Kept("pictures", 12 * 19));   // and its pointer)
             Click(110 + 15, 42 + 11);
             Assert.NotEqual(0xFFFFFFu, Pixel(m, 520, 42 + 60)); // (closed, by its dot)
         }
@@ -3344,6 +3353,88 @@ public partial class NovaOSTests
             m.Input.MouseMove(256, 66); Frames(40);                         // one click, held a while: one click
             m.Input.MouseButton(0, true); Frames(30); m.Input.MouseButton(0, false); Frames(60);
             Assert.Equal(1, NovaWord(m, "zcount"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // A click on the name in an Info window edits it there, as in a folder: Return gives the file or the folder
+    // the new name, the window says so in its title, and a folder's window goes with it; Esc forgets it
+    [Fact]
+    public void A_click_on_the_name_in_Info_gives_the_file_another_name()
+    {
+        var dir = DriveWith("notes.txt", new byte[30]);
+        Directory.CreateDirectory(Path.Combine(dir, "letters"));
+        File.WriteAllText(Path.Combine(dir, "letters", "one.txt"), "one");
+        try
+        {
+            using var m = Boot(dir);
+            var sym = NovaSymbols.Value;
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(2); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(20);
+            }
+            void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(2); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(12); }
+            uint Front()
+            {
+                var front = m.Bus.Read8(0x100000 + (uint)sym["zorder"] + (uint)NovaWord(m, "zcount") - 1);
+                return 0x100000 + (uint)sym["wins"] + front * (uint)sym["W_SIZE"];
+            }
+            string Text(uint at)
+            {
+                var b = new List<byte>();
+                for (byte c; (c = m.Bus.Read8(at++)) != 0 && b.Count < 400;) b.Add(c);
+                return System.Text.Encoding.UTF8.GetString([.. b]);
+            }
+            string Title() => Text(Front() + (uint)sym["W_PATH"]);
+            void OnName()
+            {
+                var w = Front();
+                Assert.Equal((uint)sym["KIND_INFO"], (uint)m.Bus.Read16(w + (uint)sym["W_KIND"]));
+                Click((short)m.Bus.Read16(w + (uint)sym["W_X"]) + (int)sym["INFO_TEXT"] + 12,
+                      (short)m.Bus.Read16(w + (uint)sym["W_Y"]) + (int)sym["TITLE_H"] + 16);
+            }
+            // the drive's window: letters/, system/ and notes.txt in a row
+            Click(305, 90);
+            Keys(0xE3, 0x0C);
+            Assert.Equal("notes.txt Info", Title());
+            OnName();
+            Assert.True(NovaWord(m, "edit_win") >= 0);
+            m.Input.Text("memo.md"); Frames(6);
+            Keys(0x28);
+            Assert.Equal(-1, (short)NovaWord(m, "edit_win"));
+            Assert.Equal("memo.md Info", Title());
+            Assert.True(File.Exists(Path.Combine(dir, "memo.md")));
+            Assert.False(File.Exists(Path.Combine(dir, "notes.txt")));
+            OnName();                                                       // again, and Esc: as it was
+            m.Input.Text("other"); Frames(6);
+            Keys(0x29);
+            Assert.Equal("memo.md Info", Title());
+            Assert.True(File.Exists(Path.Combine(dir, "memo.md")));
+            OnName();                                                       // a name that is taken: a beep, as it was
+            m.Input.Text("letters"); Frames(6);
+            Keys(0x28);
+            Assert.Equal("memo.md Info", Title());
+            Assert.True(File.Exists(Path.Combine(dir, "memo.md")));
+            Keys(0xE3, 0x1A);
+
+            // a folder, with a window of its own open on it: the window follows it
+            Click(136, 90);
+            Keys(0xE3, 0x0C);
+            Assert.Equal("letters Info", Title());
+            OnName();
+            m.Input.Text("post"); Frames(6);
+            Click(600, 200);                                                // (a click elsewhere keeps the name, too)
+            Assert.True(Directory.Exists(Path.Combine(dir, "post")));
+            Assert.False(Directory.Exists(Path.Combine(dir, "letters")));
+            OnName();                                                       // … and once more, from its new name
+            m.Input.Text("mail"); Frames(6);
+            Keys(0x28);
+            Assert.Equal("mail Info", Title());
+            Assert.True(File.Exists(Path.Combine(dir, "mail", "one.txt")));
         }
         finally { Directory.Delete(dir, true); }
     }

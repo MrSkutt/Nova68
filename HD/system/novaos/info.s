@@ -442,6 +442,7 @@ info_one:
         move.b  #10,(a1)+
         bsr     info_where
         lea     name_buf,a2
+        move.w  #1,info_single
         bsr     info_open
         movem.l (sp)+,d0-d4/a0-a2
         rts
@@ -469,32 +470,15 @@ info_open:
         lea     W_HIST+INFO_NAME(a3),a1         ; its name, whole …
         move.l  a2,a0
         jsr     copy_str
-        lea     W_HIST+INFO_PATH(a3),a1         ; (an app: where it is, for the icon it has of its own)
-        clr.b   (a1)
-        cmp.w   #INFO_APP,info_kind
-        bne.s   .named
+        lea     W_HIST+INFO_PATH(a3),a1         ; (a file or a folder: where it is, for an app's own icon
+        clr.b   (a1)                            ; and for another name; "" for the drive, the Trash, several)
+        tst.w   info_single
+        beq.s   .named
+        clr.w   info_single
         lea     src_buf,a0
         jsr     copy_str
 .named:
-        lea     W_PATH(a3),a1                   ; … and in its title: "notes.txt Info" (a long one cut,
-        move.l  a2,a0                           ; not in the middle of a letter)
-        moveq   #47,d0
-.title: move.b  (a0)+,(a1)+
-        dbeq    d0,.title
-        bne.s   .cut
-        subq.l  #1,a1
-        bra.s   .titled
-.cut:   move.b  (a0),d0                         ; (what comes next is the rest of a letter: that letter out)
-        and.b   #$C0,d0
-        cmp.b   #$80,d0
-        bne.s   .titled
-.utf:   move.b  -(a1),d0
-        and.b   #$C0,d0
-        cmp.b   #$80,d0
-        beq.s   .utf
-.titled:
-        lea     txt_info_title,a0
-        jsr     copy_str
+        bsr     info_title                      ; … and in its title
         lea     info_text,a0                    ; its lines
         lea     W_HIST(a3),a1
         jsr     copy_str
@@ -547,6 +531,148 @@ info_open:
         bra.s   .done
 .none:  jsr     beep
 .done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; Info window A3's title from the name A2: "notes.txt Info" (a long one cut, not in the middle of a letter)
+info_title:
+        movem.l d0/a0-a1,-(sp)
+        lea     W_PATH(a3),a1                   ; … and in its title: "notes.txt Info" (a long one cut,
+        move.l  a2,a0                           ; not in the middle of a letter)
+        moveq   #47,d0
+.title: move.b  (a0)+,(a1)+
+        dbeq    d0,.title
+        bne.s   .cut
+        subq.l  #1,a1
+        bra.s   .titled
+.cut:   move.b  (a0),d0                         ; (what comes next is the rest of a letter: that letter out)
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        bne.s   .titled
+.utf:   move.b  -(a1),d0
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        beq.s   .utf
+.titled:
+        lea     txt_info_title,a0
+        jsr     copy_str
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; A press at D0, D1 in Info window A3 (number D7): on the name of a file or a folder, the name is edited
+; there, all of it chosen, as in a folder (Return keeps it, Esc forgets it)
+info_press:
+        movem.l d0-d2/a0-a2,-(sp)
+        tst.b   W_HIST+INFO_PATH(a3)
+        beq     .done
+        cmp.w   #INFO_TEXT-4,d0
+        blt     .done
+        cmp.w   #TITLE_H+8,d1
+        blt     .done
+        cmp.w   #TITLE_H+12+FONT_H+4,d1
+        bge     .done
+        tst.w   edit_win
+        bpl     .done
+        bsr     info_last                       ; → A2 its name in its path ("notes.txt", "letters/")
+        move.l  a2,a0
+        moveq   #-1,d2
+.len:   addq.w  #1,d2
+        tst.b   (a0)+
+        bne.s   .len
+        cmp.w   #60,d2                          ; (as long as a name edited may be)
+        bhs     .done
+        move.l  a2,a0
+        lea     edit_old,a1
+        jsr     copy_str
+        move.l  a2,a0
+        lea     edit_buf,a1
+        jsr     put_name
+        move.l  a1,d0
+        sub.l   #edit_buf,d0
+        move.w  d0,edit_len
+        move.w  d0,edit_cur
+        move.w  #1,edit_all
+        clr.w   edit_blink
+        move.l  frame,edit_t0
+        clr.l   edit_pending
+        move.w  #-1,edit_entry
+        move.w  d7,edit_win
+        move.l  a3,a0
+        jsr     render_window
+        st      dirty
+.done:  movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; The last part of Info window A3's path → A2: a file's name, or a folder's with its /
+info_last:
+        move.l  a0,-(sp)
+        lea     W_HIST+INFO_PATH(a3),a0
+        move.l  a0,a2
+.part:  tst.b   (a0)
+        beq.s   .found
+        cmp.b   #'/',(a0)+
+        bne.s   .part
+        tst.b   (a0)                            ; (a / at the end is the folder's own)
+        beq.s   .found
+        move.l  a0,a2
+        bra.s   .part
+.found: move.l  (sp)+,a0
+        rts
+
+; The name edited in Info window A3 ends (stop_edit's): D0 = 1 the file or folder gets it, 0 it is forgotten.
+; Renamed, the window says so, windows on it follow it, and the folders are read again
+info_renamed:
+        movem.l d0-d3/a0-a2,-(sp)
+        tst.w   d0
+        beq     .redraw
+        tst.w   edit_len                        ; no name, or a hidden one: not taken
+        beq     .bad
+        cmp.b   #'.',edit_buf
+        beq     .bad
+        lea     edit_old,a0                     ; as it was: nothing to do
+        lea     name_buf,a1
+        jsr     put_name
+        lea     name_buf,a0
+        lea     edit_buf,a1
+        jsr     same_text
+        beq     .redraw
+        lea     W_HIST+INFO_PATH(a3),a0         ; from where it is, to the same folder under the new name
+        lea     src_buf,a1
+        jsr     copy_str
+        moveq   #0,d3                           ; a folder?
+        cmp.b   #'/',-1(a1)
+        bne.s   .paths
+        moveq   #1,d3
+.paths: bsr     info_last                       ; → A2
+        lea     W_HIST+INFO_PATH(a3),a0
+        lea     dst_buf,a1
+.dir:   cmp.l   a2,a0
+        bhs.s   .dired
+        move.b  (a0)+,(a1)+
+        bra.s   .dir
+.dired: lea     edit_buf,a0
+        jsr     copy_str
+        move.l  #src_buf,HOST+HOST_ARG0
+        move.l  #dst_buf,HOST+HOST_ARG1
+        move.l  #HOST_RENAME,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        bne.s   .bad
+        jsr     followed                        ; (a folder: dst_buf gets its /)
+        lea     dst_buf,a0
+        lea     W_HIST+INFO_PATH(a3),a1
+        jsr     copy_str
+        lea     edit_buf,a0
+        lea     W_HIST+INFO_NAME(a3),a1
+        jsr     copy_str
+        lea     W_HIST+INFO_NAME(a3),a2
+        bsr     info_title
+        jsr     reload_folders
+        bra.s   .redraw
+.bad:   jsr     beep
+.redraw:
+        move.l  a3,a0
+        jsr     render_window
+        st      dirty
+        movem.l (sp)+,d0-d3/a0-a2
         rts
 
 ; Window A3's lines after the first (its kind) → D4 the widest label, D5 the widest value, D6 how many
@@ -642,12 +768,21 @@ render_info:
         moveq   #32,d2
         moveq   #32,d3
         jsr     draw_pic
-        lea     W_HIST+INFO_NAME(a3),a0
+        jsr     win_num                         ; its name; being edited: in a box
+        cmp.w   edit_win,d0
+        bne.s   .name
+        moveq   #INFO_TEXT,d0
+        moveq   #TITLE_H+12,d1
+        moveq   #0,d2
+        jsr     draw_edit
+        bra.s   .named
+.name:  lea     W_HIST+INFO_NAME(a3),a0
         moveq   #INFO_TEXT,d0
         moveq   #TITLE_H+12,d1
         moveq   #C_TEXT,d2
         moveq   #1,d3
         jsr     draw_text
+.named:
         lea     W_HIST(a3),a2                   ; the first line: its kind, under its name
         bsr     info_label
         bsr     info_value

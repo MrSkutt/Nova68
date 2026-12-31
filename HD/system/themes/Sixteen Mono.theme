@@ -15,6 +15,8 @@ signs           crosses
 name            middle
 shadow          none
 accent          #000000
+icons           sixteen
+pointer         sixteen
 
 desktop         #8E8E8E
 

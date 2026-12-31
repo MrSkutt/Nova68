@@ -24,6 +24,7 @@ apply_look:
         clr.l   look_shadow                     ; (and look_accent)
         clr.l   look_menus                      ; (and look_signs)
         clr.w   look_controls
+        clr.l   look_icons                      ; (and look_pointer)
         clr.w   look_desks
         lea     look_path,a1                    ; its file
         lea     looks_path,a0
@@ -44,6 +45,7 @@ apply_look:
         bsr     read_look
 .mixed: bsr     apply_accent
         bsr     apply_font
+        bsr     apply_icons
         moveq   #0,d1                           ; the controls, NovaOS's and its apps'
         move.w  look_controls,d1
         moveq   #0,d2
@@ -51,6 +53,88 @@ apply_look:
         moveq   #C_BORDERDARK,d3
         rom     ROM_GUISHAPE
         movem.l (sp)+,d0-d3/a0-a1
+        rts
+
+; The look's icons and its pointer (look_icons, look_pointer: a set's, system/themes/bench.icons and
+; bench.pointer, drawn by make_assets.py) put in the place of NovaOS's own, which are kept and come back
+; with a look that names none; a set whose file is not there, or not whole: NovaOS's own
+apply_icons:
+        movem.l d0-d2/a0-a2,-(sp)
+        tst.w   icons_kept
+        bne.s   .kept
+        move.w  #1,icons_kept
+        lea     icons,a0
+        lea     icons_made,a1
+        bsr     .icons
+        lea     pictures+P_POINTER,a0
+        lea     pointer_made,a1
+        bsr     .arrow
+.kept:  move.w  look_icons,d2
+        cmp.w   icons_now,d2
+        beq.s   .pointer
+        move.w  d2,icons_now
+        lea     icons_made,a0                   ; NovaOS's own, then the set's over them
+        lea     icons,a1
+        bsr     .icons
+        tst.w   d2
+        beq.s   .pointer
+        lea     txt_doticons,a2
+        bsr     .path
+        lea     icons,a1
+        move.l  #ICONS*(1024+256),d1
+        rom     ROM_LOAD
+        cmp.l   #ICONS*(1024+256),d0
+        beq.s   .pointer
+        lea     icons_made,a0
+        lea     icons,a1
+        bsr     .icons
+.pointer:
+        move.w  look_pointer,d2
+        cmp.w   pointer_now,d2
+        beq.s   .done
+        move.w  d2,pointer_now
+        lea     pointer_made,a0
+        lea     pictures+P_POINTER,a1
+        bsr     .arrow
+        tst.w   d2
+        beq.s   .done
+        lea     txt_dotpointer,a2
+        bsr     .path
+        lea     pictures+P_POINTER,a1
+        move.l  #P_POINTER_W*P_POINTER_H,d1
+        rom     ROM_LOAD
+        cmp.l   #P_POINTER_W*P_POINTER_H,d0
+        beq.s   .done
+        lea     pointer_made,a0
+        lea     pictures+P_POINTER,a1
+        bsr     .arrow
+.done:  movem.l (sp)+,d0-d2/a0-a2
+        rts
+; (the icons, or the pointer, from A0 to A1)
+.icons: move.w  #ICONS*(1024+256)/4-1,d0
+.icon:  move.l  (a0)+,(a1)+
+        dbf     d0,.icon
+        rts
+.arrow: moveq   #P_POINTER_W*P_POINTER_H/4-1,d0
+.dot:   move.l  (a0)+,(a1)+
+        dbf     d0,.dot
+        rts
+; (set D2's file, ending as A2 says → A0, look_path)
+.path:  movem.l d2/a1,-(sp)
+        lea     look_path,a1
+        lea     looks_path,a0
+        jsr     copy_str
+        lea     icon_sets,a0
+.set:   subq.w  #1,d2
+        beq.s   .named
+.past:  tst.b   (a0)+
+        bne.s   .past
+        bra.s   .set
+.named: jsr     copy_str
+        move.l  a2,a0
+        jsr     copy_str
+        lea     look_path,a0
+        movem.l (sp)+,d2/a1
         rts
 
 ; The look's font (look_font: system/fonts/look_font.n68f) the text of all NovaOS and its apps is
@@ -524,12 +608,17 @@ look_shapes:
         dc.b    "menus",0,"shown",0,"held",0,0
         dc.b    "signs",0,"squares",0,"crosses",0,"arrows",0,"frames",0,0
         dc.b    "controls",0,"round",0,"square",0,"raised",0,0
+        dc.b    "icons",0,"plain",0,"bench",0,"sixteen",0,0
+        dc.b    "pointer",0,"plain",0,"bench",0,"sixteen",0,0
         dc.b    0
 txt_lookdesk:    dc.b    "desktop",0,"desktopfoot",0,"accent",0
 txt_accentlight: dc.b   "accentlight",0
 txt_light:      dc.b    "Light",0
 txt_dottheme:   dc.b    ".theme",0
 txt_font:       dc.b    "font",0
+icon_sets:      dc.b    "bench",0,"sixteen",0           ; (as look_shapes names them, after plain)
+txt_doticons:   dc.b    ".icons",0
+txt_dotpointer: dc.b    ".pointer",0
 txt_dotn68f:    dc.b    ".n68f",0
 fonts_path:     dc.b    "/system/fonts/",0
 ext_theme:      dc.b    "theme",0

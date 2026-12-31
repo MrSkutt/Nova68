@@ -763,8 +763,11 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         bsr     alert_press
         bra     .done
 .notalert:
-        cmp.w   #KIND_INFO,W_KIND(a3)           ; Info: nothing in it to press
-        beq     .done
+        cmp.w   #KIND_INFO,W_KIND(a3)           ; Info: its name, to give it another
+        bne.s   .notinfo
+        jsr     info_press
+        bra     .done
+.notinfo:
         cmp.w   #KIND_ABOUT,W_KIND(a3)
         bne.s   .corner
         movem.w d0-d1,-(sp)                     ; the About box: OK closes it
