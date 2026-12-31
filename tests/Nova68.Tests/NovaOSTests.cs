@@ -753,8 +753,8 @@ public partial class NovaOSTests
             Click(110 + 20 + 10, Box + 11);                     // < : the one before Light (Dark, Light, Midnight, Mine, Paper)
             Assert.Equal((0x1E1F24u, 0xE8E8EEu), (Colour(2), Colour(7)));
             Assert.Equal(0xFFFFFFu, Colour(255));               // (white, on the accent, as it was)
-            Click(110 + 20 + 90, Box + 11);                     // its name: the list; the fourth, Mine
-            Click(110 + 20 + 90, Box + 22 + 3 + 3 * 17 + 8);
+            Click(110 + 20 + 90, Box + 11);                     // its name: the list; the sixth, Mine
+            Click(110 + 20 + 90, Box + 22 + 3 + 5 * 17 + 8);    // (after Bench Blue, Bench Grey, Dark, Light, Midnight)
             Assert.Equal((0x102030u, 0xA0B0C0u, 0xB0B2BEu), (Colour(2), Colour(7), Colour(5)));
             Assert.Equal(0x224C93u, Colour(10));                // (52, 120, 246) half way to (16, 32, 48)
             var cfg = File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"));
@@ -773,6 +773,118 @@ public partial class NovaOSTests
             m?.Dispose();
             Directory.Delete(dir, true);
         }
+    }
+
+    [Fact]
+    public void A_look_may_give_windows_other_shapes_and_bring_the_desktops_colours_and_an_accent()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        foreach (var sub in new[] { "themes", "fonts" })
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "system", sub));
+            foreach (var f in Directory.GetFiles(Path.Combine(Root(), "HD", "system", sub)))
+                File.Copy(f, Path.Combine(dir, "system", sub, Path.GetFileName(f)));
+        }
+        Machine? m = null;
+        try
+        {
+            m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(10);
+            }
+            uint Role(int i) => m.Bus.Read32(0xFF01_1000u + (uint)i * 4) & 0xFF_FFFF;
+            uint Desk() { m.Input.MouseMove(300, 200); Frames(3); return Pixel(m, 2, 30); }
+            void Panel() { Click(30, 8); Click(70, 46); }       // NovaOS → Control Panel, at 110, 42
+            const int Box = 42 + 64 + 16;
+            void Look(int n) { Click(110 + 20 + 90, Box + 11); Click(110 + 20 + 90, Box + 22 + 3 + n * 17 + 8); }
+            const uint Blue = 0x3478F6, Orange = 0xEC7A18;
+
+            Panel();
+            Click(110 + 20 + 64 + 20, 42 + 128 + 10);           // the desktop: ocean
+            var ocean = Desk();
+            Assert.Equal(0xFFFFFFu, Pixel(m, 140, 42 + 60));    // (the panel is there, in white)
+            Assert.NotEqual(Role(5), Pixel(m, 110, 42));        // Light: its corner is round
+            // Bench Blue: square, white on blue with the bar the other way round, the desktop and an accent of its own
+            Look(0);
+            Assert.Equal((0x0A56A8u, 0xFFFFFFu, 0x0A56A8u, Orange), (Role(2), Role(7), Desk(), Role(9)));
+            Assert.Equal(0xFFFFFFu, Pixel(m, 110, 42));         // the corner square
+            Assert.Equal(0xFFFFFFu, Pixel(m, 110 + 390, 42 + 4));               // the bar's ground, and its lines:
+            Assert.Equal(0x0A56A8u, Pixel(m, 110 + 390, 42 + 5));
+            Assert.Equal(0xFFFFFFu, Pixel(m, 300, 2));          // the menu bar
+            // Bench Grey: a desktop too, but no accent: the one there was
+            Look(1);
+            Assert.Equal((0xB4B4B4u, 0x8A8E96u, Blue), (Role(2), Desk(), Role(9)));
+            Assert.Equal(0xFFFFFFu, Pixel(m, 111, 43));         // the close box: its light edge
+            // the same after a new start
+            m.Dispose();
+            m = Boot(dir);
+            Assert.Equal((0xB4B4B4u, 0x8A8E96u, Blue), (Role(2), Desk(), Role(9)));
+            Panel(); Frames(60);
+            // another of the desktop's colours can be chosen all the same: seven of them, closer to each other
+            Click(110 + 20 + 2 * 54 + 20, 42 + 128 + 10);
+            var forest = Desk();
+            Assert.NotEqual(0x8A8E96u, forest);
+            Click(110 + 20 + 6 * 54 + 20, 42 + 128 + 10);       // … and the look's own again
+            Assert.Equal(0x8A8E96u, Desk());
+            // the panel's buttons: close at the left, minimize at the right (it has no zoom), nothing where the dots were
+            Click(110 + 27, 42 + 11);
+            Assert.Equal(0xB4B4B4u, Pixel(m, 140, 42 + 60));
+            Click(110 + 420 - 12, 42 + 11); Frames(60);
+            Assert.Equal(0x8A8E96u, Pixel(m, 520, 42 + 60));    // (in the Dock)
+            Panel(); Frames(60);
+            Assert.Equal(0xB4B4B4u, Pixel(m, 140, 42 + 60));
+            // Light again: what there was before them
+            Look(3);
+            Assert.Equal((0xFFFFFFu, ocean, Blue), (Role(2), Desk(), Role(9)));
+            Click(110 + 15, 42 + 11);
+            Assert.NotEqual(0xFFFFFFu, Pixel(m, 520, 42 + 60)); // (closed, by its dot)
+        }
+        finally
+        {
+            m?.Dispose();
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void A_folder_windows_buttons_are_boxes_at_both_ends_in_a_look_that_says_so()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        Directory.CreateDirectory(Path.Combine(dir, "sub", "inner"));
+        Directory.CreateDirectory(Path.Combine(dir, "system", "themes"));
+        File.WriteAllText(Path.Combine(dir, "system", "themes", "Light.theme"),
+            "Buttons: Boxes\nframe = round ; as it is\nframe hexagonal\nbuttons many\nshadow none\nname left\n");
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(4);
+            }
+            const uint White = 0xFFFFFF;
+            const int X = 48, Y = 43, Bar = Y + 11;             // the drive's window: sub/, system/, a.txt
+            uint At(int x, int y) { m.Input.MouseMove(600, 300); Frames(3); return Pixel(m, x, y); }
+            var desk = At(X - 1, Y + 100);
+            int Right() { m.Input.MouseMove(600, 300); Frames(3); var x = X + 60; while (Pixel(m, x, Y + 30) != Pixel(m, 630, Y + 30)) x++; return x - 1; }
+            var right = Right();
+            Assert.NotEqual(White, At(137, 90));                // sub's icon
+            Click(137, 90); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
+            Assert.Equal(White, At(221, 90));                   // sub: only inner/
+            Click(X + 1 + 20 + 10, Bar);                        // back: beside close
+            Assert.NotEqual(White, At(221, 90));
+            Click(X + 1 + 40 + 10, Bar);                        // forward
+            Assert.Equal(White, At(221, 90));
+            Click(right - 10, Bar); Frames(60);                 // zoom: the last at the right
+            Assert.NotEqual(desk, At(X - 20, Y + 60));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     [Fact]
@@ -803,8 +915,8 @@ public partial class NovaOSTests
             var light = Inked();
             Click(30, 8); Click(70, 46);                                // the Control Panel: Appearance
             const int Box = 42 + 64 + 16;
-            Click(110 + 20 + 90, Box + 11);                             // the looks: Dark, Light, Midnight, Paper, Phosphor
-            Click(110 + 20 + 90, Box + 22 + 3 + 4 * 17 + 8);
+            Click(110 + 20 + 90, Box + 11);                             // the looks: two Benches, Dark, Light, Midnight, Paper, Phosphor
+            Click(110 + 20 + 90, Box + 22 + 3 + 6 * 17 + 8);
             Assert.Equal(BitmapFont.Magic, m.Bus.Read32(Font()));      // its font, blocky.n68f
             Assert.Equal(0x8CFF9Eu, Text());
             Assert.True(Inked() > light * 4 / 3, $"{Inked()} after {light}");   // all drawn again: the letters thicker

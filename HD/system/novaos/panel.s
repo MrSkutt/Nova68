@@ -5,8 +5,8 @@
 
 ; Every setting put into effect: at the start, after novaos.cfg
 apply_settings:
-        jsr     build_list                      ; the desktop's colours
         jsr     apply_look                      ; the look, and the accent on it
+        jsr     build_list                      ; the desktop's colours
         bsr     apply_dclick
         bsr     apply_screen
         bsr     load_desk_pic
@@ -354,9 +354,12 @@ draw_desk_pic:
 ; Theme D4's gradient in D0, D1, D2 × D3 on the canvas, dithered in the colour cube
 draw_gradient:
         movem.l d0-d7/a0-a6,-(sp)
-        lea     themes,a4
-        mulu.w  #6,d4
-        add.l   d4,a4
+        exg     d0,d4
+        move.l  a1,-(sp)
+        bsr     theme_at
+        move.l  a1,a4
+        move.l  (sp)+,a1
+        exg     d0,d4
         move.l  cv_buf,a0
         moveq   #0,d4
         move.w  d1,d4
@@ -431,6 +434,32 @@ draw_gradient:
         blo     .row
         movem.l (sp)+,d0-d7/a0-a6
         rts
+
+; The desktop's colours D0 → A1: their top's red, green, blue and their bottom's (THEMES: the look's)
+theme_at:
+        lea     themes,a1
+        cmp.w   #THEMES,d0
+        blo.s   .there
+        tst.w   look_desks                      ; (it has none: the first)
+        beq.s   .done
+        lea     look_desk,a1
+        rts
+.there: move.l  d0,-(sp)
+        mulu.w  #6,d0
+        add.l   d0,a1
+        move.l  (sp)+,d0
+.done:  rts
+
+; The squares of the desktop's colours → D0 from one to the next, D1 how many: closer when the look
+; brings one of its own
+desk_squares:
+        moveq   #64,d0
+        moveq   #THEMES,d1
+        tst.w   look_desks
+        beq.s   .done
+        moveq   #54,d0
+        addq.w  #1,d1
+.done:  rts
 
 ; The desktop's colours: each theme's top and bottom, red, green, blue
 themes: dc.b    30,48,110,122,70,150            ; twilight
@@ -618,8 +647,10 @@ render_panel:
         moveq   #1,d3
         jsr     draw_text
         moveq   #0,d7
-.theme: move.w  d7,d0
-        mulu.w  #64,d0
+.theme: bsr     desk_squares
+        move.w  d0,d6                           ; D6 one's width
+        subq.w  #8,d6
+        mulu.w  d7,d0
         add.w   #20,d0
         move.w  #SWATCH_Y,d1
         cmp.w   theme,d7                        ; the one chosen: in a frame
@@ -627,7 +658,8 @@ render_panel:
         movem.w d0-d1,-(sp)
         subq.w  #3,d0
         subq.w  #3,d1
-        moveq   #56+6,d2
+        move.w  d6,d2
+        addq.w  #6,d2
         moveq   #30+6,d3
         moveq   #C_ACCENT,d4
         jsr     fill_rect
@@ -639,13 +671,14 @@ render_panel:
         jsr     fill_rect
         movem.w (sp)+,d0-d1
 .unchosen:
-        moveq   #56,d2
+        move.w  d6,d2
         moveq   #30,d3
         move.w  d7,d4
         bsr     draw_gradient
         addq.w  #1,d7
-        cmp.w   #THEMES,d7
-        blo.s   .theme
+        bsr     desk_squares
+        cmp.w   d1,d7
+        blo     .theme
         ; its picture: the desktop in small, where a picture is dropped
         lea     txt_p_picture,a0
         moveq   #20,d0
@@ -893,11 +926,16 @@ panel_press:
         cmp.w   #8,d7
         blo.s   .accent
         moveq   #0,d7                           ; the desktop's colours?
-.theme: move.w  d7,d2
-        mulu.w  #64,d2
+.theme: movem.l d0-d1,-(sp)                     ; (where the pointer is)
+        bsr     desk_squares
+        move.w  d0,d4
+        subq.w  #8,d4
+        move.w  d0,d2
+        move.w  d1,d6
+        movem.l (sp)+,d0-d1
+        mulu.w  d7,d2
         add.w   #20,d2
         move.w  #SWATCH_Y,d3
-        moveq   #56,d4
         moveq   #30,d5
         bsr     in_box
         bne.s   .nottheme
@@ -906,7 +944,7 @@ panel_press:
         bra     .changed
 .nottheme:
         addq.w  #1,d7
-        cmp.w   #THEMES,d7
+        cmp.w   d6,d7
         blo.s   .theme
         tst.w   desk_has                        ; None: no picture
         beq     .done

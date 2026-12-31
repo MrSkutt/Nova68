@@ -10,7 +10,7 @@
 // written to: every boot runs on a copy of it (NovaOS saves its settings), thrown away after.
 //
 // The script, a line each (# begins a comment):
-//   theme Name                 the look the boots after this have (Light, Dark, Midnight, Paper, Phosphor);
+//   theme Name                 the look the boots after this have (Light, Dark, Bench Blue …, as in system/themes);
 //                              without it, the drive's own
 //   boot [system/apps/x.app]   starts the machine, with the app open if one is named; waits two seconds
 //   frames n                   lets n frames pass (50 a second)
@@ -72,7 +72,7 @@ foreach (var raw in File.ReadAllLines(args[0]))
     }
     switch (p[0])
     {
-        case "theme": theme = p[1]; break;
+        case "theme": theme = string.Join(" ", p[1..]); break;
         case "boot":
             End();
             drive = Path.Combine(Path.GetTempPath(), $"nova68-shots-{Guid.NewGuid():N}");
@@ -85,6 +85,10 @@ foreach (var raw in File.ReadAllLines(args[0]))
                 var b = File.ReadAllBytes(cfg);
                 Array.Clear(b, 0x14, 24);
                 System.Text.Encoding.ASCII.GetBytes(theme).CopyTo(b, 0x14);
+                // the desktop in the look's own colours if it brings such (6), else in what there was
+                var brings = File.ReadLines(Path.Combine(drive, "system", "themes", theme + ".theme")).Any(l => l.TrimStart().StartsWith("desktop"));
+                if (brings) b[7] = 6;
+                else if (b[7] == 6) b[7] = b[6];
                 File.WriteAllBytes(cfg, b);
             }
             m = new Machine();

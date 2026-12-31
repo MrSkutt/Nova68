@@ -60,10 +60,8 @@ allocate:
 ; chosen on it, and the logo's light and its edge: a gradient down the screen, the theme's
 build_list:
         movem.l d0-d7/a0-a1,-(sp)
-        lea     themes,a1
         move.w  theme,d0
-        mulu.w  #6,d0
-        add.l   d0,a1                           ; its top's red, green, blue, then its bottom's
+        jsr     theme_at                        ; → A1: its top's red, green, blue, then its bottom's
         lea     list,a0
         moveq   #0,d7
 .line:  moveq   #0,d6                           ; how far down: 0 – 256

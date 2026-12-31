@@ -28,8 +28,10 @@ write_cfg:
         lea     cfg_buf,a1
         move.l  #"NOSA",(a1)+
         move.w  new_windows,(a1)+
-        move.w  theme,(a1)+                     ; the Control Panel's settings
-        move.w  accent,(a1)+
+        move.b  theme_was+1,(a1)+               ; the Control Panel's settings
+        move.b  theme+1,(a1)+
+        move.b  accent_was+1,(a1)+
+        move.b  accent+1,(a1)+
         move.w  dclick,(a1)+
         move.w  tube,(a1)+
         move.w  monitor,(a1)+
@@ -242,8 +244,21 @@ load_cfg:
         beq.s   .nonew
         move.w  d0,new_windows
 .nonew:
-        lea     theme,a0                        ; the settings, each within its choices
-        moveq   #THEMES,d1
+        ; the settings, each within its choices. The desktop's colours and the accent have, in their
+        ; high bytes, those there were before the look brought its own
+        btst    #0,d4
+        beq.s   .nowas
+        move.b  (a1),d0
+        cmp.b   #THEMES,d0
+        bhs.s   .waswrong
+        move.b  d0,theme_was+1
+.waswrong:
+        move.b  2(a1),d0
+        cmp.b   #8,d0
+        bhs.s   .nowas
+        move.b  d0,accent_was+1
+.nowas: lea     theme,a0
+        moveq   #THEMES+1,d1                    ; (the look's own the last)
         bsr     .setting
         lea     accent,a0
         moveq   #8,d1
@@ -451,6 +466,7 @@ load_cfg:
 ; A setting from A1 into A0 if it is below D1 (and the settings are wanted)
 .setting:
         move.w  (a1)+,d0
+        and.w   #$FF,d0
         btst    #0,d4
         beq.s   .wrong
         cmp.w   d1,d0

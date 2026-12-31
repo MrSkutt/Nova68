@@ -466,127 +466,12 @@ render_window:
         beq.s   .white
         bsr     fill_rect
 .white:
-        ; the title bar: darker on the window in front
-        moveq   #C_TITLEOFF,d4
-        bsr     is_front
-        bne.s   .bar
-        moveq   #C_TITLE,d4
-.bar:   moveq   #TITLE_H-1,d3
-        bsr     fill_rect
-        moveq   #0,d0
-        moveq   #TITLE_H-1,d1
-        move.w  W_W(a3),d2
-        moveq   #1,d3
-        moveq   #C_BORDER,d4
-        bsr     fill_rect
+        jsr     draw_bar                        ; the title bar, in the look's shapes (far: frames.s)
         move.w  W_W(a3),d2
         move.w  W_H(a3),d3
         moveq   #0,d0
         moveq   #0,d1
         bsr     round_corners
-        ; the close button
-        lea     pictures+P_CLOSEOFF,a0
-        bsr     is_front
-        bne.s   .close
-        lea     pictures+P_CLOSE,a0
-        tst.w   W_PRESSED(a3)
-        beq.s   .close
-        lea     pictures+P_CLOSEDOWN,a0
-.close: moveq   #9,d0
-        moveq   #(TITLE_H-P_CLOSE_H)/2,d1
-        moveq   #P_CLOSE_W,d2
-        moveq   #P_CLOSE_H,d3
-        bsr     draw_pic
-        cmp.w   #KIND_ABOUT,W_KIND(a3)          ; the minimize button
-        beq.s   .nomin
-        cmp.w   #KIND_ALERT,W_KIND(a3)
-        beq.s   .nomin
-        lea     pictures+P_MINOFF,a0
-        bsr     is_front
-        bne.s   .min
-        lea     pictures+P_MIN,a0
-        tst.w   W_MPRESSED(a3)
-        beq.s   .min
-        lea     pictures+P_MINDOWN,a0
-.min:   moveq   #MIN_X,d0
-        moveq   #(TITLE_H-P_MIN_H)/2,d1
-        moveq   #P_MIN_W,d2
-        moveq   #P_MIN_H,d3
-        bsr     draw_pic
-.nomin:
-        cmp.w   #KIND_ABOUT,W_KIND(a3)          ; the zoom button
-        beq     .nozoom
-        cmp.w   #KIND_ALERT,W_KIND(a3)
-        beq     .nozoom
-        cmp.w   #KIND_PANEL,W_KIND(a3)
-        beq     .nozoom
-        bsr     fixed_app
-        beq     .nozoom
-        lea     pictures+P_ZOOMOFF,a0
-        bsr     is_front
-        bne.s   .zoom
-        lea     pictures+P_ZOOM,a0
-        tst.w   W_ZPRESSED(a3)
-        beq.s   .zoom
-        lea     pictures+P_ZOOMDOWN,a0
-.zoom:  moveq   #ZOOM_X,d0
-        moveq   #(TITLE_H-P_ZOOM_H)/2,d1
-        moveq   #P_ZOOM_W,d2
-        moveq   #P_ZOOM_H,d3
-        bsr     draw_pic
-        cmp.w   #KIND_FOLDER,W_KIND(a3)         ; a folder: back and forward, grey with nowhere to go
-        bne.s   .nozoom
-        lea     pictures+P_BACKOFF,a0
-        bsr     can_back
-        bne.s   .back
-        lea     pictures+P_BACK,a0
-        tst.w   W_BPRESSED(a3)
-        beq.s   .back
-        lea     pictures+P_BACKDOWN,a0
-.back:  moveq   #BACK_X,d0
-        moveq   #(TITLE_H-P_BACK_H)/2,d1
-        moveq   #P_BACK_W,d2
-        moveq   #P_BACK_H,d3
-        bsr     draw_pic
-        lea     pictures+P_FWDOFF,a0
-        bsr     can_fwd
-        bne.s   .fwd
-        lea     pictures+P_FWD,a0
-        tst.w   W_FPRESSED(a3)
-        beq.s   .fwd
-        lea     pictures+P_FWDDOWN,a0
-.fwd:   moveq   #BACK_X+18,d0
-        moveq   #(TITLE_H-P_FWD_H)/2,d1
-        moveq   #P_FWD_W,d2
-        moveq   #P_FWD_H,d3
-        bsr     draw_pic
-.nozoom:
-        ; the title, centred
-        bsr     window_title                    ; → A0
-        bsr     title_sum                       ; (kept: an app's own drawing again needs it no more,
-        move.l  d0,W_TSUM(a3)                   ; unless it changed)
-        lea     line_buf,a1
-        move.w  W_W(a3),d0
-        sub.w   #200,d0                         ; (clear of the buttons at the left)
-        cmp.w   #KIND_FOLDER,W_KIND(a3)         ; (any but a folder's: no arrows)
-        beq.s   .twide
-        add.w   #100,d0
-.twide: cmp.w   #40,d0
-        bge.s   .tw
-        moveq   #40,d0
-.tw:    moveq   #1,d3
-        bsr     fit_text
-        lea     line_buf,a0
-        bsr     text_width
-        neg.w   d0
-        add.w   W_W(a3),d0
-        asr.w   #1,d0
-        moveq   #(TITLE_H-FONT_H)/2,d1
-        moveq   #C_TEXT,d2
-        bsr     is_front
-        beq.s   .ttext
-        moveq   #C_TEXTDIM,d2
-.ttext: bsr     draw_text
         ; the contents
         cmp.w   #KIND_ALERT,W_KIND(a3)
         bne.s   .notalert
@@ -681,6 +566,8 @@ round_corners:
 round_corners_c:
         movem.l d0-d7/a0-a1,-(sp)
 corners:
+        tst.w   look_frame                      ; (a look with square ones)
+        bne.s   .done
         cmp.w   #4,d2
         blt.s   .done
         cmp.w   #4,d3

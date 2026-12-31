@@ -481,6 +481,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         include "novaos/pointer.s"                 ; the pointer, a sprite
         include "novaos/dock.s"                    ; the Dock
         include "novaos/app_names.s"               ; the Apps menu's names, from the apps' titles
+        include "novaos/frames.s"                  ; a window's title bar in the look's shapes
         include "novaos/looks.s"                   ; the looks: NovaOS's colours from system/themes
         include "novaos/texts.s"                   ; texts, menus and tables
         include "novaos/printsheet.s"              ; Print's sheet, asked before an app prints (the last of the code:

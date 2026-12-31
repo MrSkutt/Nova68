@@ -182,7 +182,8 @@ spin:       ds.w    1                           ; frames the busy pointer has tu
 spin_pics:  ds.b    4*256                       ; it in four ways (spin_make)
 waited:     ds.w    1                           ; frames since the pointer was drawn (pointer_vbl)
 trash_full: ds.w    1
-theme:      ds.w    1                           ; the Control Panel's settings: the desktop's colours,
+theme:      ds.w    1                           ; the Control Panel's settings: the desktop's colours
+                                                ; (THEMES: the look's own),
 accent:     ds.w    1                           ; the accent, the double-click (0 slow – 2 fast),
 dclick:     ds.w    1                           ; the picture tube (0 the user's, 1 off, 2– a look)
 tube:       ds.w    1                           ; and the monitor (0 the user's, 1 none, 2– one)
@@ -199,6 +200,17 @@ cov_y:      ds.w    1
 panel_lit:  ds.w    1                           ; a picture dragged over the Control Panel's desktop
 panel_tab:  ds.w    1                           ; the Control Panel's tab: 0 Appearance, 1 General
 look_count: ds.w    1                           ; the looks in system/themes …
+look_shape:                                     ; … and its shapes (looks.s: look_shapes):
+look_frame: ds.w    1                           ; the corners round (0) or square (1),
+look_bar:   ds.w    1                           ; a title bar flat (0), raised (1) or lined (2),
+look_buttons: ds.w  1                           ; its buttons dots (0) or boxes (1),
+look_words: ds.w    1                           ; its name in the middle (0) or at the left (1),
+look_shadow: ds.w   1                           ; shadows (0) or none (1),
+look_accent: ds.w   1                           ; an accent of its own (1–8) or not (0)
+look_desk:  ds.b    6                           ; the desktop's colours it brings: top, bottom
+look_desks: ds.w    1                           ; (1: it does)
+theme_was:  ds.w    1                           ; the desktop's colours and the accent before a look's own
+accent_was: ds.w    1
 look_mix:   ds.w    1                           ; (the one chosen's accent light: a percent)
 look_ptrs:  ds.l    LOOKS_MAX                   ; … each one's name …
 looks:      ds.b    LOOKS_MAX*LOOK_NAME         ; … the names, in the alphabet's order

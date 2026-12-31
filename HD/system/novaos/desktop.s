@@ -165,6 +165,10 @@ render_bar:
         move.w  scr_w,d2
         moveq   #MENU_H-1,d3
         moveq   #C_MENUBAR,d4
+        cmp.w   #2,look_bar                     ; (lined bars: this one too the other way round)
+        bne.s   .ground
+        moveq   #C_TEXT,d4
+.ground:
         bsr     fill_rect
         moveq   #MENU_H-1,d1
         moveq   #1,d3
@@ -190,7 +194,7 @@ render_bar:
         bne.s   .notfirst
         moveq   #1,d3                           ; NovaOS in bold
 .notfirst:
-        moveq   #C_TEXT,d2
+        jsr     bar_ink
         cmp.w   menu_open,d7
         bne.s   .title
         movem.w d0/d3,-(sp)                     ; open: on the accent
@@ -219,7 +223,10 @@ render_bar:
         moveq   #1,d2
         moveq   #MENU_H-11,d3
         moveq   #C_BORDER,d4
-        bsr     fill_rect
+        cmp.w   #2,look_bar
+        bne.s   .line
+        moveq   #C_WHITE,d4
+.line:  bsr     fill_rect
 .clock:
         ; the clock
         lea     clock_text,a0
@@ -230,7 +237,7 @@ render_bar:
         sub.w   #14,d0
         move.w  d0,-(sp)
         moveq   #(MENU_H-FONT_H)/2,d1
-        moveq   #C_TEXT,d2
+        jsr     bar_ink
         bsr     draw_text
         move.w  (sp)+,d0                        ; the speaker before it
         sub.w   #VOL_W+12,d0

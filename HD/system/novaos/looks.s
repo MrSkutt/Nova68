@@ -19,6 +19,10 @@ apply_look:
 .made:  move.l  (a0)+,(a1)+
         dbf     d0,.made
         move.w  #LOOK_MIX,look_mix
+        clr.l   look_frame                      ; (and its shapes)
+        clr.l   look_buttons
+        clr.l   look_shadow                     ; (and look_accent)
+        clr.w   look_desks
         lea     look_path,a1                    ; its file
         lea     looks_path,a0
         jsr     copy_str
@@ -124,7 +128,13 @@ read_look:
         bsr     .same
         beq     .font
         cmp.b   #'#',d0
-        beq.s   .colour
+        beq     .colour
+        or.b    #$20,d0                         ; a word: one of the shapes
+        cmp.b   #'a',d0
+        blo.s   .percent
+        cmp.b   #'z',d0
+        bls     .shape
+.percent:
         moveq   #0,d2                           ; a number: the accent's light, a percent of it
         moveq   #0,d3
 .digit: moveq   #0,d1
@@ -168,11 +178,16 @@ read_look:
         lsl.l   #4,d2
         or.b    d1,d2
         dbf     d3,.hex
-        lea     look_roles,a2                   ; its role's place in the palette
+        lea     txt_lookdesk,a2                  ; the desktop's, all of it or its foot …
+        bsr     .same
+        beq.s   .desk
+        bsr     .same
+        beq.s   .foot
+        lea     look_roles,a2                   ; … or its role's place in the palette
 .role:  moveq   #0,d0
         move.b  (a2)+,d0
         beq.s   .skip                           ; (no role of that name)
-        bsr.s   .same
+        bsr     .same
         bne.s   .role
         lsl.w   #2,d0
         or.l    #$FF000000,d2
@@ -185,6 +200,21 @@ read_look:
         bne.s   .skip
         bra     .line
 .done:  movem.l (sp)+,d0-d3/a0-a2
+        rts
+.desk:  lea     look_desk,a1
+        move.w  #1,look_desks
+        bsr.s   .three
+.foot:  lea     look_desk+3,a1
+        bsr.s   .three
+        bra.s   .skip
+.three: move.b  d2,2(a1)
+        lsr.l   #8,d2
+        move.b  d2,1(a1)
+        move.l  d2,d3
+        lsr.l   #8,d3
+        move.b  d3,(a1)
+        lsl.l   #8,d2                           ; (D2 as it was, for the foot)
+        move.b  2(a1),d2
         rts
 .font:  lea     look_font,a1                    ; up to the line's end or a remark
         moveq   #LOOK_FONT-2,d1
@@ -211,6 +241,50 @@ read_look:
 .fback: subq.l  #1,a1
         bra.s   .fend
 .fdone: clr.b   (a1)
+        bra     .skip
+.shape: lea     look_shapes,a2                  ; which of them it is about …
+        moveq   #-2,d2
+.which: addq.w  #2,d2
+        tst.b   (a2)
+        beq     .skip                           ; (none)
+        bsr     .same
+        beq.s   .about
+.past:  tst.b   (a2)                            ; (past what that one can be)
+        beq.s   .nextone
+.pastone:
+        tst.b   (a2)+
+        bne.s   .pastone
+        bra.s   .past
+.nextone:
+        addq.l  #1,a2
+        bra.s   .which
+.about: lea     look_word,a1                    ; … and what it is to be
+        moveq   #LOOK_WORD-2,d1
+.aletter:
+        move.b  (a0),d0
+        or.b    #$20,d0
+        cmp.b   #'a',d0
+        blo.s   .read
+        cmp.b   #'z',d0
+        bhi.s   .read
+        addq.l  #1,a0
+        tst.w   d1
+        bmi.s   .aletter
+        move.b  d0,(a1)+
+        subq.w  #1,d1
+        bra.s   .aletter
+.read:  clr.b   (a1)
+        moveq   #0,d3
+.choice:
+        tst.b   (a2)
+        beq     .skip                           ; (not one it can be)
+        bsr     .same
+        beq.s   .chosen
+        addq.w  #1,d3
+        bra.s   .choice
+.chosen:
+        lea     look_shape,a1
+        move.w  d3,(a1,d2.w)
         bra     .skip
 ; Z set if look_word is the name at A2; A2 after that name's 0 either way
 .same:  movem.l d1/d3/a1,-(sp)
@@ -346,7 +420,8 @@ look_number:
 
 ; Look D0 chosen (one of looks): put into effect, kept, the Control Panel drawn again
 choose_look:
-        movem.l d0-d1/a0-a1,-(sp)
+        movem.l d0-d2/a0-a1,-(sp)
+        move.w  look_accent,d2                  ; (the look's there was)
         lea     look_name,a1                    ; (all of it: novaos.cfg keeps it)
         moveq   #LOOK_NAME-1,d1
 .clear: clr.b   (a1)+
@@ -357,6 +432,35 @@ choose_look:
         lea     look_name,a1
         jsr     copy_str
         bsr     apply_look
+        tst.w   look_desks                      ; the desktop in the look's own colours, or, coming
+        beq.s   .nodesk                         ; from one that had such, as it was before
+        cmp.w   #THEMES,theme
+        beq.s   .desk
+        move.w  theme,theme_was
+        move.w  #THEMES,theme
+        bra.s   .desk
+.nodesk:
+        cmp.w   #THEMES,theme
+        bne.s   .desk
+        move.w  theme_was,theme
+.desk:  jsr     build_list
+        move.w  look_accent,d0                  ; the accent as well
+        beq.s   .noaccent
+        tst.w   d2
+        bne.s   .bring
+        move.w  accent,accent_was
+.bring: subq.w  #1,d0
+        move.w  d0,accent
+        bra.s   .accent
+.noaccent:
+        subq.w  #1,d2                           ; (unless another has been chosen since)
+        bmi.s   .accent
+        cmp.w   accent,d2
+        bne.s   .accent
+        move.w  accent_was,accent
+.accent:
+        bsr     apply_accent
+        jsr     layout_menus                    ; (the menus' places: the look's letters may be wider)
         jsr     save_cfg
         jsr     render_desktop                  ; (all of it again: the look's font may be another)
         jsr     render_dock
@@ -364,7 +468,7 @@ choose_look:
         jsr     render_all
         jsr     render_panels
         st      dirty
-        movem.l (sp)+,d0-d1/a0-a1
+        movem.l (sp)+,d0-d2/a0-a1
         rts
 
 ; Each role a look may give a colour: its place in the palette, its name in a look's file
@@ -393,6 +497,17 @@ look_roles:
         dc.b    C_GREEN,"green",0
         dc.b    C_GREENDARK,"greendark",0
         dc.b    0
+; The shapes a look may say, in look_shape's order: each one's name, and what it can be
+look_shapes:
+        dc.b    "frame",0,"round",0,"square",0,0
+        dc.b    "bar",0,"flat",0,"raised",0,"lined",0,0
+        dc.b    "buttons",0,"dots",0,"boxes",0,0
+        dc.b    "name",0,"middle",0,"left",0,0
+        dc.b    "shadow",0,"yes",0,"none",0,0
+        dc.b    "accent",0,"any",0,"blue",0,"purple",0,"pink",0,"red",0,"orange",0,"yellow",0
+        dc.b    "green",0,"grey",0,0
+        dc.b    0
+txt_lookdesk:    dc.b    "desktop",0,"desktopfoot",0
 txt_accentlight: dc.b   "accentlight",0
 txt_light:      dc.b    "Light",0
 txt_dottheme:   dc.b    ".theme",0

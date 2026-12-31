@@ -1,0 +1,38 @@
+; Bench Blue: blue, white and orange, square windows with lined title bars and boxes to press, as home
+; computers had them in the middle of the eighties. A look for the Control Panel's Appearance.
+;
+; A line a colour: its name, then the colour as #RRGGBB. Those not named stay as Light has them
+; (see Light.theme, which names them all). The shapes are named as below: Bench Grey.theme tells which
+; there are. In a lined bar, and on the menu bar with it, the text's colour is the ground and the
+; window's is written with.
+
+font            blocky
+
+frame           square
+bar             lined
+buttons         boxes
+name            left
+shadow          none
+accent          orange
+
+desktop         #0A56A8
+
+window          #0A56A8
+title           #0C62BE
+titleoff        #0A4A92
+border          #FFFFFF
+borderdark      #FFFFFF
+text            #FFFFFF
+textdim         #A9C6E8
+menubar         #0A4A92
+separator       #5C90CC
+track           #0A4A92
+thumb           #FFFFFF
+button          #0A4A92
+buttonedge      #FFFFFF
+grey            #3A74B8
+greydark        #7FA6D6
+grip            #FFFFFF
+stripe          #0C5CB2
+
+accentlight     34%

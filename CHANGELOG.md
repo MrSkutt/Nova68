@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### NovaOS: themes with other shapes
+
+- Two new themes, *Bench Blue* and *Bench Grey*, as home computers looked in the eighties: square windows, title bars with lines or light and dark edges, and boxes to press at both ends of the bar.
+- A theme's file may say it: `frame`, `bar`, `buttons`, `name` and `shadow`, a line each, and bring the desktop's colours (`desktop`, `desktopfoot`) and an accent (`accent orange`). Themes made before look as they did.
+- The desktop and the accent there were come back when another theme is chosen.
+- The menus' names stand as they should at once when the theme changes the letters.
+
 ### Draft: flow charts
 
 - *Arrow* (`W`): press one box, then another, and the arrow goes from side to side, round its corners. Its ends stay on the boxes when those are moved, made larger, turned or mirrored, with the mouse, the arrow keys or by numbers. An end is dragged to another box, and the middle part aside. With corners or straight, a head at one end, both or none: *Tools → Arrows*.

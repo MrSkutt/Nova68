@@ -54,6 +54,7 @@ FALL            equ     3                       ; frames for each LED to go out
 C_WHITE         equ     2
 C_TITLE         equ     3
 C_TEXT          equ     7
+C_DIM           equ     45                      ; what is dim on its dark ground, whatever the look
 C_TEXTDIM       equ     8
 C_SEPARATOR     equ     12
 C_RED           equ     19
@@ -414,7 +415,7 @@ draw_strip:
         asr.l   #1,d1
         add.l   d3,d1
         move.l  #VAL_Y,d2
-        moveq   #C_TEXTDIM,d3
+        moveq   #C_DIM,d3
         moveq   #0,d4
         move.w  tight,d4
         rom     ROM_GFXTEXT

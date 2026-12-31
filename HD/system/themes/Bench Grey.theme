@@ -1,0 +1,44 @@
+; Bench Grey: grey with light and dark edges and a blue title bar, as the same computers had it a few
+; years later. A look for the Control Panel's Appearance.
+;
+; A line a colour: its name, then the colour as #RRGGBB. Those not named stay as Light has them
+; (see Light.theme, which names them all). desktop is the desktop's, and desktopfoot its foot's if it
+; is to go from one colour to another; the Control Panel has it beside NovaOS's own.
+;
+; The shapes, a line each; without them they are as Light has them, the first of each:
+;   frame     round or square           the corners of windows, menus and the Dock
+;   bar       flat, raised or lined     a window's title bar (lined: in the window's colour)
+;   buttons   dots or boxes             its buttons: dots at the left, or boxes at both ends
+;   name      middle or left            where in the bar its name is
+;   shadow    yes or none               under windows and menus
+;   accent    any, or blue, purple,     the accent colour it brings with it (any: the one there is);
+;             pink, red, orange,        another can be chosen in the Control Panel all the same
+;             yellow, green or grey
+
+frame           square
+bar             raised
+buttons         boxes
+name            left
+shadow          none
+
+desktop         #8A8E96
+
+window          #B4B4B4
+title           #6C8CBC
+titleoff        #A6A6A6
+border          #000000
+borderdark      #303030
+text            #000000
+textdim         #5E5E66
+menubar         #C8C8C8
+separator       #8C8C8C
+track           #9C9C9C
+thumb           #6C8CBC
+button          #C0C0C0
+buttonedge      #303030
+grey            #9C9C9C
+greydark        #505050
+grip            #303030
+stripe          #BCBCBC
+
+accentlight     34%

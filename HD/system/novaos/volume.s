@@ -7,7 +7,8 @@
 draw_speaker:
         movem.l d0-d7,-(sp)
         move.w  d0,d7
-        moveq   #C_TEXT,d6
+        jsr     bar_ink
+        move.w  d2,d6
         tst.w   vol_open
         beq.s   .plain
         subq.w  #4,d0

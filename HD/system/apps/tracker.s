@@ -96,7 +96,8 @@ C_SILVER        equ     67                      ; (the colours that stay as they
 C_SNOW          equ     255                     ; silver, white and ink)
 C_GROUND        equ     13                      ; the patterns': ink, dark
 C_BEAT          equ     40                      ; every fourth row
-C_CURROW        equ     35                      ; the cursor's row
+C_CURROW        equ     83                      ; the cursor's row: the cube's dark blue
+C_DIMMED        equ     45                      ; what is dim on that ground, whatever the look
 C_PLAYROW       equ     25                      ; the row playing
 C_SEL           equ     65                      ; a block chosen
 C_EMPTY         equ     34
@@ -1185,7 +1186,7 @@ draw_pattern:
         moveq   #1,d1
         bsr     decimal
         clr.b   (a1)
-        moveq   #C_TEXTDIM,d3                   ; muted: red, and said
+        moveq   #C_DIMMED,d3                    ; muted: red, and said
         move.w  left_ch,d2
         add.w   d7,d2
         move.l  mute,d1
@@ -1321,7 +1322,7 @@ draw_row:
         moveq   #ORD_W+4,d1
         move.l  a3,d2
         addq.l  #1,d2
-        moveq   #C_TEXTDIM,d3
+        moveq   #C_DIMMED,d3
         move.l  d4,-(sp)
         moveq   #STYLE_FIXED,d4
         rom     ROM_GFXTEXT

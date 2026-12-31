@@ -282,48 +282,21 @@ handle_mouse:
 MIN_X           equ     27                      ; the minimize button
 ZOOM_X          equ     45
 
-; → D0 = 1 if the pointer is on window A3's minimize button, else 0
-on_min: cmp.w   #KIND_ABOUT,W_KIND(a3)
-        beq.s   .no
-        cmp.w   #KIND_ALERT,W_KIND(a3)
-        beq.s   .no
-        move.w  mouse_x,d0
-        sub.w   W_X(a3),d0
-        sub.w   #MIN_X-2,d0
-        cmp.w   #16,d0
-        bhs.s   .no
-        move.w  mouse_y,d0
-        sub.w   W_Y(a3),d0
-        cmp.w   #TITLE_H,d0
-        bhs.s   .no
-        moveq   #1,d0
-        rts
-.no:    moveq   #0,d0
-        rts
-
-; → D0 = 1 if the pointer is on window A3's zoom button, else 0
+; → D0 = 1 if the pointer is on window A3's minimize button, zoom button …, else 0
+on_min: moveq   #B_MIN,d0
+        bra.s   on_a_button
 on_zoom:
-        cmp.w   #KIND_ABOUT,W_KIND(a3)          ; (the windows that have one: as it is drawn, windows.s)
-        beq.s   .no
-        cmp.w   #KIND_ALERT,W_KIND(a3)
-        beq.s   .no
-        cmp.w   #KIND_PANEL,W_KIND(a3)
-        beq.s   .no
-        bsr     fixed_app                       ; (an app's that keeps its size has none; one that is
-        beq.s   .no                             ;   sized has)
-        move.w  mouse_x,d0
-        sub.w   W_X(a3),d0
-        sub.w   #ZOOM_X-2,d0
-        cmp.w   #16,d0
-        bhs.s   .no
-        move.w  mouse_y,d0
-        sub.w   W_Y(a3),d0
-        cmp.w   #TITLE_H,d0
-        bhs.s   .no
-        moveq   #1,d0
-        rts
-.no:    moveq   #0,d0
-        rts
+        moveq   #B_ZOOM,d0
+        bra.s   on_a_button
+on_back:
+        moveq   #B_BACK,d0
+        bra.s   on_a_button
+on_fwd: moveq   #B_FWD,d0
+        bra.s   on_a_button
+on_close:
+        moveq   #B_CLOSE,d0
+on_a_button:
+        jmp     on_button                       ; (far: frames.s)
 
 ; Z set if window A3 is a folder below the drive's top (it has a back button)
 has_back:
@@ -337,41 +310,6 @@ has_back:
         rts
 .no:    moveq   #1,d0
 .done:  rts
-
-; → D0 = 1 if the pointer is on window A3's back button, else 0
-on_back:
-        bsr     can_back
-        bne.s   .no
-        move.w  mouse_x,d0
-        sub.w   W_X(a3),d0
-        sub.w   #BACK_X,d0
-        cmp.w   #P_BACK_W,d0
-        bhs.s   .no
-        move.w  mouse_y,d0
-        sub.w   W_Y(a3),d0
-        cmp.w   #TITLE_H,d0
-        bhs.s   .no
-        moveq   #1,d0
-        rts
-.no:    moveq   #0,d0
-        rts
-
-; → D0 = 1 if the pointer is on window A3's forward button (and it can go forward), else 0
-on_fwd: bsr     can_fwd
-        bne.s   .no
-        move.w  mouse_x,d0
-        sub.w   W_X(a3),d0
-        sub.w   #BACK_X+18,d0
-        cmp.w   #P_FWD_W,d0
-        bhs.s   .no
-        move.w  mouse_y,d0
-        sub.w   W_Y(a3),d0
-        cmp.w   #TITLE_H,d0
-        bhs.s   .no
-        moveq   #1,d0
-        rts
-.no:    moveq   #0,d0
-        rts
 
 ; Z set if folder window A3 can go back: on its way, or up a folder
 can_back:
@@ -630,22 +568,6 @@ toggle_zoom:
         bsr     render_window
         st      dirty
 .done:  movem.l (sp)+,d0/a0
-        rts
-
-; → D0 = 1 if the pointer is on window A3's close button, else 0
-on_close:
-        move.w  mouse_x,d0
-        sub.w   W_X(a3),d0
-        sub.w   #7,d0
-        cmp.w   #16,d0
-        bhs.s   .no
-        move.w  mouse_y,d0
-        sub.w   W_Y(a3),d0
-        cmp.w   #TITLE_H,d0
-        bhs.s   .no
-        moveq   #1,d0
-        rts
-.no:    moveq   #0,d0
         rts
 
 ; The button pressed at mouse_x, mouse_y

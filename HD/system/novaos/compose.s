@@ -34,8 +34,7 @@ compose:
         subq.w  #2,d2
         move.w  W_H(a0),d3
         subq.w  #2,d3
-        moveq   #C_DESKSHADOW,d4
-        bsr     screen_fill
+        bsr     screen_shadow
         move.l  W_BUF(a0),a1
         move.w  W_X(a0),d0
         move.w  W_Y(a0),d1
@@ -81,8 +80,7 @@ compose:
         addq.w  #4,d1
         move.w  menu_mw,d2
         move.w  menu_mh,d3
-        moveq   #C_DESKSHADOW,d4
-        bsr     screen_fill
+        bsr     screen_shadow
         move.l  menu_buf,a1
         move.w  menu_left,d0
         move.w  menu_top,d1
@@ -99,8 +97,7 @@ compose:
         addq.w  #4,d1
         move.w  sub_mw,d2
         move.w  sub_mh,d3
-        moveq   #C_DESKSHADOW,d4
-        bsr     screen_fill
+        bsr     screen_shadow
         move.l  sub_buf,a1
         move.w  sub_left,d0
         move.w  sub_top,d1
@@ -115,6 +112,11 @@ compose:
         movem.l (sp)+,d0-d7/a0-a3
         rts
 
+; A shadow at D0, D1 (D2 × D3), if the look has them
+screen_shadow:
+        tst.w   look_shadow
+        bne.s   shadow_none
+        moveq   #C_DESKSHADOW,d4
 ; A rectangle of colour D4 at D0, D1 (D2 × D3) on the screen being put together, cut to it
 screen_fill:
         movem.l d0-d5/a1,-(sp)
@@ -134,6 +136,7 @@ screen_fill:
         move.w  scr_w,d1
         bsr     blt_fill
 .done:  movem.l (sp)+,d0-d5/a1
+shadow_none:
         rts
 
 ; A picture A1 (lines of D5 bytes) at D0, D1 (D2 × D3) on the screen being put together, cut to
