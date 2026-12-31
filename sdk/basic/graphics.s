@@ -138,6 +138,9 @@ rt_show_done:
 ; WAIT VBL: with double buffering, the drawn picture is shown from this frame on, and
 ; drawing goes on in the other buffer, which has the picture from two frames ago.
 rt_waitvbl:
+        if      NB_OBJECTS
+        st      rt_obj_new
+        endif
         tst.l   rt_bobon
         beq.s   .nobobs
         movem.l d3-d7/a3-a5,-(sp)
@@ -508,6 +511,9 @@ rt_bar: movem.l d3-d4,-(sp)
 ; CLSG: the whole bitmap in the PAPER colour
 rt_clsg:
         bsr     rt_bob_forget
+        if      NB_OBJECTS
+        bra     rt_obj_clear                    ; (by the blitter)
+        endif
         move.l  rt_inkg,-(sp)
         move.l  rt_bg,rt_inkg
         moveq   #0,d0

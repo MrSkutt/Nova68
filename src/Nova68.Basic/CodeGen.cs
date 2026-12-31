@@ -53,6 +53,9 @@ public sealed class CodeGen
     public Nova68.Assembler.AssemblerOptions Options { get; init; } = new();
     private bool _onError;      // the program has ON ERROR: each statement notes where it starts and ends
     private bool _anim;         // the program has SPRITE ANIM: the runtime moves its sprites on (NB_ANIM)
+    private bool _uses3D;       // … OBJECT: the runtime has its objects (NB_OBJECTS)
+    private readonly List<byte[]> _objects = [];                    // the files of OBJECT LOAD
+    private readonly Dictionary<CommandStmt, int> _objectOf = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CommandStmt, int> _thingsOf = [];       // MAP OBJECTS "level.tmx", "name": its table of objects
     private readonly List<(int X, int Y)[]> _things = [];
     private int _stmtCount;
@@ -104,6 +107,7 @@ public sealed class CodeGen
         Emit($"NB_ANIM equ {(_anim ? 1 : 0)}");
         Emit($"NB_THINGS equ {(_things.Count > 0 ? 1 : 0)}");
         Emit($"NB_FLIPS equ {(_flips ? 1 : 0)}");
+        Emit($"NB_OBJECTS equ {(_uses3D ? 1 : 0)}");
         Emit("        include \"nova68.i\"");
         Emit("        text");
         Emit("nb_start:");
@@ -134,6 +138,11 @@ public sealed class CodeGen
 
         Emit("        include \"basic/runtime.s\"");
         if (_app is not null) Emit("        include \"basic/app.s\"");
+        if (_uses3D)
+        {
+            Emit("        include \"basic/object.s\"");
+            Emit("        include \"solid.i\"");
+        }
 
         // Constants, DATA and variables
         var lines = new List<(string, int)>(_text);
@@ -515,6 +524,20 @@ public sealed class CodeGen
                     {
                         _errors.Add(e);
                     }
+                    break;
+                case CommandStmt { Name: "OBJECT LOAD" } c:
+                    _uses3D = true;
+                    try
+                    {
+                        _objectOf[c] = Object3D(c);
+                    }
+                    catch (BasicError e)
+                    {
+                        _errors.Add(e);
+                    }
+                    break;
+                case CommandStmt { Name: "OBJECT" or "OBJECT MIDDLE" or "OBJECT PALETTE" or "OBJECT SHOW" or "OBJECT CAMERA" }:
+                    _uses3D = true;
                     break;
                 case CommandStmt { Name: "SPRITE ANIM" }:
                     _anim = true;
@@ -1552,6 +1575,51 @@ public sealed class CodeGen
                 Emit($"        lea     nb_font_{font},a0");
                 Emit("        bsr     rt_font_set");
                 break;
+            case "OBJECT LOAD":
+                if (!_objectOf.TryGetValue(c, out var object3D)) break;     // (told when it was read)
+                ToInt(c.Args[0]);
+                Emit($"        lea     nb_object_{object3D},a0");
+                Emit($"        move.l  #{_objects[object3D].Length},d1");
+                Emit("        bsr     rt_obj_load");
+                break;
+            case "OBJECT MIDDLE":
+                Args(c, (BType.Int, "d0"));
+                Emit("        bsr     rt_obj_middle");
+                break;
+            case "OBJECT PALETTE":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"));
+                Emit("        bsr     rt_obj_palette");
+                break;
+            case "OBJECT" or "OBJECT SHOW" or "OBJECT CAMERA":
+            {
+                // Its number, if it has one, and up to six numbers in rt_obj_at: x, y, z, turn, tilt, roll (OBJECT SHOW: the last three)
+                var (numbered, from, least, needs) = c.Name switch
+                {
+                    "OBJECT" => (1, 0, 4, "OBJECT needs its number and where it is, x, y and z, and maybe how it is turned: OBJECT 1, 0, 100, 0, turn, tilt, roll"),
+                    "OBJECT SHOW" => (1, 3, 1, "OBJECT SHOW needs its number, and maybe how it is turned: OBJECT SHOW 1, turn, tilt, roll"),
+                    _ => (0, 0, 3, "OBJECT CAMERA needs where it is, x, y and z, and maybe how it is turned: OBJECT CAMERA 0, -100, 20, turn, tilt, roll"),
+                };
+                if (c.Args.Count < least || c.Args.Count > numbered + 6 - from)
+                {
+                    Error(c.Line, needs);
+                    break;
+                }
+                for (var k = 0; k < c.Args.Count; k++)
+                {
+                    var type = k < numbered ? BType.Int : BType.Float;
+                    EvalAs(c.Args[k], type);
+                    Push(type, pin: ContainsUserCall(c.Args.Skip(k + 1)));
+                }
+                for (var k = 5; k >= 0; k--)
+                {
+                    var given = k >= from && k - from + numbered < c.Args.Count;
+                    Emit($"        {(given ? "move.l  (sp)+," : "clr.l   ")}rt_obj_at+{k * 8}");
+                    Emit($"        {(given ? "move.l  (sp)+," : "clr.l   ")}rt_obj_at+{k * 8 + 4}");
+                }
+                if (numbered > 0) Emit("        move.l  (sp)+,rt_obj_no");
+                Emit(c.Name switch { "OBJECT" => "        bsr     rt_obj_draw", "OBJECT SHOW" => "        bsr     rt_obj_show", _ => "        bsr     rt_obj_camera" });
+                break;
+            }
             case "FONT":
                 Args(c, (BType.Int, "d0"));
                 Emit("        bsr     rt_font_use");
@@ -2867,6 +2935,29 @@ public sealed class CodeGen
         return _fonts.Count - 1;
     }
 
+    /// <summary>OBJECT LOAD no, "name.n68m": an object from Solid, read now, by the compiler.</summary>
+    private int Object3D(CommandStmt c)
+    {
+        if (_app is not null) throw new BasicError(c.Line, "OBJECT needs a screen of its own: not in an app");
+        if (c.Args.Count != 2 || c.Args[1] is not StrExpr file)
+            throw new BasicError(c.Line, "OBJECT LOAD needs a number and the object's file name in quotation marks, for example OBJECT LOAD 1, \"ship.n68m\" (NovaOS's Solid makes them)");
+        if (c.Args[0] is NumExpr { IsInt: true } n && n.Value is < 0 or > 63)
+            throw new BasicError(c.Line, "OBJECT LOAD's number is 0 to 63");
+        byte[] bytes;
+        try
+        {
+            bytes = File.ReadAllBytes(Path.GetFullPath(Path.Combine(_dir, file.Value)));
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new BasicError(c.Line, $"OBJECT LOAD: there is no {file.Value} beside the program");
+        }
+        if (bytes.Length < 32 || !bytes.AsSpan(0, 4).SequenceEqual("N68M"u8))
+            throw new BasicError(c.Line, $"OBJECT LOAD: {file.Value} is not an object of Nova's own, .n68m (open it in Solid and save it)");
+        _objects.Add(bytes);
+        return _objects.Count - 1;
+    }
+
     // ── The synth: PLAY MUSIC and the commands that shape the sound ─────
 
     private static readonly Dictionary<string, int> Waves = new(StringComparer.OrdinalIgnoreCase)
@@ -3218,6 +3309,13 @@ public sealed class CodeGen
             sb.AppendLine("        even");
             sb.AppendLine($"nb_font_{i}:");
             sb.AppendLine($"        incbin  \"__nova68_font_{i}.bin\"");
+        }
+        for (var i = 0; i < _objects.Count; i++)
+        {
+            Files[Path.Combine(_dir, $"__nova68_object_{i}.bin")] = _objects[i];
+            sb.AppendLine("        even");
+            sb.AppendLine($"nb_object_{i}:");
+            sb.AppendLine($"        incbin  \"__nova68_object_{i}.bin\"");
         }
         if (_images.Entries.Count == 0)
         {

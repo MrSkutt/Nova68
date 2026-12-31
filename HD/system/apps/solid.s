@@ -129,6 +129,8 @@ M_PART          equ     90                      ; … +2: objects, faces, corner
 M_PULL          equ     93
 M_MIDDLE        equ     94
 M_OWN           equ     95
+M_BASIC         equ     96                      ; a program that shows them, in Basic …
+M_ASM           equ     97                      ; … and in assembler
 M_FONT          equ     100
 M_PIC_FIRST     equ     200                     ; the picture's own
 M_SIZE          equ     200                     ; … +3
@@ -2047,7 +2049,11 @@ menu_chosen:
         cmp.w   #3,d0
         bhs.s   .parts
         jmp     part_on
-.parts: cmp.w   #M_OWN,d1
+.parts: cmp.w   #M_BASIC,d1
+        blo.s   .own
+        bsr     stop_making
+        jmp     program_ask
+.own:   cmp.w   #M_OWN,d1
         bne.s   .doing
         jmp     colour_open
 .doing: bsr     stop_making
@@ -2292,6 +2298,7 @@ beep:   movem.l d0/a0,-(sp)
         include "solid_colour.i"
         include "solid_light.i"                 ; (far from the first ones: called with jsr)
         include "solid_picture.i"
+        include "solid_program.i"
         include "../whole.s"
 
         data
@@ -2308,6 +2315,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_save
         dc.w    M_SAVEAS
         dc.l    txt_m_saveas
+        dc.w    MENU_SUB
+        dc.l    menu_program
         dc.w    MENU_MORE
         dc.l    txt_edit
         dc.w    M_UNDO
@@ -2428,6 +2437,13 @@ menu_mirror:
         dc.l    txt_mi_y
         dc.w    M_MIRROR+2
         dc.l    txt_mi_z
+        dc.w    -1
+menu_program:
+        dc.l    txt_program
+        dc.w    M_BASIC
+        dc.l    txt_m_basic
+        dc.w    M_ASM
+        dc.l    txt_m_asm
         dc.w    -1
 menu_camera:
         dc.l    txt_camera

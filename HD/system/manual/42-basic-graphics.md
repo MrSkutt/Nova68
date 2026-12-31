@@ -40,6 +40,40 @@ A font of your own is an `.n68f`, made with the editor's *Graphics → Font Edit
 
 A letter the font lacks is drawn as its `?` (a character past Latin-1 too). [fonts](../../HD/examples/basic/fonts.bas) has a title, a waving word and PRINT, each in a font of its own.
 
+## Objects in three dimensions
+
+Objects made in NovaOS's Solid (`.n68m`, see [Solid](11-getting-started.md)) are drawn in the bitmap, lit and with what is nearest in front, wherever they are and however they are turned. Solid writes a program that shows one: *Solid → Make a Program → In Basic*.
+
+```basic
+DOUBLE BUFFER ON
+OBJECT LOAD 1, "ship.n68m"
+REPEAT
+  CLSG
+  OBJECT SHOW 1, Turn, 25
+  Turn = Turn + 1
+  WAIT VBL
+UNTIL INKEY$ = CHR$(27)
+```
+
+| Command | Does |
+| --- | --- |
+| `OBJECT LOAD n, "name.n68m"` | Object n (0–63) is the file's, read when the program is compiled, as `IMAGE LOAD`'s pictures are |
+| `OBJECT SHOW n [, turn [, tilt [, roll]]]` | Draws it alone, as large as fits, as on a turntable: turned so many degrees, seen so much from above, and leaning on the screen |
+| `OBJECT n, x, y, z [, turn [, tilt [, roll]]]` | Draws it at a place in the room, seen by the camera |
+| `OBJECT CAMERA x, y, z [, turn [, tilt [, roll]]]` | Where one sees from, from now on. At first it is at 0, 0, 0 and looks along y |
+| `OBJECT MIDDLE n` | The object turns round its own middle, not round Solid's 0, 0, 0 |
+| `OBJECT PALETTE first, count` | The palette's colours that are the objects' and their lights', 16 to 255 unless told. The others are the program's |
+
+The room is as Solid's, in steps of its grid: x to the right, y away and z up. What is as wide as it is far away is 720 pixels wide at 640 × 360, twice the screen's height. The angles are in degrees, and an object is rolled first, then tilted and then turned:
+
+- *turn* goes round its upright, against the clock seen from above. At 0 one sees the front it has in Solid. For the camera: more than 0 looks to the left.
+- *tilt* leans it towards its front: a ship whose nose is in front dives. The camera looks up with more than 0, and down with less.
+- *roll* leans it to the side, against the clock seen from its front, as a ship does in a turn.
+
+`CLSG` or `WAIT VBL` begins a new picture. Until then every object is in the same room: which is drawn first does not matter, and they may go through each other. Lines, texts and pictures are on top of what is drawn before them, and under what is drawn after. Sprites and tile layers are over all of it.
+
+How quick it is depends on the faces and how much of the screen they fill. The ship in `/examples/models` (612 faces) alone goes 60 times a second at 640 × 360. [rings](../../HD/examples/basic/rings.bas), two of it round three rings, 2,900 faces together, goes 20 times a second there, and 30 at 320 × 180. Objects draw on a screen of their own, not in an app's window.
+
 ## Bobs and images
 
 Bobs are pictures the blitter draws into the screen, as on the Amiga: any size and any number of colours, but they are part of the bitmap, so they are behind the tile layers and the sprites. They are drawn at `WAIT VBL`, and what was under them is kept and put back before the next frame, so they move over a drawn picture without wiping it out. With `DOUBLE BUFFER` each screen keeps its own.

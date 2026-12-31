@@ -609,6 +609,16 @@ public sealed class Parser
                 Expect("LOAD");
                 list.Add(new CommandStmt(line, "IMAGE LOAD", Arguments(null)));
                 break;
+            case "OBJECT" when !Peek().Is("=") && !Peek().Is("(") && !_program.Procedures.Contains("OBJECT"):
+            {
+                // An object from Solid: OBJECT LOAD n, "ship.n68m" (read as the program is compiled), OBJECT MIDDLE n,
+                // OBJECT PALETTE first, count, OBJECT CAMERA x, y, z, turn, tilt, roll, and drawn: OBJECT n, x, y, z, turn,
+                // tilt, roll, or OBJECT SHOW n, turn, tilt, roll. (A variable may still be named so)
+                _p++;
+                var part = Cur.Kind == Tok.Ident && Cur.Text is "LOAD" or "MIDDLE" or "PALETTE" or "SHOW" or "CAMERA" ? " " + Next().Text : "";
+                list.Add(new CommandStmt(line, "OBJECT" + part, Arguments(null)));
+                break;
+            }
             case "FONT":
                 // FONT LOAD n, "name.n68f" (read as the program is compiled), FONT n (0: the ROM's)
                 _p++;

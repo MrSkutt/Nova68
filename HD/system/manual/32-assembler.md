@@ -36,6 +36,7 @@ The SDK (`nova68.i`, `hardware.i`) comes with the machine and the command-line t
 | --- | --- |
 | `nova68.i` | The ROM API's function numbers, file modes and the `rom` macro. Includes `hardware.i` |
 | `hardware.i` | Hardware registers, vectors and error codes. Shared with the system ROM |
+| `solid.i` | Draws objects from Solid in a program of your own (see [Objects in a program of your own](#objects-in-a-program-of-your-own)). Included last, after the program |
 
 `nova68.i` also has the `rom` macro, which calls a ROM function: `rom ROM_PRINT` is `moveq #ROM_PRINT,d0` and `trap #1`.
 
@@ -110,6 +111,24 @@ NovaOS's Solid shows objects from `.n68m` files. The numbers are big endian:
 The 22 bytes, if the first of them is 1 (else Solid begins with its own): a byte 1; a byte for the lens (0 as usual, 1 wide, 2 long); a byte for the light there is without lamps, in percent; a byte, 1 if the lamps stay with the object; a byte each for what is behind it in a picture (0 night, stars, day, dusk, white, black, 6 nothing), under it (0 no floor, its shadow, checks, 3 a mirror) and how it shines (0 to 2), and a byte 0; for each of three lamps a word with how far round it is, in degrees, a byte with how high up, in degrees (below: negative), and a byte with its strength in percent, 128 more if it is out; and a word with the lamps' colours, 0 to 7, four bits each, the first lamp's the lowest.
 
 A flat face with more corners is several of three, whose edges in between are not lines. `system/mesh.s` reads, turns and draws them, and says which face is under a pixel, for an app that includes it: its beginning says how. `tools/assets/examples/models/make_models.py` makes the examples in `/examples/models`, and shows how a program of your own can write one.
+
+### Objects in a program of your own
+
+`solid.i` in the SDK draws `.n68m` objects, turned, lit and with the nearest in front pixel by pixel, on a screen of a byte a pixel. *Solid → Make a Program → In Assembler* writes a program that shows one, to go on from. It is included last, and the program calls:
+
+| Routine | Does |
+|---|---|
+| `so_open` | A0 = an `.n68m` file in memory, D0 = its bytes → D0 the object, 0 if it is not one or there is no memory. `so_close` (A0) gives its memory back |
+| `so_middle` | A0: the object turns round its own middle |
+| `so_window` | D0, D1 = the screen's width and height, D2 = the bytes from one row to the next → D0 = 0, or −1 if there is no memory (it takes four bytes a pixel) |
+| `so_palette` | D0 = the first of the palette's colours that are the objects', D1 = how many. After all objects have been opened |
+| `so_clear` | A0 = a page, D0 = the colour it is filled with, by the blitter, which goes on with it: `so_draw` waits for it, a program that draws there itself has to |
+| `so_frame` | A0 = the page: a new picture begins |
+| `so_camera` | D0, D1, D2 = x, y, z, D3, D4, D5 = the angles: where one sees from |
+| `so_draw` | A0 = the object, D0–D2 where it is and D3–D5 how it is turned |
+| `so_show` | A0 = the object, D3–D5 the angles: alone, as large as fits, as on a turntable |
+
+Places are in hundredths of a step of Solid's grid, and an angle is a word, 65536 once round. What they mean is as in Basic's [OBJECT](42-basic-graphics.md#objects-in-three-dimensions). Every routine keeps D1–D7 and A0–A6, but not FP0–FP7. `so_lens` (how large things are, set by `so_window`), `so_lamp` (where the light comes from) and `so_gain` and `so_base` (how strong it is) can be changed. The memory is NovaOS's, or the program's own by the routines in `so_room` and `so_unroom`.
 
 ## Drawings: the .n68d file
 

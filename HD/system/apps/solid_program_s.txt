@@ -1,0 +1,68 @@
+; %.n68m, an object from Solid, that turns, lit. Esc ends it.
+; The object is in the program: save it from Solid again, and assemble again.
+        include "nova68.i"
+
+W       equ     640                             ; the screen: 640 x 360, a byte a pixel
+H       equ     360
+
+        text
+start:  lea     file,a0                         ; the object, from its file
+        move.l  #file_end-file,d0
+        bsr     so_open
+        move.l  d0,object
+        beq     exit
+        move.l  d0,a0
+        bsr     so_middle                       ; (it turns round its own middle)
+        move.l  #W,d0                           ; where it is drawn
+        move.l  #H,d1
+        move.l  #W,d2
+        bsr     so_window
+        tst.l   d0
+        bne     exit
+        move.w  #1,VID+VID_MODE
+        move.l  #$FF101838,VID+VID_PALETTE      ; colour 0 is behind it,
+        moveq   #16,d0                          ; and 16 to 255 are the object's
+        move.l  #240,d1
+        bsr     so_palette
+        move.l  #page_1,shown
+        move.l  #page_2,drawn
+
+frame:  move.l  drawn,a0                        ; a page that is not shown, emptied
+        moveq   #0,d0
+        bsr     so_clear
+        bsr     so_frame
+        move.l  object,a0                       ; as large as fits,
+        move.w  turn,d3                         ; turned (65536 is once round)
+        move.w  #4551,d4                        ; and seen a little from above
+        moveq   #0,d5
+        bsr     so_show                         ; (so_draw puts it anywhere, among others)
+        add.w   #182,turn
+
+        rom     ROM_WAITVBL                     ; it is shown, and the other page is drawn next
+        move.l  drawn,d0
+        move.l  shown,drawn
+        move.l  d0,shown
+        move.l  d0,VID+VID_BITMAP
+        move.w  #VID_CTRL_BITMAP,VID+VID_CTRL
+        btst    #($29&7),INP+INP_KEYS+($29>>3)  ; Esc held?
+        beq     frame
+
+exit:   moveq   #0,d1
+        rom     ROM_EXIT
+
+        data
+        even
+file:   incbin  "%.n68m"
+file_end:
+        even
+
+        bss
+        even
+object: ds.l    1
+shown:  ds.l    1
+drawn:  ds.l    1
+turn:   ds.w    1
+page_1: ds.b    W*H
+page_2: ds.b    W*H
+
+        include "solid.i"

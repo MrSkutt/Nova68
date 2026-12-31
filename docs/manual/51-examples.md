@@ -86,6 +86,7 @@ In `HD/examples/basic`, with their pictures in `pictures` and sounds in `sounds`
 | [files](../../HD/examples/basic/files.bas) | A high score list kept in a file, with OPEN, PRINT #, INPUT #, EOF and ON ERROR |
 | [collide](../../HD/examples/basic/collide.bas) | Pixel-exact collisions with a rotating rocket, and sprite groups for planets and stars |
 | [fonts](../../HD/examples/basic/fonts.bas) | Fonts of your own, made with the font editor: a title put in the middle with TEXT WIDTH, a word waving a letter at a time, and PRINT with a bold 8 × 8 font (`fonts/big.n68f`, `fonts/bold8.n68f`) |
+| [rings](../../HD/examples/basic/rings.bas) | Two ships that fly round three linked rings, objects made in Solid, with `OBJECT` and a camera that goes round them |
 | [synth](../../HD/examples/basic/synth.bas) | A song on four synth channels with PLAY LOOP: PWM lead, filter bass, arpeggio and drums |
 
 **Your first game** (`HD/examples/basic/firstgame`) has the eight steps of [the chapter of that name](12-first-game.md), from a ship on the screen to a whole game with levels and a best score, and the five of [Make it your own](13-make-it-your-own.md), which give it a ship, sounds and a song of its own, shots, a saucer and cliffs to fly between.

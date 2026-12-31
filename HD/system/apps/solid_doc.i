@@ -792,7 +792,10 @@ fs_chosen:
         or.l    #APP_RELOAD,d0
         rts
 .objects:
-        cmp.w   #M_OPEN,d1
+        cmp.w   #M_BASIC,d1                     ; (or M_ASM)
+        blo.s   .open
+        jmp     program_write
+.open:  cmp.w   #M_OPEN,d1
         bne.s   .save
         bsr     load
         bne     redraw

@@ -23,6 +23,13 @@
 - *Edit → Pull Faces Out* (`E`): `3` out, `-2` in, `0.5,0.3` out and smaller all round, which gives letters slanting edges, `0,2` a smaller face in the middle of it. Short curves close as they should, and when there is no room it says so and nothing is changed.
 - *Edit → Corner in the Middle* (`M`): of a face, for a roof; or of the edges between chosen corners. Corners are put together with Cmd+G, and faces deleted.
 
+### Objects from Solid in your own programs
+
+- Basic draws them: `OBJECT LOAD 1, "ship.n68m"`, `OBJECT SHOW` for one alone, `OBJECT 1, x, y, z, turn, tilt, roll` for many in a room, and `OBJECT CAMERA`. Lit, with what is nearest in front pixel by pixel, also where they go through each other.
+- `solid.i` in the SDK does the same for assembler.
+- *Solid → Make a Program* writes one that turns the object, in Basic or assembler, with the object beside it.
+- `/examples/basic/rings.bas`: two ships round three rings.
+
 ### Dots, a demo
 
 - After a contest on the Atari ST: as many dots as a frame has room for, every one drawn by the CPU at a new place 60 times a second, at 640 × 480. 171,392 whose light adds up, 300,304 plain ones, and a planet of 58,964 with a place in space each. *Apps → Demos → Dots*, or `/examples/asm/dots`.

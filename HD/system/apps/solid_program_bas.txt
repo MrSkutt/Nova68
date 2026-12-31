@@ -1,0 +1,15 @@
+; %.n68m, an object from Solid, that turns, lit. Esc ends it.
+; The object is read as the program is compiled: save it from Solid again, and compile again.
+
+SCREEN 640, 360
+DOUBLE BUFFER ON
+
+OBJECT LOAD 1, "%.n68m"
+OBJECT MIDDLE 1                 ; it turns round its own middle
+
+REPEAT
+  CLSG
+  OBJECT SHOW 1, Turn, 25       ; as large as fits, turned so many degrees, seen a little from above
+  Turn = Turn + 1
+  WAIT VBL
+UNTIL INKEY$ = CHR$(27)
