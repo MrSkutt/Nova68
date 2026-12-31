@@ -898,14 +898,12 @@ keep_marks:
 .done:  movem.l (sp)+,d0-d1/d7/a0
         rts
 
-; Window A3 drawn again after another choice in it. A folder as icons, as keep_marks saw it and not scrolled
-; since: only the icons that are chosen now and were not, or the other way (a click in a folder of a hundred
+; Window A3 drawn again after another choice in it. A folder, as keep_marks saw it and not scrolled since:
+; only the icons (or a list's rows) that are chosen now and were not, or the other way (a click in a folder of a hundred
 ; icons draws two of them, where drawing them all takes several frames). Any other window: all of it
 render_chosen:
         movem.l d0-d7/a0-a2,-(sp)
         cmp.w   #KIND_FOLDER,W_KIND(a3)
-        bne     .all
-        tst.w   W_VIEW(a3)
         bne     .all
         cmp.l   was_win,a3
         bne     .all
@@ -922,7 +920,11 @@ render_chosen:
         move.w  W_H(a3),d2
         bsr     use_canvas
         bsr     content_box
-        add.w   d0,d2
+        tst.w   W_VIEW(a3)
+        beq.s   .box
+        bsr     list_columns                    ; a list: its rows, under the header
+        add.w   #LIST_HEAD,d1
+.box:   add.w   d0,d2
         add.w   d1,d3
         bsr     set_clip
         moveq   #0,d7
@@ -946,7 +948,20 @@ render_chosen:
         bsr     cell_place                      ; → D0, D1
         cmp.w   clip_y1,d1
         bge.s   .next
-        move.w  d1,d2
+        tst.w   W_VIEW(a3)
+        beq.s   .cell
+        move.w  d1,d2                           ; a list's row: white again, then the row
+        add.w   #LIST_ROW,d2
+        cmp.w   clip_y0,d2
+        ble.s   .next
+        move.w  list_x,d0
+        move.w  list_w,d2
+        moveq   #LIST_ROW,d3
+        moveq   #C_WHITE,d4
+        bsr     fill_rect
+        bsr     draw_row
+        bra.s   .next
+.cell:  move.w  d1,d2
         add.w   #CELL_H,d2
         cmp.w   clip_y0,d2
         ble.s   .next

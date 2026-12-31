@@ -318,6 +318,8 @@ info_text:  ds.b    400                         ; Info's lines
 info_line:  ds.b    400                         ; … one of them, or a part of it, measured or drawn
         even
 info_sum:   ds.l    4                           ; several chosen: their bytes, files and folders (info_many)
+list_x:     ds.w    1                           ; a list's contents: their left …
+list_w:     ds.w    1                           ; … and their width
 was_win:    ds.l    1                           ; keep_marks: the window whose choice is kept, 0 none
 was_scroll: ds.l    1                           ; … how far it was scrolled
 was_marks:  ds.b    MAX_ENTRIES/8               ; … a bit for each entry that was chosen

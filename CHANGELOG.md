@@ -11,7 +11,7 @@
 
 ### Quicker folders
 
-- Choosing another icon in a folder draws only the icons whose choice changed, not all of them: a click in a folder of a hundred icons took several frames.
+- Choosing another icon in a folder draws only the icons whose choice changed, not all of them: a click in a folder of a hundred icons took several frames. The same in a list: only its rows.
 - A click on an icon, or in an app, no longer writes `novaos.cfg`. The drive's window was read and drawn again after every click in it.
 
 ### Skylark, a flying game

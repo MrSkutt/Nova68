@@ -3385,10 +3385,10 @@ public partial class NovaOSTests
             var markX = 4;                                                  // left of the icons, under the title bar
             var markY = (int)sym["TITLE_H"] + 3;
             var mark = m.Bus.Read32(window + (uint)sym["W_BUF"]) + (uint)(markY * Word("W_W") + markX);
-            var white = m.Bus.Read8(mark);
             (screenX, screenY) = (Word("W_X") + markX, Word("W_Y") + markY);
             void Same(Action choose)
             {
+                var white = m.Bus.Read8(mark);
                 m.Bus.Write8(mark, (byte)(white ^ 1));
                 choose(); Frames(40);
                 Assert.NotEqual(white, m.Bus.Read8(mark));                  // (only some icons were drawn)
@@ -3416,6 +3416,19 @@ public partial class NovaOSTests
             Same(() => Click(305, 90, 0xE3));                               // … Cmd on a chosen one: not that one …
             Same(() => Key(0x4F));                                          // … and the arrow: the next one alone
             Same(() => Click(136, 152));
+            // as a list: only the rows
+            m.Bus.Write16(window + (uint)sym["W_VIEW"], 1);
+            Again();
+            int Row(int n) => Word("W_Y") + (int)sym["TITLE_H"] + (int)sym["LIST_HEAD"] + n * (int)sym["LIST_ROW"] + 9;
+            var x = Word("W_X") + 90;
+            Same(() => Click(x, Row(1)));
+            Assert.Equal(1, Word("W_SEL"));
+            Same(() => Click(x, Row(4)));
+            Same(() => Click(x, Row(2), 0xE3));
+            Same(() => Click(x, Row(7), 0xE1));
+            Same(() => Click(x, Row(5), 0xE3));
+            Same(() => Key(0x51));                                          // (the arrow down)
+            Assert.Equal(0u, Scroll());
         }
         finally { Directory.Delete(dir, true); }
     }

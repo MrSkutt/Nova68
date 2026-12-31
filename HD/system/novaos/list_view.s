@@ -2,20 +2,12 @@
 ; A folder as a list: a small icon, the name, the size and when it changed
 ; ════════════════════════════════════════════════════════════════════════
 
-render_list:
-        movem.l d0-d7/a0-a2,-(sp)
-        bsr     content_box
-        movem.w d0-d3,-(sp)
-        move.w  #1,W_COLS(a3)
-        moveq   #0,d6
-        move.w  W_COUNT(a3),d6
-        mulu.w  #LIST_ROW,d6
-        add.w   #LIST_HEAD+4,d6
-        move.l  d6,W_CONTENT(a3)
-        bsr     clamp_scroll
-        ; the columns: the date from the right (as wide as a date is in the look's letters: a look
-        ; with wider ones had its end cut off), the size before it
-        movem.l d0/d3/a0,-(sp)
+; A list's columns for window A3, whose contents' box is at D0 and D2 wide: the date from the right (as wide
+; as a date is in the look's letters: a look with wider ones had its end cut off), the size before it
+list_columns:
+        movem.l d0/d3-d4/a0,-(sp)
+        move.w  d0,list_x
+        move.w  d2,list_w
         lea     txt_date_room,a0
         moveq   #0,d3
         bsr     text_width
@@ -24,31 +16,19 @@ render_list:
         bsr     text_width
         add.w   #18,d0
         move.w  d0,list_room
-        movem.l (sp)+,d0/d3/a0
         neg.w   d4
-        add.w   d0,d4
-        add.w   d2,d4
+        add.w   list_x,d4
+        add.w   list_w,d4
         subq.w  #8,d4
         move.w  d4,list_date
         sub.w   #14,d4
         move.w  d4,list_size
-        ; the rows, under the header
-        move.w  d1,d4
-        add.w   #LIST_HEAD,d4
-        add.w   d0,d2
-        add.w   d1,d3
-        move.w  d4,d1
-        bsr     set_clip
-        moveq   #0,d7
-.row:   cmp.w   W_COUNT(a3),d7
-        bhs     .header
-        bsr     cell_place                      ; → D0, D1
-        cmp.w   clip_y1,d1
-        bge     .header
-        move.w  d1,d5
-        add.w   #LIST_ROW,d5
-        cmp.w   clip_y0,d5
-        ble     .nextr
+        movem.l (sp)+,d0/d3-d4/a0
+        rts
+
+; Row D7 of window A3's list drawn with its top at D1 (cell_place's), in the columns list_columns set
+draw_row:
+        movem.l d0-d7/a0-a2,-(sp)
         move.l  W_ENT(a3),a2
         move.w  d7,d2
         mulu.w  #ENTRY,d2
@@ -69,11 +49,12 @@ render_list:
         btst    #0,d7
         beq.s   .bg
         moveq   #C_STRIPE,d4
-.fill:  movem.w (sp),d0/d1/d2
+.fill:  move.w  list_x,d0
+        move.w  list_w,d2
         move.w  d6,d1
         moveq   #LIST_ROW,d3
         bsr     fill_rect
-.bg:    movem.w (sp),d0
+.bg:    move.w  list_x,d0
         addq.w  #6,d0                           ; its icon, small
         move.w  d6,d1
         addq.w  #1,d1
@@ -98,7 +79,7 @@ render_list:
 .colours:
         bsr     editing                         ; its name being edited: in a box instead
         bne.s   .plainname
-        movem.w (sp),d0
+        move.w  list_x,d0
         add.w   #28,d0
         move.w  d6,d1
         addq.w  #4,d1
@@ -116,14 +97,14 @@ render_list:
 .slash: lea     title_buf,a0
         lea     line_buf,a1
         move.w  list_size,d0
-        movem.w (sp),d1
+        move.w  list_x,d1
         sub.w   d1,d0
         sub.w   #28,d0                          ; (after its icon, up to the sizes)
         sub.w   list_room,d0
         moveq   #0,d3
         bsr     fit_text
         lea     line_buf,a0
-        movem.w (sp),d0
+        move.w  list_x,d0
         add.w   #28,d0
         move.w  d6,d1
         addq.w  #4,d1
@@ -149,6 +130,40 @@ render_list:
         move.w  d6,d1
         addq.w  #4,d1
         bsr     draw_text
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+
+render_list:
+        movem.l d0-d7/a0-a2,-(sp)
+        bsr     content_box
+        movem.w d0-d3,-(sp)
+        move.w  #1,W_COLS(a3)
+        moveq   #0,d6
+        move.w  W_COUNT(a3),d6
+        mulu.w  #LIST_ROW,d6
+        add.w   #LIST_HEAD+4,d6
+        move.l  d6,W_CONTENT(a3)
+        bsr     clamp_scroll
+        bsr     list_columns
+        ; the rows, under the header
+        move.w  d1,d4
+        add.w   #LIST_HEAD,d4
+        add.w   d0,d2
+        add.w   d1,d3
+        move.w  d4,d1
+        bsr     set_clip
+        moveq   #0,d7
+.row:   cmp.w   W_COUNT(a3),d7
+        bhs     .header
+        bsr     cell_place                      ; → D0, D1
+        cmp.w   clip_y1,d1
+        bge     .header
+        move.w  d1,d5
+        add.w   #LIST_ROW,d5
+        cmp.w   clip_y0,d5
+        ble     .nextr
+        bsr     draw_row
 .nextr: addq.w  #1,d7
         bra     .row
         ; the header, over the rows
