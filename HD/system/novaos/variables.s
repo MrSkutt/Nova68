@@ -315,6 +315,10 @@ edit_buf:   ds.b    64
 edit_old:   ds.b    64
 info_buf:   ds.b    ENTRY
 info_text:  ds.b    400                         ; Info's lines
+info_line:  ds.b    400                         ; … one of them, or a part of it, measured or drawn
+        even
+info_sum:   ds.l    4                           ; several chosen: their bytes, files and folders (info_many)
+info_kind:  ds.w    1                           ; … and the icon of what is told about
 open_why:   ds.w    1                           ; why an app was not opened: 1 no room in memory, 2 no window (0 another reason)
 cannot_why: ds.w    1                           ; … kept for the box the main loop shows (cannot.s), 0 none …
 cannot_title: ds.b  64                          ; … and its title: the app's file, "cannot be opened"

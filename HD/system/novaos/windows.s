@@ -483,6 +483,11 @@ render_window:
         jsr     render_panel                    ; (far: panel.s)
         bra     .done
 .notpanel:
+        cmp.w   #KIND_INFO,W_KIND(a3)
+        bne.s   .notinfo
+        jsr     render_info                     ; (far: info.s)
+        bra     .done
+.notinfo:
         cmp.w   #KIND_ABOUT,W_KIND(a3)
         bne.s   .folder
         bsr     render_about

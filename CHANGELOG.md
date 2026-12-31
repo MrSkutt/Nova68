@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Info, a window that stays
+
+- *Info* (Cmd+I) opens a small window of its own, with the icon, the name and the kind, instead of a box with OK. It stays till it is closed, so several can lie side by side, and it can be put away in the Dock.
+- With several files and folders chosen, Info tells of them together: how many of each, and the size of them all.
+- The drive and the Trash have *Info* in their menus: how many things they hold, and the size of all of it.
+
 ### Skylark, a flying game
 
 - *Apps → Games → Skylark*: the post for nine villages on islands, thrown down from a biplane, with 36 postcards to read. A day takes twelve minutes, and the weather changes. Write your own cards in `my postcards.txt`.

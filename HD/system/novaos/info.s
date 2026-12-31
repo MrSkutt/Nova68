@@ -1,15 +1,344 @@
-; Info: what the file or folder chosen in the window in front is, in a box (the right button's menu
-; on it, File → Info, Cmd+I): its name the box's title, then its kind, its size (a folder: how many
-; things are in it, and the size of all of it), a picture's width and height, when it was changed and where it is. The box is an alert, NovaOS's as the others.
+; Info: what the files or folders chosen in the window in front are (the right button's menu on one,
+; File → Info, Cmd+I), or the drive or the Trash (their menus), in a window of its own that stays till
+; it is closed: its icon, its name and its kind, then its size (a folder: how many things are in it,
+; and the size of all of it), a picture's width and height, when it was changed and where it is.
+; What it says is what was so when it was opened: its lines are kept in the window's own room
+; (W_HIST, which only a folder needs), its name after them, and its icon in W_VIEW.
 ; At the end of the code with Print's sheet and Shut Down: what is before it stays within a bsr's reach.
 
 INFO_APP        equ     11                      ; (an app's kind: after the icons')
+INFO_NAME       equ     512                     ; in W_HIST: its lines first, its name here
+INFO_X          equ     14                      ; its margin
+INFO_HEAD       equ     52                      ; the icon and the name: so high, then a line
+INFO_ROW        equ     15
+INFO_TEXT       equ     56                      ; the name's place, right of the icon
 
-; Window A3's chosen entry told about; a beep if none is chosen
+; Window A3's chosen entries told about; a beep if none is chosen
 file_info:
+        movem.l d0/d5-d7,-(sp)
+        tst.w   W_SEL(a3)
+        bmi.s   .cannot
+        moveq   #0,d7
+        moveq   #0,d6                           ; how many are chosen, and the first of them
+        moveq   #-1,d5
+.count: cmp.w   W_COUNT(a3),d7
+        bhs.s   .counted
+        jsr     is_chosen
+        bne.s   .not
+        addq.w  #1,d6
+        tst.w   d5
+        bpl.s   .not
+        move.w  d7,d5
+.not:   addq.w  #1,d7
+        bra.s   .count
+.counted:
+        tst.w   d6
+        beq.s   .cannot
+        cmp.w   #1,d6
+        bhi.s   .many
+        move.w  d5,d0
+        bsr     info_one
+        bra.s   .done
+.many:  bsr     info_many
+        bra.s   .done
+.cannot:
+        jsr     beep
+.done:  movem.l (sp)+,d0/d5-d7
+        rts
+
+; The action D0, if it is Info for the drive or the Trash: the drive chosen on the desktop (ACT_INFO),
+; or the Dock's icon its menu was for (ACT_DOCKINFO) → Z set: it was, and is done
+info_other:
+        movem.l d0-d1/a0,-(sp)
+        cmp.w   #ACT_INFO,d0
+        bne.s   .dock
+        move.w  desk_sel,d0
+        beq.s   .no
+        bra.s   .tell
+.dock:  cmp.w   #ACT_DOCKINFO,d0
+        bne.s   .no
+        move.w  dock_sel,d1
+        bmi.s   .yes
+        lea     dock_kind,a0
+        move.b  (a0,d1.w),d1
+        moveq   #1,d0                           ; (its kinds: 0 the drive, 3 the Trash)
+        tst.b   d1
+        beq.s   .tell
+        moveq   #2,d0
+        cmp.b   #3,d1
+        bne.s   .yes
+.tell:  bsr     info_place
+.yes:   movem.l (sp)+,d0-d1/a0
+        cmp.w   d0,d0
+        rts
+.no:    movem.l (sp)+,d0-d1/a0
+        cmp.w   #-1,d0                          ; (no action is −1: Z clear)
+        rts
+
+; The drive (D0 = 1) or the Trash (2) told about
+info_place:
         movem.l d0-d4/a0-a2,-(sp)
-        move.w  W_SEL(a3),d0
-        bmi     .cannot
+        lea     txt_info_top,a0
+        lea     txt_drive,a2
+        moveq   #I_DRIVE,d3
+        cmp.w   #2,d0
+        bne.s   .set
+        jsr     make_trash
+        lea     txt_trash_top,a0
+        lea     txt_trash,a2
+        moveq   #I_TRASH,d3
+        add.w   trash_full,d3
+.set:   lea     src_buf,a1
+        jsr     copy_str
+        move.w  d3,info_kind
+        move.l  a2,a0
+        lea     name_buf,a1
+        jsr     copy_str
+        lea     info_text,a1
+        lea     txt_info_kind,a0
+        jsr     copy_str
+        lsl.w   #2,d3
+        lea     info_kinds,a0
+        move.l  (a0,d3.w),a0
+        jsr     copy_str
+        move.b  #10,(a1)+
+        bsr     info_holds
+        clr.b   (a1)
+        lea     name_buf,a2
+        bsr     info_open
+        movem.l (sp)+,d0-d4/a0-a2
+        rts
+
+; Several of window A3's entries chosen (D6 of them): how many files and folders, and the size of all
+info_many:
+        movem.l d0-d7/a0-a2,-(sp)
+        lea     info_sum,a0                     ; bytes (two longs), files (those in the folders too),
+        clr.l   (a0)+                           ; folders chosen.w, and whether more was there than counted
+        clr.l   (a0)+
+        clr.l   (a0)+
+        clr.l   (a0)+
+        moveq   #0,d7
+.each:  cmp.w   W_COUNT(a3),d7
+        bhs     .summed
+        jsr     is_chosen
+        bne     .next
+        move.w  d7,d0
+        jsr     entry_source                    ; → src_buf, D3 = 1 a folder
+        jsr     entry_name                      ; → A0 (its size before it)
+        moveq   #0,d1
+        tst.w   d3
+        bne.s   .dir
+        addq.l  #1,info_sum+8
+        move.l  -8(a0),d0
+        bra.s   .add
+.dir:   addq.w  #1,info_sum+12
+        move.l  #src_buf,HOST+HOST_ARG0
+        move.l  #info_buf,HOST+HOST_ARG1
+        move.l  #HOST_DIRSIZE,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .next
+        beq.s   .whole
+        st      info_sum+14
+.whole: move.l  info_buf,d0
+        add.l   d0,info_sum+8
+        move.l  info_buf+8,d0
+        cmp.l   #$7FFFFFFF,d0
+        bne.s   .add
+        move.l  info_buf+12,d0                  ; (2 GB or more: its kilobytes, as bytes in two longs)
+        move.l  d0,d1
+        moveq   #22,d2
+        lsr.l   d2,d1
+        moveq   #10,d2
+        lsl.l   d2,d0
+.add:   add.l   d0,info_sum+4
+        move.l  info_sum,d2
+        addx.l  d1,d2
+        move.l  d2,info_sum
+.next:  addq.w  #1,d7
+        bra     .each
+.summed:
+        lea     name_buf,a1                     ; its name: "3 items"
+        moveq   #0,d0
+        move.w  d6,d0
+        jsr     put_number
+        lea     txt_info_items,a0
+        jsr     copy_str
+        lea     info_text,a1                    ; its kind: "2 files, 1 folder"
+        lea     txt_info_kind,a0
+        jsr     copy_str
+        moveq   #0,d4
+        move.w  info_sum+12,d4
+        moveq   #0,d0
+        move.w  d6,d0
+        sub.l   d4,d0
+        beq.s   .nofiles
+        jsr     put_number
+        lea     txt_info_nfiles,a0
+        cmp.l   #1,d0
+        bne.s   .files
+        lea     txt_info_nfile,a0
+.files: jsr     copy_str
+        tst.l   d4
+        beq.s   .kinded
+        move.b  #',',(a1)+
+        move.b  #' ',(a1)+
+.nofiles:
+        move.l  d4,d0
+        jsr     put_number
+        lea     txt_info_nfolders,a0
+        cmp.l   #1,d0
+        bne.s   .dirs
+        lea     txt_info_nfolder,a0
+.dirs:  jsr     copy_str
+.kinded:
+        move.b  #10,(a1)+
+        lea     txt_info_size,a0
+        jsr     copy_str
+        tst.b   info_sum+14
+        beq.s   .all
+        lea     txt_info_over,a0
+        jsr     copy_str
+.all:   move.l  info_sum,d1
+        move.l  info_sum+4,d0
+        tst.l   d1
+        bne.s   .large
+        tst.l   d0
+        bmi.s   .large
+        jsr     format_size
+        bsr     info_toend
+        bra.s   .sized
+.large: moveq   #22,d2                          ; (its kilobytes)
+        lsl.l   d2,d1
+        moveq   #10,d2
+        lsr.l   d2,d0
+        or.l    d0,d1
+        bsr     info_gb
+.sized: tst.l   d4                              ; with folders: the files in them too
+        beq.s   .where
+        move.l  info_sum+8,d0
+        bsr     info_files
+.where: move.b  #10,(a1)+
+        bsr     info_where
+        move.w  #I_FOLDER,info_kind
+        cmp.w   info_sum+12,d6                  ; (folders only: a folder's icon; else a file's)
+        beq.s   .open
+        move.w  #I_FILE,info_kind
+.open:  lea     name_buf,a2
+        bsr     info_open
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; " (N files)" at A1, for D0 of them
+info_files:
+        move.l  a0,-(sp)
+        move.b  #' ',(a1)+
+        move.b  #'(',(a1)+
+        jsr     put_number
+        lea     txt_info_files,a0
+        cmp.l   #1,d0
+        bne.s   .several
+        lea     txt_info_file,a0
+.several:
+        jsr     copy_str
+        move.l  (sp)+,a0
+        rts
+
+; D1 kilobytes at A1 as gigabytes and a tenth: "3.4 GB"
+info_gb:
+        movem.l d0-d2/a0,-(sp)
+        moveq   #20,d2
+        move.l  d1,d0
+        lsr.l   d2,d0
+        jsr     put_number
+        and.l   #$FFFFF,d1
+        mulu.l  #10,d1
+        lsr.l   d2,d1
+        move.b  #'.',(a1)+
+        add.b   #'0',d1
+        move.b  d1,(a1)+
+        lea     txt_info_gb,a0
+        jsr     copy_str
+        movem.l (sp)+,d0-d2/a0
+        rts
+
+; "Where: " and window A3's folder at A1, without the / at its end; ended with a 0
+info_where:
+        movem.l d0/d4/a0,-(sp)
+        lea     txt_info_where,a0
+        jsr     copy_str
+        move.l  a1,d4
+        jsr     win_dir                         ; "/" and the folder it is in
+        cmp.b   #'/',-1(a1)
+        bne.s   .where
+        move.l  a1,d0
+        sub.l   d4,d0
+        subq.l  #1,d0
+        beq.s   .where                          ; (the drive's top: "/")
+        clr.b   -(a1)
+.where: clr.b   (a1)
+        movem.l (sp)+,d0/d4/a0
+        rts
+
+; A1 to the end of what was written at it
+info_toend:
+        tst.b   (a1)+
+        bne.s   info_toend
+        subq.l  #1,a1
+        rts
+
+; The folder in src_buf: "Contains: 3 items", and on a line of its own the size of all that is in
+; it, in its folders too, at A1 (no line's end after it)
+info_holds:
+        movem.l d0-d2/d4/a0,-(sp)
+        lea     txt_info_holds,a0
+        jsr     copy_str
+        moveq   #0,d4
+.count: move.l  #src_buf,HOST+HOST_ARG0
+        move.l  d4,HOST+HOST_ARG1
+        move.l  #info_buf,HOST+HOST_ARG2
+        move.l  #HOST_DIRINFO,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        ble.s   .counted
+        addq.l  #1,d4
+        cmp.l   #9999,d4
+        blo.s   .count
+.counted:
+        move.l  d4,d0
+        jsr     put_number
+        lea     txt_info_items,a0
+        subq.l  #1,d4
+        bne.s   .many
+        lea     txt_info_item,a0
+.many:  jsr     copy_str
+        move.l  #src_buf,HOST+HOST_ARG0
+        move.l  #info_buf,HOST+HOST_ARG1
+        move.l  #HOST_DIRSIZE,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d4
+        bmi.s   .done
+        move.b  #10,(a1)+
+        lea     txt_info_size,a0
+        jsr     copy_str
+        tst.l   d4
+        beq.s   .all
+        lea     txt_info_over,a0
+        jsr     copy_str
+.all:   move.l  info_buf+8,d0
+        cmp.l   #$7FFFFFFF,d0
+        beq.s   .large
+        jsr     format_size
+        bsr     info_toend
+        bra.s   .files
+.large: move.l  info_buf+12,d1
+        bsr     info_gb
+.files: move.l  info_buf,d0
+        bsr     info_files
+.done:  clr.b   (a1)
+        movem.l (sp)+,d0-d2/d4/a0
+        rts
+
+; Entry D0 of window A3 told about
+info_one:
+        movem.l d0-d4/a0-a2,-(sp)
         jsr     entry_source                    ; → src_buf its path, name_buf its name, D3 = 1 a folder
         jsr     entry_name                      ; → A0 (its size and its time before it)
         move.l  a0,a2
@@ -31,7 +360,8 @@ file_info:
         bra.s   .kind
 .program:
         moveq   #I_APP,d0
-.kind:  lsl.w   #2,d0
+.kind:  move.w  d0,info_kind
+        lsl.w   #2,d0
         lea     info_kinds,a0
         move.l  (a0,d0.w),a0
         jsr     copy_str
@@ -42,7 +372,7 @@ file_info:
         jsr     copy_str
         move.l  -8(a2),d0
         jsr     format_size
-        bsr     .toend
+        bsr     info_toend
         cmp.l   #1024,d0
         blo.s   .picture
         move.b  #' ',(a1)+
@@ -52,7 +382,7 @@ file_info:
         jsr     copy_str
 .picture:
         bsr     picture_dims                    ; a picture: how large
-        beq     .when
+        beq.s   .when
         move.b  #10,(a1)+
         lea     txt_info_dims,a0
         jsr     copy_str
@@ -61,101 +391,250 @@ file_info:
         jsr     copy_str
         move.l  d1,d0
         jsr     put_number
-        bra     .when
+        bra.s   .when
 .folder:
-        lea     txt_info_holds,a0               ; a folder: how many things are in it
-        jsr     copy_str
-        moveq   #0,d4
-.count: move.l  #src_buf,HOST+HOST_ARG0
-        move.l  d4,HOST+HOST_ARG1
-        move.l  #info_buf,HOST+HOST_ARG2
-        move.l  #HOST_DIRINFO,HOST+HOST_CMD
-        tst.l   HOST+HOST_RESULT
-        ble.s   .counted
-        addq.l  #1,d4
-        cmp.l   #9999,d4
-        blo.s   .count
-.counted:
-        move.l  d4,d0
-        jsr     put_number
-        lea     txt_info_items,a0
-        subq.l  #1,d4
-        bne.s   .many
-        lea     txt_info_item,a0
-.many:  jsr     copy_str
-        move.l  #src_buf,HOST+HOST_ARG0         ; … and all that is in it, in its folders too
-        move.l  #info_buf,HOST+HOST_ARG1
-        move.l  #HOST_DIRSIZE,HOST+HOST_CMD
-        move.l  HOST+HOST_RESULT,d4
-        bmi   .when
-        move.b  #10,(a1)+
-        lea     txt_info_size,a0
-        jsr     copy_str
-        tst.l   d4
-        beq.s   .all
-        lea     txt_info_over,a0
-        jsr     copy_str
-.all:   move.l  info_buf+8,d0
-        cmp.l   #$7FFFFFFF,d0
-        beq.s   .large
-        jsr     format_size
-        bsr     .toend
-        bra.s   .files
-.large: move.l  info_buf+12,d1                  ; (gigabytes, and a tenth)
-        moveq   #20,d2
-        move.l  d1,d0
-        lsr.l   d2,d0
-        jsr     put_number
-        and.l   #$FFFFF,d1
-        mulu.l  #10,d1
-        lsr.l   d2,d1
-        move.b  #'.',(a1)+
-        add.b   #'0',d1
-        move.b  d1,(a1)+
-        lea     txt_info_gb,a0
-        jsr     copy_str
-.files: move.b  #' ',(a1)+
-        move.b  #'(',(a1)+
-        move.l  info_buf,d0
-        jsr     put_number
-        lea     txt_info_files,a0
-        subq.l  #1,d0
-        bne.s   .several
-        lea     txt_info_file,a0
-.several:
-        jsr     copy_str
+        bsr     info_holds
 .when:  move.b  #10,(a1)+
         lea     txt_info_changed,a0
         jsr     copy_str
         move.l  -4(a2),d0
         jsr     format_date
-        bsr     .toend
+        bsr     info_toend
         move.b  #10,(a1)+
-        lea     txt_info_where,a0
-        jsr     copy_str
-        move.l  a1,d4
-        jsr     win_dir                         ; "/" and the folder it is in, without the / at its end
-        cmp.b   #'/',-1(a1)
-        bne.s   .where
-        move.l  a1,d0
-        sub.l   d4,d0
-        subq.l  #1,d0
-        beq.s   .where                          ; (the drive's top: "/")
-        clr.b   -(a1)
-.where: clr.b   (a1)
-        lea     info_text,a0
-        sub.l   a1,a1                           ; (OK)
-        lea     name_buf,a2                     ; its name the box's title
-        moveq   #ALERT_INFO,d1
-        rom     ROM_ALERT
-        bra.s   .done
-.cannot:
-        jsr     beep
-.done:  movem.l (sp)+,d0-d4/a0-a2
+        bsr     info_where
+        lea     name_buf,a2
+        bsr     info_open
+        movem.l (sp)+,d0-d4/a0-a2
         rts
-.toend: tst.b   (a1)+                           ; A1 to the end of what was written at it
-        bne.s   .toend
+
+; A window opened for what info_text says of the thing named A2, its icon info_kind; a beep if no
+; window is free
+info_open:
+        movem.l d0-d7/a0-a3,-(sp)
+        jsr     free_window
+        bmi     .none
+        move.l  d0,d7
+        jsr     win_ptr
+        move.l  a0,a3
+        move.w  #1,W_FLAGS(a3)
+        move.w  #KIND_INFO,W_KIND(a3)
+        move.w  info_kind,W_VIEW(a3)
+        move.w  #-1,W_SEL(a3)
+        clr.w   W_PRESSED(a3)
+        clr.w   W_ZPRESSED(a3)
+        clr.w   W_BPRESSED(a3)
+        clr.w   W_ZOOMED(a3)
+        clr.w   W_COUNT(a3)
+        clr.l   W_SCROLL(a3)
+        clr.l   W_CONTENT(a3)
+        lea     W_HIST+INFO_NAME(a3),a1         ; its name, whole …
+        move.l  a2,a0
+        jsr     copy_str
+        lea     W_PATH(a3),a1                   ; … and in its title: "notes.txt Info" (a long one cut,
+        move.l  a2,a0                           ; not in the middle of a letter)
+        moveq   #47,d0
+.title: move.b  (a0)+,(a1)+
+        dbeq    d0,.title
+        bne.s   .cut
         subq.l  #1,a1
+        bra.s   .titled
+.cut:   move.b  (a0),d0                         ; (what comes next is the rest of a letter: that letter out)
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        bne.s   .titled
+.utf:   move.b  -(a1),d0
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        beq.s   .utf
+.titled:
+        lea     txt_info_title,a0
+        jsr     copy_str
+        lea     info_text,a0                    ; its lines
+        lea     W_HIST(a3),a1
+        jsr     copy_str
+        bsr     info_measure                    ; → D4 the labels' width, D5 the widest value, D6 the lines
+        move.w  d4,d2
+        add.w   d5,d2
+        add.w   #INFO_X*2+10,d2
+        lea     W_HIST+INFO_NAME(a3),a0
+        moveq   #1,d3
+        jsr     text_width
+        add.w   #INFO_TEXT+INFO_X,d0
+        cmp.w   d2,d0
+        ble.s   .w1
+        move.w  d0,d2
+.w1:    lea     W_PATH(a3),a0                   ; (room for its title between the bar's buttons)
+        jsr     text_width
+        add.w   #110,d0
+        cmp.w   d2,d0
+        ble.s   .w2
+        move.w  d0,d2
+.w2:    cmp.w   #230,d2
+        bge.s   .w3
+        move.w  #230,d2
+.w3:    move.w  scr_w,d0
+        sub.w   #16,d0
+        cmp.w   d0,d2
+        ble.s   .w4
+        move.w  d0,d2
+.w4:    move.w  d2,W_W(a3)
+        mulu.w  #INFO_ROW,d6
+        add.w   #TITLE_H+INFO_HEAD+10+8,d6
+        move.w  d6,W_H(a3)
+        move.w  d7,d1                           ; in the middle, each a little from the one before
+        and.w   #3,d1
+        mulu.w  #18,d1
+        sub.w   #27,d1
+        move.w  scr_w,d0
+        sub.w   d2,d0
+        asr.w   #1,d0
+        add.w   d1,d0
+        move.w  d0,W_X(a3)
+        move.w  scr_h,d0
+        sub.w   d6,d0
+        asr.w   #1,d0
+        add.w   d1,d0
+        move.w  d0,W_Y(a3)
+        jsr     fit_window
+        move.l  d7,d0
+        jsr     push_front
+        bra.s   .done
+.none:  jsr     beep
+.done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; Window A3's lines after the first (its kind) → D4 the widest label, D5 the widest value, D6 how many
+info_measure:
+        movem.l d0-d1/d3/a0/a2,-(sp)
+        moveq   #0,d4
+        moveq   #0,d5
+        moveq   #0,d6
+        moveq   #0,d3
+        lea     W_HIST(a3),a2
+        bsr     info_label
+        bsr     info_value
+.line:  tst.b   d1
+        beq.s   .done
+        addq.w  #1,d6
+        bsr     info_label
+        lea     info_line,a0
+        jsr     text_width
+        cmp.w   d4,d0
+        ble.s   .label
+        move.w  d0,d4
+.label: bsr     info_value
+        lea     info_line,a0
+        jsr     text_width
+        cmp.w   d5,d0
+        ble.s   .line
+        move.w  d0,d5
+        bra.s   .line
+.done:  movem.l (sp)+,d0-d1/d3/a0/a2
+        rts
+
+; The line at A2: its label, to its colon, into info_line; A2 left at what it says. D0 is not kept
+info_label:
+        move.l  a1,-(sp)
+        lea     info_line,a1
+.copy:  move.b  (a2)+,d0
+        beq.s   .ended
+        move.b  d0,(a1)+
+        cmp.b   #':',d0
+        bne.s   .copy
+        cmp.b   #' ',(a2)
+        bne.s   .done
+        addq.l  #1,a2
+        bra.s   .done
+.ended: subq.l  #1,a2
+.done:  clr.b   (a1)
+        move.l  (sp)+,a1
+        rts
+
+; … and what it says, to the line's end, into info_line; A2 left at the next line → D1 = 0 if it was the last
+info_value:
+        move.l  a1,-(sp)
+        lea     info_line,a1
+.copy:  move.b  (a2)+,d1
+        beq.s   .last
+        cmp.b   #10,d1
+        beq.s   .done
+        move.b  d1,(a1)+
+        bra.s   .copy
+.last:  subq.l  #1,a2
+.done:  clr.b   (a1)
+        move.l  (sp)+,a1
+        rts
+
+; Window A3, an Info window, drawn on its picture: the icon, the name and the kind, a line, then the
+; labels in a column and what they say in another
+render_info:
+        movem.l d0-d7/a0-a2,-(sp)
+        moveq   #0,d0
+        moveq   #TITLE_H,d1
+        move.w  W_W(a3),d2
+        move.w  W_H(a3),d3
+        jsr     set_clip
+        bsr     info_measure                    ; → D4 the labels' width
+        move.w  d4,d6
+        moveq   #0,d0
+        move.w  W_VIEW(a3),d0
+        cmp.w   #INFO_APP,d0
+        blo.s   .icon
+        moveq   #I_APP,d0
+.icon:  lsl.l   #8,d0
+        lsl.l   #2,d0
+        lea     icons,a0
+        add.l   d0,a0
+        moveq   #INFO_X,d0
+        moveq   #TITLE_H+10,d1
+        moveq   #32,d2
+        moveq   #32,d3
+        jsr     draw_pic
+        lea     W_HIST+INFO_NAME(a3),a0
+        moveq   #INFO_TEXT,d0
+        moveq   #TITLE_H+12,d1
+        moveq   #C_TEXT,d2
+        moveq   #1,d3
+        jsr     draw_text
+        lea     W_HIST(a3),a2                   ; the first line: its kind, under its name
+        bsr     info_label
+        bsr     info_value
+        move.b  d1,d7
+        lea     info_line,a0
+        moveq   #INFO_TEXT,d0
+        moveq   #TITLE_H+27,d1
+        moveq   #C_TEXTDIM,d2
+        moveq   #0,d3
+        jsr     draw_text
+        moveq   #INFO_X,d0
+        moveq   #TITLE_H+INFO_HEAD,d1
+        move.w  W_W(a3),d2
+        sub.w   #INFO_X*2,d2
+        moveq   #1,d3
+        moveq   #C_SEPARATOR,d4
+        jsr     fill_rect
+        moveq   #TITLE_H+INFO_HEAD+10,d5
+.line:  tst.b   d7
+        beq.s   .done
+        bsr     info_label
+        lea     info_line,a0
+        moveq   #INFO_X,d0
+        move.w  d5,d1
+        moveq   #C_TEXTDIM,d2
+        moveq   #0,d3
+        jsr     draw_text
+        bsr     info_value
+        move.b  d1,d7
+        lea     info_line,a0
+        moveq   #INFO_X+10,d0
+        add.w   d6,d0
+        move.w  d5,d1
+        moveq   #C_TEXT,d2
+        moveq   #0,d3
+        jsr     draw_text
+        add.w   #INFO_ROW,d5
+        bra.s   .line
+.done:  movem.l (sp)+,d0-d7/a0-a2
         rts
 
 ; The picture A2 (its name; its path in src_buf): its width → D0, its height → D1; Z set: it is not one, or not to be read
@@ -214,6 +693,12 @@ txt_info_gb:    dc.b    " GB",0
 txt_info_files: dc.b    " files)",0
 txt_info_file:  dc.b    " file)",0
 txt_info_item:  dc.b    " item",0
+txt_info_nfiles: dc.b   " files",0
+txt_info_nfile: dc.b    " file",0
+txt_info_nfolders: dc.b " folders",0
+txt_info_nfolder: dc.b  " folder",0
+txt_info_title: dc.b    " Info",0
+txt_info_top:   dc.b    "/",0
 txt_info_changed:
                 dc.b    "Modified: ",0
 txt_info_where: dc.b    "Where: ",0

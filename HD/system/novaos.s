@@ -172,6 +172,7 @@ KIND_PICTURE    equ     4
 KIND_MUSIC      equ     5                       ; (the player before it was an app: gone)
 KIND_ALERT      equ     6                       ; Empty Trash: asked first
 KIND_PANEL      equ     7                       ; the Control Panel
+KIND_INFO       equ     13                      ; Info: what a file, a folder, the drive or the Trash is (info.s)
 KIND_APP        equ     8                       ; an app (.app): a program NovaOS calls, in this window
 ICONS_KEPT      equ     16                      ; apps' icons kept, read from their files (ic_…)
 ICON_BYTES      equ     (1024+256)              ; each: 32 × 32, then 16 × 16
@@ -294,6 +295,7 @@ ACT_VOLUME      equ     $3F00                   ; the volume's menu: its slider 
                                                 ; no app gives an item of its own menus, which look the same …
 ACT_MUTE        equ     91                      ; … all of it muted …
 ACT_MIXER       equ     92                      ; … and the mixer opened
+ACT_DOCKINFO    equ     90                      ; (the Dock's menus) Info for the drive or the Trash
 ACT_INFO        equ     94                      ; what the file or folder chosen is, in a box (info.s)
 ACT_INPAINT     equ     95                      ; the picture chosen opened in Paint, to be changed
 ACT_REFRESH     equ     96                      ; the folders shown read again

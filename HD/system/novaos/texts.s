@@ -349,12 +349,16 @@ ctx_desk:                                       ; the desktop
 ctx_drive:
         dc.w    ACT_OPENDESK
         dc.l    txt_i_open
+        dc.w    ACT_INFO
+        dc.l    txt_i_info
         dc.w    -1
 ctx_dock:                                       ; the Dock's icons, by their kind
         dc.l    ctx_dockdrive,ctx_dockfav,ctx_dockwin,ctx_docktrash
 ctx_dockdrive:
         dc.w    ACT_DOCKOPEN
         dc.l    txt_i_open
+        dc.w    ACT_DOCKINFO
+        dc.l    txt_i_info
         dc.w    -1
 ctx_dockfav:
         dc.w    ACT_DOCKOPEN
@@ -373,6 +377,8 @@ ctx_dockwin:
 ctx_docktrash:
         dc.w    ACT_DOCKOPEN
         dc.l    txt_i_open
+        dc.w    ACT_DOCKINFO
+        dc.l    txt_i_info
         dc.w    0
         dc.l    0
         dc.w    ACT_EMPTY

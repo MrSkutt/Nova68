@@ -29,6 +29,8 @@ button_is:
         beq.s   .min
         cmp.w   #KIND_PANEL,d1
         beq.s   .none
+        cmp.w   #KIND_INFO,d1
+        beq.s   .none
         jsr     fixed_app                       ; (an app's that keeps its size has no zoom)
         beq.s   .none
         move.w  W_ZPRESSED(a3),d1

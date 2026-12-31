@@ -211,6 +211,8 @@ do_action:
         jsr     whole_picture
         bra     .done
 .notwhole:
+        jsr     info_other                      ; Info for the drive or the Trash
+        beq     .done
         move.w  d0,d2
         bsr     front
         bmi     .nowin

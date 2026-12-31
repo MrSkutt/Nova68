@@ -439,6 +439,8 @@ load_cfg:
 .notapp:
         cmp.w   #KIND_ALERT,W_KIND(a3)
         beq     .gone
+        cmp.w   #KIND_INFO,W_KIND(a3)           ; (Info: what it said is not kept)
+        beq     .gone
         cmp.w   #KIND_MUSIC,W_KIND(a3)          ; (the player before it was an app)
         beq     .gone
         cmp.w   #KIND_FOLDER,W_KIND(a3)

@@ -545,8 +545,8 @@ public partial class NovaOSTests
             Assert.False(File.Exists(Path.Combine(dir, "a copy.txt")));
             m.Input.KeyDown(0xE0); Frames(1);                   // Ctrl+click on the Trash: its menu stays,
             Click(TrashX, TrashY);                              // above the pointer (no room below):
-            m.Input.KeyUp(0xE0); Frames(1);                     // Open | Empty Trash
-            Click(TrashX + 40, TrashY - (6 + 17 + 7 + 17) + 3 + 17 + 7 + 8);
+            m.Input.KeyUp(0xE0); Frames(1);                     // Open, Info | Empty Trash
+            Click(TrashX + 40, TrashY - (6 + 17 + 17 + 7 + 17) + 3 + 17 + 17 + 7 + 8);
             Keys(0x28);                                         // Empty Trash? Return
             Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(dir, ".trash")));
             Keys(0xE3, 0x1A);                                   // Cmd+W; the desktop: Control Panel, Save Desktop
@@ -3413,7 +3413,7 @@ public partial class NovaOSTests
                 return System.Text.Encoding.UTF8.GetString([.. b]);
             }
             var windows = NovaWord(m, "zcount");
-            bool Asking() => NovaWord(m, "zcount") == windows + 1;     // (the box: a window of its own)
+            bool Asking() => NovaWord(m, "zcount") == windows + 1;     // (a window of its own)
 
             // the drive's window: letters/, system/ and notes.txt in a row. The right button on notes.txt, let go on
             // the third item of its menu (Open, Open as Text, Info)
@@ -3425,7 +3425,7 @@ public partial class NovaOSTests
             Assert.True(Asking());
             Assert.Equal("notes.txt", Text("name_buf"));
             Assert.Equal("Kind: Text\nSize: 3 KB (3000 bytes)\nModified: 2026-12-10 14:32\nWhere: /", Text("info_text"));
-            Keys(0x28);                                                 // OK
+            Keys(0xE3, 0x1A);                                           // Cmd+W closes it
             Assert.False(Asking());
 
             // a folder, chosen by the arrows, and Cmd+I: how many things are in it
@@ -3434,13 +3434,13 @@ public partial class NovaOSTests
             Assert.True(Asking());
             Assert.Equal("letters", Text("name_buf"));
             Assert.StartsWith("Kind: Folder\nContains: 1 item\nSize: 3 B (1 file)\nModified: ", Text("info_text"));
-            Keys(0x28);
+            Keys(0xE3, 0x1A);
             Keys(0x4F);                                                 // system/: the system, its apps and templates
             Keys(0xE3, 0x0C);
             var inSystem = Directory.GetFileSystemEntries(Path.Combine(dir, "system")).Length;   // (what it holds now: NovaOS keeps files there)
             var allFiles = Directory.GetFiles(Path.Combine(dir, "system"), "*", SearchOption.AllDirectories);
             Assert.Matches($@"^Kind: Folder\nContains: {inSystem} items\nSize: [0-9.]+ [KM]B \({allFiles.Length} files\)\nModified: ", Text("info_text"));
-            Keys(0x28);
+            Keys(0xE3, 0x1A);
 
             // in a folder: where it is, without the / at its end; a program is not an app
             Keys(0x28);                                                 // system/ opened (Return), in the same window
@@ -3450,7 +3450,7 @@ public partial class NovaOSTests
             Assert.Equal("novaos.n68", Text("name_buf"));
             Assert.StartsWith("Kind: Program\nSize: ", Text("info_text"));
             Assert.EndsWith("\nWhere: /system", Text("info_text"));
-            Keys(0x28);
+            Keys(0xE3, 0x1A);
 
             // nothing chosen: no box (a beep)
             Keys(0x29);
@@ -3458,6 +3458,91 @@ public partial class NovaOSTests
             m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
             Keys(0xE3, 0x0C);
             Assert.False(Asking());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // Info is a window that stays: several may be open, and Cmd+W closes the one in front. Several files and
+    // folders chosen are told about together, and the drive and the Trash have Info in their menus
+    [Fact]
+    public void Info_stays_open_and_tells_of_several_the_drive_and_the_Trash()
+    {
+        var dir = DriveWith("notes.txt", new byte[3000]);
+        Directory.CreateDirectory(Path.Combine(dir, "letters"));
+        File.WriteAllText(Path.Combine(dir, "letters", "one.txt"), "one");
+        File.WriteAllText(Path.Combine(dir, "letters", "two.txt"), "two!");
+        try
+        {
+            using var m = Boot(dir);
+            var sym = NovaSymbols.Value;
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(2); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(20);
+            }
+            void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(2); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(12); }
+            void Right(int x, int y, int toX, int toY)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(1, true); Frames(4);
+                m.Input.MouseMove(toX, toY); Frames(2);
+                m.Input.MouseButton(1, false); Frames(20);
+            }
+            string Text(string name)
+            {
+                var at = 0x100000 + (uint)sym[name];
+                var b = new List<byte>();
+                for (byte c; (c = m.Bus.Read8(at++)) != 0 && b.Count < 400;) b.Add(c);
+                return System.Text.Encoding.UTF8.GetString([.. b]);
+            }
+            int FrontKind()
+            {
+                var front = m.Bus.Read8(0x100000 + (uint)sym["zorder"] + (uint)NovaWord(m, "zcount") - 1);
+                return m.Bus.Read16(0x100000 + (uint)sym["wins"] + front * (uint)sym["W_SIZE"] + (uint)sym["W_KIND"]);
+            }
+            var windows = NovaWord(m, "zcount");
+            var inSystem = Directory.GetFiles(Path.Combine(dir, "system"), "*", SearchOption.AllDirectories).Length;
+
+            // the drive's window: letters/, system/ and notes.txt in a row. The first, then Shift and the last: all three
+            const int Folder1 = 136, File3 = 305, Row = 90;
+            Click(Folder1, Row);
+            m.Input.KeyDown(0xE1); Frames(2);
+            Click(File3, Row);
+            m.Input.KeyUp(0xE1); Frames(2);
+            Keys(0xE3, 0x0C);
+            Assert.Equal(windows + 1, NovaWord(m, "zcount"));
+            Assert.Equal((int)sym["KIND_INFO"], FrontKind());
+            Assert.Equal("3 items", Text("name_buf"));
+            Assert.Matches($@"^Kind: 1 file, 2 folders\nSize: [0-9.]+ [KM]B \({inSystem + 3} files\)\nWhere: /$", Text("info_text"));
+
+            // it stays: the folder's window in front again (its title bar), one folder chosen, and Info of it beside the first
+            Click(300, 52);
+            Click(Folder1, Row);
+            Keys(0xE3, 0x0C);
+            Assert.Equal(windows + 2, NovaWord(m, "zcount"));
+            Assert.Equal("letters", Text("name_buf"));
+            Assert.StartsWith("Kind: Folder\nContains: 2 items\nSize: 7 B (2 files)\nModified: ", Text("info_text"));
+
+            // the drive on the desktop: the right button, and the second item of its menu (Open, Info)
+            Right(600, 60, 540, 88);
+            Assert.Equal(windows + 3, NovaWord(m, "zcount"));
+            Assert.Equal("Nova HD", Text("name_buf"));
+            Assert.Matches($@"^Kind: Drive\nContains: 3 items\nSize: [0-9.]+ [KM]B \({inSystem + 3} files\)$", Text("info_text"));
+
+            // the Trash in the Dock: its menu opens above the pointer (Open, Info | Empty Trash)
+            Right(346, 336, 386, 336 - (6 + 17 + 17 + 7 + 17) + 3 + 17 + 8);
+            Assert.Equal(windows + 4, NovaWord(m, "zcount"));
+            Assert.Equal("Trash", Text("name_buf"));
+            Assert.StartsWith("Kind: Trash\nContains: 0 items", Text("info_text"));
+
+            // Cmd+W closes the one in front, one after the other: the three opened last, and the folder's window is
+            // in front again, the first Info still behind it
+            Keys(0xE3, 0x1A); Keys(0xE3, 0x1A); Keys(0xE3, 0x1A);
+            Assert.Equal(windows + 1, NovaWord(m, "zcount"));
+            Assert.Equal((int)sym["KIND_FOLDER"], FrontKind());
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -3487,7 +3572,7 @@ public partial class NovaOSTests
                 Keys(0x4F);                                             // (the next one, and Cmd+I)
                 Keys(0xE3, 0x0C);
                 var text = string.Concat(Enumerable.Range(0, 400).Select(i => (char)m.Bus.Read8(at + (uint)i)).TakeWhile(c => c != 0));
-                Keys(0x28);
+                Keys(0xE3, 0x1A);                                       // (Cmd+W: its window closed)
                 return text[..text.IndexOf("\nModified")];
             }
             Assert.StartsWith("Kind: Folder\n", Info());

@@ -544,6 +544,8 @@ toggle_zoom:
         movem.l d0/a0,-(sp)
         cmp.w   #KIND_ABOUT,W_KIND(a3)
         beq     .done
+        cmp.w   #KIND_INFO,W_KIND(a3)
+        beq     .done
         cmp.w   #KIND_ALERT,W_KIND(a3)
         beq     .done
         cmp.w   #KIND_PANEL,W_KIND(a3)
@@ -761,6 +763,8 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         bsr     alert_press
         bra     .done
 .notalert:
+        cmp.w   #KIND_INFO,W_KIND(a3)           ; Info: nothing in it to press
+        beq     .done
         cmp.w   #KIND_ABOUT,W_KIND(a3)
         bne.s   .corner
         movem.w d0-d1,-(sp)                     ; the About box: OK closes it
@@ -1015,6 +1019,10 @@ context_press:
         cmp.w   #KIND_ABOUT,d2
         beq     .done
         cmp.w   #TITLE_H,d1                     ; the title bar: Close
+        blt     .show
+        cmp.w   #KIND_INFO,d2                   ; (Info: nothing else in it)
+        beq     .done
+        cmp.w   #TITLE_H,d1
         blt     .show
         cmp.w   #KIND_APP,d2                    ; an app that takes the right button (APPF_RIGHT):
         bne.s   .notapp                         ; the press its own, a menu if it asks for one
