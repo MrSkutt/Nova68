@@ -7,7 +7,12 @@
                 what is off one side is on the other
   tiles.bin     128 x 128 longs: a tile's two halves' shades, how it is cut in two and what stands on it
   colours.bin   the palette: 256 longs
-  sky.bin       the sky's colours, from the horizon up, and the sea's, from near to far: 256 longs each
+  days.bin      for each time of the day, in fine weather and in grey: the palette's first 176 colours, the sky's from the
+                horizon up, the sea's from near to far (256 each) and what the ship's are multiplied by
+  villages.bin  the villages' squares: x, y and how high they are
+  stars.bin     the stars: which way, and how many pixels above the horizon
+  title.bin     the game's name: seven letters of 64 x 64
+  stamp.bin     a postcard's stamp, 40 x 44
   dark.bin      what each colour is in the shadow
   course.bin    the rings: x, y, z and the way they are flown through
   skylark.n68m  the ship: an object of Solid's, to be opened and changed there
@@ -29,7 +34,7 @@ TILE = 16384
 TOP = 32000                                     # the highest mountain
 LEVELS = 6                                      # how far away: the first as it is, the last almost the haze
 FIRST = 8                                       # the land's first colour
-OBJECTS = 176                                   # the ship's: 72 of them, and the rings' after them
+OBJECTS = 176                                   # the ship's: 64 of them, then some that are the same all day, and the rings'
 
 SUN = math.radians(48)                          # how far round to the left of north
 LIGHT = (-math.sin(SUN) * 0.86, math.cos(SUN) * 0.86, 0.51)
@@ -116,7 +121,7 @@ def corners(h, x, y):
 def make_tiles(h):
     r = random.Random(68)
     woods, meadow = noise(77, 11), noise(41, 26)
-    villages = find_villages(h, r)
+    villages, squares = find_villages(h, r)
     tiles = [[0] * N for _ in range(N)]
     for y in range(N):
         for x in range(N):
@@ -152,13 +157,21 @@ def make_tiles(h):
                     thing = r.choice([7, 11, 13, 5, 10, 3, 6, 9, 12])
                 elif w > -0.05:
                     thing = r.choice([0, 0, 0, 1, 2, 4, 8, 5])
+                away = min(math.hypot(min(abs(x - a), N - abs(x - a)), min(abs(y - b), N - abs(y - b))) for a, b in squares)
+                if away < 7:                                            # round a village there are fields, and few trees
+                    thing &= (1, 0, 4, 0, 8, 2, 0)[(x * 5 + y * 3) % 7] if away < 5 else 5
+                elif math.hypot(x - 44, y - 97) < 9:                    # and there is a way through the thickest wood, by a ring
+                    thing &= 5 if (x + y) % 2 else 10
+            if thing == 36:
+                inks = [shade("sand", 0.9)] * 2
             tiles[y][x] = inks[0] << 24 | inks[1] << 16 | (0x80 | split | r.randrange(4) << 1) << 8 | thing
+    save("villages.bin", b"".join(struct.pack(">4l", x * TILE + TILE // 2, y * TILE + TILE // 2, h[y][x], 0) for x, y in squares))
     return tiles
 
 
 def find_villages(h, r):
     """Low land by the sea, made flat for houses; and where a lighthouse stands."""
-    out, chosen = {}, []
+    out, chosen, squares = {}, [], []
     places = [(x, y) for y in range(N) for x in range(N)]
     r.shuffle(places)
     far = lambda a, b: math.hypot(min(abs(a[0] - b[0]), N - abs(a[0] - b[0])), min(abs(a[1] - b[1]), N - abs(a[1] - b[1])))
@@ -170,6 +183,7 @@ def find_villages(h, r):
         if not any(v == 0 for v in near) and r.random() < 0.8:
             continue
         chosen.append((x, y))
+        squares.append(((x + 1) % N, (y + 1) % N))
         level = sum(inner) / 16
         for j in range(4):
             for i in range(4):
@@ -178,6 +192,11 @@ def find_villages(h, r):
             for i in range(3):
                 if (i, j) != (1, 1) and r.random() < 0.72:
                     out[((x + i) % N, (y + j) % N)] = r.choice([32, 33])
+        flat = [((x + i) % N, (y + j) % N) for i in (1, 2) for j in (1, 2)]    # the square in the middle is quite flat
+        level = sum(h[b][a] for a, b in flat) // 4
+        for a, b in flat:
+            h[b][a] = level
+        out[squares[-1]] = 36
         if len(chosen) == 9:
             break
     lights = 0
@@ -191,15 +210,36 @@ def find_villages(h, r):
             if lights == 5:
                 break
     print(f"{len(chosen) - lights} villages, {lights} lighthouses")
-    return out
+    return out, squares
 
 
 # ── The colours ──────────────────────────────────────────────────────────────────
 
-SKY = [(0, HAZE), (18, (250, 184, 146)), (48, (232, 150, 140)), (92, (168, 122, 150)), (150, (98, 100, 150)), (210, (56, 76, 130)),
-       (256, (36, 54, 104))]
-SEA = [(0, (22, 66, 92)), (30, (30, 84, 106)), (70, (62, 112, 126)), (120, (124, 146, 144)), (180, (206, 178, 154)), (230, HAZE), (256, HAZE)]
 HAZED = [0.0, 0.17, 0.35, 0.54, 0.73, 0.90]
+WHITE, DARK = (255, 250, 236), (16, 44, 70)     # the words and the shadow under them: always the same
+# a time of the day: the haze; the sky from the horizon up, but for the haze, and the sea from near to far; what the land's
+# dark and its light shades are multiplied by; the sun or the moon, the stars, the clouds (two), what glitters on the sea; the ship
+DAYS = [
+    ("night", (46, 58, 96), [(30, (38, 50, 90)), (90, (24, 34, 72)), (180, (12, 18, 48)), (256, (8, 12, 36))],
+     [(0, (8, 20, 42)), (60, (14, 30, 58)), (150, (30, 44, 78))], (0.30, 0.36, 0.58), (0.27, 0.34, 0.50),
+     (236, 238, 226), (206, 214, 236), (56, 68, 108), (48, 58, 98), (120, 140, 180), (0.40, 0.46, 0.66)),
+    ("dawn", (252, 208, 188), [(24, (246, 190, 184)), (70, (206, 172, 200)), (140, (140, 142, 196)), (256, (74, 92, 156))],
+     [(0, (38, 70, 104)), (50, (66, 98, 130)), (130, (158, 152, 164)), (190, (222, 186, 178))], (0.76, 0.74, 0.96), (0.86, 0.80, 0.90),
+     (255, 236, 206), (206, 176, 204), (255, 226, 206), (228, 176, 184), (230, 214, 216), (0.88, 0.84, 0.94)),
+    ("morning", (226, 232, 226), [(30, (198, 222, 230)), (90, (148, 198, 230)), (170, (100, 160, 216)), (256, (66, 122, 190))],
+     [(0, (20, 88, 122)), (50, (44, 116, 146)), (130, (128, 172, 184)), (190, (190, 212, 214))], (0.98, 1.06, 1.06), (1.0, 1.10, 1.02),
+     (255, 250, 220), (148, 198, 230), (255, 254, 244), (226, 234, 238), (232, 244, 240), (1.0, 1.0, 1.0)),
+    ("day", (208, 228, 238), [(30, (176, 214, 236)), (90, (122, 188, 234)), (170, (78, 148, 218)), (256, (48, 108, 190))],
+     [(0, (12, 96, 138)), (50, (28, 124, 160)), (130, (104, 172, 194)), (190, (172, 208, 220))], (1.10, 1.16, 1.12), (1.0, 1.10, 1.06),
+     (255, 252, 230), (122, 188, 234), (255, 255, 252), (232, 240, 246), (226, 246, 248), (1.0, 1.0, 1.0)),
+    ("evening", HAZE, [(18, (250, 184, 146)), (48, (232, 150, 140)), (92, (168, 122, 150)), (150, (98, 100, 150)), (210, (56, 76, 130)),
+                       (256, (36, 54, 104))],
+     [(0, (22, 66, 92)), (30, (30, 84, 106)), (70, (62, 112, 126)), (120, (124, 146, 144)), (180, (206, 178, 154))], (1.0, 1.0, 1.0),
+     (1.0, 1.0, 1.0), (255, 236, 190), (255, 214, 158), (252, 206, 176), (206, 146, 156), (176, 200, 196), (1.0, 1.0, 1.0)),
+    ("dusk", (184, 124, 146), [(18, (160, 108, 146)), (60, (104, 84, 140)), (120, (58, 60, 118)), (190, (32, 38, 88)), (256, (18, 24, 62))],
+     [(0, (14, 40, 68)), (50, (26, 54, 84)), (120, (76, 78, 112)), (180, (140, 104, 134))], (0.58, 0.56, 0.78), (0.62, 0.54, 0.70),
+     (255, 206, 160), (232, 200, 206), (150, 106, 146), (116, 88, 138), (140, 124, 160), (0.70, 0.62, 0.80)),
+]
 
 
 def along(stops, i):
@@ -213,15 +253,46 @@ def longs(colours):
     return b"".join(struct.pack(">I", 0xFF000000 | c[0] << 16 | c[1] << 8 | c[2]) for c in colours)
 
 
-def make_colours():
-    palette = [HAZE, (255, 250, 236), (255, 236, 190), (255, 214, 158), (252, 206, 176), (206, 146, 156), (176, 200, 196), (16, 44, 70)]
+def greyed(c, far=None):
+    """The colour under a grey sky."""
+    light = (c[0] * 3 + c[1] * 5 + c[2] * 2) / 10
+    c = mix(c, (light * 0.95, light * 0.99, light * 1.05), 0.62)
+    c = tuple(v * 0.88 for v in c)
+    return tuple(max(0, min(255, int(round(v)))) for v in (mix(c, far, 0.5) if far else c))
+
+
+def make_day(haze, sky, sea, dark, light, sun, star, cloud, cloud_2, wave, ship, grey):
+    def tinted(name, k, c):
+        n = AT[name][1]
+        t = k / (n - 1) if n > 1 else 0.5
+        return tuple(min(255, int(round(v * (a + (b - a) * t)))) for v, a, b in zip(c, dark, light))
+    sky, sea = [(0, haze)] + sky, sea + [(230, haze), (256, haze)]
+    land = [tinted(name, k, c) for name, colours in SHADES for k, c in enumerate(colours)]
+    if grey:
+        haze = greyed(haze)
+        land, sea = [greyed(c) for c in land], [(i, haze if c == sea[-1][1] else greyed(c)) for i, c in sea]
+        sky = [(i, haze if i == 0 else greyed(c, haze)) for i, c in sky]
+        sun, star, cloud, cloud_2, wave = mix(haze, WHITE, 0.25), greyed(star, haze), greyed(cloud, haze), greyed(cloud_2, haze), greyed(wave)
+        ship = tuple(v * 0.86 for v in ship)
+    out = [haze, WHITE, sun, star, cloud, cloud_2, wave, DARK]
     for level in range(LEVELS):
-        palette += [mix(c, HAZE, HAZED[level]) for c in COLOURS]
-    palette += [(0, 0, 0)] * (256 - 8 - len(palette))
-    palette += [(255, 190, 72), (250, 160, 40), (206, 112, 30), (150, 74, 30)]      # the next ring: its face, and its rims
-    palette += [(255, 246, 230), (234, 218, 204), (190, 170, 172), (138, 118, 136)] # ... and the ones after it
-    save("colours.bin", longs(palette))
-    save("sky.bin", longs([along(SKY, i) for i in range(256)]) + longs([along(SEA, i) for i in range(256)]))
+        out += [mix(c, haze, HAZED[level]) for c in land]
+    out += [along(sky, i) for i in range(256)] + [along(sea, i) for i in range(256)]
+    return longs(out + [tuple(int(v * 128) for v in ship)])
+
+
+def make_colours():
+    days = b"".join(make_day(*d[1:], grey) for d in DAYS for grey in (False, True))
+    save("days.bin", days)
+    palette = days[2 * 4 * (OBJECTS + 512 + 1) * [d[0] for d in DAYS].index("evening"):][:OBJECTS * 4]
+    rest = [(0, 0, 0)] * (240 - OBJECTS)
+    rest += [(255, 216, 128), (240, 106, 76), (255, 246, 224), (222, 204, 176)]     # a lamp; the post's coral, paper and its edge, …
+    rest += [(150, 100, 64), (96, 62, 46), (38, 52, 84), (88, 156, 160)]            # … the bag, its shadow, ink and sea green
+    rest += [(255, 190, 72), (250, 160, 40), (206, 112, 30), (150, 74, 30)]         # the next ring: its face, and its rims
+    rest += [(255, 246, 230), (234, 218, 204), (190, 170, 172), (138, 118, 136)]    # ... and the ones after it
+    save("colours.bin", palette + longs(rest))
+    r = random.Random(1961)
+    save("stars.bin", b"".join(struct.pack(">2H", r.randrange(1, 65536), int(8 + 190 * r.random() ** 0.8)) for _ in range(110)) + bytes(4))
     dark = list(range(256))
     for i in range(FIRST):
         dark[i] = 7
@@ -252,6 +323,69 @@ def make_course(h):
         way = math.atan2(-(bx - ax), by - ay)                           # against the clock from north, as the ship's
         out.append((int(x * TILE), int(y * TILE), int(z), int(way / (2 * math.pi) * 65536) & 0xFFFF))
     save("course.bin", b"".join(struct.pack(">3l2H", x, y, z, w, 0) for x, y, z, w in out))
+
+
+# ── The game's name, and a stamp ──────────────────────────────────────────────────
+
+def near(p, lines):
+    """How far it is from the point to the nearest of the lines, each a list of points."""
+    best = 1e9
+    for line in lines:
+        for (ax, ay), (bx, by) in zip(line, line[1:]):
+            dx, dy = bx - ax, by - ay
+            t = max(0, min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy or 1)))
+            best = min(best, math.hypot(p[0] - ax - dx * t, p[1] - ay - dy * t))
+    return best
+
+
+def arc(x, y, rx, ry, a, b, n=24):
+    return [(x + rx * math.cos(math.radians(a + (b - a) * i / n)), y + ry * math.sin(math.radians(a + (b - a) * i / n))) for i in range(n + 1)]
+
+
+def make_title():
+    """SKYLARK, drawn with a round pen, a letter a sprite; white with an edge and a shadow."""
+    L, R, T, B, M = 17, 45, 13, 49, 31                                  # the letters' sides, top, foot and middle
+    k = [[(L, T), (L, B)], [(R, T), (L + 3, M + 2)], [(L + 11, M - 3), (R, B)]]
+    letters = {
+        "S": [arc(M, T + 9, 13, 9, -25, -270) + arc(M, B - 9, 14, 9, -90, 155)],
+        "K": k,
+        "Y": [[(L - 1, T), (M, M + 2)], [(R + 1, T), (M, M + 2)], [(M, M + 2), (M, B)]],
+        "L": [[(L + 2, T), (L + 2, B), (R, B)]],
+        "A": [[(L - 2, B), (M, T), (R + 2, B)], [(L + 5, B - 11), (R - 5, B - 11)]],
+        "R": [[(L, B), (L, T), (M + 3, T)] + arc(M + 3, T + 10, 11, 10, -90, 90) + [(L, T + 20)], [(M + 1, T + 20), (R, B)]],
+    }
+    out = b""
+    for c in "SKYLARK":
+        for y in range(64):
+            for x in range(64):
+                d = near((x, y), letters[c])
+                shadow = near((x - 3, y - 4), letters[c])
+                out += bytes([1 if d <= 4.6 else 7 if d <= 6.4 or shadow <= 5.4 else 0])
+    save("title.bin", out)
+
+
+def make_stamp():
+    """The ship over a hill in the evening, with teeth round it."""
+    SKY, SUN, HILL, SEA, PAPER = 249, 240, 247, 246, 242
+    W, H = 40, 44
+    out = bytearray()
+    for y in range(H):
+        for x in range(W):
+            tooth = (x % 5 == 2 and y in (0, H - 1)) or (y % 5 == 2 and x in (0, W - 1))
+            c = 0 if tooth else PAPER
+            if 3 <= x < W - 3 and 3 <= y < H - 3:
+                c = SKY if y < 14 else 248 if y < 22 else SUN
+                if math.hypot(x - 28, y - 22) < 6:
+                    c = PAPER
+                if y > 27 + 4 * math.sin(x / 5.5) or y > 34:
+                    c = HILL
+                if y > 34 + 1.2 * math.sin(x / 3.0):
+                    c = SEA
+                wing = abs(x - 15) <= 9 and abs(y - 13 - abs(x - 15) * -0.28) <= 1.1
+                if wing or math.hypot((x - 15) / 1.0, (y - 14) / 1.3) < 2.4:
+                    c = PAPER if abs(x - 15) < 6 else 241
+            out.append(c)
+    save("stamp.bin", bytes(out))
 
 
 # ── The ship ─────────────────────────────────────────────────────────────────────
@@ -321,4 +455,6 @@ if __name__ == "__main__":
     save("tiles.bin", b"".join(struct.pack(">I", v) for row in tiles for v in row))
     make_colours()
     make_course(land)
+    make_title()
+    make_stamp()
     ship()

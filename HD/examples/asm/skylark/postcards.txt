@@ -1,0 +1,152 @@
+# The postcards of Skylark. The post is flown in this order, round and round.
+#
+# A line that begins with To and a village's name begins a card; the lines after it are what is written on it, and a line
+# that begins with a dash is who it is from. There is room for about four lines of sixty letters. Lines like these are left out.
+#
+# The villages: Fern Hollow, Heron Bay, Saltmarsh, Plum Harbour, Thistle Down, Far End, Kettle Point, Owl's Reach, Little Hours
+#
+# For cards of your own, put them in a file called my postcards.txt here: it is read instead of this one.
+
+To Fern Hollow
+Ivy, have you seen Button? He went out on Monday and has not been in for supper since. He is grey, and answers to nothing.
+- Hazel, the bakery, Little Hours
+
+To Heron Bay
+Captain Moss, there was a grey cat on our jetty when your boat left. Is he still aboard?
+- Ivy, Fern Hollow
+
+To Owl's Reach
+Mr Penrose, he slept on the post bags all the way and got off at yours. He paid with a herring.
+- Moss, Heron Bay
+
+To Saltmarsh
+Mrs Alder, pawn to e4. There is a cat on my chessboard, so I cannot see the rest.
+- A. Penrose, Owl's Reach
+
+To Kettle Point
+Edda, can you see our washing from the lighthouse? The wind took two sheets and a tablecloth.
+- Rosa Alder, Saltmarsh
+
+To Plum Harbour
+Olle, two sheets and a tablecloth have come ashore here. Would they do for sails?
+- Edda, at the light, Kettle Point
+
+To Thistle Down
+Dear Nan, the boat has sails now, and one of them has roses on it. She still has no name. Have you got one?
+- Olle, Plum Harbour
+
+To Far End
+Tom, how do you sleep out there at the end of everything? We can see your lamp from the hill.
+- Nan, Thistle Down
+
+To Little Hours
+Hazel, I sleep well. There is a cat here who snores. Grey. He will not say where he comes from.
+- Tom, Far End
+
+To Far End
+Tom! That is Button. Whatever you do, do not give him cream, or he will never leave.
+- Hazel, Little Hours
+
+To Fern Hollow
+Ivy, what does one do when one has already given a cat cream?
+- Tom, Far End
+
+To Saltmarsh
+Rosa, the plums are ripe and there are far too many. Bring a basket on Sunday. Bring two.
+- Ivy, Fern Hollow
+
+To Owl's Reach
+Penrose, pawn to e5. Give the cat my regards, and move him off the board.
+- R. Alder, Saltmarsh
+
+To Heron Bay
+Captain, the cat left with the tide. Knight to f3, if you should pass Saltmarsh.
+- A. Penrose, Owl's Reach
+
+To Thistle Down
+Nan, the herons are back, eleven of them. Last year there were ten. Somebody has been telling.
+- Moss, Heron Bay
+
+To Plum Harbour
+Olle, my mother's boat was called Patience. She sank twice and was never late.
+- Nan, Thistle Down
+
+To Kettle Point
+Edda, she is called Patience. Will you keep the light on for her on Saturday?
+- Olle, Plum Harbour
+
+To Little Hours
+Hazel, I always keep it on. But could I have a loaf of the dark bread? The keeper before me left nothing but tea.
+- Edda, Kettle Point
+
+To Kettle Point
+Edda, the bread comes by air, so it may be a little dented. The bun is for the pilot.
+- Hazel, Little Hours
+
+To Saltmarsh
+Rosa, I counted four boats and a whale tonight. The whale had the right of way.
+- Edda, Kettle Point
+
+To Owl's Reach
+Penrose, knight to c6. And you have not said a word about your knee.
+- Rosa, Saltmarsh
+
+To Fern Hollow
+Ivy, the knee is well as long as it may sit still. Would the school like to borrow my old telescope?
+- A. Penrose, Owl's Reach
+
+To Far End
+Tom, the children looked at you through Mr Penrose's telescope, and you waved! How did you know?
+- Ivy, Fern Hollow
+
+To Heron Bay
+Captain, I wave at everybody. One never knows. Have you room on Saturday for a man and a concertina?
+- Tom, Far End
+
+To Thistle Down
+Nan, Tom plays the concertina! Did you know? Twenty years, and he never said a word.
+- Moss, Heron Bay
+
+To Little Hours
+Hazel, is your hall free on Saturday? We need room for a concertina and everybody.
+- Nan, Thistle Down
+
+To Plum Harbour
+Olle, can Patience carry forty chairs?
+- Hazel, Little Hours
+
+To Kettle Point
+Edda, forty chairs, and you on the last of them. I will fetch you at six.
+- Olle, Plum Harbour
+
+To Owl's Reach
+Mr Penrose, who looks after a light when its keeper is out dancing? I am asking for a friend.
+- Edda, Kettle Point
+
+To Saltmarsh
+Rosa, I have told Edda that the light can look after itself for once. Bishop to b5. May I have the second dance? The first one is for the knee.
+- Penrose, Owl's Reach
+
+To Fern Hollow
+Ivy, he asked! Do you still have the green dress I lent you in the spring?
+- Rosa, Saltmarsh
+
+To Heron Bay
+Captain, eleven children, a telescope and a green dress, from our jetty at five.
+- Ivy, Fern Hollow
+
+To Far End
+Tom, I am coming for you last of all. Bring the concertina. Leave the cat, if he will be left.
+- Moss, Heron Bay
+
+To Thistle Down
+Nan, he will not be left.
+- Tom, Far End
+
+To Plum Harbour
+Olle, there are lanterns down the whole of our street, for practice. Can you see them from the sea?
+- Nan, Thistle Down
+
+To Little Hours
+To the pilot, care of Hazel: there are forty chairs, and one of them is yours. Come down whenever you like. The light is on.
+- All of us

@@ -1,15 +1,18 @@
-; SKYLARK – a small ship over the islands on a late afternoon: a first step of a flying game.
+; SKYLARK – a small ship over the islands, with the post for nine villages, or through twelve rings against the clock.
 ;
-; Fly through the twelve rings: the next one is the orange one, and an arrow shows the way to it when it is not in sight.
-; The ship keeps itself off the ground and the sea, so nothing is ever hit.
+; The post: fly to the village the arrow is over and throw the bag down (a ring on the ground shows where it would land).
+; Then one reads the postcard, and there is another one for somebody else. The day goes by, and the weather changes.
+; The rings: the next one is the orange one. The ship keeps itself off the ground and the sea, so nothing is ever hit.
 ;
-;   the arrow keys (or a controller)      turn, climb and dive
-;   Z or Space (A)                        faster
+;   the arrow keys (or a controller)      turn, climb and dive; the menu can turn up and down round, and so does I
+;   Z (A)                                 faster
 ;   X (B)                                 slower
-;   Esc                                   the end
+;   Space (X, Y)                          throws the post down
+;   Esc                                   back to the start, and there the end
 ;
-; The land and what stands on it: land.i. The ship is an object from Solid, drawn by solid.i: open
-; skylark.n68m there, change it, and fly it (its nose is to be at the far end, away from you).
+; land.i is the land and what stands on it, day.i the light, the weather and the sky, post.i the post, menu.i the start and all
+; the words, tune.i the music. The postcards are in postcards.txt: write your own. The ship is an object from Solid, drawn
+; by solid.i: open skylark.n68m there, change it, and fly it (its nose is to be at the far end, away from you).
 ;
 ; Three pages: one is shown, one is drawn and one is cleared by the blitter meanwhile. The colour behind it all is another on
 ; every line, by the line list: the sky down to the horizon and the sea from there on, so neither is drawn.
@@ -26,6 +29,7 @@ BELOW           equ     130                     ;   something is only partly on 
 PAGE            equ     SW*(ABOVE+SH+BELOW)
 OBJECT_H        equ     480                     ; solid.i's window: as wide, and its middle is at the horizon
 SHIP_COLOURS    equ     176                     ; the ship's colours, …
+SHIP_USED       equ     64
 RING_COLOURS    equ     248                     ; … and the rings': four for the next one and four for those after it
 
 SUN_AT          equ     $2222                   ; 48 degrees to the left of north
@@ -37,6 +41,7 @@ RING_OUT        equ     5000                    ; how large it is, outside …
 RING_IN         equ     4250                    ; … and inside, and half as deep as this
 RING_DEEP       equ     420
 SEGMENTS        equ     16
+ASIDE           equ     $0B000000               ; 2³² once round
 BEHIND          equ     12000                   ; the camera from the ship
 OVER            equ     2600
 FLOOR           equ     1100                    ; the ship from the ground at least
@@ -53,7 +58,10 @@ HUD_Y           equ     10
 
 V_ENGINE        equ     20                      ; the voices
 V_WIND          equ     21
+V_RAIN          equ     22
+V_WHOOSH        equ     23
 V_BELL          equ     24                      ; … and the three after it
+V_TICK          equ     28
 
         text
 start:  lea     VID,a5
@@ -71,8 +79,12 @@ start:  lea     VID,a5
         bsr     objects_init
         tst.l   d0
         beq     quit
+        bsr     day_init
+        bsr     settings_load
+        bsr     post_init
         bsr     words_init
         bsr     sound_init
+        bsr     tune_init
         lea     pages+(ABOVE*SW),a0             ; the three pages
         lea     shown,a1
         moveq   #3-1,d0
@@ -80,21 +92,35 @@ start:  lea     VID,a5
         add.l   #PAGE,a0
         dbf     d0,.page
         bsr     begin
+        bsr     over_a_village
+        bsr     to_title
+        bsr     day_now
         rom     ROM_WAITVBL
         move.l  d0,last_vbl
 
-frame:  bsr     fly
+frame:  bsr     controls
+        tst.w   leaving
+        bne     quit
+        bsr     fly
+        bsr     post
         bsr     camera
+        bsr     day
         bsr     lines_list
         move.l  drawn,page
         bsr     far_off
         bsr     far_ring
         bsr     land
         bsr     shadow
+        bsr     sight
+        bsr     bag
         bsr     ship
         bsr     pointer
+        bsr     rain
+        bsr     card
+        bsr     name_out
         bsr     words
         bsr     sound
+        bsr     tune
         move.l  SYS+SYS_IDLE_COUNT,d2
         rom     ROM_WAITVBL
         move.l  d0,d1                           ; (more than one since last time: a frame was missed)
@@ -115,9 +141,13 @@ frame:  bsr     fly
         addq.w  #1,calm
         cmp.w   #20,calm
         blo.s   .seen
-        cmp.l   #REACH,(a0)
-        bhs.s   .same
+        move.l  reach_most,d0
+        cmp.l   (a0),d0
+        beq.s   .same
+        blo.s   .hazy
         addq.l  #1,(a0)
+        bra.s   .same
+.hazy:  subq.l  #1,(a0)                         ; (the weather is such that one does not see so far)
         bra.s   .same
 .less:  cmp.l   #REACH_LEAST,(a0)
         bls.s   .same
@@ -126,16 +156,19 @@ frame:  bsr     fly
 .seen:
         addq.l  #1,clock
         bsr     turn_pages
-        btst    #1,INP+INP_KEYS+5               ; Esc
-        beq     frame
+        bra     frame
 
-quit:   lea     VID,a5
+quit:   bsr     sprites_off
+        bsr     tune_off
+        lea     VID,a5
         clr.w   VID_CTRL(a5)
         clr.w   HUD+TL_CTRL(a5)
+        clr.w   HUD+VID_TILE_SIZE+TL_CTRL(a5)
         clr.l   AUD+(V_ENGINE*AUD_VOICE)+AUD_VOLUME
         clr.l   AUD+(V_WIND*AUD_VOICE)+AUD_VOLUME
-        move.l  #CMD_CUT,AUD+(V_ENGINE*AUD_VOICE)
-        move.l  #CMD_CUT,AUD+(V_WIND*AUD_VOICE)
+        move.l  #CMD_CUT,AUD+(V_ENGINE*AUD_VOICE)+AUD_CMD
+        move.l  #CMD_CUT,AUD+(V_WIND*AUD_VOICE)+AUD_CMD
+        move.l  #CMD_CUT,AUD+(V_RAIN*AUD_VOICE)+AUD_CMD
         moveq   #0,d1
         rom     ROM_EXIT
 
@@ -167,6 +200,24 @@ turn_pages:
 
 ; ── The start ──────────────────────────────────────────────────────────────────
 
+; When the program starts: on the way in over one of the villages
+over_a_village:
+        bsr     random
+        and.l   #$FFFF,d0
+        divu.w  #VILLAGES,d0
+        swap    d0
+        move.w  d0,auto_to
+        lsl.w   #4,d0
+        lea     villages,a0
+        movem.l (a0,d0.w),d0-d2
+        move.l  d0,pos_x
+        move.l  d1,pos_y
+        add.l   #5200,d2
+        move.l  d2,pos_z
+        move.l  d2,last_z
+        move.l  d2,cam_z
+        rts
+
 ; Behind the first ring, on the way to it
 begin:  clr.w   next_ring
         move.l  #16,reach
@@ -177,6 +228,7 @@ begin:  clr.w   next_ring
         swap    d0
         move.l  d0,yaw
         move.l  d0,cam_yaw
+        clr.l   look_aside
         bsr     way
         fmove.d way_sin,fp0                     ; three tiles before it
         fmul.l  #3*TILE,fp0
@@ -217,43 +269,9 @@ way:    move.l  d0,-(sp)
 
 ; ── Flying ─────────────────────────────────────────────────────────────────────
 
-fly:    lea     INP+INP_PAD,a0
-        move.w  PAD_BUTTONS(a0),d7
-        move.w  PAD_LX(a0),d0                   ; D0 to the right, D1 up, −256 … 256
-        asr.w   #7,d0
-        move.w  PAD_LY(a0),d1
-        asr.w   #7,d1
-        move.w  d0,d2                           ; (a stick is never quite still)
-        bpl.s   .positive
-        neg.w   d2
-.positive:
-        cmp.w   #40,d2
-        bhs.s   .turns
-        moveq   #0,d0
-.turns: move.w  d1,d2
-        bpl.s   .positive_2
-        neg.w   d2
-.positive_2:
-        cmp.w   #40,d2
-        bhs.s   .climbs
-        moveq   #0,d1
-.climbs:
-        btst    #12,d7                          ; the arrow keys: PAD_LEFT, PAD_RIGHT, PAD_UP, PAD_DOWN
-        beq.s   .not_left
-        move.w  #-256,d0
-.not_left:
-        btst    #13,d7
-        beq.s   .not_right
-        move.w  #256,d0
-.not_right:
-        btst    #10,d7
-        beq.s   .not_up
-        move.w  #-256,d1
-.not_up:
-        btst    #11,d7
-        beq.s   .not_down
-        move.w  #256,d1
-.not_down:
+fly:    move.w  buttons,d7
+        move.w  stick_x,d0                      ; D0 to the right, D1 up is less than 0, −256 … 256
+        move.w  stick_y,d1
         ; it leans towards where it is turned, and turns by how much it leans
         muls.w  #-ROLL_MOST,d0
         lsl.l   #8,d0                           ; (of 256, and into the upper word)
@@ -347,7 +365,8 @@ fly:    lea     INP+INP_PAD,a0
         sub.l   #FLOOR*2/3,d2
         ble.s   .above
         add.l   d2,pos_z
-.above: ; through the ring?
+.above: cmp.w   #M_RINGS,mode                   ; through the ring?
+        bne     .not_yet
         lea     course,a0
         move.w  next_ring,d0
         lsl.w   #4,d0
@@ -384,6 +403,7 @@ fly:    lea     INP+INP_PAD,a0
         bhs.s   .again
 .best:  move.l  d0,best
 .again: clr.l   taken
+        bsr     settings_save
 .more:  bsr     put_rings
 .not_yet:
         addq.l  #1,taken
@@ -429,11 +449,20 @@ ground: movem.l d0-d1/d3-d7/a0,-(sp)
         rts
 
 ; The camera follows: behind the ship, a little late in the turns
-camera: move.l  yaw,d0
+camera: moveq   #0,d0                           ; (behind the menu it looks to the left of the ship, so that there is room)
+        cmp.w   #M_TITLE,mode
+        bne.s   .ahead
+        move.l  #ASIDE,d0
+.ahead: sub.l   look_aside,d0
+        asr.l   #5,d0
+        add.l   d0,look_aside
+        move.l  yaw,d0
+        add.l   look_aside,d0
         sub.l   cam_yaw,d0
         asr.l   #4,d0
         add.l   d0,cam_yaw
         move.l  cam_yaw,d0
+        sub.l   look_aside,d0
         bsr     way
         move.l  speed,d0                        ; further behind the faster it is
         lsr.l   #8,d0
@@ -533,12 +562,18 @@ far_x:  sub.w   cam_yaw,d0
         rts
 
 far_off:
-        move.w  #SUN_AT,d0
-        bsr.s   far_x
+        bsr     stars_out
+        bsr     sun_or_moon
+        beq.s   .clouds
+        move.l  d2,-(sp)
+        bsr     far_x
+        movem.l (sp)+,d2                        ; (the flags are kept)
         beq.s   .clouds
         move.l  horizon,d1
-        sub.l   #SUN_UP,d1
+        sub.l   d2,d1
         lsl.l   #4,d1
+        move.l  horizon,d3                      ; (what is below the horizon is not seen)
+        lsl.l   #4,d3
         lea     round,a0
         lea     shape,a1
         moveq   #16-1,d7
@@ -549,7 +584,10 @@ far_off:
         move.w  (a0)+,d2
         ext.l   d2
         add.l   d1,d2
-        move.l  d2,(a1)+
+        cmp.l   d3,d2
+        ble.s   .up
+        move.l  d3,d2
+.up:    move.l  d2,(a1)+
         dbf     d7,.point
         moveq   #16,d7
         move.l  #$02020202,a5
@@ -558,6 +596,9 @@ far_off:
         lea     clouds,a4
 .cloud: move.w  (a4)+,d0                        ; the way, pixels above the horizon, how wide and high, the colour
         beq.s   .done
+        move.l  clock,d1                        ; (they drift)
+        lsr.l   #2,d1
+        add.w   d1,d0
         movem.w (a4)+,d3-d6
         bsr     far_x
         beq.s   .cloud
@@ -623,7 +664,7 @@ objects_init:                                   ; → D0 = 0: no
         bne.s   .no
         move.l  #LENS,so_lens
         move.l  #SHIP_COLOURS,d0
-        move.l  #RING_COLOURS-SHIP_COLOURS,d1
+        moveq   #SHIP_USED,d1
         bsr     so_palette
         move.w  #-10470,so_lamp                 ; the light: from the sun, low in the north-west
         move.w  #8356,so_lamp+2
@@ -663,6 +704,8 @@ put_rings:
         add.w   #RINGS,d5
 .round: cmp.w   #3,d5
         bhs.s   .put
+        cmp.w   #M_RINGS,mode                   ; (none when there is no race)
+        bne.s   .put
         move.b  d7,d4                           ; … or the ring
         add.b   #RING,d4
 .put:   lsl.l   #8,d1
@@ -682,6 +725,8 @@ put_rings:
 
 ; The next ring when it is further away than there is land to be seen: behind all of it
 far_ring:
+        cmp.w   #M_RINGS,mode
+        bne.s   .no
         bsr     whole_turn
         lea     course,a0
         move.w  next_ring,d7
@@ -990,15 +1035,21 @@ on_screen:
 .no:    moveq   #0,d2
         rts
 
-; The way to the next ring: a small arrow over it, or at the side of the screen it is to
+; The way to the next ring, or to the village: a small arrow over it, or at the side of the screen it is to
 pointer:
-        lea     course,a0
+        cmp.w   #M_TITLE,mode
+        beq     .none
+        cmp.w   #M_POST,mode
+        bne.s   .ring
+        movem.l goal,d0-d2
+        bra.s   .there
+.ring:  lea     course,a0
         move.w  next_ring,d0
         lsl.w   #4,d0
         lea     (a0,d0.w),a0
         movem.l (a0),d0-d2
         add.l   #6000,d2
-        bsr     on_screen
+.there: bsr     on_screen
         beq.s   .aside
         cmp.l   #24*16,d0
         blt.s   .aside
@@ -1041,6 +1092,7 @@ pointer:
         moveq   #3,d7
         move.l  #$01010101,a5
         bra     polygon
+.none:  rts
 
 ; ── The words ──────────────────────────────────────────────────────────────────
 
@@ -1080,67 +1132,29 @@ words_init:
         dbf     d6,.lines
         lea     16(a0),a0
         dbf     d7,.shaded
+        lea     letters,a0                      ; the same once more, in the colour of what is chosen
+        lea     letters+(128*256),a1
+        move.w  #(128*256)-1,d7
+.again: move.b  (a0)+,d0
+        cmp.b   #1,d0
+        bne.s   .as_is
+        move.b  #240,d0
+.as_is: move.b  d0,(a1)+
+        dbf     d7,.again
         lea     VID+HUD,a0
-        move.w  #HUD_W,TL_MAPW(a0)
+        move.l  #hud_map,d0
+        moveq   #-HUD_Y,d1
+        bsr.s   .layer
+        lea     VID+HUD+VID_TILE_SIZE,a0        ; the other one is half a row further down
+        move.l  #hud_map_2,d0
+        moveq   #-(HUD_Y+8),d1
+.layer: move.w  #HUD_W,TL_MAPW(a0)
         move.w  #23,TL_MAPH(a0)
-        move.l  #hud_map,TL_MAP(a0)
+        move.l  d0,TL_MAP(a0)
         move.l  #letters,TL_TILES(a0)
         clr.l   TL_SCROLLX(a0)
-        move.l  #-HUD_Y,TL_SCROLLY(a0)
+        move.l  d1,TL_SCROLLY(a0)
         move.w  #TL_ON|TL_16,TL_CTRL(a0)
-        rts
-
-words:  lea     hud_map+2,a1
-        lea     txt_ring,a0
-        bsr.s   .text
-        moveq   #0,d0
-        move.w  next_ring,d0
-        addq.w  #1,d0
-        bsr     .two
-        lea     txt_of,a0
-        bsr.s   .text
-        lea     hud_map+(17*2),a1
-        move.l  taken,d0
-        bsr.s   .time
-        move.l  best,d0
-        beq.s   .no_best
-        lea     hud_map+(27*2),a1
-        lea     txt_best,a0
-        bsr.s   .text
-        move.l  best,d0
-        bsr.s   .time
-.no_best:
-        lea     hud_map+(((HUD_W*20)+1)*2),a1   ; how it is flown, the first ten seconds
-        lea     txt_keys,a0
-        cmp.l   #600,clock
-        blo.s   .text
-        lea     txt_none,a0
-.text:  moveq   #0,d0
-        move.b  (a0)+,d0
-        beq.s   .end
-        move.w  d0,(a1)+
-        bra.s   .text
-.end:   rts
-.time:  divul.l #60,d1:d0                       ; D0 frames: minutes, seconds and tenths
-        move.l  d1,-(sp)
-        divul.l #60,d1:d0
-        move.l  d1,-(sp)
-        bsr.s   .two
-        move.w  #":",(a1)+
-        move.l  (sp)+,d0
-        bsr.s   .two
-        move.w  #".",(a1)+
-        move.l  (sp)+,d0
-        divu.w  #6,d0
-        add.w   #"0",d0
-        move.w  d0,(a1)+
-        rts
-.two:   divu.w  #10,d0
-        add.w   #"0",d0
-        move.w  d0,(a1)+
-        swap    d0
-        add.w   #"0",d0
-        move.w  d0,(a1)+
         rts
 
 ; ── The sound ──────────────────────────────────────────────────────────────────
@@ -1148,26 +1162,29 @@ words:  lea     hud_map+2,a1
 sound_init:
         lea     AUD+(V_ENGINE*AUD_VOICE),a0     ; the engine: a soft hum
         lea     engine_sound,a1
-        bsr.s   .set
+        bsr     voice_set
         lea     AUD+(V_WIND*AUD_VOICE),a0       ; the wind
         lea     wind_sound,a1
-        bsr.s   .set
+        bsr     voice_set
         lea     AUD+(V_BELL*AUD_VOICE),a0       ; the bells
         moveq   #4-1,d1
 .bell:  lea     bell_sound,a1
-        bsr.s   .set
+        bsr     voice_set
         lea     AUD_VOICE(a0),a0
         dbf     d1,.bell
+        lea     AUD+(V_RAIN*AUD_VOICE),a0
+        lea     rain_sound,a1
+        bsr     voice_set
+        lea     AUD+(V_WHOOSH*AUD_VOICE),a0
+        lea     whoosh_sound,a1
+        bsr     voice_set
+        lea     AUD+(V_TICK*AUD_VOICE),a0
+        lea     tick_sound,a1
+        bsr     voice_set
+        move.l  #CMD_KEYON,AUD+(V_RAIN*AUD_VOICE)+AUD_CMD
         move.l  #CMD_KEYON,AUD+(V_ENGINE*AUD_VOICE)+AUD_CMD
         move.l  #CMD_KEYON,AUD+(V_WIND*AUD_VOICE)+AUD_CMD
         rts
-.set:   move.l  #CMD_CUT,AUD_CMD(a0)
-.each:  move.w  (a1)+,d0
-        bmi.s   .done
-        move.l  (a1)+,(a0,d0.w)
-        bra.s   .each
-.done:  rts
-
 sound:  move.l  speed,d0                        ; higher and brighter the faster, and a little when it climbs
         lsr.l   #8,d0
         move.l  d0,d1
@@ -1195,6 +1212,17 @@ sound:  move.l  speed,d0                        ; higher and brighter the faster
         move.l  d1,AUD_CUTOFF(a0)
         mulu.w  #330,d0                         ; (to about 8 %)
         move.l  d0,AUD_VOLUME(a0)
+        moveq   #0,d0                           ; the rain (to 9 %)
+        move.w  rain_now,d0
+        mulu.w  #2304,d0
+        move.l  d0,AUD+(V_RAIN*AUD_VOICE)+AUD_VOLUME
+        tst.w   whoosh                          ; a bag thrown
+        beq.s   .thrown
+        cmp.w   #20,whoosh
+        bne.s   .falls
+        move.l  #CMD_KEYON,AUD+(V_WHOOSH*AUD_VOICE)+AUD_CMD
+.falls: subq.w  #1,whoosh
+.thrown:
         tst.w   bells                           ; the bells' notes, one after another
         beq.s   .quiet
         subq.w  #1,bells
@@ -1205,7 +1233,11 @@ sound:  move.l  speed,d0                        ; higher and brighter the faster
         lsr.w   #3,d0
         moveq   #3,d1
         sub.w   d0,d1                           ; D1 which: 0 … 3
+        moveq   #5,d2
+        cmp.w   #M_RINGS,mode
+        bne.s   .post
         move.w  next_ring,d2                    ; higher from ring to ring
+.post:
         add.w   d1,d2
         add.w   d1,d2
         lea     notes,a1
@@ -1219,14 +1251,17 @@ sound:  move.l  speed,d0                        ; higher and brighter the faster
         move.l  #CMD_KEYON,AUD_CMD(a0)
 .quiet: rts
 
-bell:   move.w  #4*8+1,bells
+bell:   move.w  #(4*8)+1,bells
+        rts
+
+; A small sound for a choice
+tick:   move.l  #CMD_KEYON,AUD+(V_TICK*AUD_VOICE)+AUD_CMD
         rts
 
         data
         even
 a_256th:        dc.d    0.00390625
 colours:        incbin  "colours.bin"
-sky:            incbin  "sky.bin"
 course:         incbin  "course.bin"
 round:          dc.w    0,-400, -153,-370, -283,-283, -370,-153, -400,0, -370,153, -283,283, -153,370
                 dc.w    0,400, 153,370, 283,283, 370,153, 400,0, 370,-153, 283,-283, 153,-370
@@ -1289,6 +1324,69 @@ wind_sound:     dc.w    AUD_WAVE
                 dc.w    AUD_RELEASE
                 dc.l    200<<16
                 dc.w    -1
+rain_sound:     dc.w    AUD_WAVE
+                dc.l    WAVE_NOISE
+                dc.w    AUD_OSC2
+                dc.l    0
+                dc.w    AUD_FILTER
+                dc.l    FILTER_BAND
+                dc.w    AUD_CUTOFF
+                dc.l    3400<<16
+                dc.w    AUD_RESONANCE
+                dc.l    5<<16
+                dc.w    AUD_PITCH
+                dc.l    100<<16
+                dc.w    AUD_ATTACK
+                dc.l    600<<16
+                dc.w    AUD_SUSTAIN
+                dc.l    100<<16
+                dc.w    AUD_VOLUME
+                dc.l    0
+                dc.w    -1
+whoosh_sound:   dc.w    AUD_WAVE
+                dc.l    WAVE_NOISE
+                dc.w    AUD_OSC2
+                dc.l    0
+                dc.w    AUD_FILTER
+                dc.l    FILTER_BAND
+                dc.w    AUD_CUTOFF
+                dc.l    1300<<16
+                dc.w    AUD_RESONANCE
+                dc.l    30<<16
+                dc.w    AUD_PITCH
+                dc.l    84<<16
+                dc.w    AUD_ATTACK
+                dc.l    50<<16
+                dc.w    AUD_DECAY
+                dc.l    420<<16
+                dc.w    AUD_SUSTAIN
+                dc.l    0
+                dc.w    AUD_RELEASE
+                dc.l    200<<16
+                dc.w    AUD_VOLUME
+                dc.l    16<<16
+                dc.w    -1
+tick_sound:     dc.w    AUD_WAVE
+                dc.l    WAVE_TRIANGLE
+                dc.w    AUD_OSC2
+                dc.l    0
+                dc.w    AUD_FILTER
+                dc.l    FILTER_OFF
+                dc.w    AUD_PITCH
+                dc.l    79<<16
+                dc.w    AUD_ATTACK
+                dc.l    1<<16
+                dc.w    AUD_DECAY
+                dc.l    120<<16
+                dc.w    AUD_SUSTAIN
+                dc.l    0
+                dc.w    AUD_RELEASE
+                dc.l    60<<16
+                dc.w    AUD_REVERB_SEND
+                dc.l    30<<16
+                dc.w    AUD_VOLUME
+                dc.l    12<<16
+                dc.w    -1
 bell_sound:     dc.w    AUD_WAVE
                 dc.l    WAVE_SINE
                 dc.w    AUD_OSC2
@@ -1317,7 +1415,6 @@ txt_ring:       dc.b    "RING ",0
 txt_of:         dc.b    "/12",0
 txt_best:       dc.b    "BEST ",0
 txt_keys:       dc.b    "ARROWS FLY  Z FASTER  X SLOWER  ESC",0
-txt_none:       dc.b    "                                   ",0
 name_ship:      dc.b    "skylark.n68m",0
                 even
 own_ship:       incbin  "skylark.n68m"
@@ -1346,9 +1443,9 @@ roll:           ds.l    1
 speed:          ds.l    1                       ; 24.8 a frame
 under:          ds.l    1                       ; the ground under it
 cam_pitch:      ds.l    1
+look_aside:     ds.l    1                       ; how far to the left of the ship it looks
 taken:          ds.l    1                       ; frames since the first ring
 last_time:      ds.l    1
-best:           ds.l    1
 way_sin:        ds.l    2
 way_cos:        ds.l    2
 forwards:       ds.l    2
@@ -1362,11 +1459,16 @@ spare_z:        ds.l    1
 spare_at:       ds.l    1
 list_1:         ds.b    LIST
 list_2:         ds.b    LIST
-hud_map:        ds.w    HUD_W*24
-letters:        ds.b    128*256
+hud_map:        ds.w    HUD_W*23
+hud_map_2:      ds.w    HUD_W*23                ; (right after it)
+letters:        ds.b    2*128*256
 file:           ds.b    FILE_MOST
 pages:          ds.b    PAGE*3
 
         text
+        include "menu.i"
+        include "post.i"
+        include "day.i"
+        include "tune.i"
         include "land.i"
         include "solid.i"

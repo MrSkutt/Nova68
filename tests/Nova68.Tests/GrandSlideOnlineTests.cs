@@ -298,9 +298,13 @@ public sealed class GrandSlidePlayer : IDisposable
             if (_cpu != 0) return _cpu;                                         // (asked for each of its functions)
             var file = new[] { $"lib{name}.dylib", $"lib{name}.so", $"{name}.dll" }.Select(f => Path.Combine(_dir, f)).FirstOrDefault(File.Exists);
             if (file is null) return 0;
-            var copy = Path.Combine(Directory.CreateTempSubdirectory("nova68-own").FullName, Path.GetFileName(file));
+            var folder = Directory.CreateTempSubdirectory("nova68-own").FullName;
+            var copy = Path.Combine(folder, Path.GetFileName(file));
             File.Copy(file, copy);
-            return _cpu = NativeLibrary.Load(copy);
+            _cpu = NativeLibrary.Load(copy);
+            try { Directory.Delete(folder, true); }                             // (it is loaded; Windows keeps the file, though)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return _cpu;
         }
     }
 

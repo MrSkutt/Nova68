@@ -44,6 +44,9 @@ ROOF            equ     26
 
 RING            equ     64                      ; on a tile: from here on, a ring
 HOUSE           equ     32
+WINDOW          equ     $80                     ; a shade of its own: dark by day and lit, or not, when the lamps are
+PENNANT         equ     $F1                     ; from $F0 on the palette's own colours
+LAMP_INK        equ     $F0
 
         text
 land_init:
@@ -1718,10 +1721,25 @@ building:
 .three: sub.w   #HOUSE,d7
         cmp.w   #3,d7
         beq     wave
+        move.w  d7,which                        ; (and what its lamp and its windows need)
+        movem.l d1-d3,lamp_at
+        move.l  a4,d0
+        lsr.l   #2,d0
+        move.w  d0,look
         lea     buildings,a0
-        move.l  (a0,d7.w*4),a0
+        move.l  #7*TILE,d0                      ; windows only near by; lit ones from further away
+        tst.w   dark
+        beq.s   .by_day
+        move.l  #13*TILE,d0
+.by_day:
+        cmp.l   d0,d1
+        bge.s   .far
+        lea     buildings_near,a0
+.far:   move.l  (a0,d7.w*4),a0
         ; its corners on the screen
-        cmp.l   #5000,d1
+        move.w  (a0)+,d0
+        ext.l   d0
+        cmp.l   d0,d1
         blt     .no
         fmove.d cam_sin,fp6
         fmove.d cam_cos,fp7
@@ -1763,11 +1781,43 @@ building:
         dbf     d7,.point
         ; and its faces: those that look away are not drawn
 .face:  move.w  (a0)+,d7
-        beq.s   .no
-        move.w  (a0)+,d3
-        bsr     land_ink
+        beq     .lamp
+        movem.w (a0)+,d3-d6                     ; its shade and its first three corners: does it look at us, and is it
+        lea     model_points,a2                 ;   large enough to be seen?
+        move.l  (a2,d4.w*8),a1
+        move.l  4(a2,d4.w*8),a3
+        move.l  (a2,d5.w*8),d0
+        sub.l   a1,d0
+        move.l  4(a2,d6.w*8),d1
+        sub.l   a3,d1
+        muls.l  d1,d0
+        move.l  (a2,d6.w*8),d1
+        sub.l   a1,d1
+        move.l  4(a2,d5.w*8),d2
+        sub.l   a3,d2
+        muls.l  d2,d1
+        sub.l   d1,d0
+        cmp.l   #-240,d0
+        blt.s   .seen
+        lea     -6(a0,d7.w*2),a0                ; (no: the next one)
+        bra.s   .face
+.seen:  cmp.w   #WINDOW,d3
+        blo.s   .shade
+        cmp.w   #LAMP_INK,d3
+        bhs.s   .own
+        add.w   look,d3
+        and.w   #3,d3                           ; (one in four is dark)
+        beq.s   .unlit
+        tst.w   dark
+        beq.s   .unlit
+        move.w  #LAMP_INK,d3
+.own:   lea     fours,a5
+        move.l  (a5,d3.w*4),a5
+        bra.s   .inked
+.unlit: moveq   #WOOD,d3
+.shade: bsr     land_ink
+.inked: subq.l  #6,a0
         lea     shape,a1
-        lea     model_points,a2
         move.w  d7,d0
         subq.w  #1,d0
 .corner:
@@ -1779,7 +1829,69 @@ building:
         move.l  a0,-(sp)
         bsr     polygon
         move.l  (sp)+,a0
-        bra.s   .face
+        bra     .face
+        ; when it is dark: the lighthouse's lamp, now and then, and a small one on a square's mast
+.lamp:  tst.w   dark
+        beq     .no
+        cmp.w   #2,which
+        blo     .no
+        movem.l lamp_at,d1-d3
+        move.l  #350,d4
+        move.l  #7800,d5
+        cmp.w   #2,which
+        bne.s   .steady
+        move.l  #1500,d4
+        move.l  #9300,d5
+        move.w  look,d0                         ; (each at a time of its own)
+        mulu.w  #53,d0
+        add.l   clock,d0
+        and.w   #255,d0
+        cmp.w   #26,d0
+        bhs     .no
+.steady:
+        sub.l   d5,d3
+        fmove.l #LENS*16,fp0                    ; where it is on the screen, and how large: at least a pixel and a half
+        fdiv.l  d1,fp0
+        fmove.x fp0,fp1
+        fmul.l  d2,fp1
+        fmove.l fp1,d0
+        cmp.l   #12000,d0
+        bgt.s   .no
+        cmp.l   #-12000,d0
+        blt.s   .no
+        add.l   #SW*8,d0
+        fmove.x fp0,fp1
+        fmul.l  d3,fp1
+        fmove.l fp1,d1
+        move.l  horizon,d2
+        lsl.l   #4,d2
+        add.l   d2,d1
+        fmul.l  d4,fp0
+        fmove.l fp0,d4
+        moveq   #24,d2
+        cmp.l   d2,d4
+        bge.s   .large
+        move.l  d2,d4
+.large: lea     shape,a0
+        move.l  d0,d3
+        sub.l   d4,d3
+        move.l  d3,(a0)+
+        move.l  d1,(a0)+
+        move.l  d0,(a0)+
+        move.l  d1,d3
+        add.l   d4,d3
+        move.l  d3,(a0)+
+        move.l  d0,d3
+        add.l   d4,d3
+        move.l  d3,(a0)+
+        move.l  d1,(a0)+
+        move.l  d0,(a0)+
+        move.l  d1,d3
+        sub.l   d4,d3
+        move.l  d3,(a0)+
+        moveq   #4,d7
+        move.l  #$F0F0F0F0,a5
+        bra     polygon
 .no:    rts
 
 ; A wave at D1, D2, D3 that catches the light for a moment, each at a time of its own
@@ -1863,10 +1975,11 @@ haze_from:      dc.b    10,15,20,24,28,255      ; from so many 32nds of the way 
 tree_heights:   dc.w    3700,4900,4200,5600,3900,5200,4500,6000
 
 ; The buildings: their corners from the middle of the tile, then each face: its corners against the clock from outside, how
-; many and in which shade. The light comes from the north-west
+; many and in which shade. The light comes from the north-west. The first word is how near it is still drawn
                 even
-buildings:      dc.l    house_1,house_2,lighthouse
-house_1:        dc.w    10
+buildings:      dc.l    house_1,house_2,lighthouse,0,square
+buildings_near: dc.l    near_1,near_2,lighthouse,0,square
+house_1:        dc.w    5000,10
                 dc.w    -2700,-1800,-600, 2700,-1800,-600, 2700,1800,-600, -2700,1800,-600
                 dc.w    -2700,-1800,2200, 2700,-1800,2200, 2700,1800,2200, -2700,1800,2200
                 dc.w    -2700,0,4000, 2700,0,4000
@@ -1877,7 +1990,7 @@ house_1:        dc.w    10
                 dc.w    4,ROOF,4,5,9,8
                 dc.w    4,ROOF+1,6,7,8,9
                 dc.w    0
-house_2:        dc.w    10
+house_2:        dc.w    5000,10
                 dc.w    -1800,-2700,-600, 1800,-2700,-600, 1800,2700,-600, -1800,2700,-600
                 dc.w    -1800,-2700,2200, 1800,-2700,2200, 1800,2700,2200, -1800,2700,2200
                 dc.w    0,-2700,4000, 0,2700,4000
@@ -1888,7 +2001,7 @@ house_2:        dc.w    10
                 dc.w    4,ROOF,5,6,9,8
                 dc.w    4,ROOF+1,7,4,8,9
                 dc.w    0
-lighthouse:     dc.w    17
+lighthouse:     dc.w    5000,17
                 dc.w    -1300,-1300,-900, 1300,-1300,-900, 1300,1300,-900, -1300,1300,-900
                 dc.w    -1050,-1050,3000, 1050,-1050,3000, 1050,1050,3000, -1050,1050,3000
                 dc.w    -900,-900,5600, 900,-900,5600, 900,900,5600, -900,900,5600
@@ -1899,6 +2012,76 @@ lighthouse:     dc.w    17
                 dc.w    4,WALL,8,9,13,12, 4,WALL,9,10,14,13, 4,WALL+1,10,11,15,14, 4,WALL+1,11,8,12,15
                 dc.w    3,ROOF,12,13,16, 3,ROOF,13,14,16, 3,ROOF+1,14,15,16, 3,ROOF+1,15,12,16
                 dc.w    0
+; the same houses near by, with windows and a door
+near_1:        dc.w    5000,42
+                dc.w    -2700,-1800,-600, 2700,-1800,-600, 2700,1800,-600, -2700,1800,-600
+                dc.w    -2700,-1800,2200, 2700,-1800,2200, 2700,1800,2200, -2700,1800,2200
+                dc.w    -2700,0,4000, 2700,0,4000
+                dc.w    -1900,-1815,450, -950,-1815,450, -950,-1815,1450, -1900,-1815,1450
+                dc.w    950,-1815,450, 1900,-1815,450, 1900,-1815,1450, 950,-1815,1450
+                dc.w    -420,-1815,-600, 420,-1815,-600, 420,-1815,1250, -420,-1815,1250
+                dc.w    -950,1815,450, -1900,1815,450, -1900,1815,1450, -950,1815,1450
+                dc.w    1900,1815,450, 950,1815,450, 950,1815,1450, 1900,1815,1450
+                dc.w    475,1815,450, -475,1815,450, -475,1815,1450, 475,1815,1450
+                dc.w    -2715,300,2100, -2715,-300,2100, -2715,-300,2850, -2715,300,2850
+                dc.w    2715,-300,2100, 2715,300,2100, 2715,300,2850, 2715,-300,2850
+                dc.w    4,WALL,0,1,5,4
+                dc.w    5,WALL,1,2,6,9,5
+                dc.w    4,WALL+1,2,3,7,6
+                dc.w    5,WALL+1,3,0,4,8,7
+                dc.w    4,ROOF,4,5,9,8
+                dc.w    4,ROOF+1,6,7,8,9
+                dc.w    4,WINDOW,10,11,12,13
+                dc.w    4,WINDOW+1,14,15,16,17
+                dc.w    4,WOOD,18,19,20,21
+                dc.w    4,WINDOW,22,23,24,25
+                dc.w    4,WINDOW+1,26,27,28,29
+                dc.w    4,WINDOW+2,30,31,32,33
+                dc.w    4,WINDOW+3,34,35,36,37
+                dc.w    4,WINDOW+3,38,39,40,41
+                dc.w    0
+near_2:        dc.w    5000,42
+                dc.w    -1800,-2700,-600, 1800,-2700,-600, 1800,2700,-600, -1800,2700,-600
+                dc.w    -1800,-2700,2200, 1800,-2700,2200, 1800,2700,2200, -1800,2700,2200
+                dc.w    0,-2700,4000, 0,2700,4000
+                dc.w    1815,-1900,450, 1815,-950,450, 1815,-950,1450, 1815,-1900,1450
+                dc.w    1815,950,450, 1815,1900,450, 1815,1900,1450, 1815,950,1450
+                dc.w    1815,-420,-600, 1815,420,-600, 1815,420,1250, 1815,-420,1250
+                dc.w    -1815,-950,450, -1815,-1900,450, -1815,-1900,1450, -1815,-950,1450
+                dc.w    -1815,1900,450, -1815,950,450, -1815,950,1450, -1815,1900,1450
+                dc.w    -1815,475,450, -1815,-475,450, -1815,-475,1450, -1815,475,1450
+                dc.w    -300,-2715,2100, 300,-2715,2100, 300,-2715,2850, -300,-2715,2850
+                dc.w    300,2715,2100, -300,2715,2100, -300,2715,2850, 300,2715,2850
+                dc.w    5,WALL,0,1,5,8,4
+                dc.w    4,WALL,1,2,6,5
+                dc.w    5,WALL+1,2,3,7,9,6
+                dc.w    4,WALL+1,3,0,4,7
+                dc.w    4,ROOF,5,6,9,8
+                dc.w    4,ROOF+1,7,4,8,9
+                dc.w    4,WINDOW,10,11,12,13
+                dc.w    4,WINDOW+1,14,15,16,17
+                dc.w    4,WOOD,18,19,20,21
+                dc.w    4,WINDOW,22,23,24,25
+                dc.w    4,WINDOW+1,26,27,28,29
+                dc.w    4,WINDOW+2,30,31,32,33
+                dc.w    4,WINDOW+3,34,35,36,37
+                dc.w    4,WINDOW+3,38,39,40,41
+                dc.w    0
+; a village's square: a ring painted on the ground, and a mast with a pennant
+square:         dc.w    8500,27
+                dc.w    4342,1799,20, 1799,4342,20, -1799,4342,20, -4342,1799,20
+                dc.w    -4342,-1799,20, -1799,-4342,20, 1799,-4342,20, 4342,-1799,20
+                dc.w    3418,1416,20, 1416,3418,20, -1416,3418,20, -3418,1416,20
+                dc.w    -3418,-1416,20, -1416,-3418,20, 1416,-3418,20, 3418,-1416,20
+                dc.w    -90,-90,0, 90,-90,0, 90,90,0, -90,90,0
+                dc.w    -60,-60,7600, 60,-60,7600, 60,60,7600, -60,60,7600
+                dc.w    60,0,7500, 60,0,5900, 3000,300,6600
+                dc.w    8,WALL+1,0,1,2,3,4,5,6,7
+                dc.w    8,1,8,9,10,11,12,13,14,15
+                dc.w    4,WOOD,16,17,21,20, 4,WOOD,17,18,22,21, 4,WOOD,18,19,23,22, 4,WOOD,19,16,20,23
+                dc.w    3,PENNANT,24,25,26, 3,PENNANT,24,26,25
+                dc.w    0
+
 height_map:     incbin  "height.bin"
 tile_map:       incbin  "tiles.bin"
 darker:         incbin  "dark.bin"
@@ -1920,6 +2103,9 @@ reach:          ds.l    1
 sizes:          ds.w    320
 tree_seed:      ds.w    1
                 ds.w    1
+lamp_at:        ds.l    3
+which:          ds.w    1
+look:           ds.w    1
 cam_x:          ds.l    1                       ; where one sees from …
 cam_y:          ds.l    1
 cam_z:          ds.l    1
@@ -1968,6 +2154,6 @@ lefts:          ds.l    SH
 rights:         ds.l    SH
 cut_1:          ds.l    3*8
 cut_2:          ds.l    3*8
-model_points:   ds.l    2*20
+model_points:   ds.l    2*48
 
         text
