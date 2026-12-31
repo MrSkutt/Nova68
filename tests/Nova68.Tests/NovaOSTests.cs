@@ -837,11 +837,118 @@ public partial class NovaOSTests
             Assert.Equal(0x8A8E96u, Pixel(m, 520, 42 + 60));    // (in the Dock)
             Panel(); Frames(60);
             Assert.Equal(0xB4B4B4u, Pixel(m, 140, 42 + 60));
+            // Sixteen: a bar of dots, and an accent that is none of the eight, black
+            Look(7);
+            Assert.Equal((0xFFFFFFu, 0x2DB84Fu, 0u), (Role(2), Desk(), Role(9)));
+            for (var x = 0; x < 8; x++)
+                Assert.NotEqual(Pixel(m, 110 + 300 + x, 42 + 7), Pixel(m, 110 + 301 + x, 42 + 7));
+            Click(110 + 230 + 2 * 22 + 8, Box + 11);            // (another of the eight: that one)
+            Assert.NotEqual(0u, Role(9));
+            Click(110 + 20 + 90, Box + 11);                     // the last in the list: its name there, whole
+            var name = m.Bus.Read32(0x100000 + (uint)NovaSymbols.Value["drop_items"] + 8 * 6 + 2);
+            Assert.Equal("Sixteen Mono\0", new string([.. Enumerable.Range(0, 13).Select(i => (char)m.Bus.Read8(name + (uint)i))]));
+            Click(600, 200);
+            Look(8);
+            Assert.Equal((0x8E8E8Eu, 0u), (Desk(), Role(9)));
+            m.Dispose();
+            m = Boot(dir);
+            Assert.Equal((0x8E8E8Eu, 0u), (Desk(), Role(9)));
+            Panel(); Frames(60);
             // Light again: what there was before them
             Look(3);
             Assert.Equal((0xFFFFFFu, ocean, Blue), (Role(2), Desk(), Role(9)));
             Click(110 + 15, 42 + 11);
             Assert.NotEqual(0xFFFFFFu, Pixel(m, 520, 42 + 60)); // (closed, by its dot)
+        }
+        finally
+        {
+            m?.Dispose();
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void The_menus_are_held_out_with_the_right_button_if_the_Control_Panel_or_the_look_says_so()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        Directory.CreateDirectory(Path.Combine(dir, "system", "themes"));
+        File.WriteAllText(Path.Combine(dir, "system", "themes", "Light.theme"), "menus held\n");
+        Machine? m = null;
+        try
+        {
+            m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void To(int x, int y) { m.Input.MouseMove(x, y); Frames(3); }
+            void Right(bool down) { m.Input.MouseButton(1, down); Frames(4); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(6);
+            }
+            int Open() => (short)NovaWord(m, "menu_open");
+            uint[] Bar() => [.. Enumerable.Range(0, 420 * 14).Select(i => Pixel(m, 60 + i % 420, 2 + i / 420))];
+            int Made() => Directory.GetDirectories(dir, "untitled*").Length;
+            const int New = 138, Folder = 18 + 3 + 8;           // the menu New, and its first item
+            // the window's titles: the menus shown while there is no Control Panel to say otherwise … held here
+            To(300, 250);
+            var title = Bar();
+            Right(true);                                        // held: the names, no menu yet
+            var names = Bar();
+            Assert.NotEqual(title, names);
+            Assert.Equal(-1, Open());
+            To(New, 8);                                         // to a name: its menu; the next: that one's
+            Assert.Equal(2, Open());
+            To(New + 40, 8);
+            Assert.Equal(3, Open());
+            To(400, 250);                                       // let go on nothing: shut, nothing done
+            Right(false);
+            Assert.Equal(-1, Open());
+            Assert.Equal(title, Bar());
+            Assert.Equal(0, Made());
+            Right(true); To(New, 8); To(New + 20, Folder); Right(false);        // let go on New → Folder
+            Frames(20);
+            Assert.Equal(1, Made());
+            Assert.Equal(-1, Open());
+            m.Input.KeyDown(0x29); Frames(2); m.Input.KeyUp(0x29); Frames(6);   // (its name not typed: Esc)
+            // pressed and let go at once: the menu of what is there, as ever, which stays
+            To(400, 330); Right(true);
+            Assert.Equal(-1, Open());
+            Right(false);
+            Assert.True(Open() >= 0);
+            Click(600, 100);
+            Assert.Equal(-1, Open());
+            // the left button on the bar: the menus as they are always opened
+            Click(New, 8);
+            Assert.Equal(2, Open());
+            Assert.NotEqual(title, Bar());
+            Click(New + 20, Folder); Frames(20);
+            Assert.Equal(2, Made());
+            m.Input.KeyDown(0x29); Frames(2); m.Input.KeyUp(0x29); Frames(6);
+            // Ctrl and the left button as the right one
+            To(300, 330);
+            m.Input.KeyDown(0xE0); Frames(2);
+            m.Input.MouseButton(0, true); Frames(4);
+            To(New, 8);
+            Assert.Equal(2, Open());
+            To(New + 20, Folder);
+            m.Input.MouseButton(0, false); Frames(4);
+            m.Input.KeyUp(0xE0); Frames(20);
+            Assert.Equal(3, Made());
+            m.Input.KeyDown(0x29); Frames(2); m.Input.KeyUp(0x29); Frames(6);
+            // the Control Panel, General: Always Shown, kept
+            Click(30, 8); Click(70, 46);
+            Click(110 + 259, 42 + 40);
+            Click(110 + 20 + 150, 42 + 214 + 16 + 11);
+            To(600, 200);
+            Assert.Equal(names, Bar());
+            m.Dispose();
+            m = Boot(dir);
+            Assert.Equal(1, NovaWord(m, "menu_way"));
+            To(300, 250);
+            Assert.Equal(names, Bar());
+            Right(true); To(New, 8); Right(false);              // (the right button holds nothing out)
+            Assert.True(Open() is -1 or >= 10);
         }
         finally
         {

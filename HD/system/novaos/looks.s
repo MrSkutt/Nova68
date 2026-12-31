@@ -22,6 +22,7 @@ apply_look:
         clr.l   look_frame                      ; (and its shapes)
         clr.l   look_buttons
         clr.l   look_shadow                     ; (and look_accent)
+        clr.w   look_menus
         clr.w   look_desks
         lea     look_path,a1                    ; its file
         lea     looks_path,a0
@@ -183,6 +184,8 @@ read_look:
         beq.s   .desk
         bsr     .same
         beq.s   .foot
+        bsr     .same                           ; an accent of its own: in the last one's place
+        beq.s   .ownaccent
         lea     look_roles,a2                   ; … or its role's place in the palette
 .role:  moveq   #0,d0
         move.b  (a2)+,d0
@@ -201,6 +204,11 @@ read_look:
         bra     .line
 .done:  movem.l (sp)+,d0-d3/a0-a2
         rts
+.ownaccent:
+        or.l    #$FF000000,d2
+        move.l  d2,VID+VID_PALETTE+(C_SWATCH7*4)
+        move.w  #8,look_accent
+        bra     .skip
 .desk:  lea     look_desk,a1
         move.w  #1,look_desks
         bsr.s   .three
@@ -500,14 +508,15 @@ look_roles:
 ; The shapes a look may say, in look_shape's order: each one's name, and what it can be
 look_shapes:
         dc.b    "frame",0,"round",0,"square",0,0
-        dc.b    "bar",0,"flat",0,"raised",0,"lined",0,0
+        dc.b    "bar",0,"flat",0,"raised",0,"lined",0,"dotted",0,0
         dc.b    "buttons",0,"dots",0,"boxes",0,0
         dc.b    "name",0,"middle",0,"left",0,0
         dc.b    "shadow",0,"yes",0,"none",0,0
         dc.b    "accent",0,"any",0,"blue",0,"purple",0,"pink",0,"red",0,"orange",0,"yellow",0
         dc.b    "green",0,"grey",0,0
+        dc.b    "menus",0,"shown",0,"held",0,0
         dc.b    0
-txt_lookdesk:    dc.b    "desktop",0,"desktopfoot",0
+txt_lookdesk:    dc.b    "desktop",0,"desktopfoot",0,"accent",0
 txt_accentlight: dc.b   "accentlight",0
 txt_light:      dc.b    "Light",0
 txt_dottheme:   dc.b    ".theme",0

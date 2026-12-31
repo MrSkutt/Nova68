@@ -179,7 +179,7 @@ TYPES_MAX       equ     128                     ; an app's kinds of file (APP_TY
 TPL_MAX         equ     65536                   ; a template New makes a file from, at most (Assembler Game.s: 30 KB)
 STACK_ROOM      equ     $100000                 ; the stack's, at the end of the RAM (the apps' rooms below it)
 PANEL_W         equ     420
-PANEL_H         equ     248                     ; (above the Dock, on 640 × 360 too)
+PANEL_H         equ     264                     ; (above the Dock, on 640 × 360 too)
 TAB_X           equ     110                     ; its places: the tabs, Appearance and General
 TAB_Y           equ     30
 TAB_W           equ     100
@@ -194,6 +194,7 @@ WELL_H          equ     63
 NONE_Y          equ     200
 ROW2_Y          equ     64                      ; General: the double-click and the Dock …
 ROW3_Y          equ     114                     ; … the picture tube and the monitor (a heading nearer
+ROW5_Y          equ     214                     ; … and how the menus are opened
 ROW4_Y          equ     164                     ; its own control than the one above it) … the screen
 RIGHT_X         equ     230
 SEG_W           equ     60
@@ -204,6 +205,8 @@ MONITORS        equ     6
 SCREENS         equ     3                       ; 640 × 360, 1280 × 720, 640 × 480
 SCREEN_SEG      equ     100                     ; (room for "640 x 480 (4:3)")
 DOCK_SEG        equ     60
+MENU_SEG        equ     100
+MENU_WAYS       equ     3                       ; as the look has it, always shown, held with the right button
 LOOKS_MAX       equ     12                      ; the looks (system/themes/*.theme) listed, at most
 LOOK_NAME       equ     24                      ; a look's name, at most (with its 0)
 LOOK_FILE_MAX   equ     4096                    ; its file, at most
@@ -481,6 +484,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         include "novaos/pointer.s"                 ; the pointer, a sprite
         include "novaos/dock.s"                    ; the Dock
         include "novaos/app_names.s"               ; the Apps menu's names, from the apps' titles
+        include "novaos/right_menus.s"             ; the menus held out with the right button
         include "novaos/frames.s"                  ; a window's title bar in the look's shapes
         include "novaos/looks.s"                   ; the looks: NovaOS's colours from system/themes
         include "novaos/texts.s"                   ; texts, menus and tables

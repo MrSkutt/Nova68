@@ -17,6 +17,7 @@
 //   move x y                   the pointer there
 //   click x y | dclick x y | rclick x y
 //   down x y | up x y          the button pressed there, and let go there
+//   rdown x y | rup x y        the right one
 //   drag x0 y0 x1 y1
 //   key 0x28 [0xE3 ...]        a key by its USB code (0x28 Return, 0x2B Tab, 0x29 Esc), held with those after it
 //                              (0xE3 Cmd, 0xE1 Shift, 0xE2 Alt)
@@ -85,10 +86,14 @@ foreach (var raw in File.ReadAllLines(args[0]))
                 var b = File.ReadAllBytes(cfg);
                 Array.Clear(b, 0x14, 24);
                 System.Text.Encoding.ASCII.GetBytes(theme).CopyTo(b, 0x14);
-                // the desktop in the look's own colours if it brings such (6), else in what there was
-                var brings = File.ReadLines(Path.Combine(drive, "system", "themes", theme + ".theme")).Any(l => l.TrimStart().StartsWith("desktop"));
-                if (brings) b[7] = 6;
+                // the desktop in the look's own colours if it brings such (6), else in what there was …
+                var lines = File.ReadAllLines(Path.Combine(drive, "system", "themes", theme + ".theme"));
+                if (lines.Any(l => l.TrimStart().StartsWith("desktop"))) b[7] = 6;
                 else if (b[7] == 6) b[7] = b[6];
+                // … and its accent (one of its own is in the grey's place)
+                string[] accents = ["blue", "purple", "pink", "red", "orange", "yellow", "green", "grey"];
+                var accent = lines.Select(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries)).FirstOrDefault(w => w.Length > 1 && w[0] == "accent")?[1];
+                if (accent != null) b[9] = (byte)(accent[0] == '#' ? 7 : Math.Max(0, Array.IndexOf(accents, accent)));
                 File.WriteAllBytes(cfg, b);
             }
             m = new Machine();
@@ -111,6 +116,8 @@ foreach (var raw in File.ReadAllLines(args[0]))
         case "rclick": Mouse(N(1), N(2)); Frames(20); Mouse(N(1), N(2), true, 1); Mouse(N(1), N(2), false, 1); Frames(8); break;
         case "down": Mouse(N(1), N(2)); Frames(20); Mouse(N(1), N(2), true); Frames(8); break;
         case "up": Mouse(N(1), N(2)); Mouse(N(1), N(2), false); Frames(8); break;
+        case "rdown": Mouse(N(1), N(2)); Frames(20); Mouse(N(1), N(2), true, 1); Frames(8); break;
+        case "rup": Mouse(N(1), N(2)); Mouse(N(1), N(2), false, 1); Frames(8); break;
         case "drag":
             Mouse(N(1), N(2)); Frames(20); Mouse(N(1), N(2), true);
             Mouse((N(1) + N(3)) / 2, (N(2) + N(4)) / 2); Mouse(N(3), N(4)); Mouse(N(3), N(4), false); Frames(8);

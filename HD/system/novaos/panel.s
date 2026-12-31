@@ -19,7 +19,7 @@ apply_accent:
         move.w  accent,d0
         add.w   #C_SWATCH0,d0
         lsl.w   #2,d0
-        lea     palette,a0
+        lea     VID+VID_PALETTE,a0              ; (as shown: the last may be the look's own)
         move.l  (a0,d0.w),d0                    ; $AARRGGBB
         move.l  d0,VID+VID_PALETTE+(C_ACCENT*4)
         moveq   #0,d5                           ; how far it goes to the window's: 64ths
@@ -104,6 +104,8 @@ dock_names:
         dc.l    txt_s_always,txt_s_autohide
 tab_names:
         dc.l    txt_p_appearance,txt_p_general
+way_names:
+        dc.l    txt_s_look,txt_s_shown,txt_s_held
 screen_names:
         dc.l    txt_s_640,txt_s_1280,txt_s_480
 screen_modes:
@@ -545,7 +547,7 @@ open_panel:
         bsr     usable_bottom
         move.w  d0,d1
         move.l  (sp)+,d0
-        sub.w   #MENU_H+PANEL_H,d1
+        sub.w   #MENU_H+PANEL_H-16,d1           ; (as if a little lower than it is)
         asr.w   #1,d1
         bpl.s   .top
         moveq   #0,d1
@@ -815,6 +817,19 @@ render_panel:
         move.w  screen,d4
         lea     screen_names(pc),a0
         bsr     draw_segments
+        lea     txt_p_menus,a0                  ; how the menus are opened
+        moveq   #20,d0
+        move.w  #ROW5_Y,d1
+        moveq   #C_TEXT,d2
+        moveq   #1,d3
+        jsr     draw_text
+        moveq   #20,d0
+        move.w  #ROW5_Y+16,d1
+        moveq   #MENU_SEG,d2
+        moveq   #MENU_WAYS,d3
+        move.w  menu_way,d4
+        lea     way_names(pc),a0
+        bsr     draw_segments
 .done:  movem.l (sp)+,d0-d7/a0-a2
         rts
 
@@ -1036,6 +1051,19 @@ panel_press:
         bsr     apply_screen
         bra.s   .changed
 .notmonitor:
+        moveq   #20,d2                          ; the menus?
+        move.w  #ROW5_Y+16,d3
+        move.w  #MENU_WAYS*MENU_SEG,d4
+        moveq   #22,d5
+        bsr     in_box
+        bne.s   .notway
+        sub.w   #20,d0
+        ext.l   d0
+        divu.w  #MENU_SEG,d0
+        move.w  d0,menu_way
+        jsr     render_bar
+        bra.s   .changed
+.notway:
         moveq   #20,d2                          ; the screen's size: NovaOS again, in it
         move.w  #ROW4_Y+16,d3
         move.w  #SCREENS*SCREEN_SEG,d4

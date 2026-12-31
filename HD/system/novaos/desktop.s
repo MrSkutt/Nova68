@@ -180,7 +180,11 @@ render_bar:
         moveq   #P_STAR_W,d2
         moveq   #P_STAR_H,d3
         bsr     draw_pic
-        moveq   #0,d7                           ; the menus
+        jsr     bar_titled                      ; (held with the right button: a title until then)
+        bne.s   .names
+        jsr     draw_title
+        bra     .clock
+.names: moveq   #0,d7                           ; the menus
 .menu:  lea     menu_x,a1
         move.w  d7,d6
         add.w   d6,d6

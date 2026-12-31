@@ -1,6 +1,6 @@
 ; ════════════════════════════════════════════════════════════════════════
 ; A window's title bar in the look's shapes: its ground, its buttons and its name. The look says
-; whether the bar is flat, raised or lined, whether the buttons are dots at the left or boxes at both
+; whether the bar is flat, raised, lined or dotted, whether the buttons are dots at the left or boxes at both
 ; ends, and where the name is (looks.s: look_bar, look_buttons, look_words)
 ; ════════════════════════════════════════════════════════════════════════
 
@@ -171,7 +171,11 @@ draw_bar:
         bne.s   .bar
         moveq   #C_TITLE,d4
 .bar:   cmp.w   #2,look_bar                     ; (lined: the text's colours for a ground, and the
-        bne.s   .ground                         ; window's for what is on it)
+        blo.s   .ground                         ; window's for what is on it; dotted: the window's)
+        beq.s   .lined
+        moveq   #C_WHITE,d4
+        bra.s   .ground
+.lined:
         moveq   #C_TEXTDIM,d4
         jsr     is_front
         bne.s   .ground
@@ -252,11 +256,15 @@ bar_name:
         bsr     bar_room
         move.w  d0,d4                           ; D4 – D5 what there is
         move.w  d1,d5
-        cmp.w   #2,look_bar                     ; the lines, on the window in front
-        bne.s   .nolines
+        cmp.w   #2,look_bar                     ; the lines, or the dots, on the window in front
+        blo.s   .nolines
         jsr     is_front
         bne.s   .nolines
-        moveq   #5,d1
+        cmp.w   #2,look_bar
+        beq.s   .lines
+        bsr     bar_dots
+        bra.s   .nolines
+.lines: moveq   #5,d1
 .line:  movem.w d4-d5,-(sp)
         move.w  d4,d0
         addq.w  #4,d0
@@ -320,8 +328,8 @@ bar_name:
         move.w  d0,d7
         move.w  d4,d0
         addq.w  #8,d0
-.write: cmp.w   #2,look_bar                     ; on lines: on the bar's own colour, in the window's
-        bne.s   .plain
+.write: cmp.w   #2,look_bar                     ; on lines or dots: on the bar's own colour …
+        blo.s   .plain
         movem.w d0,-(sp)
         subq.w  #5,d0
         moveq   #1,d1
@@ -331,7 +339,9 @@ bar_name:
         move.w  d6,d4
         jsr     fill_rect
         movem.w (sp)+,d0
-        moveq   #C_WHITE,d2
+        cmp.w   #2,look_bar
+        bne.s   .plain
+        moveq   #C_WHITE,d2                     ; … and on a lined one in the window's
         bra.s   .text
 .plain: moveq   #C_TEXT,d2
         jsr     is_front
@@ -341,6 +351,32 @@ bar_name:
         moveq   #1,d3
         jsr     draw_text
 .done:  movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; Rows of dots in the text's colour over the bar from D4 to D5
+bar_dots:
+        movem.l d0-d3/a1,-(sp)
+        moveq   #3,d3                           ; every other row, every other pixel
+.row:   move.w  d4,d0
+        addq.w  #2,d0
+        btst    #1,d3                           ; (each row's between those over it)
+        beq.s   .from
+        addq.w  #1,d0
+.from:  move.w  d3,d1
+        jsr     pix_addr                        ; → A1
+        beq.s   .next
+        move.w  d5,d2
+        sub.w   d0,d2
+        subq.w  #2,d2
+        lsr.w   #1,d2
+        bra.s   .in
+.dot:   move.b  #C_TEXT,(a1)
+        addq.l  #2,a1
+.in:    dbf     d2,.dot
+.next:  addq.w  #2,d3
+        cmp.w   #TITLE_H-3,d3
+        blo.s   .row
+        movem.l (sp)+,d0-d3/a1
         rts
 
 ; Light along the top and the left of D0, 1, D2 wide and as high as the bar, dark along the others;
@@ -394,11 +430,16 @@ box_button:
 .notlined:
         cmp.w   #2,d2
         beq.s   .held
+        cmp.w   #3,look_bar                     ; (dotted: all dim on a window not in front)
+        bne.s   .lit
+        tst.w   d2
+        beq.s   .dim
+.lit:
         cmp.w   #B_BACK,d5                      ; nowhere to go: dim
         blo.s   .ink
         tst.w   d2
         bne.s   .ink
-        moveq   #C_TEXTDIM,d1
+.dim:   moveq   #C_TEXTDIM,d1
         cmp.w   #2,look_bar
         bne.s   .ink
         moveq   #C_GREYDARK,d1
@@ -442,6 +483,10 @@ box_button:
 .sign:  move.w  a0,d6                           ; what is on it: rectangles
         lsl.w   #2,d5
         lea     box_signs,a0
+        cmp.w   #3,look_bar
+        bne.s   .signs
+        lea     box_signs2,a0
+.signs:
         move.l  (a0,d5.w),a0
 .piece: moveq   #0,d0
         moveq   #0,d1
@@ -467,6 +512,15 @@ box_button:
 ; Each box's sign: x, y, width, height and 0 the lines' colour, 1 the light one; 0 ends it
 box_signs:
         dc.l    sign_close,sign_min,sign_zoom,sign_back,sign_fwd
+box_signs2:                                     ; (in a dotted bar)
+        dc.l    sign2_close,sign2_min,sign2_zoom,sign_back,sign_fwd
+sign2_close:                                    ; a cross
+        dc.b    5,6,2,2,0, 6,7,2,2,0, 7,8,2,2,0, 8,9,3,3,0, 10,8,2,2,0, 11,7,2,2,0, 12,6,2,2,0
+        dc.b    7,11,2,2,0, 6,12,2,2,0, 5,13,2,2,0, 10,11,2,2,0, 11,12,2,2,0, 12,13,2,2,0, 0
+sign2_min:                                      ; a line at the foot
+        dc.b    5,13,9,2,0, 0
+sign2_zoom:                                     ; a frame
+        dc.b    4,5,11,11,0, 6,7,7,7,1, 0
 sign_close:
         dc.b    6,6,8,10,0, 7,7,6,8,1, 9,10,2,2,0, 0
 sign_min:

@@ -32,7 +32,8 @@ write_cfg:
         move.b  theme+1,(a1)+
         move.b  accent_was+1,(a1)+
         move.b  accent+1,(a1)+
-        move.w  dclick,(a1)+
+        move.b  menu_way+1,(a1)+                ; (the menus' way in the double-click's high byte)
+        move.b  dclick+1,(a1)+
         move.w  tube,(a1)+
         move.w  monitor,(a1)+
         move.w  screen,(a1)+
@@ -257,7 +258,13 @@ load_cfg:
         cmp.b   #8,d0
         bhs.s   .nowas
         move.b  d0,accent_was+1
-.nowas: lea     theme,a0
+.nowas: btst    #0,d4
+        beq.s   .noway
+        move.b  4(a1),d0                        ; (and in the double-click's how the menus are opened)
+        cmp.b   #MENU_WAYS,d0
+        bhs.s   .noway
+        move.b  d0,menu_way+1
+.noway: lea     theme,a0
         moveq   #THEMES+1,d1                    ; (the look's own the last)
         bsr     .setting
         lea     accent,a0

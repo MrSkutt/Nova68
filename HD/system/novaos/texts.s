@@ -516,6 +516,10 @@ txt_p_tube:     dc.b    "Picture Tube",0
 txt_p_monitor:  dc.b    "Monitor",0
 txt_p_screen:   dc.b    "Screen",0
 txt_p_dock:     dc.b    "Dock",0
+txt_p_menus:    dc.b    "Menus",0
+txt_s_look:     dc.b    "As the Theme",0
+txt_s_shown:    dc.b    "Always Shown",0
+txt_s_held:     dc.b    "Right Button",0
 txt_s_always:   dc.b    "Always",0
 txt_s_autohide: dc.b    "Auto-hide",0
 txt_s_640:      dc.b    "640 x 360",0

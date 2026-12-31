@@ -127,6 +127,10 @@ mouse_x:    ds.w    1
 mouse_y:    ds.w    1
 buttons:    ds.w    1
 rbutton:    ds.w    1                           ; the right button, as it was
+rmenu:      ds.w    1                           ; the button the menus are held out with (as ctx_held's), or 0,
+rpress_x:   ds.w    1                           ; where it was pressed,
+rpress_y:   ds.w    1
+rgone:      ds.w    1                           ; and 1: no click any more (moved, or an app had it)
 ctx_held:   ds.w    1                           ; a menu at the pointer opened by a button held: 2 the right, 1 Ctrl+click
 ctx_px:     ds.w    1                           ; … and where the pointer was as it went down (let go
 ctx_py:     ds.w    1                           ;   there, the menu stays: no item is chosen)
@@ -159,7 +163,7 @@ ctx_at_x:   ds.w    1                           ; where it opens: at the pointer
 ctx_at_y:   ds.w    1
 ctx_flip:   ds.w    1                           ; (the box's height, to be above it instead)
 ctx_minw:   ds.w    1                           ; as wide as the box, at least
-drop_items: ds.w    3*8+1                       ; a list's items, made
+drop_items: ds.w    3*LOOKS_MAX+1               ; a list's items, made (the looks' is the longest)
 menu_left:  ds.w    1                           ; where the open menu is
 menu_top:   ds.w    1
 drag:       ds.w    1
@@ -188,6 +192,7 @@ accent:     ds.w    1                           ; the accent, the double-click (
 dclick:     ds.w    1                           ; the picture tube (0 the user's, 1 off, 2– a look)
 tube:       ds.w    1                           ; and the monitor (0 the user's, 1 none, 2– one)
 monitor:    ds.w    1
+menu_way:   ds.w    1                           ; the menus: 0 the look's way, 1 always shown, 2 held
 screen:     ds.w    1                           ; the screen's size: 0 640 × 360, 1 1280 × 720, 2 640 × 480
 desk_has:   ds.w    1                           ; the desktop's picture: read, its size,
 desk_pw:    ds.w    1
@@ -202,11 +207,12 @@ panel_tab:  ds.w    1                           ; the Control Panel's tab: 0 App
 look_count: ds.w    1                           ; the looks in system/themes …
 look_shape:                                     ; … and its shapes (looks.s: look_shapes):
 look_frame: ds.w    1                           ; the corners round (0) or square (1),
-look_bar:   ds.w    1                           ; a title bar flat (0), raised (1) or lined (2),
+look_bar:   ds.w    1                           ; a title bar flat (0), raised (1), lined (2) or dotted (3),
 look_buttons: ds.w  1                           ; its buttons dots (0) or boxes (1),
 look_words: ds.w    1                           ; its name in the middle (0) or at the left (1),
 look_shadow: ds.w   1                           ; shadows (0) or none (1),
-look_accent: ds.w   1                           ; an accent of its own (1–8) or not (0)
+look_accent: ds.w   1                           ; an accent of its own (1–8) or not (0),
+look_menus: ds.w    1                           ; the menus always shown (0), or held with the right button (1)
 look_desk:  ds.b    6                           ; the desktop's colours it brings: top, bottom
 look_desks: ds.w    1                           ; (1: it does)
 theme_was:  ds.w    1                           ; the desktop's colours and the accent before a look's own

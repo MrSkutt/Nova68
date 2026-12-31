@@ -100,7 +100,7 @@ C_CURROW        equ     83                      ; the cursor's row: the cube's d
 C_DIMMED        equ     45                      ; what is dim on that ground, whatever the look
 C_PLAYROW       equ     25                      ; the row playing
 C_SEL           equ     65                      ; a block chosen
-C_EMPTY         equ     34
+C_EMPTY         equ     45                      ; (as C_DIMMED)
 C_NOTE          equ     255                     ; (white)
 C_INST          equ     58
 C_VOL           equ     46

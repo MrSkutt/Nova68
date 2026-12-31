@@ -1,0 +1,37 @@
+; Sixteen: black on white over a green desktop, dots in the title bars, as a sixteen/thirty-two-bit home
+; computer had it from 1985 on. A look for the Control Panel's Appearance.
+;
+; A line a colour: its name, then the colour as #RRGGBB. Those not named stay as Light has them
+; (see Light.theme, which names them all). The shapes are named as below: Bench Grey.theme tells which
+; there are.
+
+font            blocky
+
+frame           square
+bar             dotted
+buttons         boxes
+name            middle
+shadow          none
+accent          #000000
+
+desktop         #2DB84F
+
+window          #FFFFFF
+title           #FFFFFF
+titleoff        #FFFFFF
+border          #000000
+borderdark      #000000
+text            #000000
+textdim         #6C6C6C
+menubar         #FFFFFF
+separator       #000000
+track           #B4B4B4
+thumb           #FFFFFF
+button          #FFFFFF
+buttonedge      #000000
+grey            #FFFFFF
+greydark        #6C6C6C
+grip            #000000
+stripe          #FFFFFF
+
+accentlight     20%

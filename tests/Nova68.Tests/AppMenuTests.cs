@@ -153,6 +153,34 @@ public class AppMenuTests
     }
 
     [Fact]
+    public void An_app_has_the_right_button_and_gives_way_to_the_bars_menus_when_they_are_held_out()
+    {
+        var dir = Drive(["paint"]);
+        Directory.CreateDirectory(Path.Combine(dir, "system", "themes"));
+        File.WriteAllText(Path.Combine(dir, "system", "themes", "Light.theme"), "menus held\n");
+        try
+        {
+            using var s = new Session(dir, "system/apps/paint.app");
+            int Open() => (short)NovaOSTests.NovaWord(s.M, "menu_open");
+            var (top, left) = NovaOSTests.FrontOrigin(s.M);
+            s.M.Input.MouseMove(left + 150, top + 60); s.Frames(30);
+            s.M.Input.MouseButton(1, true); s.Frames(4);                // its own menu, at once
+            var own = Open();
+            Assert.True(own >= 0);
+            s.M.Input.MouseMove(138, 8); s.Frames(4);                   // up to the bar: New instead
+            Assert.Equal(2, Open());
+            s.M.Input.MouseMove(600, 340); s.Frames(4);
+            s.M.Input.MouseButton(1, false); s.Frames(6);
+            Assert.Equal(-1, Open());
+            s.M.Input.MouseMove(left + 150, top + 60); s.Frames(10);
+            s.M.Input.MouseButton(1, true); s.Frames(3);
+            s.M.Input.MouseButton(1, false); s.Frames(5);               // (a click: its menu stays)
+            Assert.Equal(own, Open());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Archives_menu_extracts_the_row_pressed()
     {
         var dir = Drive(["archives"]);

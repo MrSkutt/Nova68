@@ -24,12 +24,12 @@ handle_mouse:
         tst.w   buttons                         ; (not while the left is held)
         bne.s   .rsame
         moveq   #2,d0
-        bsr     context_press
+        jsr     right_press                     ; (far: right_menus.s)
         bra.s   .rsame
-.rup:   cmp.w   #2,ctx_held
-        bne.s   .rsame
-        bsr     context_release
-.rsame: move.w  mouse_x,d0
+.rup:   moveq   #2,d0
+        jsr     right_release
+.rsame: jsr     right_follow
+        move.w  mouse_x,d0
         move.w  mouse_y,d1
         move.w  INP_MOUSE_BTN(a0),d2
         and.w   #1,d2
@@ -72,15 +72,18 @@ handle_mouse:
 .fresh: btst    #1,INP_MODS+1(a0)               ; Ctrl+click: as the right button, as on the Mac
         beq.s   .left
         moveq   #1,d0
-        bsr     context_press
+        jsr     right_press
         bra     .done
 .left:  bsr     press
         bra     .done
 .up:    tst.w   d3
         beq.s   .hover
-        cmp.w   #1,ctx_held                     ; (a Ctrl+click's menu)
+        moveq   #1,d0                           ; (a Ctrl+click's menu)
+        cmp.w   ctx_held,d0
+        beq.s   .ctrl
+        cmp.w   rmenu,d0
         bne.s   .lrel
-        bsr     context_release
+.ctrl:  jsr     right_release
         bra.s   .hover
 .lrel:  bsr     release
 .hover: bsr     dock_hover_check                ; over the Dock: the name of the icon
@@ -96,7 +99,9 @@ handle_mouse:
         bsr     render_menu
         st      dirty
         bra     .done
-.held:  move.w  drag,d4
+.held:  cmp.w   #1,rmenu                        ; (menus held out with a Ctrl+click)
+        beq     .hover
+        move.w  drag,d4
         cmp.w   #DRAG_VOLUME,d4
         bne.s   .notvolheld
         jsr     volume_at_pointer
@@ -640,7 +645,11 @@ press:  movem.l d0-d7/a0-a3,-(sp)
 .notspeaker:
         bsr     menu_title_at
         tst.w   d0
-        bmi     .done
+        bpl.s   .named
+        jsr     bar_titled                      ; (on the bar's title: the first)
+        bne     .done
+        moveq   #0,d0
+.named:
         bsr     open_menu
         bra     .done
 .below: bsr     dock_item_at                    ; the Dock: its icon pressed, opened when let go
@@ -695,7 +704,7 @@ press:  movem.l d0-d7/a0-a3,-(sp)
 .notmin:
         bsr     on_zoom
         tst.w   d0
-        beq.s   .title
+        beq     .title
         move.w  #DRAG_ZOOM,drag
         move.w  d7,drag_win
         move.w  #1,W_ZPRESSED(a3)
