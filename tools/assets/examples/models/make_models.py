@@ -281,9 +281,11 @@ def castle():
     write_3d2("HD/examples/models/castle.3D2", palette, bases, parts)
 
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else None        # (a folder of their own, to try them)
-stone()
-goblet()
-rings()
-ship()
-castle()
+OUT = None
+if __name__ == "__main__":
+    OUT = sys.argv[1] if len(sys.argv) > 1 else None    # (a folder of their own, to try them)
+    stone()
+    goblet()
+    rings()
+    ship()
+    castle()
