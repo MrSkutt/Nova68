@@ -817,6 +817,7 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         beq     .done
         bsr     entry_at
         move.w  d0,d6
+        jsr     keep_marks                      ; (what was chosen: only what changes is drawn again)
         bmi.s   .plain
         move.w  INP+INP_MODS,d1                 ; Shift: from the one chosen to this; Cmd: this one too, or not
         btst    #0,d1
@@ -842,8 +843,7 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         cmp.w   W_SEL(a3),d6
         beq.s   .same
         move.w  d6,W_SEL(a3)
-        move.l  a3,a0
-        bsr     render_window
+        jsr     render_chosen
         st      dirty
 .same:  tst.w   d6
         bpl.s   .onicon
@@ -923,8 +923,7 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         bsr     set_mark
 .marked:
         bsr     my_number                       ; → D7
-        move.l  a3,a0
-        bsr     render_window
+        jsr     render_chosen
         st      dirty
 .nodouble:
         tst.w   desk_sel
@@ -1568,7 +1567,13 @@ release:
 .stay:  move.l  a3,a0
         bsr     render_window
         st      dirty
-.end:   tst.w   drag                            ; (a window moved or sized: kept)
+.end:   move.w  drag,d0                         ; (a window moved or sized: kept; not for a press on an
+        beq.s   .nodrag                         ; icon, a band or in an app, which change no window: the
+        cmp.w   #DRAG_ICON,d0                   ; settings were written at every click, and the folder they
+        beq.s   .nodrag                         ; are in read and drawn again)
+        cmp.w   #DRAG_BAND,d0
+        beq.s   .nodrag
+        cmp.w   #DRAG_APP,d0
         beq.s   .nodrag
         st      cfg_dirty
 .nodrag:

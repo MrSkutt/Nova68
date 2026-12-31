@@ -195,11 +195,11 @@ handle_keys:
         cmp.w   W_COUNT(a3),d0
         bhs     .next
 .chosen:
+        jsr     keep_marks
         bsr     clear_marks
         move.w  d0,W_SEL(a3)
         bsr     show_entry
-        move.l  a3,a0
-        bsr     render_window
+        jsr     render_chosen
         st      dirty
         bra     .next
 .done:  movem.l (sp)+,d0-d3/a0/a3
@@ -284,11 +284,11 @@ type_select:
         lea     ENTRY(a2),a2
         addq.w  #1,d3
         bra.s   .each
-.found: bsr     clear_marks
+.found: jsr     keep_marks
+        bsr     clear_marks
         move.w  d3,W_SEL(a3)
         bsr     show_entry
-        move.l  a3,a0
-        bsr     render_window
+        jsr     render_chosen
         st      dirty
 .done:  movem.l (sp)+,d0-d3/a0-a3
         rts

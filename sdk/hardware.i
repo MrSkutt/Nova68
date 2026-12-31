@@ -506,6 +506,9 @@ HOST_DIRSTAMP   equ     67              ; ARG0 = folder → a number (0 or more)
                                         ;   that shows a folder asks now and then, and reads it again when it
                                         ;   changes. ARG1 = 1: looked at anew; 0: the files' own sizes and times
                                         ;   may be up to three seconds old (quicker, in a folder with many)
+HOST_DRIVEFREE  equ     68              ; ARG0 = buffer (8 bytes) → the room on the disk the drive is kept on:
+                                        ;   free kilobytes.l, all of it in kilobytes.l (2 TB - 1 KB if there is
+                                        ;   more). The result 0, or an error where it is not told (in a browser)
 HOST_DIRSIZE    equ     65              ; ARG0 = folder, ARG1 = buffer (16 bytes) → how much is in it, and in the
                                         ;   folders in it, of what HOST_DIRINFO tells of: files.l, folders.l,
                                         ;   bytes.l (2 GB - 1 if there are more), kilobytes.l. The result 0, or 1

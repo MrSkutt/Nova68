@@ -3348,6 +3348,78 @@ public partial class NovaOSTests
         finally { Directory.Delete(dir, true); }
     }
 
+    // Another icon chosen in a folder draws only the icons whose choice changed, not all of them (a hundred icons
+    // took several frames): what is on the screen after it is what drawing the whole window gives, and a mark put
+    // on the window's picture beside the icons is still there, where drawing it all would have taken it away
+    [Fact]
+    public void Choosing_another_icon_draws_only_those_that_changed()
+    {
+        var sym = NovaSymbols.Value;
+        var dir = DriveWith("notes.txt", new byte[10]);
+        for (var i = 0; i < 60; i++) File.WriteAllText(Path.Combine(dir, $"f{i:000}.txt"), "x");
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            var window = 0x100000 + (uint)sym["wins"];                      // the drive's window, the first
+            Assert.Equal((uint)sym["KIND_FOLDER"], (uint)m.Bus.Read16(window + (uint)sym["W_KIND"]));
+            uint Scroll() => m.Bus.Read32(window + (uint)sym["W_SCROLL"]);
+            int Word(string field) => (short)m.Bus.Read16(window + (uint)sym[field]);
+            var (screenX, screenY) = (0, 0);
+            uint[] Shown()                                                  // (under the menu bar and its clock,
+            {                                                               // and without the mark)
+                var shown = m.Screen.ToArray();
+                shown[screenY * 640 + screenX] = 0;
+                return shown[(24 * 640)..];
+            }
+            // the whole window drawn again: scrolled away and back
+            void Again()
+            {
+                m.Input.Wheel(-2); Frames(20);
+                var down = Scroll() != 0 ? -2 : 2;
+                if (down == 2) { m.Input.Wheel(2); Frames(20); }
+                Assert.NotEqual(0u, Scroll());
+                for (var i = 0; i < 6 && Scroll() != 0; i++) { m.Input.Wheel(-down); Frames(20); }
+                Assert.Equal(0u, Scroll());
+            }
+            var markX = 4;                                                  // left of the icons, under the title bar
+            var markY = (int)sym["TITLE_H"] + 3;
+            var mark = m.Bus.Read32(window + (uint)sym["W_BUF"]) + (uint)(markY * Word("W_W") + markX);
+            var white = m.Bus.Read8(mark);
+            (screenX, screenY) = (Word("W_X") + markX, Word("W_Y") + markY);
+            void Same(Action choose)
+            {
+                m.Bus.Write8(mark, (byte)(white ^ 1));
+                choose(); Frames(40);
+                Assert.NotEqual(white, m.Bus.Read8(mark));                  // (only some icons were drawn)
+                m.Bus.Write8(mark, white);
+                var some = Shown();
+                Again();
+                Assert.Equal(some, Shown());
+            }
+            void Click(int x, int y, params int[] held)
+            {
+                foreach (var key in held) m.Input.KeyDown(key);
+                Frames(2);
+                m.Input.MouseMove(x, y); Frames(10);
+                m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2);
+                foreach (var key in held) m.Input.KeyUp(key);
+            }
+            void Key(int key) { m.Input.KeyDown(key); Frames(2); m.Input.KeyUp(key); }
+            Click(305, 152); Frames(400);                                   // (NovaOS keeps its settings after the first
+            Same(() => Click(136, 90));                                     // press: system/ is new, the folder read again)
+            Assert.Equal(0, Word("W_SEL"));                                 // one …
+            Same(() => Click(220, 90));                                     // … another, the first no longer …
+            Assert.Equal(1, Word("W_SEL"));
+            Same(() => Click(305, 90, 0xE3));                               // … Cmd: one more …
+            Same(() => Click(220, 152, 0xE1));                              // … Shift: all to one in the next row …
+            Same(() => Click(305, 90, 0xE3));                               // … Cmd on a chosen one: not that one …
+            Same(() => Key(0x4F));                                          // … and the arrow: the next one alone
+            Same(() => Click(136, 152));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // An app that cannot be opened says why, where NovaOS only beeped: one that wants more memory than there is
     // (as a third window of a large app's does) gets a box, "… cannot be opened", and no window
     [Fact]
@@ -3530,7 +3602,7 @@ public partial class NovaOSTests
             Right(600, 60, 540, 88);
             Assert.Equal(windows + 3, NovaWord(m, "zcount"));
             Assert.Equal("Nova HD", Text("name_buf"));
-            Assert.Matches($@"^Kind: Drive\nContains: 3 items\nSize: [0-9.]+ [KM]B \({inSystem + 3} files\)$", Text("info_text"));
+            Assert.Matches($@"^Kind: Drive\nContains: 3 items\nSize: [0-9.]+ [KM]B \({inSystem + 3} files\)\nFree: [0-9.]+ [KMG]?B of [0-9.]+ [KMG]B$", Text("info_text"));
 
             // the Trash in the Dock: its menu opens above the pointer (Open, Info | Empty Trash)
             Right(346, 336, 386, 336 - (6 + 17 + 17 + 7 + 17) + 3 + 17 + 8);

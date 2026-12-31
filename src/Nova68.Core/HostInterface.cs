@@ -89,6 +89,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPower = 64;      // Arg0 = 0: was the power button pressed (the machine's window closed)? → 1 once; 1: it stays on; 2: it is switched off; 3: another program is to start in its place
     public const uint CmdPrnPrint = 66;   // Arg0 = a preview's path (PRNEND's, after PRNPAGES with PrnPreview), Arg1 = a buffer (256) → printed: its pages; the path of its .prn in /Printouts
     public const uint CmdDirSize = 65;    // Arg0 = a folder's path, Arg1 = a buffer (16 bytes) → how much is in it, in its folders too: files.l, folders.l, bytes.l (2 GB − 1 at most), kilobytes.l; 0, or 1 if there was more than is counted
+    public const uint CmdDriveFree = 68;  // Arg0 = a buffer (8 bytes) → the room on the disk the drive is kept on: free kilobytes.l, all of it in kilobytes.l (2 TB − 1 KB at most); 0, or an error where the computer does not tell (a browser)
     public const uint CmdDirStamp = 67;   // Arg0 = a folder's path, Arg1 = 1: looked at anew → a number for what DIRINFO tells of it now (another one when that changes)
     public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
@@ -1490,6 +1491,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdPrnPrint => PrnPrint(_arg0, _arg1),
                 CmdPower => Power(_arg0),
                 CmdDirSize => DirSize(_arg0, _arg1),
+                CmdDriveFree => DriveFree(_arg0),
                 CmdDirStamp => DirStamp(_arg0, _arg1 != 0),
                 CmdPrnScroll => PrnScroll((int)_arg0, _arg1, _arg2),
                 CmdArcList => ArcList(_arg0, _arg1, _arg2),
@@ -1616,6 +1618,33 @@ public sealed class HostInterface : IDevice, IDisposable
         BinaryPrimitives.WriteInt32BigEndian(at[12..], (int)Math.Min((bytes + 1023) / 1024, int.MaxValue));
         Wrote(buffer, 16);
         return files + folders >= DirSizeMost ? 1 : 0;
+    }
+
+    /// <summary>
+    /// The room on the disk the drive's folder is kept on: eight bytes, two longs, big endian: what is free of it
+    /// for this user and all of it, in kilobytes (2 TB − 1 KB if there is more). An error where it is not told.
+    /// </summary>
+    private int DriveFree(uint buffer)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (buffer > _ram.Length - 8) return ErrBadArgument;
+        long free, all;
+        try
+        {
+            var full = Path.GetFullPath(_root);
+            var disk = new DriveInfo(OperatingSystem.IsWindows() ? Path.GetPathRoot(full)! : full);
+            (free, all) = (disk.AvailableFreeSpace, disk.TotalSize);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or PlatformNotSupportedException)
+        {
+            return ErrIo;
+        }
+        if (all <= 0) return ErrIo;
+        var at = _ram.AsSpan((int)buffer);
+        BinaryPrimitives.WriteInt32BigEndian(at, (int)Math.Clamp(free / 1024, 0, int.MaxValue));
+        BinaryPrimitives.WriteInt32BigEndian(at[4..], (int)Math.Min(all / 1024, int.MaxValue));
+        Wrote(buffer, 8);
+        return 0;
     }
 
     /// <summary>

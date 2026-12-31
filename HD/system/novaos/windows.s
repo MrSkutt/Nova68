@@ -771,13 +771,25 @@ render_folder:
 .entry: cmp.w   W_COUNT(a3),d7
         bhs     .bar
         bsr     cell_place                      ; → D0, D1
-        movem.w (sp),d2-d3                      ; (the box's left and top)
         cmp.w   clip_y1,d1
         bge     .nexte
         move.w  d1,d2
         add.w   #CELL_H,d2
         cmp.w   clip_y0,d2
         ble     .nexte
+        bsr     draw_cell
+.nexte: addq.w  #1,d7
+        bra     .entry
+        ; the scroll bar at the right, and its thumb when there is more than shows
+.bar:   addq.l  #8,sp
+        bsr     scroll_bar
+.done:  movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; Entry D7 of window A3, a folder as icons, drawn at D0, D1 (cell_place's) on its canvas: its icon, lit if it
+; is chosen, and its name under it
+draw_cell:
+        movem.l d0-d4/a0-a2,-(sp)
         move.l  W_ENT(a3),a2
         move.w  d7,d2
         mulu.w  #ENTRY,d2
@@ -813,7 +825,7 @@ render_folder:
         add.w   #38,d1
         moveq   #1,d2
         bsr     draw_edit
-        bra     .nexte
+        bra     .done 
 .label: lea     8(a2),a0                        ; the name, centred under it, a folder's without its /
         lea     title_buf,a1
 .nm:    move.b  (a0)+,(a1)+
@@ -857,12 +869,101 @@ render_folder:
         move.l  #C_ONACCENT,d2
 .name:  moveq   #0,d3
         bsr     draw_text
-.nexte: addq.w  #1,d7
-        bra     .entry
-        ; the scroll bar at the right, and its thumb when there is more than shows
-.bar:   addq.l  #8,sp
-        bsr     scroll_bar
-.done:  movem.l (sp)+,d0-d7/a0-a2
+.done:  movem.l (sp)+,d0-d4/a0-a2
+        rts
+
+; What is chosen in window A3 kept in mind, and how far it is scrolled: render_chosen then draws only what changed
+keep_marks:
+        movem.l d0-d1/d7/a0,-(sp)
+        move.l  a3,was_win
+        move.l  W_SCROLL(a3),was_scroll
+        move.w  W_COUNT(a3),was_count
+        lea     was_marks,a0
+        moveq   #MAX_ENTRIES/32-1,d0
+.clr:   clr.l   (a0)+
+        dbf     d0,.clr
+        lea     was_marks,a0
+        moveq   #0,d7
+.each:  cmp.w   W_COUNT(a3),d7
+        bhs.s   .done
+        bsr     is_chosen
+        bne.s   .next
+        move.w  d7,d0
+        move.w  d7,d1
+        lsr.w   #3,d1
+        and.w   #7,d0
+        bset    d0,(a0,d1.w)
+.next:  addq.w  #1,d7
+        bra.s   .each
+.done:  movem.l (sp)+,d0-d1/d7/a0
+        rts
+
+; Window A3 drawn again after another choice in it. A folder as icons, as keep_marks saw it and not scrolled
+; since: only the icons that are chosen now and were not, or the other way (a click in a folder of a hundred
+; icons draws two of them, where drawing them all takes several frames). Any other window: all of it
+render_chosen:
+        movem.l d0-d7/a0-a2,-(sp)
+        cmp.w   #KIND_FOLDER,W_KIND(a3)
+        bne     .all
+        tst.w   W_VIEW(a3)
+        bne     .all
+        cmp.l   was_win,a3
+        bne     .all
+        move.l  W_SCROLL(a3),d0
+        cmp.l   was_scroll,d0
+        bne     .all
+        move.w  W_COUNT(a3),d0
+        cmp.w   was_count,d0
+        bne     .all
+        bsr     blt_wait
+        move.l  W_BUF(a3),a0
+        move.w  W_W(a3),d0
+        move.w  W_W(a3),d1
+        move.w  W_H(a3),d2
+        bsr     use_canvas
+        bsr     content_box
+        add.w   d0,d2
+        add.w   d1,d3
+        bsr     set_clip
+        moveq   #0,d7
+.each:  cmp.w   W_COUNT(a3),d7
+        bhs     .done
+        moveq   #1,d5                           ; chosen now?
+        bsr     is_chosen
+        beq.s   .now
+        moveq   #0,d5
+.now:   move.w  d7,d0                           ; and before?
+        move.w  d7,d1
+        lsr.w   #3,d1
+        and.w   #7,d0
+        lea     was_marks,a0
+        moveq   #0,d4
+        btst    d0,(a0,d1.w)
+        beq.s   .was
+        moveq   #1,d4
+.was:   cmp.w   d4,d5
+        beq.s   .next
+        bsr     cell_place                      ; → D0, D1
+        cmp.w   clip_y1,d1
+        bge.s   .next
+        move.w  d1,d2
+        add.w   #CELL_H,d2
+        cmp.w   clip_y0,d2
+        ble.s   .next
+        movem.w d0-d1,-(sp)                     ; its cell white again (from the lit square's top), then the icon
+        subq.w  #3,d1
+        moveq   #CELL_W,d2
+        moveq   #CELL_H,d3
+        moveq   #C_WHITE,d4
+        bsr     fill_rect
+        movem.w (sp)+,d0-d1
+        bsr     draw_cell
+.next:  addq.w  #1,d7
+        bra     .each
+.all:   move.l  a3,a0
+        bsr     render_window
+.done:  clr.l   was_win                         ; (kept for one choice only)
+        movem.l (sp)+,d0-d7/a0-a2
         rts
 
 ; Window A3's scroll bar at the right of its contents, and its thumb when there is more than shows

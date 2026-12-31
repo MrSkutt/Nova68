@@ -7,6 +7,12 @@
 - *Info* (Cmd+I) opens a small window of its own, with the icon, the name and the kind, instead of a box with OK. It stays till it is closed, so several can lie side by side, and it can be put away in the Dock.
 - With several files and folders chosen, Info tells of them together: how many of each, and the size of them all.
 - The drive and the Trash have *Info* in their menus: how many things they hold, and the size of all of it.
+- The drive's Info tells how much room is free on the disk it is kept on (`HOST_DRIVEFREE`, a new host call), and an app's Info shows the app's own icon.
+
+### Quicker folders
+
+- Choosing another icon in a folder draws only the icons whose choice changed, not all of them: a click in a folder of a hundred icons took several frames.
+- A click on an icon, or in an app, no longer writes `novaos.cfg`. The drive's window was read and drawn again after every click in it.
 
 ### Skylark, a flying game
 

@@ -318,6 +318,10 @@ info_text:  ds.b    400                         ; Info's lines
 info_line:  ds.b    400                         ; … one of them, or a part of it, measured or drawn
         even
 info_sum:   ds.l    4                           ; several chosen: their bytes, files and folders (info_many)
+was_win:    ds.l    1                           ; keep_marks: the window whose choice is kept, 0 none
+was_scroll: ds.l    1                           ; … how far it was scrolled
+was_marks:  ds.b    MAX_ENTRIES/8               ; … a bit for each entry that was chosen
+was_count:  ds.w    1                           ; … and how many it had
 info_kind:  ds.w    1                           ; … and the icon of what is told about
 open_why:   ds.w    1                           ; why an app was not opened: 1 no room in memory, 2 no window (0 another reason)
 cannot_why: ds.w    1                           ; … kept for the box the main loop shows (cannot.s), 0 none …

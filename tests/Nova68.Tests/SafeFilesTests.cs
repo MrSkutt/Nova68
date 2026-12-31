@@ -133,6 +133,20 @@ public class SafeFilesTests : IDisposable
     }
 
     [Fact]
+    public void The_room_on_the_disk_the_drive_is_kept_on_is_told()
+    {
+        var ram = new byte[1 << 12];
+        using var h = new HostInterface(ram);
+        Assert.Equal(HostInterface.ErrNoDrive, Do(h, HostInterface.CmdDriveFree, 0x200));
+        h.Mount(_dir);
+        Assert.Equal(0, Do(h, HostInterface.CmdDriveFree, 0x200));
+        int Long(int at) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(ram.AsSpan(at));
+        Assert.True(Long(0x204) > 0);                                   // (all of it)
+        Assert.InRange(Long(0x200), 0, Long(0x204));                    // (what is free is no more than that)
+        Assert.Equal(HostInterface.ErrBadArgument, Do(h, HostInterface.CmdDriveFree, (1 << 12) - 4));
+    }
+
+    [Fact]
     public void A_folders_stamp_is_another_when_what_is_told_of_it_changes()
     {
         Directory.CreateDirectory(At("a/in"));

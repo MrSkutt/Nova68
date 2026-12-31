@@ -8,6 +8,7 @@
 
 INFO_APP        equ     11                      ; (an app's kind: after the icons')
 INFO_NAME       equ     512                     ; in W_HIST: its lines first, its name here
+INFO_PATH       equ     768                     ; … and an app's path ("/apps/Paint.app"), for its own icon
 INFO_X          equ     14                      ; its margin
 INFO_HEAD       equ     52                      ; the icon and the name: so high, then a line
 INFO_ROW        equ     15
@@ -103,10 +104,48 @@ info_place:
         jsr     copy_str
         move.b  #10,(a1)+
         bsr     info_holds
-        clr.b   (a1)
+        cmp.w   #I_DRIVE,info_kind
+        bne.s   .told
+        bsr     info_free
+.told:  clr.b   (a1)
         lea     name_buf,a2
         bsr     info_open
         movem.l (sp)+,d0-d4/a0-a2
+        rts
+
+; On a line of its own at A1: "Free: 32.1 GB of 460.4 GB", the room on the disk the drive is kept on;
+; nothing where the host does not tell (in a browser)
+info_free:
+        movem.l d0-d1/a0,-(sp)
+        move.l  #info_buf,HOST+HOST_ARG0
+        move.l  #HOST_DRIVEFREE,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        bne.s   .none
+        move.b  #10,(a1)+
+        lea     txt_info_free,a0
+        jsr     copy_str
+        move.l  info_buf,d1
+        bsr     info_kb
+        lea     txt_info_of,a0
+        jsr     copy_str
+        move.l  info_buf+4,d1
+        bsr     info_kb
+.none:  movem.l (sp)+,d0-d1/a0
+        rts
+
+; D1 kilobytes at A1: as a file's size under a gigabyte ("12 KB", "3.4 MB"), else in gigabytes
+info_kb:
+        move.l  d0,-(sp)
+        cmp.l   #1024*1024,d1
+        bhs.s   .gb
+        move.l  d1,d0
+        moveq   #10,d1
+        lsl.l   d1,d0
+        jsr     format_size
+        bsr     info_toend
+        bra.s   .done
+.gb:    bsr     info_gb
+.done:  move.l  (sp)+,d0
         rts
 
 ; Several of window A3's entries chosen (D6 of them): how many files and folders, and the size of all
@@ -430,6 +469,13 @@ info_open:
         lea     W_HIST+INFO_NAME(a3),a1         ; its name, whole …
         move.l  a2,a0
         jsr     copy_str
+        lea     W_HIST+INFO_PATH(a3),a1         ; (an app: where it is, for the icon it has of its own)
+        clr.b   (a1)
+        cmp.w   #INFO_APP,info_kind
+        bne.s   .named
+        lea     src_buf,a0
+        jsr     copy_str
+.named:
         lea     W_PATH(a3),a1                   ; … and in its title: "notes.txt Info" (a long one cut,
         move.l  a2,a0                           ; not in the middle of a letter)
         moveq   #47,d0
@@ -580,11 +626,17 @@ render_info:
         move.w  W_VIEW(a3),d0
         cmp.w   #INFO_APP,d0
         blo.s   .icon
+        lea     W_HIST+INFO_PATH(a3),a0         ; an app: its own icon, if it has one
+        lea     icon_path,a1
+        jsr     copy_str
+        jsr     app_icon                        ; → A0
+        bpl.s   .own
         moveq   #I_APP,d0
 .icon:  lsl.l   #8,d0
         lsl.l   #2,d0
         lea     icons,a0
         add.l   d0,a0
+.own:
         moveq   #INFO_X,d0
         moveq   #TITLE_H+10,d1
         moveq   #32,d2
@@ -699,6 +751,8 @@ txt_info_nfolders: dc.b " folders",0
 txt_info_nfolder: dc.b  " folder",0
 txt_info_title: dc.b    " Info",0
 txt_info_top:   dc.b    "/",0
+txt_info_free:  dc.b    "Free: ",0
+txt_info_of:    dc.b    " of ",0
 txt_info_changed:
                 dc.b    "Modified: ",0
 txt_info_where: dc.b    "Where: ",0
