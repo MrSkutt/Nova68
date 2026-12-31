@@ -81,8 +81,14 @@ public class SkylarkTests
             return text;
         }
 
-        /// <summary>A frame of the post: towards the village, and the bag is thrown when it would land on the square.</summary>
-        public void Deliver()
+        /// <summary>How far ahead of the ship the ring was when the bag was thrown, its line on the screen, and how many frames the bag fell.</summary>
+        public double Thrown;
+        public int Seen, Falling;
+        private int _late;
+
+        /// <summary>A frame of the post: towards the village, and the bag is thrown when it would land on the square, or so
+        /// many frames <paramref name="late"/>, from so high over the village.</summary>
+        public void Deliver(int height = 3_600, int late = 0)
         {
             var goal = At("goal");
             int To(uint offset, string label) => (int)((M.Bus.Read32(goal + offset) - Long(label)) << 11) >> 11;
@@ -91,12 +97,23 @@ public class SkylarkTests
             var far = Math.Sqrt((double)dx * dx + (double)dy * dy);
             if (far < 150_000 && Math.Abs((int)turn) > 5000) _away = 150;               // (too near to turn: away from it first)
             var steers = far > 25_000 && _away-- <= 0;
-            var climb = (int)M.Bus.Read32(goal + 8) - 7_900 - Signed("pos_z");
+            var climb = (int)M.Bus.Read32(goal + 8) - 11_500 + height - Signed("pos_z");
             Hold(Left, steers && turn > 250);
             Hold(Right, steers && turn < -250);
             Hold(Up, climb > 700);
             Hold(Down, climb < -700);
-            Hold(Space, Word("sight_is") == 1);
+            _late = Word("sight_is") == 1 || _late > 0 ? _late + 1 : 0;
+            if (_late > late && Word("bag_is") == 0)
+            {
+                var trial = At("bag_trial");
+                double x = (int)((M.Bus.Read32(trial) - Long("pos_x")) << 11) >> 11, y = (int)((M.Bus.Read32(trial + 4) - Long("pos_y")) << 11) >> 11;
+                Thrown = Math.Sqrt(x * x + y * y);
+                // as the camera has it: 560 pixels wide at as far away, its horizon where the game says
+                Seen = (int)Long("horizon") + (int)(560 * (Signed("cam_z") - (int)M.Bus.Read32(trial + 8)) / (Thrown + 12_000));
+            }
+            if (Word("bag_is") > 0) Falling++;
+            Hold(Space, _late > late);
+            if (_late > late + 2) _late = 0;
             Frames(1);
         }
 
@@ -225,6 +242,19 @@ public class SkylarkTests
         Assert.StartsWith("Mr Penrose, he slept on the post bags", f.Text(f.M.Bus.Read32(f.Long("card_read"))));
         f.Frames(900);
         Assert.Equal(0, f.Word("card_step"));                           // and it has gone again
+    }
+
+    [Theory]
+    [InlineData(5_000), InlineData(12_000), InlineData(25_000), InlineData(38_000)]
+    public void The_bag_lands_where_one_sees_it_from_any_height_so_that_the_post_can_be_thrown_by_eye(int height)
+    {
+        using var f = new Flight();
+        f.Post();
+        for (var i = 0; i < 6000 && f.Long("delivered") < 1; i++) f.Deliver(height, 12);     // (pressed a fifth of a second late)
+        Assert.Equal(1u, f.Long("delivered"));
+        Assert.InRange(f.Thrown, 3_000, 7 * 16384);                                         // so far ahead of the ship it was to land
+        Assert.InRange(f.Seen, 140, 350);                                                   // the ring on the screen: under the horizon, above its foot
+        Assert.InRange(f.Falling, 10, 240);                                                 // and in four seconds at most it was down
     }
 
     [Fact]

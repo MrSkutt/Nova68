@@ -1,15 +1,17 @@
 ; post.i – Skylark's post: nine villages, a bag for one of them at a time, and the postcards that are read when it is there.
 ;
-; The bag is thrown ahead and comes down under a parachute; where it would land if it were thrown now is worked out every
-; frame, by throwing one that is not seen, and a ring on the ground shows it. The cards are in postcards.txt, or in my
+; The bag is thrown ahead and comes down under a parachute, which soon has taken the ship's speed from it: it lands so far
+; ahead that the place is seen below the ship from any height, and no further. Where it would land if it were thrown now is
+; worked out every frame, by throwing one that is not seen, and a ring on the ground shows it. The cards are in postcards.txt, or in my
 ; postcards.txt if there is one.
 
 VILLAGES        equ     9
 CARDS_MOST      equ     300
 POST_MOST       equ     65536
-THROW           equ     330                     ; so much faster than the ship it leaves, a frame
-FALL            equ     70                      ; and falls, at last
-ON_SQUARE       equ     6200                    ; so near its middle is on the square, …
+THROW           equ     150                     ; so much faster than the ship it leaves, a frame
+GLIDE           equ     580                     ; under its parachute it goes on so fast, at last, …
+FALL            equ     240                     ; … and falls so fast
+ON_SQUARE       equ     7500                    ; so near its middle is on the square, …
 IN_VILLAGE      equ     32000                   ; … and in the village
 SIGHT           equ     11*16384                ; from so far away one sees where the bag would land
 
@@ -38,7 +40,9 @@ B_Z             equ     8
 B_VX            equ     12
 B_VY            equ     16
 B_VZ            equ     20
-B_SIZE          equ     24
+B_GX            equ     24                      ; how fast it goes on at last
+B_GY            equ     28
+B_SIZE          equ     32
 
 C_TEXT          equ     0                       ; a card: its text, where that ends and who it is to
 C_END           equ     4
@@ -276,6 +280,12 @@ bag_thrown:
         move.l  pos_z,d5
         sub.l   last_z,d5
         movem.l d0-d5,(a2)
+        fmove.d way_sin,fp0
+        fmul.l  #-GLIDE,fp0
+        fmove.l fp0,B_GX(a2)
+        fmove.d way_cos,fp0
+        fmul.l  #GLIDE,fp0
+        fmove.l fp0,B_GY(a2)
         rts
 
 ; The bag A2 a frame later → D0 = 1 if it has landed, or D1 how high above the ground it is
@@ -297,7 +307,15 @@ bag_move:
         and.l   #(MAP*TILE)-1,d2
         add.l   d6,d3
         and.l   #(MAP*TILE)-1,d3
-        moveq   #-FALL,d0
+        move.l  B_GX(a2),d0                     ; the parachute brakes it
+        sub.l   d5,d0
+        asr.l   #3,d0
+        add.l   d0,d5
+        move.l  B_GY(a2),d0
+        sub.l   d6,d0
+        asr.l   #3,d0
+        add.l   d0,d6
+        move.l  #-FALL,d0
         sub.l   d7,d0
         asr.l   #4,d0
         add.l   d0,d7
@@ -778,7 +796,7 @@ card_column:
 villages:       incbin  "villages.bin"
 village_names:  dc.l    vn_0,vn_1,vn_2,vn_3,vn_4,vn_5,vn_6,vn_7,vn_8
 landings:       dc.l    txt_square,txt_there,txt_sea,txt_lost
-sight_rings:    dc.w    1700,1150
+sight_rings:    dc.w    3300,2500                ; (wide enough to be seen round the ship)
 sight_inks:     dc.b    CORAL,LAMP,1,1
                 even
 ; the bag's parts, in eighths of its real size from its middle: how many corners, the colour, x and y against the clock
