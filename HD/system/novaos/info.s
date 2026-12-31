@@ -55,6 +55,8 @@ info_other:
         bne.s   .dock
         move.w  desk_sel,d0
         beq.s   .no
+        cmp.w   #DESK_DISK,d0                   ; (a disk: none for it)
+        beq.s   .yes
         bra.s   .tell
 .dock:  cmp.w   #ACT_DOCKINFO,d0
         bne.s   .no

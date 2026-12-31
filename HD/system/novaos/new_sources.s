@@ -416,6 +416,8 @@ enabled:
         beq     .chosen
         cmp.w   #ACT_PACK,d5
         beq     .chosen
+        cmp.w   #ACT_INSERT,d5
+        beq     .chosen
         cmp.w   #ACT_INFO,d5                    ; (Info: or the drive, chosen on the desktop)
         bne.s   .notinfo
         tst.w   desk_sel

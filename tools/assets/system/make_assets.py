@@ -300,6 +300,16 @@ def icon_drive():
     p.disc(25, 21.5, 1.6, 'led')
     return p.outline()
 
+def icon_floppy():
+    """A disk for drive A: dark blue, its label up and its metal shutter down."""
+    p = Pic(32, 32)
+    p.poly([(4, 3), (25, 3), (28, 6), (28, 29), (4, 29)], 'fold2')
+    p.rect(5, 4, 20, 1, 'fold1')
+    p.rect(8, 4, 15, 10, 'page')
+    for y in (7, 10): p.line(10, y, 20, y, 'line')
+    p.rect(10, 19, 12, 10, 'metal1'); p.rect(17, 21, 3, 6, 'fold2')
+    return p.outline('foldol')
+
 def icon_folder():
     p = Pic(32, 32)
     p.rrect(2, 6, 12, 6, 2, 'fold2')
@@ -1102,7 +1112,7 @@ PICTURES = [('pointer', pointer()), ('back', back_button()), ('backdown', back_b
             ('minoff', button('grey', 'greydark')),
             ('backoff', back_button(off=True)), ('fwd', back_button(fwd=True)),
             ('fwddown', back_button(True, fwd=True)), ('fwdoff', back_button(fwd=True, off=True)),
-            ('logo', logo())]
+            ('logo', logo()), ('floppy', icon_floppy())]
 
 # ── Icons and pointers of a look's own (system/themes/<set>.icons, <set>.pointer) ─────────────
 # A look may name a set (icons bench, pointer bench): the same eleven icons and the pointer, drawn again in the

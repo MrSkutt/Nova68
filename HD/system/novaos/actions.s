@@ -50,6 +50,11 @@ do_action:
         bsr     save_desktop
         bra     .done
 .notsavedesk:
+        cmp.w   #ACT_EJECT,d0                   ; the disk taken out of drive A
+        bne.s   .noteject
+        jsr     eject_disk
+        bra     .done
+.noteject:
         cmp.w   #ACT_OPENDESK,d0                ; the drive or the Trash, chosen on the desktop
         bne.s   .notopendesk
         move.w  desk_sel,d0
@@ -295,6 +300,11 @@ do_action:
         bsr     pack_program
         bra     .done
 .notpack:
+        cmp.w   #ACT_INSERT,d2                  ; a disk's image into drive A
+        bne.s   .notinsert
+        jsr     insert_disk
+        bra     .done
+.notinsert:
         cmp.w   #ACT_INFO,d2                    ; what it is, in a box
         bne.s   .notinfo
         jsr     file_info

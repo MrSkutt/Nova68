@@ -129,3 +129,6 @@ P_FWDOFF_H       equ     13
 P_LOGO           equ     5656
 P_LOGO_W         equ     178
 P_LOGO_H         equ     48
+P_FLOPPY         equ     14200
+P_FLOPPY_W       equ     32
+P_FLOPPY_H       equ     32

@@ -1717,7 +1717,8 @@ public partial class NovaOSTests
         File.Delete(Path.Combine(dir, "x"));
         try
         {
-            // an app with three menus (MENU_MORE after a menu's last item: another follows), what is chosen at $200000:
+            // an app with three menus (MENU_MORE after a menu's last item: another follows), what is chosen at $7F00000
+            // (high in memory, far above what NovaOS draws in):
             // short.app's names all have room in the bar, long.app's have not at 640 across
             foreach (var (name, two, three) in new[] { ("short", "Two", "Three"), ("long", "A Second Menu With A Long Name", "And A Third One As Long As That") })
             {
@@ -1732,7 +1733,7 @@ public partial class NovaOSTests
                             dc.l    menu
                     event:  cmp.l   #EV_MENU,d0
                             bne.s   .none
-                            move.l  d1,$200000
+                            move.l  d1,$7F00000
                     .none:  moveq   #0,d0
                             rts
                             data
@@ -1772,7 +1773,7 @@ public partial class NovaOSTests
                 void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
                 void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(40); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
                 int Word(string name, int at = 0) => (short)m.Bus.Read16(At(name) + (uint)at);
-                uint Chosen() => m.Bus.Read32(0x200000);
+                uint Chosen() => m.Bus.Read32(0x7F00000);
                 Frames(20);
                 if (!folded)
                 {
@@ -3355,6 +3356,81 @@ public partial class NovaOSTests
             Assert.Equal(1, NovaWord(m, "zcount"));
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    // A disk's image is put in drive A with Insert Disk, in the right button's menu on it: what is on the disk is
+    // in a folder that is not shown, an icon A: is on the desktop under the drive's and its window opens, the
+    // drive is heard, and the disk is still in after a new start. Eject, in the icon's menu, takes it out
+    [Fact]
+    public void A_disks_image_is_put_in_drive_A_and_taken_out()
+    {
+        var program = ArchiveWriters.Sample(5000, 6);
+        var dir = DriveWith("games.st", ArchiveWriters.AtariSt(("README.TXT", "Atari ST\r\n"u8.ToArray()), ("GAMES/PONG.PRG", program)));
+        Directory.CreateDirectory(Path.Combine(dir, "system", "sounds", "disk"));   // the drive's recordings
+        foreach (var f in Directory.GetFiles(Path.Combine(Root(), "HD", "system", "sounds", "disk")))
+            File.Copy(f, Path.Combine(dir, "system", "sounds", "disk", Path.GetFileName(f)));
+        var sym = NovaSymbols.Value;
+        Machine? m = null;
+        try
+        {
+            m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Right(int x, int y, int toX, int toY)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(1, true); Frames(4);
+                m.Input.MouseMove(toX, toY); Frames(2);
+                m.Input.MouseButton(1, false); Frames(20);
+            }
+            string FrontPath()
+            {
+                var front = m.Bus.Read8(0x100000 + (uint)sym["zorder"] + (uint)NovaWord(m, "zcount") - 1);
+                var at = 0x100000 + (uint)sym["wins"] + front * (uint)sym["W_SIZE"] + (uint)sym["W_PATH"];
+                var b = new List<byte>();
+                for (byte c; (c = m.Bus.Read8(at++)) != 0 && b.Count < 200;) b.Add(c);
+                return System.Text.Encoding.UTF8.GetString([.. b]);
+            }
+            var windows = NovaWord(m, "zcount");
+            Assert.Equal(0, NovaWord(m, "disk_in"));
+            var blank = Pixel(m, 600, 110);                                 // (the desktop, where the disk's icon will be)
+            // the drive's window: system/ and games.st in a row; its menu: Open, Insert Disk
+            Right(220, 90, 240, 90 + 3 + 17 + 8);
+            Assert.Equal(1, NovaWord(m, "disk_in"));
+            Assert.Equal("Atari ST\r\n", File.ReadAllText(Path.Combine(dir, ".disk-a", "README.TXT")));
+            Assert.Equal(program, File.ReadAllBytes(Path.Combine(dir, ".disk-a", "GAMES", "PONG.PRG")));
+            Assert.Equal(windows + 1, NovaWord(m, "zcount"));
+            Assert.Equal(".disk-a/", FrontPath());
+            Assert.True(NovaWord(m, "disk_snd") > 0);                       // the drive is heard, for a while
+            Assert.Equal(1u, m.Bus.Read32(0xFF03_0000u + 30 * 0x100) & 1);  // (a recording of it, in its voice:
+            Assert.Equal(2u, m.Bus.Read32(0xFF03_0000u + 30 * 0x100 + 0x84));  // the disk going in, then it reads twice)
+            Assert.NotEqual(0, m.Bus.Read8(0x100000 + (uint)sym["disk_queue"]));
+            Frames(300);
+            Assert.Equal(0, NovaWord(m, "disk_snd"));
+            Assert.Equal(0u, m.Bus.Read32(0xFF03_0000u + 30 * 0x100 + 0x84));  // (the voice an oscillator's again)
+            Assert.NotEqual(blank, Pixel(m, 600, 110));                     // its icon, under the drive's
+            // a new start: the disk is still in
+            m.Dispose();
+            m = Boot(dir);
+            Assert.Equal(1, NovaWord(m, "disk_in"));
+            Assert.NotEqual(blank, Pixel(m, 600, 110));
+            // the icon's menu: Open, Eject
+            Right(600, 110, 560, 110 + 3 + 17 + 8);
+            Assert.Equal(0, NovaWord(m, "disk_in"));
+            Assert.False(Directory.Exists(Path.Combine(dir, ".disk-a")));
+            Assert.True(File.Exists(Path.Combine(dir, "games.st")));        // (the image is as it was)
+            for (var i = 0; i < NovaWord(m, "zcount"); i++)
+            {
+                var w = 0x100000 + (uint)sym["wins"] + m.Bus.Read8(0x100000 + (uint)sym["zorder"] + (uint)i) * (uint)sym["W_SIZE"];
+                Assert.NotEqual((byte)'.', m.Bus.Read8(w + (uint)sym["W_PATH"]));       // (no window on it)
+            }
+            Frames(10);
+            Assert.Equal(blank, Pixel(m, 600, 110));
+        }
+        finally
+        {
+            m?.Dispose();
+            Directory.Delete(dir, true);
+        }
     }
 
     // A click on the name in an Info window edits it there, as in a folder: Return gives the file or the folder

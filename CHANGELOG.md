@@ -10,6 +10,11 @@
 - The drive's Info tells how much room is free on the disk it is kept on (`HOST_DRIVEFREE`, a new host call), and an app's Info shows the app's own icon.
 - A click on the name in an Info window edits it there: Return renames the file or the folder.
 
+### A disk in drive A
+
+- *Insert Disk*, in the right button's menu on a disk's image (`.st`, `.msa`, `.adf`, `.dms`), puts it in drive A: an icon on the desktop, and a window on what is on the disk, to copy from. *Eject* takes it out.
+- The disk drive is heard: recordings of a real one (an Amiga 600's, by asie at OpenGameArt, in the public domain), in `system/sounds/disk`.
+
 ### Themes with icons and a pointer of their own
 
 - A theme may name a set of icons and a pointer (`icons bench`, `pointer bench`): the drive, folders, files and the Trash drawn again in the theme's manner. *Bench Blue* and *Bench Grey* have a set in four colours, *Sixteen* and *Sixteen Mono* one in black lines on white.

@@ -311,6 +311,8 @@ has_back:
         beq.s   .no
         bsr     is_trash                        ; the Trash: nothing above it
         beq.s   .no
+        jsr     is_disk                         ; (nor above a disk)
+        beq.s   .no
         cmp.w   d0,d0                           ; (Z set)
         rts
 .no:    moveq   #1,d0
@@ -1055,6 +1057,11 @@ context_press:
         add.w   d1,d1
         add.w   d1,d1
         move.l  (a1,d1.w),a1
+        move.w  d5,d0                           ; (a disk's image: Insert Disk too)
+        bsr     entry_name
+        jsr     is_image
+        bne.s   .show
+        lea     ctx_image,a1
         bra.s   .show
 .desktop:
         bsr     desk_at                         ; the drive (1), the Trash (2), or neither (0)
@@ -1067,6 +1074,9 @@ context_press:
         tst.w   d0
         beq.s   .show
         lea     ctx_drive,a1
+        cmp.w   #DESK_DISK,d0
+        bne.s   .show
+        lea     ctx_disk,a1
 .show:  move.l  a1,ctx_items
         move.w  d6,ctx_held
         move.w  mouse_x,ctx_px                  ; (where its button went down)

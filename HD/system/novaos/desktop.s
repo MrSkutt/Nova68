@@ -36,6 +36,7 @@ render_desktop:
         lea     txt_drive,a1
         moveq   #1,d6
         bsr     desk_icon
+        jsr     disk_icon                       ; (and a disk in drive A, under it)
         movem.l (sp)+,d0-d6/a0-a1
         rts
 
@@ -111,6 +112,9 @@ desk_at:
         bsr     drive_place
         bsr.s   .hit
         beq.s   .done
+        moveq   #DESK_DISK,d3                   ; (the disk, under it)
+        jsr     disk_at
+        beq.s   .done
         moveq   #0,d3
 .done:  move.l  d3,d0
         movem.l (sp)+,d1-d3
@@ -136,7 +140,11 @@ open_desk:
         cmp.w   #2,d0
         beq.s   .trash
         lea     empty,a0
-        bsr     open_window
+        cmp.w   #DESK_DISK,d0
+        bne.s   .open
+        lea     txt_disk_dir,a0
+        jsr     disk_read                       ; (the drive is heard)
+.open:  bsr     open_window
         bra.s   .done
 .trash: bsr     open_trash
 .done:  movem.l (sp)+,d0/a0

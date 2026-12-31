@@ -327,6 +327,11 @@ icons_now:  ds.w    1                           ; … the set that is in their p
 pointer_now: ds.w   1                           ; … and the pointer's
 pointer_made: ds.b  P_POINTER_W*P_POINTER_H     ; … the pointer as made …
 icons_made: ds.b    ICONS*(1024+256)            ; … and the icons, large and small
+disk_in:    ds.w    1                           ; a disk is in drive A (its folder is there)
+disk_snd:   ds.w    1                           ; the frames the recording heard now has left, 0 none
+disk_turn:  ds.w    1                           ; the recording of the drive reading that was heard last
+disk_queue: ds.b    4                           ; those that wait (DISK_…), 0 after them
+disk_clip:  ds.b    DISK_ROOM                   ; the recording heard
 was_win:    ds.l    1                           ; keep_marks: the window whose choice is kept, 0 none
 was_scroll: ds.l    1                           ; … how far it was scrolled
 was_marks:  ds.b    MAX_ENTRIES/8               ; … a bit for each entry that was chosen

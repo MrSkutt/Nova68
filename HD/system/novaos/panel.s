@@ -5,6 +5,7 @@
 
 ; Every setting put into effect: at the start, after novaos.cfg
 apply_settings:
+        jsr     disk_check                      ; (a disk left in the drive)
         jsr     apply_look                      ; the look, and the accent on it
         jsr     build_list                      ; the desktop's colours
         bsr     apply_dclick
