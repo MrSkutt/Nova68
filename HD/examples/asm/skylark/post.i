@@ -11,8 +11,8 @@ POST_MOST       equ     65536
 THROW           equ     150                     ; so much faster than the ship it leaves, a frame
 GLIDE           equ     580                     ; under its parachute it goes on so fast, at last, …
 FALL            equ     240                     ; … and falls so fast
-ON_SQUARE       equ     7500                    ; so near its middle is on the square, …
-IN_VILLAGE      equ     32000                   ; … and in the village
+FREE_FALL       equ     460                     ; … and without one so fast, and it is not braked
+IN_VILLAGE      equ     32000                   ; so near a square is in its village
 SIGHT           equ     11*16384                ; from so far away one sees where the bag would land
 
 CARD_W          equ     512                     ; the card on the screen: 8 columns, a sprite and a half high each
@@ -307,6 +307,8 @@ bag_move:
         and.l   #(MAP*TILE)-1,d2
         add.l   d6,d3
         and.l   #(MAP*TILE)-1,d3
+        tst.w   opt_bag
+        bne.s   .free
         move.l  B_GX(a2),d0                     ; the parachute brakes it
         sub.l   d5,d0
         asr.l   #3,d0
@@ -316,7 +318,9 @@ bag_move:
         asr.l   #3,d0
         add.l   d0,d6
         move.l  #-FALL,d0
-        sub.l   d7,d0
+        bra.s   .falls
+.free:  move.l  #-FREE_FALL,d0
+.falls: sub.l   d7,d0
         asr.l   #4,d0
         add.l   d0,d7
         add.l   d7,d4
@@ -340,8 +344,11 @@ where_is:
         fadd.x  fp1,fp0
         fsqrt.x fp0,fp0
         fmove.l fp0,d1
+        lea     squares,a0
+        move.w  opt_square,d0
+        move.l  (a0,d0.w*4),d3
         moveq   #0,d0
-        cmp.l   #ON_SQUARE,d1
+        cmp.l   d3,d1
         bls.s   .is
         moveq   #1,d0
         cmp.l   #IN_VILLAGE,d1
@@ -386,6 +393,8 @@ landed: lea     landings,a0
 sight:  tst.w   sight_is
         beq     .none
         cmp.w   #M_POST,mode
+        bne     .none
+        tst.w   opt_ring
         bne     .none
         bsr     whole_turn
         lea     ring_points,a3
@@ -464,10 +473,15 @@ bag:    tst.w   bag_is
         move.l  d1,d6
         move.l  #LENS*16*65536/8,d4             ; (an eighth of it: the shapes are in eighths)
         divs.l  d3,d4
-        lea     bag_down,a2
+        moveq   #0,d0
         tst.w   bag_is
-        bmi.s   .shape
-        lea     bag_up,a2
+        smi     d0
+        and.w   #1,d0
+        tst.w   opt_bag
+        beq.s   .under
+        addq.w  #2,d0
+.under: lea     bag_shapes,a2
+        move.l  (a2,d0.w*4),a2
 .shape: move.w  (a2)+,d7                        ; each part: how many corners, its colour, and they
         beq.s   .none
         move.w  (a2)+,d1
@@ -800,6 +814,11 @@ sight_rings:    dc.w    3300,2500                ; (wide enough to be seen round
 sight_inks:     dc.b    CORAL,LAMP,1,1
                 even
 ; the bag's parts, in eighths of its real size from its middle: how many corners, the colour, x and y against the clock
+squares:        dc.l    12000,7500,4500         ; so near its middle is on the square: large, as built, small
+bag_shapes:     dc.l    bag_up,bag_down, bag_alone,bag_lies
+bag_alone:      dc.w    4,BAG_DARK, -1500,-1500, 1500,-1500, 1300,1500, -1300,1500
+                dc.w    4,BAG_LIGHT, -1200,-1300, 1200,-1300, 1050,1300, -1050,1300
+                dc.w    0
 bag_up:         dc.w    4,EDGE, -4600,7600, -500,1500, -300,1500, -4200,7600
                 dc.w    4,EDGE, 4200,7600, 300,1500, 500,1500, 4600,7600
                 dc.w    4,BAG_DARK, -1500,-1500, 1500,-1500, 1300,1500, -1300,1500
@@ -811,7 +830,7 @@ bag_up:         dc.w    4,EDGE, -4600,7600, -500,1500, -300,1500, -4200,7600
                 dc.w    0
 bag_down:       dc.w    5,CORAL, 1500,-100, 7000,-100, 6200,1300, 4200,2000, 2400,1200
                 dc.w    4,PAPER, 3000,-100, 5000,-100, 4800,1700, 3600,1700
-                dc.w    4,BAG_DARK, -1500,-300, 1500,-300, 1300,2700, -1300,2700
+bag_lies:       dc.w    4,BAG_DARK, -1500,-300, 1500,-300, 1300,2700, -1300,2700
                 dc.w    4,BAG_LIGHT, -1200,-100, 1200,-100, 1050,2500, -1050,2500
                 dc.w    0
 vn_0:           dc.b    "Fern Hollow",0

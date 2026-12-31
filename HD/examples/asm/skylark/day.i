@@ -5,7 +5,7 @@
 ; multiplied by. What is seen is between two times and between fine and grey. A few colours are worked out every frame,
 ; all of them in half a second: the light changes too slowly for that to be seen.
 ;
-;       bsr     day_init                ; once, when the ship's colours are in the palette
+;       bsr     day_init                ; once
 ;       bsr     day_now                 ; all the colours at once
 ;       bsr     day                     ; a frame: the time, the weather and some of the colours
 
@@ -32,11 +32,6 @@ DROPS           equ     200
 
         text
 day_init:
-        lea     VID+VID_PALETTE+(SHIP_COLOURS*4),a0
-        lea     ship_base,a1
-        moveq   #SHIP_USED-1,d0
-.each:  move.l  (a0)+,(a1)+
-        dbf     d0,.each
         move.l  #HOST,a0                        ; other weather each time
         clr.l   HOST_ARG0(a0)
         move.l  #HOST_TIME,HOST_CMD(a0)
@@ -78,8 +73,10 @@ day:    bsr     day_clock
 ; What time it is
 day_clock:
         cmp.w   #M_RINGS,mode
+        bne.s   .rule
+        tst.w   opt_rings
         beq.s   .evening
-        move.w  time_rule,d0
+.rule:  move.w  time_rule,d0
         beq.s   .goes
         cmp.w   #T_CLOCK,d0
         beq.s   .clock
@@ -92,7 +89,9 @@ day_clock:
 .evening:
         move.l  #EVENING,d1
         bra.s   .fixed
-.goes:  move.l  #A_DAY,d1
+.goes:  lea     days_long,a0
+        move.w  opt_day,d1
+        move.l  (a0,d1.w*4),d1
         tst.w   dark
         beq.s   .light
         add.l   d1,d1
@@ -279,6 +278,10 @@ sky_weather:
         bsr     random
         and.l   #$FFF,d0
         add.l   #2700,d0
+        lea     weather_parts,a0
+        move.w  opt_weather,d1
+        mulu.w  (a0,d1.w*2),d0
+        lsr.l   #2,d0
         move.l  d0,weather_left
 .same:  move.w  weather,d0
         bra.s   .to
@@ -444,6 +447,8 @@ stars_out:
 
         data
         even
+days_long:      dc.l    A_DAY*2,A_DAY,A_DAY/2,A_DAY/5
+weather_parts:  dc.w    12,4,1                  ; seldom another, as usual, often (quarters, below)
 fixed_times:    dc.w    0,0,8*HOUR,(13*HOUR),EVENING,23*HOUR
 ; when, and which of days.bin's
 day_keys:       dc.w    0,0, (4*HOUR)+800,0, (5*HOUR)+1800,1, 8*HOUR,2, (11*HOUR)+1300,3, (15*HOUR)+1300,3

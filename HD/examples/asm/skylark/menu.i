@@ -7,44 +7,69 @@ M_RINGS         equ     2
 
 I_POST          equ     0                       ; the lines
 I_RINGS         equ     1
-I_TIME          equ     2
-I_WEATHER       equ     3
-I_UP            equ     4
-I_MUSIC         equ     5
-I_END           equ     6
-ITEMS           equ     7
-MENU_ROW        equ     15
+I_PLANE         equ     2
+I_TIME          equ     3
+I_WEATHER       equ     4
+I_UP            equ     5
+I_MUSIC         equ     6
+I_END           equ     7
+ITEMS           equ     8
+MENU_ROW        equ     13
 MENU_COLUMN     equ     3
 
 CFG_MAGIC       equ     $534B594C               ; "SKYL"
-CFG_SIZE        equ     24
+CFG_OLD         equ     24                      ; (so much of it there was at first)
+CFG_SIZE        equ     52
 
         text
 settings_load:
+        move.l  #CFG_MAGIC,cfg
+        lea     cfg_rules,a0
+        bsr.s   rules_new
         lea     name_cfg,a0
         lea     cfg_read,a1
         moveq   #CFG_SIZE,d1
         rom     ROM_LOAD
-        cmp.l   #CFG_SIZE,d0
-        bne.s   .new
+        cmp.l   #CFG_OLD,d0
+        blt.s   .done
         lea     cfg_read,a0
         cmp.l   #CFG_MAGIC,(a0)
-        bne.s   .new
-        cmp.w   #1,4(a0)                        ; each within its choices?
-        bhi.s   .new
-        cmp.w   #T_NIGHT,6(a0)
-        bhi.s   .new
-        cmp.w   #1,8(a0)
-        bhi.s   .new
-        cmp.w   #1,10(a0)
-        bhi.s   .new
-        lea     cfg,a1
-        moveq   #(CFG_SIZE/4)-1,d0
+        bne.s   .done
+        moveq   #(CFG_OLD/4)-1,d1
+        cmp.l   #CFG_SIZE,d0
+        blt.s   .old
+        moveq   #(CFG_SIZE/4)-1,d1
+.old:   lea     cfg,a1
 .each:  move.l  (a0)+,(a1)+
-        dbf     d0,.each
-        rts
-.new:   move.l  #CFG_MAGIC,cfg
-        rts
+        dbf     d1,.each
+        lea     cfg_rules,a0                    ; any that cannot be is as new
+.check: move.l  (a0)+,d0
+        beq.s   .done
+        move.l  d0,a1
+        movem.w (a0)+,d1-d2
+        cmp.w   (a1),d1
+        bhi.s   .check
+        move.w  d2,(a1)
+        bra.s   .check
+.done:  rts
+
+; Those from A0 on in cfg_rules as they came
+rules_new:
+        move.l  (a0)+,d0
+        beq.s   .done
+        move.l  d0,a1
+        movem.w (a0)+,d1-d2
+        move.w  d2,(a1)
+        bra.s   rules_new
+.done:  rts
+
+; Where the best time of the rings is, with the aircraft one flies: A0
+best_time:
+        lea     best,a0
+        cmp.w   #BIPLANE,cfg_plane
+        bne.s   .is
+        addq.l  #4,a0
+.is:    rts
 
 settings_save:
         lea     name_cfg,a0
@@ -171,7 +196,17 @@ to_title:
         bsr     put_rings
         bra     next_village
 
-menu:   btst    #16,d6
+menu:   tst.w   book_open
+        bne     book
+        bsr     code_step
+        beq.s   .no_code
+        move.w  #1,book_open
+        clr.w   book_line
+        clr.w   chosen
+        bsr     bell
+        bra     by_itself
+.no_code:
+        btst    #16,d6
         beq.s   .no_esc
 .end:   bsr     settings_save
         move.w  #1,leaving
@@ -207,14 +242,14 @@ menu:   btst    #16,d6
         moveq   #-1,d4
 .not_back:
         tst.w   d4
-        beq     .fly
+        beq     by_itself
         move.w  d6,d0
         and.w   #$3000,d0                       ; (left and right only change things)
         beq.s   .enter
-        cmp.w   #I_TIME,d5
-        blo     .fly
+        cmp.w   #I_PLANE,d5
+        blo     by_itself
         cmp.w   #I_END,d5
-        beq     .fly
+        beq     by_itself
 .enter: move.w  d5,d0
         beq     to_post
         subq.w  #I_RINGS,d0
@@ -222,8 +257,18 @@ menu:   btst    #16,d6
         cmp.w   #I_END,d5
         beq     .end
         lea     menu_lines,a0
-        mulu.w  #12,d5
-        lea     (a0,d5.w),a0
+        bsr.s   change_line
+        cmp.w   #I_PLANE,d5
+        bne.s   .light
+        bsr     plane_load
+.light: bsr     day_now
+        bra.s   by_itself
+
+; Line D5 of the lines at A0: its next choice (D4 = 1), or the one before it (−1)
+change_line:
+        move.w  d5,d0
+        mulu.w  #12,d0
+        add.w   d0,a0
         move.l  4(a0),a1                        ; what it changes, and how many choices there are
         move.w  (a1),d0
         add.w   d4,d0
@@ -234,10 +279,11 @@ menu:   btst    #16,d6
         blo.s   .most
         moveq   #0,d0
 .most:  move.w  d0,(a1)
-        bsr     tick
-        bsr     day_now
-        ; the ship flies by itself: towards a village, and over it
-.fly:   movem.l goal,d0-d2
+        bra     tick
+
+; It flies by itself: towards a village, and over it
+by_itself:
+        movem.l goal,d0-d2
         sub.l   pos_x,d0
         sub.l   pos_y,d1
         moveq   #11,d3
@@ -533,14 +579,16 @@ words:  lea     hud_map,a0
         bsr     at
         move.l  taken,d0
         bsr     write_time
-        move.l  best,d0
+        bsr     best_time
+        tst.l   (a0)
         beq.s   .no_best
         moveq   #27,d0
         moveq   #0,d1
         bsr     at
         lea     txt_best,a0
         bsr     write
-        move.l  best,d0
+        bsr     best_time
+        move.l  (a0),d0
         bsr     write_time
 .no_best:
         move.l  clock,d0
@@ -552,36 +600,15 @@ words:  lea     hud_map,a0
         moveq   #40,d1
         bra     write_middle
 
-.title: lea     menu_lines,a3                   ; each line, the chosen one in another colour, and what it is set to
-        moveq   #0,d7
-.line:  moveq   #MENU_COLUMN,d0
-        move.w  d7,d1                           ; (a row and a half each)
-        add.w   d7,d1
-        add.w   d7,d1
-        add.w   #MENU_ROW,d1
-        bsr     at_half
-        moveq   #0,d2
-        cmp.w   chosen,d7
-        bne.s   .white
-        move.w  #128,d2
-.white: move.l  (a3),a0
-        move.l  a1,a4
-        bsr     write_in
-        tst.l   4(a3)
-        beq.s   .none
-        lea     2*11(a4),a1
-        move.l  4(a3),a0
-        move.w  (a0),d0
-        moveq   #0,d1
-        move.w  10(a3),d1
-        add.w   d0,d1
-        lea     menu_choices,a0
-        move.l  (a0,d1.w*4),a0
-        bsr     write_in
-.none:  lea     12(a3),a3
-        addq.w  #1,d7
-        cmp.w   #ITEMS,d7
-        blo.s   .line
+.title: tst.w   book_open
+        bne     book_words
+        lea     menu_lines,a3
+        lea     menu_choices,a5
+        moveq   #ITEMS,d6
+        moveq   #MENU_ROW,d5
+        moveq   #2*11,d4
+        move.w  chosen,d3
+        bsr.s   lines_out
         tst.l   delivered                       ; and what has been done
         beq.s   .no_cards
         moveq   #MENU_COLUMN,d0
@@ -596,16 +623,50 @@ words:  lea     hud_map,a0
         lea     txt_on_square,a0
         bsr     write
 .no_cards:
-        move.l  best,d0
+        bsr     best_time
+        tst.l   (a0)
         beq.s   .no_rings
         moveq   #MENU_COLUMN,d0
         moveq   #40,d1
         bsr     at_half
         lea     txt_rings,a0
         bsr     write
-        move.l  best,d0
+        bsr     best_time
+        move.l  (a0),d0
         bra     write_time
 .no_rings:
+        rts
+
+; D6 lines at A3 from half row D5 on: line D3 in another colour, and D4 bytes on what each is set to, of the choices at A5
+lines_out:
+        moveq   #0,d7
+.line:  moveq   #MENU_COLUMN,d0
+        move.w  d7,d1                           ; (a row and a half each)
+        add.w   d7,d1
+        add.w   d7,d1
+        add.w   d5,d1
+        bsr     at_half
+        moveq   #0,d2
+        cmp.w   d3,d7
+        bne.s   .white
+        move.w  #128,d2
+.white: move.l  (a3),a0
+        move.l  a1,a4
+        bsr     write_in
+        tst.l   4(a3)
+        beq.s   .none
+        lea     (a4,d4.w),a1
+        move.l  4(a3),a0
+        move.w  (a0),d0
+        moveq   #0,d1
+        move.w  10(a3),d1
+        add.w   d0,d1
+        move.l  (a5,d1.w*4),a0
+        bsr     write_in
+.none:  lea     12(a3),a3
+        addq.w  #1,d7
+        cmp.w   d6,d7
+        blo.s   .line
         rts
 
 ; The game's name: seven letters, each a sprite, that move a little
@@ -614,6 +675,8 @@ name_out:
         lea     title,a1
         moveq   #0,d7
         cmp.w   #M_TITLE,mode
+        bne.s   .off
+        tst.w   book_open                       ; (the notebook lies over it)
         beq.s   .letter
 .off:   clr.w   SPR_CTRL(a0)
         lea     VID_SPRITE_SIZE(a0),a0
@@ -671,6 +734,8 @@ menu_lines:     dc.l    txt_post,0
                 dc.w    0,0
                 dc.l    txt_rings_line,0
                 dc.w    0,0
+                dc.l    txt_plane,cfg_plane
+                dc.w    2,12
                 dc.l    txt_time,time_rule
                 dc.w    6,0
                 dc.l    txt_weather,weather_rule
@@ -683,8 +748,46 @@ menu_lines:     dc.l    txt_post,0
                 dc.w    0,0
 menu_choices:   dc.l    txt_goes,txt_clock,txt_morning,txt_day,txt_evening,txt_night
                 dc.l    txt_changes,txt_fine, txt_up_climbs,txt_up_dives, txt_on,txt_off
+                dc.l    txt_biplane,txt_jet
+; each setting: how many choices it has, and which it is as new
+cfg_rules:      dc.l    cfg_swapped
+                dc.w    2,0
+                dc.l    time_rule
+                dc.w    6,0
+                dc.l    weather_rule
+                dc.w    2,0
+                dc.l    cfg_quiet
+                dc.w    2,0
+                dc.l    cfg_plane
+                dc.w    PLANES,0
+opt_rules:      dc.l    opt_speed               ; (those in the notebook)
+                dc.w    4,1
+                dc.l    opt_turns
+                dc.w    3,1
+                dc.l    opt_camera
+                dc.w    3,1
+                dc.l    opt_engine
+                dc.w    3,2
+                dc.l    opt_day
+                dc.w    4,1
+                dc.l    opt_weather
+                dc.w    3,1
+                dc.l    opt_bag
+                dc.w    2,0
+                dc.l    opt_square
+                dc.w    3,1
+                dc.l    opt_ring
+                dc.w    2,0
+                dc.l    opt_arrow
+                dc.w    2,0
+                dc.l    opt_rings
+                dc.w    2,0
+                dc.l    0
 txt_post:       dc.b    "FLY THE POST",0
 txt_rings_line: dc.b    "THE TWELVE RINGS",0
+txt_plane:      dc.b    "AIRCRAFT",0
+txt_biplane:    dc.b    "BIPLANE",0
+txt_jet:        dc.b    "JET",0
 txt_time:       dc.b    "TIME",0
 txt_weather:    dc.b    "WEATHER",0
 txt_up:         dc.b    "ARROW UP",0
@@ -723,7 +826,20 @@ weather_rule:   ds.w    1                       ; … 1: always fine
 cfg_quiet:      ds.w    1                       ; … 1: no music
 delivered:      ds.l    1
 on_square:      ds.l    1
-best:           ds.l    1
+best:           ds.l    1                       ; the rings: with the jet, …
+best_biplane:   ds.l    1                       ; … and with the biplane
+cfg_plane:      ds.w    1                       ; BIPLANE, JET
+opt_speed:      ds.w    1                       ; the notebook's: what they mean is in notebook.i
+opt_turns:      ds.w    1
+opt_camera:     ds.w    1
+opt_engine:     ds.w    1
+opt_day:        ds.w    1
+opt_weather:    ds.w    1
+opt_bag:        ds.w    1
+opt_square:     ds.w    1
+opt_ring:       ds.w    1
+opt_arrow:      ds.w    1
+opt_rings:      ds.w    1
 cfg_read:       ds.b    CFG_SIZE
 held:           ds.l    1
 said:           ds.l    1

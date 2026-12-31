@@ -1,8 +1,8 @@
-; SKYLARK – a small ship over the islands, with the post for nine villages, or through twelve rings against the clock.
+; SKYLARK – a small aircraft over the islands, with the post for nine villages, or through twelve rings against the clock.
 ;
 ; The post: fly to the village the arrow is over and throw the bag down (a ring on the ground shows where it would land).
 ; Then one reads the postcard, and there is another one for somebody else. The day goes by, and the weather changes.
-; The rings: the next one is the orange one. The ship keeps itself off the ground and the sea, so nothing is ever hit.
+; The rings: the next one is the orange one. The aircraft keeps itself off the ground and the sea, so nothing is ever hit.
 ;
 ;   the arrow keys (or a controller)      turn, climb and dive; the menu can turn up and down round, and so does I
 ;   Z (A)                                 faster
@@ -11,8 +11,9 @@
 ;   Esc                                   back to the start, and there the end
 ;
 ; land.i is the land and what stands on it, day.i the light, the weather and the sky, post.i the post, menu.i the start and all
-; the words, tune.i the music. The postcards are in postcards.txt: write your own. The ship is an object from Solid, drawn
-; by solid.i: open skylark.n68m there, change it, and fly it (its nose is to be at the far end, away from you).
+; the words, plane.i the aircraft, notebook.i the mechanic's notebook, tune.i the music. The postcards are in postcards.txt:
+; write your own. The aircraft are objects from Solid, drawn by solid.i: open biplane.n68m or skylark.n68m (the jet) there,
+; change it, and fly it. Its nose is to be at the far end, away from you, and a part named Propeller turns.
 ;
 ; Three pages: one is shown, one is drawn and one is cleared by the blitter meanwhile. The colour behind it all is another on
 ; every line, by the line list: the sky down to the horizon and the sea from there on, so neither is drawn.
@@ -42,13 +43,9 @@ RING_IN         equ     4250                    ; … and inside, and half as de
 RING_DEEP       equ     420
 SEGMENTS        equ     16
 ASIDE           equ     $0B000000               ; 2³² once round
-BEHIND          equ     12000                   ; the camera from the ship
 OVER            equ     2600
 FLOOR           equ     1100                    ; the ship from the ground at least
 CEILING         equ     46000
-CRUISE          equ     950                     ; a frame
-FAST            equ     1700
-SLOW            equ     520
 ROLL_MOST       equ     8800                    ; 48 degrees
 PITCH_MOST      equ     4300                    ; 24
 
@@ -76,11 +73,11 @@ start:  lea     VID,a5
         move.l  (a0)+,(a1)+
         dbf     d0,.colour
         bsr     land_init
+        bsr     settings_load
         bsr     objects_init
         tst.l   d0
         beq     quit
         bsr     day_init
-        bsr     settings_load
         bsr     post_init
         bsr     words_init
         bsr     sound_init
@@ -220,7 +217,7 @@ over_a_village:
 
 ; Behind the first ring, on the way to it
 begin:  clr.w   next_ring
-        move.l  #16,reach
+        move.l  #13,reach
         clr.l   taken
         lea     course,a0
         moveq   #0,d0
@@ -246,7 +243,7 @@ begin:  clr.w   next_ring
         clr.l   roll
         clr.l   pitch
         clr.l   cam_pitch
-        move.l  #CRUISE<<8,speed
+        move.l  cruise,speed
         move.l  8(a0),d0
         add.l   #OVER,d0
         move.l  d0,cam_z
@@ -279,7 +276,10 @@ fly:    move.w  buttons,d7
         asr.l   #4,d0
         add.l   d0,roll
         move.l  roll,d0
-        asr.l   #6,d0
+        asr.l   #8,d0
+        lea     turn_parts,a0
+        move.w  opt_turns,d2
+        muls.l  (a0,d2.w*4),d0
         add.l   d0,yaw
         neg.w   d1                              ; (up is less than 0 on a stick)
         muls.w  #PITCH_MOST,d1
@@ -314,14 +314,14 @@ fly:    move.w  buttons,d7
         asr.l   #4,d1
         add.l   d1,pitch
         ; how fast
-        move.l  #CRUISE<<8,d0
+        move.l  cruise,d0
         btst    #0,d7
         beq.s   .not_fast
-        move.l  #FAST<<8,d0
+        move.l  fast,d0
 .not_fast:
         btst    #1,d7
         beq.s   .not_slow
-        move.l  #SLOW<<8,d0
+        move.l  slow,d0
 .not_slow:
         sub.l   speed,d0
         asr.l   #5,d0
@@ -397,11 +397,12 @@ fly:    move.w  buttons,d7
         clr.w   next_ring                       ; all of them: the time stands, and again
         move.l  taken,d0
         move.l  d0,last_time
-        tst.l   best
+        bsr     best_time
+        tst.l   (a0)
         beq.s   .best
-        cmp.l   best,d0
+        cmp.l   (a0),d0
         bhs.s   .again
-.best:  move.l  d0,best
+.best:  move.l  d0,(a0)
 .again: clr.l   taken
         bsr     settings_save
 .more:  bsr     put_rings
@@ -467,7 +468,7 @@ camera: moveq   #0,d0                           ; (behind the menu it looks to t
         move.l  speed,d0                        ; further behind the faster it is
         lsr.l   #8,d0
         add.l   d0,d0
-        add.l   #BEHIND-(CRUISE*2),d0
+        add.l   behind,d0
         fmul.l  d0,fp0
         fmove.l fp0,d1
         add.l   pos_x,d1
@@ -639,23 +640,7 @@ far_off:
 
 ; ── The rings and the ship ─────────────────────────────────────────────────────
 
-; The ship is read from its file, so that one changed in Solid is seen here; if it is not there, as it was made
 objects_init:                                   ; → D0 = 0: no
-        lea     name_ship,a0
-        lea     file,a1
-        move.l  #FILE_MOST,d1
-        rom     ROM_LOAD
-        lea     file,a0
-        tst.l   d0
-        ble.s   .own
-        bsr     so_open
-        tst.l   d0
-        bne.s   .have
-.own:   lea     own_ship,a0
-        move.l  #own_ship_end-own_ship,d0
-        bsr     so_open
-.have:  move.l  d0,ship_object
-        beq.s   .no
         move.l  #SW,d0
         move.l  #OBJECT_H,d1
         move.l  #SW,d2
@@ -663,9 +648,6 @@ objects_init:                                   ; → D0 = 0: no
         tst.l   d0
         bne.s   .no
         move.l  #LENS,so_lens
-        move.l  #SHIP_COLOURS,d0
-        moveq   #SHIP_USED,d1
-        bsr     so_palette
         move.w  #-10470,so_lamp                 ; the light: from the sun, low in the north-west
         move.w  #8356,so_lamp+2
         move.w  #9430,so_lamp+4
@@ -676,6 +658,9 @@ objects_init:                                   ; → D0 = 0: no
         move.l  d0,spare_z
         beq.s   .no
         clr.l   spare_at
+        bsr     plane_load
+        tst.l   ship_object
+        beq.s   .no
         moveq   #1,d0
         rts
 .no:    moveq   #0,d0
@@ -915,15 +900,7 @@ object: tst.w   objects_ready                   ; the first in this picture?
         move.w  (sp)+,d7
         rts
 
-ship:   move.l  ship_object,a0
-        movem.l pos_x,d0-d2
-        moveq   #0,d3
-        move.w  yaw,d3
-        moveq   #0,d4
-        move.w  pitch,d4
-        moveq   #0,d5
-        move.w  roll,d5
-        bsr     object
+ship:   bsr     plane_draw
         clr.w   objects_ready
         ; two lines of the other depths are cleared
         move.l  spare_at,d0
@@ -1039,6 +1016,8 @@ on_screen:
 pointer:
         cmp.w   #M_TITLE,mode
         beq     .none
+        tst.w   opt_arrow
+        bne     .none
         cmp.w   #M_POST,mode
         bne.s   .ring
         movem.l goal,d0-d2
@@ -1160,9 +1139,6 @@ words_init:
 ; ── The sound ──────────────────────────────────────────────────────────────────
 
 sound_init:
-        lea     AUD+(V_ENGINE*AUD_VOICE),a0     ; the engine: a soft hum
-        lea     engine_sound,a1
-        bsr     voice_set
         lea     AUD+(V_WIND*AUD_VOICE),a0       ; the wind
         lea     wind_sound,a1
         bsr     voice_set
@@ -1182,28 +1158,11 @@ sound_init:
         lea     tick_sound,a1
         bsr     voice_set
         move.l  #CMD_KEYON,AUD+(V_RAIN*AUD_VOICE)+AUD_CMD
-        move.l  #CMD_KEYON,AUD+(V_ENGINE*AUD_VOICE)+AUD_CMD
         move.l  #CMD_KEYON,AUD+(V_WIND*AUD_VOICE)+AUD_CMD
         rts
-sound:  move.l  speed,d0                        ; higher and brighter the faster, and a little when it climbs
+sound:  bsr     engine
+        move.l  speed,d0
         lsr.l   #8,d0
-        move.l  d0,d1
-        lsl.l   #8,d1
-        lsl.l   #2,d1
-        add.l   #33<<16,d1
-        move.l  pitch,d2
-        asr.l   #8,d2
-        asr.l   #2,d2
-        add.l   d2,d1
-        lea     AUD+(V_ENGINE*AUD_VOICE),a0
-        move.l  d1,AUD_PITCH(a0)
-        move.l  d0,d1
-        lsr.l   #1,d1
-        add.l   #260,d1
-        swap    d1
-        clr.w   d1
-        move.l  d1,AUD_CUTOFF(a0)
-        move.l  #11<<16,AUD_VOLUME(a0)
         lea     AUD+(V_WIND*AUD_VOICE),a0
         move.l  d0,d1
         add.l   #200,d1
@@ -1281,32 +1240,10 @@ sines:
                 dc.s    -1.00000,0.00000, -0.92388,-0.38268, -0.70711,-0.70711, -0.38268,-0.92388
                 dc.s    0.00000,-1.00000, 0.38268,-0.92388, 0.70711,-0.70711, 0.92388,-0.38268
 shadow_points:  dc.w    0,1700, -1750,-600, 0,-1300, 1750,-600
+turn_parts:     dc.l    3,4,6                   ; how much it turns by how much it leans: wide, as built, tight
 arrow_down:     dc.w    0,96, 128,-96, -128,-96
 arrow_left:     dc.w    -128,0, 96,160, 96,-160
 arrow_right:    dc.w    128,0, -96,-160, -96,160
-engine_sound:   dc.w    AUD_WAVE
-                dc.l    WAVE_TRIANGLE
-                dc.w    AUD_OSC2
-                dc.l    WAVE_SAW+1
-                dc.w    AUD_OSC2_PITCH
-                dc.l    7<<16
-                dc.w    AUD_OSC2_MIX
-                dc.l    40<<16
-                dc.w    AUD_FILTER
-                dc.l    FILTER_LOW
-                dc.w    AUD_RESONANCE
-                dc.l    10<<16
-                dc.w    AUD_ATTACK
-                dc.l    400<<16
-                dc.w    AUD_SUSTAIN
-                dc.l    100<<16
-                dc.w    AUD_RELEASE
-                dc.l    200<<16
-                dc.w    AUD_VIB_DEPTH
-                dc.l    6<<16
-                dc.w    AUD_VIB_RATE
-                dc.l    5<<16
-                dc.w    -1
 wind_sound:     dc.w    AUD_WAVE
                 dc.l    WAVE_NOISE
                 dc.w    AUD_OSC2
@@ -1415,10 +1352,7 @@ txt_ring:       dc.b    "RING ",0
 txt_of:         dc.b    "/12",0
 txt_best:       dc.b    "BEST ",0
 txt_keys:       dc.b    "ARROWS FLY  Z FASTER  X SLOWER  ESC",0
-name_ship:      dc.b    "skylark.n68m",0
                 even
-own_ship:       incbin  "skylark.n68m"
-own_ship_end:
                 even
 
 FILE_MOST       equ     262144
@@ -1453,7 +1387,6 @@ next_ring:      ds.w    1
 objects_ready:  ds.w    1
 bells:          ds.w    1
 calm:           ds.w    1
-ship_object:    ds.l    1
 ring_points:    ds.l    2*4*SEGMENTS
 spare_z:        ds.l    1
 spare_at:       ds.l    1
@@ -1467,6 +1400,8 @@ pages:          ds.b    PAGE*3
 
         text
         include "menu.i"
+        include "notebook.i"
+        include "plane.i"
         include "post.i"
         include "day.i"
         include "tune.i"

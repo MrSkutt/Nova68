@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Skylark, a flying game
+
+- *Apps → Games → Skylark*: the post for nine villages on islands, thrown down from a biplane, with 36 postcards to read. A day takes twelve minutes, and the weather changes. Write your own cards in `my postcards.txt`.
+- Twelve rings against the clock, with a best time for each aircraft.
+- A biplane or a jet, chosen in the menu. Both are objects from Solid: open `biplane.n68m` or `skylark.n68m` there, change it, and fly it. A part named *Propeller* turns.
+- The arrow up climbs or dives, as one likes it.
+
 ### NovaOS: themes with other shapes
 
 - Two new themes, *Bench Blue* and *Bench Grey*, as home computers looked in the eighties: square windows, title bars with lines or light and dark edges, and boxes to press at both ends of the bar.

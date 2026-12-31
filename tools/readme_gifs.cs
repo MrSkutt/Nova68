@@ -1,7 +1,7 @@
 #:project ../src/Nova68.Host/Nova68.Host.csproj
 // Records the README's GIFs, as Cmd+G in the machine's window would, and its picture of NovaOS:
 //   dotnet run tools/readme_gifs.cs            all of them
-//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, echovalley, silverbox, acidbox, neondrive, grandslide, updraft, wick, threemoons, dots, novaos, folio)
+//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, echovalley, silverbox, acidbox, neondrive, grandslide, updraft, wick, threemoons, skylark, dots, novaos, folio)
 //
 //   docs/images/greenwood.gif   Greenwood's first level, played by a bot: right held, and the jumps
 //                               that bring Pip through unhurt (found by trying, since the machine
@@ -23,6 +23,7 @@
 //                               the table in the flooded Kitchen, the Library, and the storm on the tower's top (not the end)
 //   docs/images/threemoons.gif  Three Moons: a moment of a round where all three play themselves, and moons knocked
 //                               out of the air by a bot in a bonus round
+//   docs/images/skylark.gif  Skylark: the biplane on its way to a village, the post thrown down, and the card
 //   docs/images/dots.png        the four shapes of Dots, when each has as many dots as there is room for
 //   docs/images/novaos.png      NovaOS at 640 × 360, its pixels doubled: the editor, the terminal and
 //                               the calculator, opened and laid out with the mouse and the keys, the
@@ -51,6 +52,7 @@ if (Wanted("grandslide")) GrandSlide(Path.Combine(root, "HD", "examples", "asm",
 if (Wanted("updraft")) Updraft(root, Path.Combine(root, "HD", "examples", "asm", "updraft", "updraft.n68"), Path.Combine(images, "updraft.gif"));
 if (Wanted("wick")) Wick(root, Path.Combine(root, "HD", "examples", "asm", "wick", "wick.n68"), Path.Combine(images, "wick.gif"));
 if (Wanted("threemoons")) ThreeMoons(root, Asm("threemoons"), Path.Combine(images, "threemoons.gif"));
+if (Wanted("skylark")) Skylark(root, Asm("skylark"), Path.Combine(images, "skylark.gif"));
 if (Wanted("dots")) Dots(Asm("dots"), Path.Combine(images, "dots.png"));
 if (Wanted("novaos")) NovaOS(root, Path.Combine(images, "novaos.png"));
 if (Wanted("folio")) Folio(root, Path.Combine(images, "folio.png"));
@@ -456,6 +458,67 @@ static void ThreeMoons(string root, string program, string gifPath)
             held.ForEach(m.Input.KeyDown);
             wait = 6;
         }
+        gif.Finish();
+        Report(gifPath, gif.Pictures);
+    }
+    Directory.Delete(dir, true);
+}
+
+// ── Skylark ──────────────────────────────────────────────────────────
+
+static void Skylark(string root, string program, string gifPath)
+{
+    const int Every = 5, Wide = 400, High = 225;            // 12 a second
+    var options = new Nova68.Assembler.AssemblerOptions();
+    options.IncludePaths.Add(Path.Combine(root, "sdk"));
+    var symbols = Nova68.Assembler.M68kAssembler.AssembleFile(Path.ChangeExtension(program, ".s"), options).Symbols;
+    var dir = Directory.CreateTempSubdirectory("skylark").FullName;
+    File.Copy(program, Path.Combine(dir, "skylark.n68"));
+    using var composer = new PictureComposer();
+    using (var m = Start(Path.Combine(dir, "skylark.n68")))
+    using (var gif = new GifWriter(File.Create(gifPath), Wide, High))
+    {
+        uint At(string name) => 0x100000 + (uint)(long)symbols[name];
+        uint Long(string name) => m.Bus.Read32(At(name));
+        int Word(string name) => (short)m.Bus.Read16(At(name));
+        var held = new HashSet<byte>();
+        void Key(byte key, bool on)
+        {
+            if (on && held.Add(key)) m.Input.KeyDown(key);
+            else if (!on && held.Remove(key)) m.Input.KeyUp(key);
+        }
+        int shown = 0, away = 0;
+        double far = 1e9;
+        void Frame(bool seen)
+        {
+            // towards the village, and the bag is thrown when it would land on its square
+            var goal = At("goal");
+            int To(uint offset, string name) => (int)((m.Bus.Read32(goal + offset) - Long(name)) << 11) >> 11;
+            int dx = To(0, "pos_x"), dy = To(4, "pos_y");
+            var turn = (short)((int)(Math.Atan2(-dx, dy) / Math.PI * 32768) - (short)(Long("yaw") >> 16));
+            far = Math.Sqrt((double)dx * dx + (double)dy * dy);
+            if (far < 150_000 && Math.Abs((int)turn) > 5000) away = 150;
+            var steers = far > 25_000 && away-- <= 0 && Word("mode") == 1;
+            var ahead = turn - ((int)Long("roll") >> 16) / 5;
+            Key(0x50, steers && ahead > 350 && turn > 0);
+            Key(0x4F, steers && ahead < -350 && turn < 0);
+            var climb = (int)m.Bus.Read32(goal + 8) - 6_500 - (int)Long("pos_z");
+            Key(0x52, Word("mode") == 1 && climb > 1200);
+            Key(0x51, Word("mode") == 1 && climb < -1200);
+            Key(0x2C, Word("mode") == 1 && Word("sight_is") == 1);
+            m.RunFrame();
+            if (!seen || shown++ % Every != 0) return;
+            var picture = composer.Compose(m.Screen, m.Video.ScreenWidth, m.Video.ScreenHeight, null, null, Wide, High);
+            gif.Add(MemoryMarshal.Cast<byte, uint>(picture.GetPixelSpan()), Every / 60.0);
+        }
+        for (var i = 0; i < 700 && Long("last_vbl") == 0; i++) m.RunFrame();
+        Frame(false);
+        m.Input.KeyDown(0x28); for (var i = 0; i < 4; i++) m.RunFrame(); m.Input.KeyUp(0x28);         // the post
+        for (var i = 0; i < 900; i++) Frame(false);                                                  // (what the keys do has gone)
+        for (var i = 0; i < 9000 && !(far < 400_000 && Word("card_step") == 0); i++) Frame(false);
+        var before = Long("delivered");
+        for (var i = 0; i < 900 && Long("delivered") == before; i++) Frame(true);
+        for (var i = 0; i < 160; i++) Frame(true);
         gif.Finish();
         Report(gifPath, gif.Pictures);
     }

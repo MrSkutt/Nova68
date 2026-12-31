@@ -37,14 +37,16 @@ public class SkylarkTests
         private readonly HashSet<byte> _held = [];
         public readonly Machine M = new();
 
-        /// <param name="ship">Whether the ship's own file is there, or only the one in the program.</param>
+        /// <param name="ship">Whether the aircraft's own files are there, or only those in the program.</param>
         /// <param name="folder">A folder that is there already, and stays: with what an earlier flight left in it.</param>
         public Flight(bool ship = true, string? folder = null)
         {
             _own = folder is null;
             _dir = folder ?? Directory.CreateTempSubdirectory("nova68-skylark").FullName;
             File.WriteAllBytes(Path.Combine(_dir, "skylark.n68"), _program.Output);
-            if (ship) File.Copy(Path.Combine(Folder, "skylark.n68m"), Path.Combine(_dir, "skylark.n68m"), true);
+            if (ship)
+                foreach (var file in new[] { "biplane.n68m", "skylark.n68m" }.Where(x => !File.Exists(Path.Combine(_dir, x))))
+                    File.Copy(Path.Combine(Folder, file), Path.Combine(_dir, file));
             M.LoadRom(SystemRom.Load());
             M.Host.Mount(_dir);
             M.Host.BootPath = "skylark.n68";
@@ -68,6 +70,12 @@ public class SkylarkTests
 
         /// <summary>A key pressed and let go.</summary>
         public void Press(byte key) { Hold(key, true); Frames(3); Hold(key, false); Frames(3); }
+
+        /// <summary>The jet instead of the biplane, chosen in the menu.</summary>
+        public void Jet() { Press(Down); Press(Down); Press(Right); Assert.Equal(1, Word("cfg_plane")); Press(Up); Press(Up); }
+
+        /// <summary>← → ← → ↑ ↑ ↓: the mechanic's notebook.</summary>
+        public void Notebook() { foreach (var key in new[] { Left, Right, Left, Right, Up, Up, Down }) Press(key); Assert.Equal(1, Word("book_open")); }
 
         /// <summary>From the menu to the rings, or to the post.</summary>
         public void Rings() { Press(Down); Press(Return); Assert.Equal(2, Word("mode")); }
@@ -137,7 +145,8 @@ public class SkylarkTests
             Frames(1);
         }
 
-        /// <summary>Pixels of the page that is shown which are as the sea behind it all, with land of one colour all round them.</summary>
+        /// <summary>Pixels of the page that is shown which are as the sea behind it all, with land of one colour all round them (between two
+        /// of the biplane's struts one does see through).</summary>
         public int Gaps()
         {
             var at = Long("shown");
@@ -148,7 +157,7 @@ public class SkylarkTests
                 for (var x = 1; x < 639; x++)
                 {
                     var o = y * 640 + x;
-                    if (page[o] == 0 && page[o - 1] is var c and > 7 && page[o + 1] == c && page[o - 640] == c && page[o + 640] == c) gaps++;
+                    if (page[o] == 0 && page[o - 1] is var c and > 7 and < 176 && page[o + 1] == c && page[o - 640] == c && page[o + 640] == c) gaps++;
                 }
             return gaps;
         }
@@ -160,30 +169,37 @@ public class SkylarkTests
         }
     }
 
-    [Fact]
-    public void The_course_is_flown_through_all_its_rings_and_again()
+    [Theory]
+    [InlineData(true, 60, 68), InlineData(false, 71, 81)]               // a little more than a minute, and the biplane is slower
+    public void The_course_is_flown_through_all_its_rings_and_again(bool jet, int quick, int slow)
     {
         using var f = new Flight();
+        var best = jet ? "best" : "best_biplane";
+        if (jet) f.Jet();
         f.Rings();
         int least = int.MaxValue, gaps = 0;
-        for (var i = 0; i < 4500 && f.Long("best") == 0; i++)
+        for (var i = 0; i < 5500 && f.Long(best) == 0; i++)
         {
             f.Fly();
             least = Math.Min(least, f.High);
             if (i % 200 == 199) gaps += f.Gaps();
         }
-        Assert.InRange((int)f.Long("best"), 60 * 60, 68 * 60);          // a little more than a minute
+        Assert.InRange((int)f.Long(best), quick * 60, slow * 60);
+        Assert.Equal(0u, f.Long(jet ? "best_biplane" : "best"));        // (each has a best time of its own)
         Assert.Equal(0, f.Word("next_ring"));                           // and the first is the next again
         Assert.InRange(least, 300, 100_000);
         Assert.InRange((int)f.Long("missed"), 0, 30);                   // (of some 3,800)
         Assert.InRange(gaps, 0, 2);
     }
 
-    [Fact]
-    public void The_arrow_keys_turn_and_climb_and_two_keys_change_the_speed()
+    [Theory]
+    [InlineData(true, 1700u, 520u), InlineData(false, 1400u, 430u)]
+    public void The_arrow_keys_turn_and_climb_and_two_keys_change_the_speed(bool jet, uint fast, uint slow)
     {
-        using var f = new Flight(ship: false);                          // (the ship in the program itself)
+        using var f = new Flight(ship: false);                          // (the aircraft in the program itself)
+        if (jet) f.Jet();
         Assert.NotEqual(0u, f.Long("ship_object"));
+        Assert.Equal(jet, f.Long("blades_object") == 0);                // only the biplane has something that turns
         f.Rings();
         short Way() => (short)(f.Long("yaw") >> 16);
         var way = Way();
@@ -197,11 +213,11 @@ public class SkylarkTests
         Assert.InRange(Way() - way, -20, 20);                           // it straightens up by itself
         var z = f.Signed("pos_z");
         f.Hold(Up, true); f.Frames(60); f.Hold(Up, false);
-        Assert.InRange(f.Signed("pos_z") - z, 8_000, 40_000);
+        Assert.InRange(f.Signed("pos_z") - z, 6_000, 40_000);
         f.Hold(Z, true); f.Frames(200);
-        Assert.InRange(f.Long("speed") >> 8, 1650u, 1700u);
+        Assert.InRange(f.Long("speed") >> 8, fast - 50, fast);
         f.Hold(Z, false); f.Hold(X, true); f.Frames(250);
-        Assert.InRange(f.Long("speed") >> 8, 520u, 560u);
+        Assert.InRange(f.Long("speed") >> 8, slow, slow + 40);
     }
 
     [Fact]
@@ -284,7 +300,7 @@ public class SkylarkTests
                 f.Press(Down); f.Press(Down);
                 Assert.Equal(2, f.Word("chosen"));
                 f.Press(Up); f.Press(Up); f.Press(Up);                  // from the first to the last
-                Assert.Equal(6, f.Word("chosen"));
+                Assert.Equal(7, f.Word("chosen"));
                 f.Press(Return);                                        // THE END
                 var clock = f.Long("clock"); f.Frames(90);
                 Assert.True(f.Long("clock") < clock);                   // (it is what this machine starts, so it begins again)
@@ -293,7 +309,7 @@ public class SkylarkTests
             using (var f = new Flight(folder: folder))
             {
                 Assert.Equal(1, f.Word("cfg_swapped"));
-                for (var i = 0; i < 4; i++) f.Press(Down);
+                for (var i = 0; i < 5; i++) f.Press(Down);
                 f.Press(Right);                                         // and in the menu
                 Assert.Equal(0, f.Word("cfg_swapped"));
             }
@@ -340,7 +356,7 @@ public class SkylarkTests
     public void The_days_light_changes_and_the_nights_lamps_are_lit()
     {
         using var f = new Flight();
-        f.Press(Down); f.Press(Down);                                   // TIME: …
+        f.Press(Down); f.Press(Down); f.Press(Down);                    // TIME: …
         uint Zenith() => f.Long("sky") & 0xFFFFFF;
         var skies = new List<uint>();
         var dark = new List<int>();
@@ -356,9 +372,80 @@ public class SkylarkTests
         Assert.Equal(0, f.Word("time_rule"));                           // round to the first again
         Assert.True(skies.Distinct().Count() >= 4, string.Join(" ", skies.Select(x => x.ToString("X6"))));
         // time goes by: a day of twelve minutes
-        f.Press(Up); f.Press(Up); f.Post();
+        f.Press(Up); f.Press(Up); f.Press(Up); f.Post();
         var at = f.Long("day_time"); f.Frames(600);
         Assert.InRange((f.Long("day_time") - at) / 4294967296.0 * 24, 0.2, 0.7);
+    }
+
+    [Fact]
+    public void An_aircraft_of_ones_own_is_flown_and_its_part_named_Propeller_turns()
+    {
+        var folder = Directory.CreateTempSubdirectory("nova68-skylark").FullName;
+        try
+        {
+            // the jet, with the biplane's propeller, saved as the biplane
+            var jet = File.ReadAllBytes(Path.Combine(Folder, "skylark.n68m"));
+            var biplane = File.ReadAllBytes(Path.Combine(Folder, "biplane.n68m"));
+            var at = biplane.AsSpan().IndexOf("Propeller"u8);
+            var own = jet.Concat(biplane[at..]).ToArray();
+            own[7]++;
+            File.WriteAllBytes(Path.Combine(folder, "biplane.n68m"), own);
+            using var f = new Flight(folder: folder);
+            uint Points(string which) => f.M.Bus.Read32(f.Long(which));
+            Assert.Equal((uint)(biplane[at + 16] << 8 | biplane[at + 17]), Points("blades_object"));
+            var still = Points("ship_object");
+            f.Jet();
+            Assert.Equal(still, Points("ship_object"));                 // the rest is the jet
+            Assert.Equal(0u, f.Long("blades_object"));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
+    public void The_secret_code_opens_the_notebook_and_what_is_set_there_is_kept_and_flown()
+    {
+        var folder = Directory.CreateTempSubdirectory("nova68-skylark").FullName;
+        try
+        {
+            // a file from before there was a notebook: what it has stays, the rest is as new
+            byte[] old = [0x53, 0x4B, 0x59, 0x4C, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 5, 0, 0, 0, 4, 0, 0, 0x0F, 0];
+            File.WriteAllBytes(Path.Combine(folder, "skylark.cfg"), old);
+            using (var f = new Flight(folder: folder))
+            {
+                Assert.Equal((1, 1, 5u, 4u, 0xF00u), (f.Word("cfg_swapped"), f.Word("cfg_quiet"), f.Long("delivered"), f.Long("on_square"), f.Long("best")));
+                Assert.Equal((0, 1, 2, 1), (f.Word("cfg_plane"), f.Word("opt_speed"), f.Word("opt_engine"), f.Word("opt_square")));
+                Assert.Equal(800u, f.Long("cruise") >> 8);
+                f.Notebook();
+                Assert.Equal(0, f.Word("mode"));
+                f.Press(Right);                                         // THE ENGINE: quicker
+                Assert.Equal(1040u, f.Long("cruise") >> 8);
+                for (var i = 0; i < 3; i++) f.Press(Down);
+                f.Press(Left); f.Press(Left);                           // ENGINE SOUND: off
+                Assert.Equal(0u, f.Long("engine_loud"));
+                for (var i = 0; i < 3; i++) f.Press(Down);
+                f.Press(Right);                                         // THE BAG HAS: no parachute
+                Assert.Equal(1, f.Word("opt_bag"));
+                f.Press(Escape);                                        // (only the notebook is closed)
+                Assert.Equal((0, 0, 0), (f.Word("book_open"), f.Word("mode"), f.Word("leaving")));
+                f.Post();
+                for (var i = 0; i < 9000 && f.Word("bag_is") == 0; i++) f.Deliver();
+                Assert.NotEqual(0, f.Word("bag_is"));
+                f.Press(Escape);
+            }
+            Assert.Equal(52, new FileInfo(Path.Combine(folder, "skylark.cfg")).Length);
+            using (var f = new Flight(folder: folder))
+            {
+                Assert.Equal((1040u, 0u, 1), (f.Long("cruise") >> 8, f.Long("engine_loud"), f.Word("opt_bag")));
+                f.Notebook();
+                f.Press(Up); f.Press(Up); f.Press(Return);              // AS IT CAME
+                Assert.Equal((800u, 0), (f.Long("cruise") >> 8, f.Word("opt_bag")));
+                Assert.NotEqual(0u, f.Long("engine_loud"));
+                Assert.Equal(1, f.Word("cfg_swapped"));                 // (what is set in the menu stays)
+                f.Press(Down); f.Press(Return);                         // CLOSE IT
+                Assert.Equal(0, f.Word("book_open"));
+            }
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     [Fact]

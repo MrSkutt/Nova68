@@ -17,7 +17,7 @@ MAP             equ     128                     ; tiles each way
 WIDE            equ     256                     ; … and in memory
 LENS            equ     560                     ; what is as far away as it is wide is so many pixels wide
 REACH           equ     24                      ; so many tiles away one sees, …
-REACH_LEAST     equ     11                      ; … or fewer, when there is much to draw: reach says how many. The haze and
+REACH_LEAST     equ     9                      ; … or fewer, when there is much to draw: reach says how many. The haze and
                                                 ;   the trees go by it, so that the land always ends in the haze
 CLOSE           equ     10000                   ; nearer than this a corner may be too far outside the screen to be used as
                                                 ;   it is: its tile is cut at the screen's sides first

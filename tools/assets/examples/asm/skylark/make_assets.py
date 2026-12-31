@@ -15,7 +15,8 @@
   stamp.bin     a postcard's stamp, 40 x 44
   dark.bin      what each colour is in the shadow
   course.bin    the rings: x, y, z and the way they are flown through
-  skylark.n68m  the ship: an object of Solid's, to be opened and changed there
+  biplane.n68m  the biplane and
+  skylark.n68m  the jet: objects of Solid's, to be opened and changed there. A part named Propeller turns in the game
 
 x is to the east and y to the north. The light comes from where the sun is: north-west, low."""
 import math
@@ -388,36 +389,121 @@ def make_stamp():
     save("stamp.bin", bytes(out))
 
 
-# ── The ship ─────────────────────────────────────────────────────────────────────
+# ── The aircraft ─────────────────────────────────────────────────────────────────
 
-def ship():
-    """Seen from behind it is flown: its nose is at the far end, along y."""
+# Every section of a part has the same shape, larger or smaller: the faces between them are then flat, and solid.i draws
+# each as one instead of as two triangles
+def oval(y, w, z=0.0, n=6, up=0.86, down=0.68):
+    up, down, out = up * w, down * w, []
+    for i in range(n):
+        a = 2 * math.pi * (i + 0.5) / n
+        s = math.sin(a)
+        out.append((w * math.cos(a), y, z + (up if s > 0 else down) * s))
+    return out[::-1]                                                    # (from behind, against the clock)
+
+
+def whole(p):
+    """Each face turned to look out from the part's middle."""
+    mid = [sum(c[i] for c in p.points) / len(p.points) for i in range(3)]
+    faces = []
+    for a, b, c, k, e in p.faces:
+        A, B, C = (p.points[i] for i in (a, b, c))
+        u, v = [B[i] - A[i] for i in range(3)], [C[i] - A[i] for i in range(3)]
+        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        if sum(n[i] * ((A[i] + B[i] + C[i]) / 3 - mid[i]) for i in range(3)) < 0:
+            b, c, e = c, b, (e & 2) | (e & 4) >> 2 | (e & 1) << 2
+        faces.append((a, b, c, k, e))
+    p.faces = faces
+    return p
+
+
+def together(name, parts):
+    """Several of them as one part."""
+    out = Part(name)
+    for p in parts:
+        first = len(out.points)
+        out.points += p.points
+        out.faces += [(a + first, b + first, c + first, k, e) for a, b, c, k, e in p.faces]
+    return out
+
+
+def biplane():
+    """The one the post is flown with, seen from behind: two wings, an open cockpit, wheels, and a propeller that turns."""
+    CREAM, SHADE, CORAL, DARK, GLASS, WOOD, LEATHER = range(7)
+    colours = [0xF6ECDC, 0xB9B4C4, 0xF06A4C, 0x3E4560, 0x4CC8D8, 0xE0A860, 0x8C5A40]
+
+    def loft(sections, colour, name="", ends=False):
+        """(Without its ends, where nobody looks.)"""
+        p = Part(name)
+        p.loft(sections, colour, ends)
+        return whole(p)
+
+    def sheet(corners, colour):
+        """Flat, and seen from both sides: a strut or a blade needs no more, and each face costs time."""
+        p = Part("")
+        p.face(corners, colour)
+        p.face(corners[::-1], colour)
+        return p
+
+    def rod(a, b, r, colour):
+        """A thin strut between two points."""
+        return sheet([(a[0] - r, a[1], a[2]), (a[0] + r, a[1], a[2]), (b[0] + r, b[1], b[2]), (b[0] - r, b[1], b[2])], colour)
+
+    hull = loft([oval(-15, 0.55, 0.7), oval(1, 2.3), oval(8, 2.3)], lambda s, i: SHADE if i in (0, 1, 2) and s < 1 else CORAL, "Hull", True)
+    cowl = loft([oval(8, 2.5, 0, 6, 1, 1), oval(11, 2.2, 0, 6, 1, 1)], [DARK], "Engine")
+
+    def wing(name, x, z, front, back, rise):
+        """Both its halves in one: a tip, the middle, the other tip."""
+        def section(at, size):                                          # (all of the same shape, so that the faces are flat)
+            h, y, half = z + rise * abs(at) / x, (front + back) / 2, size * (front - back) / 2
+            return [(at, y + half, h + 0.35 * size), (at, y, h + 0.8 * size), (at, y - half, h - 0.35 * size), (at, y, h - 0.45 * size)]
+        tip = x * 0.72
+        return [loft([section(a, m), section(b, n)], lambda s, i, k=k: k if i in (0, 1) or k == CORAL else SHADE, name)
+                for k, a, m, b, n in ((CORAL, -x, 0.6, -tip, 1), (CREAM, -tip, 1, tip, 1), (CORAL, tip, 1, x, 0.6))]
+    upper = together("Upper wing", wing("", 18, 5.8, 8.0, 0.6, 0.3))
+    lower = together("Lower wing", wing("", 16, -1.5, 5.8, -1.0, 1.0))
+    rods = []
+    for side in (-1, 1):
+        for y0, y1 in ((4.8, 6.6), (0.2, 1.8)):
+            rods.append(rod((side * 11.5, y0, -0.9), (side * 12.2, y1, 5.8), 0.24, WOOD))
+        rods.append(rod((side * 1.5, 4.6, 1.2), (side * 2.7, 5.2, 5.6), 0.2, WOOD))
+        rods.append(rod((side * 1.4, 4.0, -1.0), (side * 3.4, 4.6, -4.6), 0.26, WOOD))
+    struts = together("Struts", rods)
+    wheels = []
+    for side in (-1, 1):
+        disc = lambda x: [(side * x, 4.4 + 1.6 * math.cos(math.pi * i / 4), -4.7 + 1.6 * math.sin(math.pi * i / 4)) for i in range(8)]
+        w = Part("")                                                    # its two sides, and what one sees of it from behind
+        w.face(disc(3.3), CREAM)
+        w.face(disc(4.1), CREAM)
+        wheels += [whole(w), sheet([(side * 3.3, 4.4, -6.3), (side * 4.1, 4.4, -6.3), (side * 4.1, 4.4, -3.1), (side * 3.3, 4.4, -3.1)], DARK)]
+    wheels = together("Wheels", wheels)
+
+    def flat(x, y, half, thick):
+        return [(x, y + half, 1.0), (x, y, 1.0 + thick), (x, y - half, 1.0), (x, y, 1.0 - thick)]
+    tail = [loft([flat(side * 0.3, -12.4, 2.4, 0.3), flat(side * 6.4, -13.6, 1.44, 0.18)],
+                 lambda s, i: CREAM if i in (0, 1) else SHADE) for side in (-1, 1)]
+    slab = lambda z, y, half, t: [(-t, y + half, z), (t, y + half, z), (t, y - half, z), (-t, y - half, z)]
+    tail.append(loft([slab(1.0, -13.1, 2.7, 0.28), slab(5.2, -14.9, 1.62, 0.168)], [CORAL], ends=True))
+    tail = together("Tail", tail)
+    screen = loft([oval(1.6, 1.2, 1.7, 4, 1.5, 0.2), oval(2.8, 0.6, 1.7, 4, 1.5, 0.2)], [GLASS], "Windscreen")
+    head = loft([oval(-1.7, 0.95, 2.9, 5, 1, 1), oval(0.1, 0.95, 2.9, 5, 1, 1)], [LEATHER], ends=True)
+    scarf = sheet([(0.4, -1.7, 2.4), (-0.4, -1.7, 2.1), (-1.1, -5.2, 2.7), (-0.3, -5.2, 3.0)], CREAM)
+    pilot = together("Pilot", [head, scarf])
+    blades = []
+    for side in (-1, 1):
+        def cut(x, wide):                                               # (twisted, as a screw)
+            c, s = math.cos(0.6) * wide, math.sin(0.6) * wide * side
+            return [(side * x, 11.9 - s, c), (side * x, 11.9 + s, -c)]
+        for x0, w0, x1, w1, k in ((0, 0.5, 4.4, 0.95, WOOD), (4.4, 0.95, 6.6, 0.5, CORAL)):
+            blades.append(sheet(cut(x0, w0) + cut(x1, w1)[::-1], k))
+    propeller = together("Propeller", blades)
+    write_n68m(os.path.join(OUT, "biplane.n68m"), colours, [hull, cowl, upper, lower, struts, wheels, tail, screen, pilot, propeller])
+
+
+def jet():
+    """The small one without a propeller; its nose, too, is at the far end, along y."""
     CREAM, SHADE, CORAL, DARK, GLASS, FIRE = range(6)
     colours = [0xF6ECDC, 0xB9B4C4, 0xF06A4C, 0x3E4560, 0x4CC8D8, 0xFFD27A]
-
-    # Every section of a part has the same shape, larger or smaller: the faces between them are then flat, and solid.i draws
-    # each as one instead of as two triangles
-    def oval(y, w, z=0.0, n=6, up=0.86, down=0.68):
-        up, down, out = up * w, down * w, []
-        for i in range(n):
-            a = 2 * math.pi * (i + 0.5) / n
-            s = math.sin(a)
-            out.append((w * math.cos(a), y, z + (up if s > 0 else down) * s))
-        return out[::-1]                                                # (from behind, against the clock)
-
-    def whole(p):
-        """Each face turned to look out from the part's middle."""
-        mid = [sum(c[i] for c in p.points) / len(p.points) for i in range(3)]
-        faces = []
-        for a, b, c, k, e in p.faces:
-            A, B, C = (p.points[i] for i in (a, b, c))
-            u, v = [B[i] - A[i] for i in range(3)], [C[i] - A[i] for i in range(3)]
-            n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
-            if sum(n[i] * ((A[i] + B[i] + C[i]) / 3 - mid[i]) for i in range(3)) < 0:
-                b, c, e = c, b, (e & 2) | (e & 4) >> 2 | (e & 1) << 2
-            faces.append((a, b, c, k, e))
-        p.faces = faces
-        return p
 
     hull = Part("Hull")
     hull.loft([oval(-13, 1.6), oval(-2, 3.0), oval(9, 2.1), oval(17, 0.35)],
@@ -457,4 +543,5 @@ if __name__ == "__main__":
     make_course(land)
     make_title()
     make_stamp()
-    ship()
+    biplane()
+    jet()
