@@ -155,6 +155,9 @@ Cmd+P	Print List
 Card
 Cmd+N	New Card
 Cmd+Backspace	Delete Card
+Field
+Cmd+I	Picture...
+Cmd+V	Paste Picture
 Cards
 Up, Down	The card above, below
 Return	Into its first field

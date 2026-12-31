@@ -6,7 +6,7 @@ namespace Nova68.Tests;
 /// sorts (å ä ö after z), their fields added, renamed and removed, saved and read as CSV (a comma, a semicolon or a tab
 /// between fields, quotes) and printed as a list or as labels.</summary>
 [Collection(nameof(CpuCollection))]
-public class CardsTests
+public partial class CardsTests
 {
     private static string Root()
     {

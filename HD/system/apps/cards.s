@@ -2,14 +2,16 @@
 ; Calc): addresses, records, recipes, anything with the same few things written about each.
 ;
 ; Each card has the same fields (up to 8: Name, Address, Postcode, City, Phone, Email and Notes on a
-; new file). The cards are listed at the left by their first field; the one chosen is at the right,
+; new file): of one line, of several (Notes; menu Field makes any of them so: cards_field.i, cards_note.i), or a
+; picture (Cmd+I, or a file dropped on the card: cards_photo.i). The cards are listed at the left by their first field; the one chosen is at the right,
 ; its fields typed in where they are clicked (Tab and Return go to the next, Shift back, Esc leaves
 ; them). Letters typed with no field in use find: the list shows only the cards with that text in a
 ; field. Up and Down choose a card in the list. New (Cmd+N) adds a card, Delete (Cmd+Backspace)
-; takes the one chosen away, pressed again at Sure?. Three menus in the bar (MENU_MORE): Cards (its
-; file, what it prints), Card (New, Delete, and sorting them by the field in use, or the first) and
-; Field, which renames it (or a double-click on its name), adds a field and removes one (chosen
-; again to be sure). Cmd+Z undoes a change, Shift+Cmd+Z redoes it (typing on in one field is one step).
+; takes the one chosen away, pressed again at Sure?. Three menus in the bar (MENU_MORE):
+; Cards (its file, and what it prints: a list, labels, letters, or the cards with all there is on them), Card
+; (New, Delete, and sorting them by the field in use, or the first) and Field, which renames it (or a double-click
+; on its name), adds a field and removes one (chosen again to be sure), says which kind it is, one line or
+; several (cards_field.i, cards_note.i), and has the card's picture (cards_photo.i). Cmd+Z undoes a change, Shift+Cmd+Z redoes it (typing on in one field is one step).
 ;
 ; Cmd+S saves, Shift+Cmd+S saves as, Cmd+O opens: a file of cards is a CSV, its first line the fields'
 ; names (a .cards, or any .csv: its first 8 columns), or a table of a database (a .base, as Base
@@ -30,9 +32,20 @@ FLEN            equ     64                      ; a field's bytes, its 0 too
 CARD            equ     (NF*FLEN)
 MAX_CARDS       equ     1000
 NAME_LEN        equ     32                      ; a field's name, its 0 too
-FILE_MAX        equ     ((MAX_CARDS+1)*NF*((2*FLEN)+4))  ; (a field in quotes, each quote two)
+K_LINE          equ     0                       ; a field's kind: a line, in its slot …
+K_LINES         equ     1                       ; … several lines, in the pool …
+K_PICTURE       equ     2                       ; … or a picture's path, there too
+NOTE_MAX        equ     4096                    ; the bytes of one of several lines, its 0 too
+NOTE_LH         equ     12                      ; its lines' height
+NOTE_LEAST      equ     28                      ; its own, at least
+PHOTO_LEAST     equ     64                      ; a picture's place: a third of the card, no less and no more than this
+PHOTO_MOST      equ     200
+PHOTO_NAME      equ     14                      ; its name, under it
+POOL_START      equ     16                      ; the pool's first text (0 is none)
+POOL_MAX        equ     $100000
+FILE_MAX        equ     (((MAX_CARDS+1)*NF*((2*FLEN)+4))+(2*POOL_MAX))  ; (a field in quotes, each quote two)
 LINE_MAX        equ     1200
-UNDO_MAX        equ     $200000                 ; the steps undone and redone: the cards as they were
+UNDO_MAX        equ     $600000                 ; the steps undone and redone: the cards as they were
 TOP_H           equ     32                      ; the search field and the buttons
 LIST_W          equ     180
 ROW_H           equ     16
@@ -87,6 +100,7 @@ KEY_END         equ     $4D
 KEY_PAGEDOWN    equ     $4E
 KEY_TAB         equ     $2B
 KEY_P           equ     $13
+KEY_I           equ     $0C
 
 ; its menu's items
 M_NEW           equ     1
@@ -101,12 +115,20 @@ M_RENAME        equ     9
 M_ADD           equ     10
 M_REMOVE        equ     11
 M_LETTERS       equ     12
+M_LINE          equ     13
+M_LINES         equ     14
+M_PHOTO         equ     15
+M_PASTE         equ     16
+M_NOPHOTO       equ     17
+M_CARDS         equ     18
+PICS            equ     8                       ; the pictures kept (../pictures.s)
 L_MARGIN        equ     10                      ; a letter: as Write prints it, 65 letters an inch in
 L_COLS          equ     65
-EXP_MAX         equ     2048                    ; a paragraph, its fields put in
+EXP_MAX         equ     ((NF*NOTE_MAX)+2048)    ; a paragraph, its fields put in; or a card copied
 S_OPEN          equ     1                       ; what the file sheet is for
 S_SAVE          equ     2
 S_LETTER        equ     3
+S_PHOTO         equ     4
 
         text
 
@@ -115,7 +137,7 @@ S_LETTER        equ     3
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    (MAX_CARDS*CARD)+FILE_MAX+UNDO_MAX+DB_MEMORY    ; memory after its BSS
+        dc.l    (MAX_CARDS*CARD)+FILE_MAX+UNDO_MAX+POOL_MAX+DB_MEMORY    ; memory after its BSS
         dc.l    exts                            ; the files it opens
         dc.l    icon_pic                        ; its icon
         dc.l    menu                            ; its menu
@@ -123,7 +145,8 @@ S_LETTER        equ     3
         dc.l    APPF_SIZE|APPF_DOCS|APPF_RIGHT|APPK_OFFICE
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
-event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
+event:  bsr     ticks
+        tst.w   fs_on                           ; the file sheet open: it first (files.s)
         bne     fs_event
 fs_app: cmp.l   #EV_DRAW,d0
         beq     draw
@@ -162,7 +185,9 @@ open:   move.l  d1,d7
         move.l  a0,fbuf
         add.l   #FILE_MAX,a0
         move.l  a0,ubuf
-        add.l   #UNDO_MAX,a0                    ; (and a database, for a .base: db.s)
+        add.l   #UNDO_MAX,a0
+        move.l  a0,pool
+        add.l   #POOL_MAX,a0                    ; (and a database, for a .base: db.s)
         bsr     db_init
         move.w  #W,win_w
         move.w  #H,win_h
@@ -185,13 +210,19 @@ open:   move.l  d1,d7
         bra     none
 
 ; No cards, a new file's fields
-empty:  movem.l d0-d1/a0-a1,-(sp)
+empty:  movem.l d0-d1/a0-a2,-(sp)
         clr.w   ncards
+        move.l  #POOL_START,pool_top
+        clr.w   lost
+        move.w  #-1,note_card
         lea     names,a1                        ; Name, Address …
         lea     default_names,a0
+        lea     kinds,a2
         moveq   #0,d1
 .name:  tst.b   (a0)
         beq.s   .named
+        bsr     kind_named
+        move.w  d0,(a2)+
         moveq   #NAME_LEN,d0
         bsr     copy_n
         lea     NAME_LEN(a1),a1
@@ -212,11 +243,17 @@ empty:  movem.l d0-d1/a0-a1,-(sp)
         move.l  #UNDO_MAX,r_bot
         clr.w   u_kind
         bsr     refind
-        movem.l (sp)+,d0-d1/a0-a1
+        movem.l (sp)+,d0-d1/a0-a2
         rts
 
 ; A file given (D1 its path, D2 = 1 dropped)
 file:   move.l  d1,a2
+        tst.l   d2                              ; a picture dropped: the card's
+        beq.s   .cards
+        move.l  a2,a0
+        bsr     is_photo
+        beq     photo_use
+.cards:
         lea     keep,a0                         ; the one it has
         move.l  a2,a1
         bsr     same_text
@@ -363,26 +400,8 @@ field_ptr:
         tst.l   d0
         bmi.s   .done
         bsr     card_at
-        move.l  d1,d0
-        and.l   #$FFFF,d0
-        lsl.l   #6,d0                           ; (× FLEN)
-        lea     (a2,d0.l),a0
+        bsr     field_at
 .done:  movem.l (sp)+,d0/a2
-        rts
-
-; Field D1's place on the card: D1 its field's x, D2 its y, D3 its width
-field_place:
-        movem.l d0,-(sp)
-        moveq   #0,d2
-        move.w  d1,d2
-        mulu.w  #FIELD_GAP,d2
-        add.w   #TOP_H+CARD_PAD+6,d2
-        move.l  #LIST_W+CARD_PAD+8+LABEL_W,d1
-        moveq   #0,d3
-        move.w  win_w,d3
-        sub.w   d1,d3
-        sub.w   #CARD_PAD+12,d3
-        movem.l (sp)+,d0
         rts
 
 ; After a change: the card chosen in the list's sight, its title as it is
@@ -469,20 +488,21 @@ refind: movem.l d0-d4/a0-a4,-(sp)
         move.w  d4,d1
 .field: cmp.w   nfields,d1
         bhs.s   .next
-        move.l  d1,-(sp)
-        and.l   #$FFFF,d1
-        lsl.l   #6,d1
-        lea     (a2,d1.l),a0
-        move.l  (sp)+,d1
         move.l  a4,a1
         move.l  d0,-(sp)
+        bsr     kind_of                         ; (not in a picture's name)
+        cmp.w   #K_PICTURE,d0
+        beq.s   .not
+        bsr     field_at
         bsr     contains
         movem.l (sp)+,d0                        ; (the flags kept)
         beq.s   .take
-        tst.w   d4
+.on:    tst.w   d4
         bpl.s   .next
         addq.w  #1,d1
         bra.s   .field
+.not:   move.l  (sp)+,d0
+        bra.s   .on
 .take:  move.w  d0,(a3)+
         addq.w  #1,d2
 .next:  addq.w  #1,d0
@@ -789,6 +809,8 @@ letters:
         moveq   #0,d0
 .each:  move.b  (a0)+,d1
         beq.s   .done
+        cmp.b   #10,d1                          ; (a note's first line)
+        beq.s   .done
         and.b   #$C0,d1
         cmp.b   #$80,d1
         beq.s   .each
@@ -861,14 +883,8 @@ draw_card:
         sub.w   #TOP_H+STATUS_H,d4
         moveq   #C_TRACK,d5
         rom     ROM_GFXFILL
-        moveq   #0,d4                           ; (no further down than the foot)
-        move.w  win_h,d4
-        sub.w   #STATUS_H,d4
-        move.l  d1,d3
-        add.w   win_w,d3
-        sub.w   #LIST_W,d3
-        rom     ROM_GFXCLIP
-        bsr     draw_card_on
+        bsr.s   clip_card
+        bsr.s   draw_card_on
         moveq   #0,d1
         moveq   #0,d2
         moveq   #0,d3
@@ -876,6 +892,19 @@ draw_card:
         moveq   #0,d4
         move.w  win_h,d4
         rom     ROM_GFXCLIP
+        rts
+; Drawn on the card's side only, and no further down than the foot
+clip_card:
+        movem.l d0-d4,-(sp)
+        move.l  #LIST_W,d1
+        moveq   #TOP_H,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #0,d4
+        move.w  win_h,d4
+        sub.w   #STATUS_H,d4
+        rom     ROM_GFXCLIP
+        movem.l (sp)+,d0-d4
         rts
 draw_card_on:
         bsr     shown_card
@@ -886,10 +915,7 @@ draw_card_on:
         moveq   #0,d3
         move.w  win_w,d3
         sub.w   #LIST_W+(2*CARD_PAD),d3
-        moveq   #0,d4
-        move.w  nfields,d4
-        mulu.w  #FIELD_GAP,d4
-        add.w   #10,d4
+        bsr     card_high                       ; → D4
         movem.l d1-d4,-(sp)
         move.l  #C_SNOW,d5
         rom     ROM_GFXFILL
@@ -897,24 +923,33 @@ draw_card_on:
         rom     ROM_GFXFRAME
         movem.l (sp)+,d1-d4
         bsr     card_look                       ; (its fields black on white, whatever the look)
+        move.w  #-1,photo_no_f                  ; (its picture: not yet)
         moveq   #0,d6                           ; each field
 .field: cmp.w   nfields,d6
         bhs     .fields
         movem.l d1-d4,-(sp)
-        move.l  d6,d1                           ; its line, under it
+        move.l  d6,d1
+        bsr     kind_of
+        cmp.w   #K_PICTURE,d0                   ; (the picture after the others, over their lines)
+        beq     .drawn
+        bsr     field_high                      ; its line, under it, as far as it goes
         bsr     field_place
+        add.w   d0,d2
+        addq.w  #1,d2
+        move.w  win_w,d0
+        sub.w   #LIST_W+(2*CARD_PAD)+20+LABEL_W,d0
+        cmp.w   d0,d3
+        beq.s   .wide
+        subq.w  #7,d3                           ; (beside the picture: not in under it)
+.wide:  add.w   #LABEL_W+18,d3
         move.l  #LIST_W+CARD_PAD+1,d1
-        add.w   #FIELD_H+1,d2
-        moveq   #0,d3
-        move.w  win_w,d3
-        sub.w   #LIST_W+(2*CARD_PAD)+2,d3
         moveq   #1,d4
         move.l  #C_RULE,d5
         tst.w   d6
         bne.s   .rule
         move.l  #C_RED,d5
 .rule:  rom     ROM_GFXFILL
-        lea     names,a0                        ; its name, at the right of its place
+.name:  lea     names,a0                        ; its name, at the right of its place
         move.l  d6,d0
         mulu.w  #NAME_LEN,d0
         add.l   d0,a0
@@ -926,9 +961,18 @@ draw_card_on:
         rom     ROM_GFXTEXTW
         move.l  d6,d1
         bsr     field_place
+        cmp.w   photo_no_f,d6
+        beq.s   .under
         sub.l   d0,d1
         subq.l  #8,d1
         addq.w  #3,d2
+        bra.s   .named
+.under: add.l   d3,d2                           ; (the picture's: under it, in the middle)
+        addq.l  #3,d2
+        sub.l   d0,d3
+        asr.l   #1,d3
+        add.l   d3,d1
+.named:
         move.l  #C_FAINT,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
@@ -937,23 +981,44 @@ draw_card_on:
         bsr     cursor_for                      ; (its name in a field, being renamed)
         move.l  d6,d1
         bsr     field_place
+        cmp.w   photo_no_f,d6
+        beq.s   .below
         sub.l   #LABEL_W,d1
         move.l  #LABEL_W-6,d3
-        moveq   #FIELD_H,d4
+        bra.s   .typed
+.below: add.l   d3,d2
+.typed: moveq   #FIELD_H,d4
         rom     ROM_GUIFIELD
 .value: move.l  d6,d1                           ; its field
-        bsr     field_ptr
+        bsr     kind_of
+        beq.s   .line
+        cmp.w   #K_PICTURE,d0
+        beq.s   .drawn
+        bsr     note_draw
+        bra.s   .drawn
+.line:  bsr     field_ptr
         move.l  d6,d0
         bsr     cursor_for
         move.l  d6,d1
         bsr     field_place
         moveq   #FIELD_H,d4
         rom     ROM_GUIFIELD
-        movem.l (sp)+,d1-d4
+.drawn: movem.l (sp)+,d1-d4
+        cmp.w   photo_no_f,d6
+        beq.s   .fields
         addq.w  #1,d6
         bra     .field
 .fields:
-        bra     window_look
+        tst.w   photo_no_f                      ; the picture and its name last
+        bpl.s   .last
+        bsr     photo_field
+        move.w  d1,photo_no_f
+        bmi.s   .last
+        bsr     photo_draw
+        move.l  d1,d6
+        movem.l d1-d4,-(sp)
+        bra     .name
+.last:  bra     window_look
 .nocard:
         lea     txt_nocards,a0                  ; none: what to do
         tst.w   ncards
@@ -1012,9 +1077,34 @@ draw_status:
         beq.s   .where
         move.l  d0,a0
         bsr     append
-        bra.s   .draw
+        bra     .draw
 .where: tst.w   nfound                          ; Card 3 of 12, or 2 of 5 found
-        beq.s   .draw
+        beq     .draw
+        moveq   #0,d1                           ; (the picture in use: its name first)
+        move.w  focus,d1
+        cmp.w   #NF,d1
+        bhs.s   .card
+        bsr     kind_of
+        cmp.w   #K_PICTURE,d0
+        bne.s   .card
+        bsr     field_ptr
+        cmp.l   #0,a0
+        beq.s   .card
+        tst.b   (a0)
+        beq.s   .card
+        move.l  a1,a2
+        lea     photo_name,a1
+        bsr     pic_beside
+        move.l  a1,a0
+        move.l  a2,a1
+        move.l  #100,d0
+        bsr     copy_n
+.pend:  tst.b   (a1)+
+        bne.s   .pend
+        subq.l  #1,a1
+        lea     txt_dash,a0
+        bsr     append
+.card:
         lea     txt_card,a0
         bsr     append
         moveq   #0,d0
@@ -1120,19 +1210,28 @@ press:  tst.w   asking
         clr.w   sure
         cmp.w   #LIST_W,d5
         blt     list_press
+        bsr     photo_hit                       ; the picture, or its name
+        cmp.w   #1,d0
+        beq     photo_press
+        cmp.w   #2,d0
+        beq     .label
         moveq   #0,d4                           ; a field's name (double-click: renamed), or a field
 .each:  cmp.w   nfields,d4
         bhs     .nothing
         move.l  d4,d1
+        bsr     kind_of
+        cmp.w   #K_PICTURE,d0
+        beq.s   .next
+        bsr     field_high
         bsr     field_place
         cmp.w   d2,d6
         blt.s   .next
-        add.w   #FIELD_H,d2
+        add.w   d0,d2
         cmp.w   d2,d6
         bge.s   .next
         cmp.w   d1,d5
         bge.s   .field
-        btst    #4,d7
+.label: btst    #4,d7
         beq     redraw_only
         move.l  d4,d0
         bra     rename_field
@@ -1140,6 +1239,8 @@ press:  tst.w   asking
         bsr     field_ptr
         cmp.l   #0,a0
         beq     none
+        bsr     kind_of
+        bne     note_press
         move.l  d5,d6                           ; (the press's x)
         move.l  d4,d0
         bsr     drawn_cursor
@@ -1224,7 +1325,9 @@ list_press:
         bra     redraw
 
 ; The wheel: the list, three rows a step
-wheel:  muls.w  #3,d1
+wheel:  bsr     note_wheel                      ; (over a note: its lines)
+        bne     redraw_only
+        muls.w  #3,d1
         add.w   d1,ltop
         bsr     clamp_list
         bra     redraw_only
@@ -1294,7 +1397,18 @@ key:    tst.w   asking
         bra     cmd_key
 .field: move.w  focus,d0
         bmi     list_key
-        bsr     focus_text                      ; → A0 its text, D4 its room
+        cmp.w   #NF,d0                          ; several lines, a picture: as they have it
+        bhs.s   .one
+        move.l  d1,-(sp)
+        move.w  d0,d1
+        bsr     kind_of
+        movem.l (sp)+,d1                        ; (the flags kept)
+        beq.s   .kind
+        cmp.w   #K_LINES,d0
+        beq     note_key
+        bra     photo_key
+.kind:  move.w  focus,d0
+.one:   bsr     focus_text                      ; → A0 its text, D4 its room
         cmp.l   #0,a0
         beq     none
         movem.l d0/a0-a1,-(sp)                  ; (as it was: a step undone)
@@ -1319,7 +1433,7 @@ key:    tst.w   asking
         rom     ROM_GUIFIELDKEY
         movem.l (sp)+,d1-d3
         tst.l   d0
-        bmi.s   .other
+        bmi     key_other
         move.l  d0,d1
         and.l   #$FFFF,d0
         move.l  d0,fcur
@@ -1336,7 +1450,8 @@ key:    tst.w   asking
         move.w  #1,modified                     ; a card's field or a field's name
         bsr     make_title
         bra     redraw_only
-.other: cmp.w   #KEY_ESC,d2                     ; Esc: no field (the search: emptied)
+key_other:                                      ; not one a field takes
+        cmp.w   #KEY_ESC,d2                     ; Esc: no field (the search: emptied)
         bne.s   .tab
         cmp.w   #F_SEARCH,focus
         bne.s   .leave
@@ -1437,7 +1552,7 @@ remember:
         rts
 
 ; The cards as they are at A0: its bytes (a long), how many cards and fields, the one chosen, the
-; fields' names, the cards
+; fields' names and kinds, the cards, the pool
 snap_write:
         movem.l d0/a0-a2,-(sp)
         move.l  a0,a2
@@ -1449,6 +1564,11 @@ snap_write:
         move.w  #(NF*NAME_LEN/2)-1,d0
 .nm:    move.w  (a1)+,(a0)+
         dbf     d0,.nm
+        lea     kinds,a1
+        moveq   #NF-1,d0
+.kd:    move.w  (a1)+,(a0)+
+        dbf     d0,.kd
+        move.l  pool_top,(a0)+
         move.l  cards,a1
         moveq   #0,d0
         move.w  ncards,d0
@@ -1457,6 +1577,12 @@ snap_write:
 .cp:    move.l  (a1)+,(a0)+
 .cn:    subq.l  #1,d0
         bpl.s   .cp
+        move.l  pool,a1
+        move.l  pool_top,d0
+        lsr.l   #2,d0
+.pl:    move.l  (a1)+,(a0)+
+        subq.l  #1,d0
+        bne.s   .pl
         move.l  a0,d0
         sub.l   a2,d0
         move.l  d0,(a2)
@@ -1474,6 +1600,11 @@ snap_read:
         move.w  #(NF*NAME_LEN/2)-1,d0
 .nm:    move.w  (a0)+,(a1)+
         dbf     d0,.nm
+        lea     kinds,a1
+        moveq   #NF-1,d0
+.kd:    move.w  (a0)+,(a1)+
+        dbf     d0,.kd
+        move.l  (a0)+,pool_top
         move.l  cards,a1
         moveq   #0,d0
         move.w  ncards,d0
@@ -1482,6 +1613,12 @@ snap_read:
 .cp:    move.l  (a0)+,(a1)+
 .cn:    subq.l  #1,d0
         bpl.s   .cp
+        move.l  pool,a1
+        move.l  pool_top,d0
+        lsr.l   #2,d0
+.pl:    move.l  (a0)+,(a1)+
+        subq.l  #1,d0
+        bne.s   .pl
         movem.l (sp)+,d0/a0-a1
         rts
 
@@ -1633,6 +1770,8 @@ list_key:
         beq.s   .keys
         cmp.w   #KEY_C,d2
         beq     copy_card
+        cmp.w   #KEY_V,d2
+        beq     photo_vkey
 .keys:  moveq   #0,d0
         move.w  cur,d0
         cmp.w   #KEY_UP,d2
@@ -1712,9 +1851,10 @@ copy_card:
         moveq   #0,d1
 .f:     cmp.w   nfields,d1
         bhs.s   .put
-        move.l  d1,d0
-        lsl.l   #6,d0
-        lea     (a2,d0.l),a0
+        bsr     kind_of
+        cmp.w   #K_PICTURE,d0
+        beq.s   .n
+        bsr     field_at
         tst.b   (a0)
         beq.s   .n
         bsr     is_postcode
@@ -1722,9 +1862,7 @@ copy_card:
         bsr     append
         move.b  #' ',(a1)+
         addq.w  #1,d1
-        move.l  d1,d0
-        lsl.l   #6,d0
-        lea     (a2,d0.l),a0
+        bsr     field_at
 .one:   bsr     append
         move.b  #10,(a1)+
 .n:     addq.w  #1,d1
@@ -1756,6 +1894,8 @@ cmd_key:
         beq     print_list
         cmp.w   #KEY_N,d2
         beq     new_card
+        cmp.w   #KEY_I,d2
+        beq     photo_sheet
         cmp.w   #KEY_BACKSPACE,d2
         beq     delete_card
         cmp.w   #KEY_F,d2                       ; Cmd+F: the search
@@ -1792,6 +1932,8 @@ menu_chosen:
         beq     print_labels
         cmp.w   #M_LETTERS,d1
         beq     letter_sheet
+        cmp.w   #M_CARDS,d1
+        beq     print_cards
         cmp.w   #M_SORT,d1
         beq     sort_cards
         cmp.w   #M_RENAME,d1
@@ -1800,6 +1942,18 @@ menu_chosen:
         beq     add_field
         cmp.w   #M_REMOVE,d1
         beq     remove_field
+        moveq   #K_LINE,d2
+        cmp.w   #M_LINE,d1
+        beq     set_kind
+        moveq   #K_LINES,d2
+        cmp.w   #M_LINES,d1
+        beq     set_kind
+        cmp.w   #M_PHOTO,d1
+        beq     photo_sheet
+        cmp.w   #M_PASTE,d1
+        beq     photo_paste
+        cmp.w   #M_NOPHOTO,d1
+        beq     photo_remove
         bra     none
 .rename:
         bsr     field_in_use
@@ -1887,7 +2041,6 @@ sort_cards:
         bsr     remember
         bsr     field_in_use
         move.l  d0,d7
-        lsl.l   #6,d7                           ; (its place in a card)
         bsr     shown_card                      ; the one chosen remembered by what is on it
         move.l  d0,d6
         bmi.s   .order
@@ -1906,10 +2059,12 @@ sort_cards:
         beq.s   .put
         move.w  -2(a3,d4.w*2),d0                ; the one before it: does it come after?
         bsr     card_at
-        lea     (a2,d7.l),a1
+        move.l  d7,d1
+        bsr     field_at
+        move.l  a0,a1
         move.w  d5,d0
         bsr     card_at
-        lea     (a2,d7.l),a0
+        bsr     field_at
         bsr     compare
         tst.l   d0
         bge.s   .put
@@ -1987,13 +2142,16 @@ add_field:
         bsr     number
         move.l  d0,d1                           ; (empty in every card)
         subq.l  #1,d1
+        lea     kinds,a0
+        clr.w   (a0,d1.l*2)
         moveq   #0,d0
 .card:  cmp.w   ncards,d0
         bhs.s   .done
         bsr     card_at
         move.l  d1,d2
         lsl.l   #6,d2
-        clr.b   (a2,d2.l)
+        clr.l   (a2,d2.l)
+        clr.l   4(a2,d2.l)
         addq.w  #1,d0
         bra.s   .card
 .done:  move.w  nfields,d0
@@ -2006,7 +2164,13 @@ remove_field:
         cmp.w   #1,nfields
         bls     beep_none
         bsr     field_in_use
-        tst.w   removing
+        tst.w   d0                              ; (the first has one line: so must the one after it)
+        bne.s   .may
+        tst.w   kinds+2
+        beq.s   .may
+        move.l  #txt_firstline,msg
+        bra     beep_none
+.may:   tst.w   removing
         bne.s   .sure
         move.w  #1,removing
         move.l  #txt_removeq,msg
@@ -2027,6 +2191,12 @@ remove_field:
 .name:  move.b  (a0)+,(a1)+
 .nn:    subq.w  #1,d1
         bpl.s   .name
+        lea     kinds,a1                        ; … and the kinds
+        move.l  d6,d1
+.kind:  move.w  2(a1,d1.l*2),(a1,d1.l*2)
+        addq.w  #1,d1
+        cmp.w   nfields,d1
+        blo.s   .kind
         lea     names,a1                        ; (the last one empty)
         move.w  nfields,d1
         subq.w  #1,d1
@@ -2049,7 +2219,8 @@ remove_field:
 .field: move.b  (a0)+,(a1)+
 .fn:    subq.l  #1,d1
         bpl.s   .field
-        clr.b   CARD-FLEN(a2)                   ; (the last one empty)
+        clr.l   CARD-FLEN(a2)                   ; (the last one empty)
+        clr.l   CARD-FLEN+4(a2)
         addq.w  #1,d0
         bra.s   .card
 .done:  subq.w  #1,nfields
@@ -2099,6 +2270,8 @@ open_sheet:
 fs_chosen:
         cmp.w   #S_LETTER,d1
         beq     print_letters
+        cmp.w   #S_PHOTO,d1
+        beq     photo_use
         cmp.w   #S_OPEN,d1
         bne.s   .save
         tst.w   modified
@@ -2198,9 +2371,15 @@ load_doc:
         clr.b   (a0,d0.l)                       ; (its end a 0)
         bsr     empty
         move.l  fbuf,a0
+        move.w  #1,reading
         bsr     read_csv
+        clr.w   reading
         tst.w   nfields
         beq.s   .fail
+        tst.w   lost
+        beq.s   .whole
+        move.l  #txt_lost,msg
+.whole:
         clr.w   modified
         clr.b   search
         bsr     refind
@@ -2215,7 +2394,7 @@ load_doc:
 
 ; A CSV at A0 (ending with 0): its first line the fields' names (8 at most), each line after it a
 ; card. Its separator a comma, a semicolon or a tab, whichever its first line has most of (outside
-; quotes); a field in quotes may have the separator, "" for a quote, and line ends (spaces here).
+; quotes); a field in quotes may have the separator, "" for a quote, and line ends.
 read_csv:
         movem.l d0-d7/a0-a4,-(sp)
         move.l  a0,a1                           ; the separator
@@ -2280,7 +2459,7 @@ read_csv:
 .field: tst.b   (a0)
         beq     .done
         lea     line_buf,a1
-        lea     line_buf+FLEN-1,a2
+        lea     line_buf+NOTE_MAX-1,a2
         cmp.b   #'"',(a0)
         bne.s   .bare
         addq.l  #1,a0                           ; in quotes
@@ -2292,13 +2471,13 @@ read_csv:
         cmp.b   #'"',(a0)
         bne.s   .qend
         addq.l  #1,a0                           ; "": a quote
-.qput:  cmp.b   #10,d0
-        beq.s   .qsp
-        cmp.b   #13,d0
+.qput:  cmp.b   #13,d0                          ; (CR LF, or CR alone: LF)
         bne.s   .qc
-.qsp:   moveq   #' ',d0
+        cmp.b   #10,(a0)
+        beq.s   .quoted
+        moveq   #10,d0
 .qc:    cmp.l   a2,a1
-        bhs.s   .quoted
+        bhs     .qcut
         move.b  d0,(a1)+
         bra.s   .quoted
 .qend:  move.b  (a0),d0                         ; (to its separator, the rest left out)
@@ -2319,9 +2498,13 @@ read_csv:
         cmp.b   #13,d0
         beq.s   .bare
         cmp.l   a2,a1
-        bhs.s   .bare
+        bhs.s   .bcut
         move.b  d0,(a1)+
         bra.s   .bare
+.bcut:  move.w  #1,lost
+        bra.s   .bare
+.qcut:  move.w  #1,lost
+        bra.s   .quoted
 .end:   clr.b   (a1)
         move.l  a0,-(sp)
         cmp.w   #NF,d5
@@ -2333,6 +2516,12 @@ read_csv:
         mulu.w  #NAME_LEN,d0
         add.l   d0,a1
         lea     line_buf,a0
+        bsr     kind_said                       ; (what it says of its kind taken off)
+        tst.w   d5
+        bne.s   .kind
+        moveq   #K_LINE,d0
+.kind:  lea     kinds,a2
+        move.w  d0,(a2,d5.l*2)
         moveq   #NAME_LEN,d0
         bsr     copy_n
         move.w  d5,d0
@@ -2346,12 +2535,7 @@ read_csv:
         move.w  ncards,d0
         subq.w  #1,d0
         bsr     card_at
-        move.l  d5,d0
-        lsl.l   #6,d0
-        lea     (a2,d0.l),a1
-        lea     line_buf,a0
-        moveq   #FLEN,d0
-        bsr     copy_n
+        bsr     read_field
 .put:   move.l  (sp)+,a0
         move.b  (a0),d0                         ; its separator, or the line's end
         beq.s   .done
@@ -2383,15 +2567,55 @@ read_csv:
         movem.l (sp)+,d0-d7/a0-a4
         rts
 
+; line_buf, read from a file, in field D5 of card A2: a field of one line it does not fit in has several from now on, in
+; every card (the first field has always one)
+read_field:
+        movem.l d0-d1/a0-a1,-(sp)
+        move.l  d5,d1
+        lea     line_buf,a0
+        bsr     kind_of
+        cmp.w   #K_PICTURE,d0
+        beq.s   .picture
+        tst.w   d0
+        bne.s   .put
+        bsr     is_line
+        beq.s   .put
+        tst.w   d1
+        beq.s   .cut
+        bsr     kind_long
+        beq.s   .put
+.cut:   move.w  #1,lost                         ; no room: on one line, and cut
+        move.l  a0,a1
+.sp:    move.b  (a1)+,d0
+        beq.s   .put
+        cmp.b   #10,d0
+        bne.s   .sp
+        move.b  #' ',-1(a1)
+        bra.s   .sp
+.picture:
+        tst.b   (a0)
+        beq.s   .put
+        clr.b   PATH-1(a0)
+        lea     photo_path,a1
+        bsr     pic_whole_path
+        move.l  a1,a0
+.put:   bsr     put_field
+        beq.s   .done
+        move.w  #1,lost
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
 ; The cards as a CSV in fbuf: its first line the fields' names, a line for each card → flen its bytes
 make_csv:
         movem.l d0-d1/d5-d6/a0-a2,-(sp)
         move.l  fbuf,a1
         moveq   #0,d5                           ; the names
-.name:  lea     names,a0
-        move.l  d5,d0
-        mulu.w  #NAME_LEN,d0
-        add.l   d0,a0
+.name:  move.l  d5,d1
+        move.l  a1,a2
+        lea     line_buf,a1
+        bsr     name_said
+        move.l  a2,a1
+        lea     line_buf,a0
         bsr     csv_field
         addq.w  #1,d5
         cmp.w   nfields,d5
@@ -2405,9 +2629,8 @@ make_csv:
         move.l  d6,d0
         bsr     card_at
         moveq   #0,d5
-.field: move.l  d5,d0
-        lsl.l   #6,d0
-        lea     (a2,d0.l),a0
+.field: move.l  d5,d1
+        bsr     field_written                   ; → A0
         bsr     csv_field
         addq.w  #1,d5
         cmp.w   nfields,d5
@@ -2421,6 +2644,21 @@ make_csv:
         sub.l   fbuf,d0
         move.l  d0,flen
         movem.l (sp)+,d0-d1/d5-d6/a0-a2
+        rts
+
+; Field D1 of card A2 as a file has it → A0 (a picture's: its name alone if it is beside the file)
+field_written:
+        movem.l d0/a1,-(sp)
+        bsr     field_at
+        bsr     kind_of
+        cmp.w   #K_PICTURE,d0
+        bne.s   .done
+        tst.b   (a0)
+        beq.s   .done
+        lea     photo_name,a1
+        bsr     pic_beside
+        move.l  a1,a0
+.done:  movem.l (sp)+,d0/a1
         rts
 
 ; The text A0 as a CSV field at A1 (A1 left after it): in quotes if it has a comma, a quote or a
@@ -2537,6 +2775,11 @@ print_list:
         moveq   #0,d5                           ; each field's width
 .wf:    cmp.w   nfields,d5
         bhs.s   .wdone
+        moveq   #0,d4
+        move.l  d5,d1
+        bsr     kind_of                         ; (a picture: no column)
+        cmp.w   #K_PICTURE,d0
+        beq.s   .wset
         lea     names,a0
         move.l  d5,d0
         mulu.w  #NAME_LEN,d0
@@ -2549,10 +2792,9 @@ print_list:
         lea     found,a0
         move.w  (a0,d6.l*2),d0
         bsr     card_at
-        move.l  d5,d0
-        lsl.l   #6,d0
-        lea     (a2,d0.l),a0
-        bsr     letters
+        move.l  d5,d1
+        bsr     field_at
+        bsr     letters                         ; (a note's first line)
         cmp.l   d4,d0
         bls.s   .wn
         move.l  d0,d4
@@ -2570,11 +2812,13 @@ print_list:
 .fit:   cmp.w   nfields,d7
         bhs.s   .fitted
         lea     widths,a0
+        tst.w   (a0,d7.l*2)
+        beq.s   .fnext
         add.w   (a0,d7.l*2),d3
         cmp.w   #PRN_WIDTH,d3
         bhi.s   .fitted
         addq.w  #2,d3
-        addq.w  #1,d7
+.fnext: addq.w  #1,d7
         bra.s   .fit
 .fitted:
         move.w  d7,pcols
@@ -2603,7 +2847,7 @@ print_list:
         lea     found,a0
         move.w  (a0,d6.l*2),d0
         bsr     card_at
-        moveq   #FLEN,d2
+        moveq   #0,d2
         bsr     prn_row
         addq.w  #1,d6
         addq.w  #1,d5
@@ -2613,7 +2857,7 @@ print_list:
         blo     .page
         bra     prn_end
 
-; A row: the texts at A2, D2 apart, in the columns that fit, each as wide as widths has it
+; A row: the texts at A2, D2 apart (0: card A2's fields), in the columns that fit, each as wide as widths has it
 prn_row:
         movem.l d0-d5/a0-a2,-(sp)
         bsr     prn_margin
@@ -2622,15 +2866,17 @@ prn_row:
         bhs.s   .end
         lea     widths,a0
         move.w  (a0,d5.l*2),d3
+        beq.s   .next
+        move.l  d5,d1
+        bsr     field_at
         move.l  d5,d0
         mulu.w  d2,d0
+        beq.s   .field
         lea     (a2,d0.l),a0
-        bsr     put_cell
-        addq.w  #1,d5
-        cmp.w   pcols,d5
-        bhs.s   .end
+.field: bsr     put_cell
         move.b  #' ',(a1)+
         move.b  #' ',(a1)+
+.next:  addq.w  #1,d5
         bra.s   .col
 .end:   bsr     line_out
         movem.l (sp)+,d0-d5/a0-a2
@@ -2645,9 +2891,11 @@ prn_rule:
 .width: cmp.w   pcols,d1
         bhs.s   .made
         lea     widths,a0
+        tst.w   (a0,d1.l*2)
+        beq.s   .next
         add.w   (a0,d1.l*2),d0
         addq.w  #2,d0
-        addq.w  #1,d1
+.next:  addq.w  #1,d1
         bra.s   .width
 .made:  subq.w  #2+1,d0
         bmi.s   .out
@@ -2705,9 +2953,10 @@ print_labels:
         bhs.s   .next
         cmp.w   #LABEL_LINES-2,d2
         bhs.s   .next
-        move.l  d1,d0
-        lsl.l   #6,d0
-        lea     (a2,d0.l),a0
+        bsr     kind_of
+        cmp.w   #K_PICTURE,d0
+        beq.s   .lfn
+        bsr     field_at
         tst.b   (a0)
         beq.s   .lfn
         bsr     is_postcode                     ; a postcode: the city after it on its line
@@ -2719,12 +2968,12 @@ print_labels:
         move.l  a1,(a4)+
         bsr     append
         move.b  #' ',(a1)+
-        move.l  d1,d0
-        addq.l  #1,d0
-        lsl.l   #6,d0
-        lea     (a2,d0.l),a0
-        bsr     append
         addq.w  #1,d1                           ; (the city done too)
+        bsr     field_at
+        move.w  #FLEN-1,d0                      ; (as much of it as there is room for)
+.city:  move.b  (a0)+,(a1)+
+        dbeq    d0,.city
+        clr.b   -(a1)
         addq.w  #1,d2
         bra.s   .lfn
 .one:   move.l  a0,(a4)+
@@ -2833,6 +3082,95 @@ print_letters:
 .bad:   move.l  #txt_noletter,msg
         bra     beep_none
 
+; Print Cards: all that is on each card found but its picture: its first field bold, then a line for each field that is
+; not empty, a note's own lines under its name. A card is not cut in two by the page's end if it fits on one
+print_cards:
+        tst.w   nfound
+        beq     beep_none
+        movem.l d0-d2/a1,-(sp)                  ; Print's sheet first
+        moveq   #0,d1
+        moveq   #0,d2
+        sub.l   a1,a1
+        rom     ROM_PRINTASK
+        tst.l   d0
+        movem.l (sp)+,d0-d2/a1                  ; (the flags as they are)
+        bne.s   .pask
+        jmp     none                            ; (Cancel)
+.pask:  lea     prn_reset,a0
+        bsr     prn_str
+        bsr     letter_top                      ; → D7 the lines on the page
+        moveq   #0,d6                           ; D6 the card (of those found)
+.card:  cmp.w   nfound,d6
+        bhs.s   .end
+        lea     found,a0
+        move.w  (a0,d6.l*2),d0
+        bsr     card_at
+        move.w  d7,d5
+        move.w  #1,counting                     ; how many lines it has
+        bsr.s   .print
+        clr.w   counting
+        tst.w   d5
+        beq.s   .here
+        cmp.w   #PAGE_LINES,d7
+        bls.s   .here
+        moveq   #0,d5
+        lea     prn_ff,a0
+        bsr     prn_str
+        bsr     letter_top
+.here:  move.w  d5,d7
+        bsr.s   .print
+        addq.w  #1,d6
+        bra.s   .card
+.end:   lea     prn_ff,a0
+        bsr     prn_str
+        bra     prn_end
+        ; the card A2, or only its lines counted: D7 on
+.print: tst.w   d7                              ; (an empty line before it, if it is not the page's first)
+        beq.s   .top
+        clr.b   exp_buf
+        bsr     wrap_out
+.top:   moveq   #0,d1
+.field: cmp.w   nfields,d1
+        bhs.s   .printed
+        bsr     kind_of
+        cmp.w   #K_PICTURE,d0
+        beq.s   .next
+        bsr     field_at
+        tst.b   (a0)
+        beq.s   .next
+        lea     exp_buf,a1
+        tst.w   d1
+        beq.s   .first
+        move.l  a0,a3
+        move.l  d1,d0
+        mulu.w  #NAME_LEN,d0
+        lea     names,a0
+        add.l   d0,a0
+        bsr     append
+        move.b  #':',(a1)+
+        move.b  #' ',(a1)+
+        bsr     kind_of
+        beq.s   .value
+        move.b  #10,-1(a1)
+.value: move.l  a3,a0
+        bsr     append
+        bsr     wrap_out
+.next:  addq.w  #1,d1
+        bra.s   .field
+.printed:
+        rts
+.first: bsr     append
+        lea     prn_bold,a0
+        tst.w   counting
+        bne.s   .c1
+        bsr     prn_str
+.c1:    bsr     wrap_out
+        lea     prn_plain,a0
+        tst.w   counting
+        bne.s   .next
+        bsr     prn_str
+        bra.s   .next
+
 ; A page begun: its lines over the text; D7 the lines on it
 letter_top:
         movem.l d1/a0,-(sp)
@@ -2849,7 +3187,7 @@ letter_top:
 expand:
         movem.l d0-d2/a0-a2,-(sp)
         lea     exp_buf,a1
-.ch:    cmp.l   #exp_buf+EXP_MAX-FLEN-2,a1
+.ch:    cmp.l   #exp_buf+EXP_MAX-NOTE_MAX-2,a1
         bhs.s   .skip
         move.b  (a3),d0
         beq.s   .end
@@ -2868,9 +3206,13 @@ expand:
         bsr     field_named                     ; A3 after the brace → D1 the field (−1), D2 its name's bytes
         tst.l   d1
         bmi.s   .put
-        move.l  d1,d0
-        lsl.l   #6,d0
-        lea     (a4,d0.l),a0                    ; its value
+        exg     a2,a4                           ; its value (a picture's: nothing)
+        lea     txt_empty,a0
+        bsr     kind_of
+        cmp.w   #K_PICTURE,d0
+        beq.s   .have
+        bsr     field_at
+.have:  exg     a2,a4
 .val:   move.b  (a0)+,(a1)+
         bne.s   .val
         subq.l  #1,a1
@@ -2945,6 +3287,8 @@ wrap_out:
         moveq   #0,d4
 .scan:  move.b  (a2),d0
         beq.s   .all
+        cmp.b   #10,d0                          ; (a note's own lines)
+        beq.s   .all
         cmp.b   #' ',d0
         bne.s   .letter
         move.l  a2,a1
@@ -2963,13 +3307,19 @@ wrap_out:
 .all:   bsr     .emit                           ; A0 to A2
         move.l  a2,a0
         cmp.b   #' ',(a0)
+        beq.s   .past
+        cmp.b   #10,(a0)
         bne.s   .line
-        addq.l  #1,a0
+.past:  addq.l  #1,a0
         bra.s   .line
 .done:  movem.l (sp)+,d0-d5/a0-a2
         rts
 .emit0: move.l  a0,a2
-.emit:  movem.l a0-a2,-(sp)
+.emit:  tst.w   counting                        ; (only how many they are)
+        beq.s   .out1
+        addq.w  #1,d7
+        rts
+.out1:  movem.l a0-a2,-(sp)
         cmp.w   #PAGE_LINES,d7                  ; (a page full: the next)
         blo.s   .room
         move.l  a0,-(sp)
@@ -2998,9 +3348,11 @@ is_postcode:
         addq.w  #1,d1
         cmp.w   nfields,d1
         bhs.s   .no
-        move.l  d1,d0
-        lsl.l   #6,d0
-        tst.b   (a2,d0.l)
+        bsr     kind_of
+        cmp.w   #K_PICTURE,d0
+        beq.s   .no
+        bsr     field_at
+        tst.b   (a0)
         beq.s   .no
         subq.w  #1,d1
         move.l  d1,d0
@@ -3044,6 +3396,8 @@ put_cell:
         movem.l d0/d4/a0,-(sp)
         moveq   #0,d4
 .ch:    move.b  (a0),d0
+        beq.s   .pad
+        cmp.b   #10,d0                          ; (a note: its first line)
         beq.s   .pad
         and.b   #$C0,d0
         cmp.b   #$80,d0
@@ -3325,6 +3679,16 @@ load_base:
         move.l  d5,d0
         mulu    #DF_SIZE,d0
         lea     DT_FIELDS(a4,d0.l),a0
+        lea     line_buf,a1                     ; (its kind may be said after it)
+        moveq   #NAME_LEN,d0
+        bsr     copy_n
+        move.l  a1,a0
+        bsr     kind_said
+        tst.w   d5
+        bne.s   .kind
+        moveq   #K_LINE,d0
+.kind:  lea     kinds,a1
+        move.w  d0,(a1,d5.l*2)
         move.l  d5,d0
         mulu    #NAME_LEN,d0
         lea     names,a1
@@ -3355,11 +3719,10 @@ load_base:
         move.l  d4,d1
         move.l  d5,d2
         bsr     db_cell
-        move.l  d5,d0
-        mulu    #FLEN,d0
-        lea     (a2,d0.l),a1
+        lea     line_buf,a1
         moveq   #FLEN,d0
         bsr     copy_n
+        bsr     read_field
         addq.l  #1,d5
         bra.s   .cell
 .rnext: addq.l  #1,d4
@@ -3381,6 +3744,22 @@ load_base:
 ; new one), its other tables kept as they are, a field's type too → Z set if they were
 save_base:
         movem.l d1-d7/a0-a4,-(sp)
+        moveq   #0,d4                           ; (a cell has one line: does all of it fit?)
+.look:  cmp.w   ncards,d4
+        bhs.s   .fits
+        move.l  d4,d0
+        bsr     card_at
+        moveq   #0,d1
+.lf:    cmp.w   nfields,d1
+        bhs.s   .ln
+        bsr     field_written
+        bsr     is_line
+        bne     .long
+        addq.w  #1,d1
+        bra.s   .lf
+.ln:    addq.w  #1,d4
+        bra.s   .look
+.fits:
         lea     keep,a0
         bsr     db_load
         beq.s   .loaded
@@ -3406,10 +3785,7 @@ save_base:
         moveq   #0,d5
 .type:  cmp.w   nfields,d5
         bhs.s   .typed
-        move.l  d5,d0
-        mulu    #NAME_LEN,d0
-        lea     names,a0
-        add.l   d0,a0
+        bsr     base_name                       ; → A0
         bsr     dq_findfield
         tst.l   d0
         bmi.s   .asread
@@ -3431,10 +3807,7 @@ save_base:
         moveq   #0,d5
 .field: cmp.w   nfields,d5
         bhs.s   .rows
-        move.l  d5,d0
-        mulu    #NAME_LEN,d0
-        lea     names,a0
-        add.l   d0,a0
+        bsr     base_name                       ; → A0
         lea     base_types,a1
         moveq   #0,d1
         move.w  (a1,d5.l*2),d1
@@ -3459,9 +3832,8 @@ save_base:
         move.l  d5,d2
         bsr     db_cell
         move.l  a0,a1
-        move.l  d5,d0
-        mulu    #FLEN,d0
-        lea     (a2,d0.l),a0
+        move.l  d5,d1
+        bsr     field_written
         moveq   #DB_CELL,d0
         bsr     db_put
         addq.l  #1,d5
@@ -3476,6 +3848,10 @@ save_base:
         bsr     make_title
         moveq   #0,d0
         bra.s   .done
+.long:  bsr     beep
+        move.l  #txt_basecell,msg
+        moveq   #-1,d0
+        bra.s   .done
 .more:  bsr     beep
         move.l  #txt_morefields,msg
         moveq   #-1,d0
@@ -3486,6 +3862,31 @@ save_base:
 .done:  movem.l (sp)+,d1-d7/a0-a4
         tst.l   d0
         rts
+
+; Field D5's name as a database has it, with its kind if that needs saying and there is room → A0
+base_name:
+        movem.l d0-d1/a1,-(sp)
+        move.l  d5,d1
+        lea     line_buf,a1
+        bsr     name_said
+        lea     line_buf,a0
+        sub.l   a0,a1
+        cmp.l   #DB_NAME,a1
+        blo.s   .done
+        move.l  d5,d0
+        mulu.w  #NAME_LEN,d0
+        lea     names,a0
+        add.l   d0,a0
+.done:  movem.l (sp)+,d0-d1/a1
+        rts
+
+; Fields of several lines, a picture on the card
+        include "../pictures.s"
+        include "../png.s"
+        include "../vector.s"
+        include "cards_field.i"
+        include "cards_note.i"
+        include "cards_photo.i"
 
 ; Open and Save As: the file sheet
         include "../db.s"
@@ -3508,6 +3909,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_labels
         dc.w    M_LETTERS
         dc.l    txt_m_letters
+        dc.w    M_CARDS
+        dc.l    txt_m_cards
         dc.w    MENU_MORE                       ; Card: beside it in the bar
         dc.l    txt_mt_card
         dc.w    M_NEW
@@ -3526,6 +3929,22 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_add
         dc.w    M_REMOVE
         dc.l    txt_m_remove
+        dc.w    0
+        dc.l    0
+mi_line:                                        ; (ticked as the field in use is: ticks)
+        dc.w    M_LINE
+        dc.l    txt_m_line
+mi_lines:
+        dc.w    M_LINES
+        dc.l    txt_m_lines
+        dc.w    0
+        dc.l    0
+        dc.w    M_PHOTO
+        dc.l    txt_m_photo
+        dc.w    M_PASTE
+        dc.l    txt_m_paste
+        dc.w    M_NOPHOTO
+        dc.l    txt_m_nophoto
         dc.w    -1
 
 ; Sort keys beyond A to Z: the letter's code point, its key (0 ends it)
@@ -3552,6 +3971,11 @@ txt_m_sort:     dc.b    "Sort by This Field",0
 txt_m_rename:   dc.b    "Rename This Field",0
 txt_m_add:      dc.b    "Add a Field",0
 txt_m_remove:   dc.b    "Remove This Field",0
+txt_m_line:     dc.b    "One Line",0
+txt_m_lines:    dc.b    "Several Lines",0
+txt_m_photo:    dc.b    "Picture...",9,"Cmd+I",0
+txt_m_paste:    dc.b    "Paste Picture",9,"Cmd+V",0
+txt_m_nophoto:  dc.b    "Remove Picture",0
 default_names:  dc.b    "Name",0,"Address",0,"Postcode",0,"City",0,"Phone",0,"Email",0,"Notes",0,0
 txt_find:       dc.b    "Find",0
 txt_new:        dc.b    "New",0
@@ -3562,6 +3986,7 @@ txt_nocards:    dc.b    "No cards yet: New makes one",0
 txt_nonefound:  dc.b    "No card has that in it",0
 txt_card:       dc.b    "Card ",0
 txt_of:         dc.b    " of ",0
+txt_dash:       dc.b    "  -  ",0
 txt_found:      dc.b    " found",0
 txt_field:      dc.b    "Field ",0
 txt_copied:     dc.b    "The card copied: Cmd+V pastes it as text",0
@@ -3578,6 +4003,7 @@ txt_dotcards:   dc.b    ".cards",0
 txt_dotbase:    dc.b    ".base",0
 txt_cardstable: dc.b    "Cards",0
 txt_morefields: dc.b    "That table has more fields than the cards: save as another file",0
+txt_basecell:   dc.b    "A database has one line in a field, 63 letters: save as .cards",0
 txt_t_open:     dc.b    "Open Cards",0
 txt_t_saveas:   dc.b    "Save the Cards As",0
 txt_saved:      dc.b    "Saved",0
@@ -3599,6 +4025,7 @@ save_kinds:     dc.b    ".cards",0,".csv",0,".base",0,0
 postcode_names: dc.b    "postcode",0,"postnummer",0,"zip",0,"zip code",0,0
 letter_kinds:   dc.b    ".n68w",0,".txt",0,0
 txt_m_letters:  dc.b    "Print Letters...",0
+txt_m_cards:    dc.b    "Print Cards",0
 txt_t_letter:   dc.b    "Print a letter to each card found",0
 txt_noletter:   dc.b    "That is not a letter: a Write document or a text",0
         even
@@ -3641,6 +4068,7 @@ order:      ds.w    MAX_CARDS                   ; (sorting)
 names:      ds.b    NF*NAME_LEN
 base_table: ds.b    DB_NAME                     ; a .base: the table the cards are
 base_types: ds.w    NF
+photo_no_f: ds.w    1                           ; the picture's field while it is drawn (−1: not drawn yet)
 ubuf:       ds.l    1                           ; the steps undone (from the bottom) and to redo (from the top)
 u_top:      ds.l    1
 r_bot:      ds.l    1
@@ -3651,7 +4079,7 @@ u_old:      ds.b    FLEN                        ; the field as it was before a k
 u_new:      ds.b    FLEN
 search:     ds.b    FLEN
 sw_buf:     ds.b    FLEN                        ; the search's field name, before its colon
-line_buf:   ds.b    FLEN+8
+line_buf:   ds.b    NOTE_MAX+8
 sort_buf:   ds.b    CARD
 lab_ptrs:   ds.l    3*(LABEL_LINES-2)
 title:      ds.b    80
@@ -3660,6 +4088,7 @@ old_path:   ds.b    PATH
 num_buf:    ds.b    12
 status_buf: ds.b    160
 exp_buf:        ds.b    EXP_MAX
+counting:       ds.w    1                       ; lines counted, not printed (print_cards)
 lab_join:       ds.b    3*2*FLEN                ; a row's labels: a postcode and its city
 prn_buf:    ds.b    400
         even

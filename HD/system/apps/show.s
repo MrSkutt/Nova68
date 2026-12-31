@@ -3094,6 +3094,7 @@ beep:   movem.l d0/a0,-(sp)
 
 ; The slides' pictures
         include "show_picture.i"
+        include "../pictures.s"
         include "../png.s"
         include "../whole.s"
         include "show_play.i"

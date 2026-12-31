@@ -45,6 +45,19 @@
 - Replace beside Find (Cmd+F, Tab to the second field): one cell after another with Return, or *All* in the cells chosen or the whole sheet, in formulas too, as one step to undo.
 - *Format → Number Format*, *Text Colour* and *Cell Colour* are menus of all there are, with a tick at what the cell has. Cmd+1, Cmd+K and Shift+Cmd+K go to the next as before.
 
+### Cards: notes and pictures
+
+- A field can have several lines, up to 4,095 letters: *Field → Several Lines*. A field called Notes has from the start.
+- A picture on each card: *Field → Picture...* (Cmd+I), a file dropped on the card, or one pasted. A PNG, an `.n68i` or a drawing of Draft's, by its file's name.
+- *Cards → Print Cards* prints all there is on the cards, their notes whole.
+- Any CSV with long texts or with lines in them is read whole; before, a field was cut at 63 letters.
+- `/examples/cards/recipes.cards` and `workshop.cards`.
+- 0.18.0 opens the new files, but cuts the notes at 63 letters: do not save them there.
+
+### Show
+
+- A picture in a folder beside the show is told from the show's folder, so that the two can be moved together.
+
 ### Speech
 
 - A modern voice beside those of the 1980s, for games and for everyone who wants to hear what is said at once: `SAY VOICE "Eleanor"` in Basic, with her speed after it if you like, and `SPK_VOICE` in `HOST_SAY`'s block in assembler. She is a small neural network that the host runs (6 MB, and 15 to 35 MB for what runs it): a program and the machine's memory hold only the sound. The old voices are as they were, and `SAY VOICE` alone goes back to them.
