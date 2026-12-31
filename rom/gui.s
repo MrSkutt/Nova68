@@ -956,7 +956,7 @@ f_gui_progress:
         bsr     gfx_args
         moveq   #0,d4
         move.b  (sv_theme+TH_BUTTON).w,d4
-        bsr     g_box
+        bsr     g_box_flat              ; (a bar is no key)
         addq.w  #1,d0                           ; filled so far, inside its edge
         addq.w  #1,d1
         subq.w  #2,d2
@@ -1753,8 +1753,40 @@ form_empty:
 
 ; ── Drawing (as NovaOS's) ───────────────────────────────────────────────────
 
-; A box: D0, D1, D2 × D3, its edge the theme's, its face D4, the window's colour at its corners
+; A box: D0, D1, D2 × D3, its edge the theme's, its face D4, the window's colour at its corners; raised if
+; the controls are (GuiShape) and its face is a button's
 g_box:
+        bsr.s   g_box_flat
+        cmp.w   #2,(sv_guishape).w
+        bne.s   .flat
+        cmp.b   (sv_theme+TH_BUTTON).w,d4
+        bne.s   .flat
+        cmp.w   #8,d2
+        blt.s   .flat
+        cmp.w   #8,d3
+        blt.s   .flat
+        movem.l d0-d6,-(sp)
+        addq.w  #1,d0                           ; inside the edge: the dark all round …
+        addq.w  #1,d1
+        subq.w  #2,d2
+        subq.w  #2,d3
+        moveq   #0,d4
+        move.b  (sv_guidark).w,d4
+        bsr     g_frame
+        move.b  (sv_guilight).w,d4              ; … and the light over its top and left
+        subq.w  #1,d2
+        subq.w  #1,d3
+        move.w  d3,d5
+        moveq   #1,d3
+        bsr     g_fill
+        move.w  d5,d3
+        moveq   #1,d2
+        bsr     g_fill
+        movem.l (sp)+,d0-d6
+.flat:  rts
+
+; The same, never raised
+g_box_flat:
         movem.l d0-d4,-(sp)
         move.l  d4,-(sp)
         moveq   #0,d4
@@ -2141,6 +2173,20 @@ f_gui_font:
 .not:   moveq   #-1,d0
         rts
 
+; 69 GuiShape: the controls' boxes from now on: D1 = 0 with round corners, 1 with square ones, 2 square and
+;   raised: inside the edge of what has a button's face a light line at the top and the left, colour D2,
+;   and a dark one at the foot and the right, D3; any other D1: as they are → D0 = the shape there was.
+;   A program started has round ones
+f_gui_shape:
+        moveq   #0,d0
+        move.w  (sv_guishape).w,d0
+        cmp.l   #2,d1
+        bhi.s   .done
+        move.w  d1,(sv_guishape).w
+        move.b  d2,(sv_guilight).w
+        move.b  d3,(sv_guidark).w
+.done:  rts
+
 ; A2 = a font, D4 = a code point → Z set if it is an ellipsis the font has no letter for (but a full stop)
 g_ellipsis:
         cmp.l   #$2026,d4
@@ -2465,7 +2511,10 @@ g_unicode:
 
 ; The same, the g_corners_go in colour D4 (a button on a window)
 g_corners:
-        movem.l d0-d7/a0-a1,-(sp)
+        tst.w   (sv_guishape).w                 ; (square: as they are)
+        beq.s   .round
+        rts
+.round: movem.l d0-d7/a0-a1,-(sp)
 g_corners_go:
         cmp.w   #4,d2
         blt.s   .done

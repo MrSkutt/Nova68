@@ -143,6 +143,10 @@ ROM_PRINTASK    equ     67              ; Print's sheet, asked before a printout
                                         ;   the program prints them itself. Without NovaOS: 1, all of it once
 ROM_PRINTHOOK   equ     68              ; A0 = what shows Print's sheet (NovaOS's), 0 none: called with
                                         ;   ROM_PRINTASK's registers, it answers D0
+ROM_GUISHAPE    equ     69              ; the controls' boxes: D1 = 0 round corners, 1 square, 2 square and raised
+                                        ;   (D2 = the light colour of their top and left, D3 = the dark one of
+                                        ;   their foot and right), any other: only asked → D0 = as they were. A
+                                        ;   program started has round ones
 
 ; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
 FORM_MAGIC      equ     0               ; L  "NFRM"

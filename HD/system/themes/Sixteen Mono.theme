@@ -10,6 +10,8 @@ font            blocky
 frame           square
 bar             dotted
 buttons         boxes
+controls        square
+signs           crosses
 name            middle
 shadow          none
 accent          #000000

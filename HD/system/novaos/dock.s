@@ -195,7 +195,7 @@ render_dock:
         addq.w  #1,d1
         subq.w  #2,d2
         subq.w  #2,d3
-        moveq   #C_TITLE,d4
+        jsr     dock_ground                     ; → D4
         jsr     fill_rect
         subq.w  #1,d0
         subq.w  #1,d1
@@ -240,7 +240,7 @@ render_dock:
         moveq   #DOCK_H-4,d3
         moveq   #C_GREY,d4
         jsr     fill_rect
-        moveq   #C_TITLE,d4
+        jsr     dock_ground                     ; → D4
         jsr     round_corners_c
         move.w  (sp)+,d4
 .unlit: move.w  dock_slot,d0                    ; its picture, in the middle of its room

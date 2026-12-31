@@ -7,6 +7,10 @@
 - Two new themes, *Bench Blue* and *Bench Grey*, as home computers looked in the eighties: square windows, title bars with lines or light and dark edges, and boxes to press at both ends of the bar.
 - A theme's file may say it: `frame`, `bar`, `buttons`, `name` and `shadow`, a line each, and bring the desktop's colours (`desktop`, `desktopfoot`) and an accent (`accent orange`). Themes made before look as they did.
 - *Sixteen* and *Sixteen Mono*: white windows with black lines and dots in the title bar, on green or on grey. A theme may say `bar dotted`, and bring an accent of its own (`accent #000000`).
+- *Panes*, *Panes Teal* and *Pinstripe*: as an office computer's windows looked about 1990 and in the middle of the nineties, and as in 1984. For these a theme may say `bar striped`, `buttons keys` (raised, in the colour `button`) or `right` (all at the right, close last), `signs` (what is on the buttons) and `shadow line`.
+- The controls in windows follow, NovaOS's and all its apps': `controls square` or `raised`. ROM 0.22: **GuiShape** (69) is it for a program of one's own.
+- A name on a dark title bar is written in white when the theme's text is dark, and the desktop's icons have dark names on a light desktop.
+- There may be eighteen themes (there was room for eight in the Control Panel's list, though the manual said twelve).
 - The menus may be held out with the right button: the menu bar has a title until it is pressed, a menu opens as the pointer comes to its name, and the item it is let go on is done. The two *Bench* themes have it so (`menus held`), and *Control Panel → General → Menus* chooses it in any theme. A quick right click gives the menu of what is under the pointer, as before.
 - The desktop and the accent there were come back when another theme is chosen.
 - The menus' names stand as they should at once when the theme changes the letters.

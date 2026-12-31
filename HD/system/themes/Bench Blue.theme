@@ -11,6 +11,7 @@ font            blocky
 frame           square
 bar             lined
 buttons         boxes
+controls        square
 name            left
 shadow          none
 accent          orange

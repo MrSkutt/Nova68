@@ -754,7 +754,7 @@ public partial class NovaOSTests
             Assert.Equal((0x1E1F24u, 0xE8E8EEu), (Colour(2), Colour(7)));
             Assert.Equal(0xFFFFFFu, Colour(255));               // (white, on the accent, as it was)
             Click(110 + 20 + 90, Box + 11);                     // its name: the list; the sixth, Mine
-            Click(110 + 20 + 90, Box + 22 + 3 + 5 * 17 + 8);    // (after Bench Blue, Bench Grey, Dark, Light, Midnight)
+            Click(110 + 20 + 90, NovaWord(m, "menu_top") + 3 + 5 * 17 + 8);  // (after Bench Blue, Bench Grey, Dark, Light, Midnight)
             Assert.Equal((0x102030u, 0xA0B0C0u, 0xB0B2BEu), (Colour(2), Colour(7), Colour(5)));
             Assert.Equal(0x224C93u, Colour(10));                // (52, 120, 246) half way to (16, 32, 48)
             var cfg = File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"));
@@ -838,17 +838,17 @@ public partial class NovaOSTests
             Panel(); Frames(60);
             Assert.Equal(0xB4B4B4u, Pixel(m, 140, 42 + 60));
             // Sixteen: a bar of dots, and an accent that is none of the eight, black
-            Look(7);
+            Look(10);
             Assert.Equal((0xFFFFFFu, 0x2DB84Fu, 0u), (Role(2), Desk(), Role(9)));
             for (var x = 0; x < 8; x++)
                 Assert.NotEqual(Pixel(m, 110 + 300 + x, 42 + 7), Pixel(m, 110 + 301 + x, 42 + 7));
             Click(110 + 230 + 2 * 22 + 8, Box + 11);            // (another of the eight: that one)
             Assert.NotEqual(0u, Role(9));
             Click(110 + 20 + 90, Box + 11);                     // the last in the list: its name there, whole
-            var name = m.Bus.Read32(0x100000 + (uint)NovaSymbols.Value["drop_items"] + 8 * 6 + 2);
+            var name = m.Bus.Read32(0x100000 + (uint)NovaSymbols.Value["drop_items"] + 11 * 6 + 2);
             Assert.Equal("Sixteen Mono\0", new string([.. Enumerable.Range(0, 13).Select(i => (char)m.Bus.Read8(name + (uint)i))]));
             Click(600, 200);
-            Look(8);
+            Look(11);
             Assert.Equal((0x8E8E8Eu, 0u), (Desk(), Role(9)));
             m.Dispose();
             m = Boot(dir);
@@ -865,6 +865,73 @@ public partial class NovaOSTests
             m?.Dispose();
             Directory.Delete(dir, true);
         }
+    }
+
+    [Fact]
+    public void A_look_may_have_keys_at_the_right_or_stripes_and_white_on_a_dark_title_and_there_may_be_eighteen()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        Directory.CreateDirectory(Path.Combine(dir, "system", "themes"));
+        foreach (var f in Directory.GetFiles(Path.Combine(Root(), "HD", "system", "themes")))
+            File.Copy(f, Path.Combine(dir, "system", "themes", Path.GetFileName(f)));
+        for (var i = 0; i < 7; i++) File.WriteAllText(Path.Combine(dir, "system", "themes", $"Z{i}.theme"), $"window #00{i}0FF\n");
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(10);
+            }
+            uint Role(int i) => m.Bus.Read32(0xFF01_1000u + (uint)i * 4) & 0xFF_FFFF;
+            const int X = 110, Y = 42, Box = Y + 64 + 16;       // the Control Panel
+            void Panel() { Click(30, 8); Click(70, 46); }
+            void Look(int n) { Click(X + 110, Box + 11); Click(X + 110, NovaWord(m, "menu_top") + 3 + n * 17 + 8); Frames(4); }
+            bool There() { m.Input.MouseMove(300, 330); Frames(3); return NovaWord(m, "zcount") == 2; }
+            bool Has(uint colour, int x0, int x1, int y0, int y1) => (from x in Enumerable.Range(x0, x1 - x0) from y in Enumerable.Range(y0, y1 - y0) where Pixel(m, x, y) == colour select 1).Any();
+            const uint White = 0xFFFFFF, Blue = 0x000088;
+
+            Panel();
+            bool Named(uint colour) => Has(colour, 560, 640, 64, 82);           // "Nova HD", under the drive on the desktop
+            Assert.True(Named(White));
+            Look(5);                                            // Panes: its name white on blue, in the middle
+            Assert.False(Named(White));                         // (its desktop is light: the drive's name dark)
+            Assert.True(Named(0));
+            Assert.Equal(2, m.Bus.Read16(0xDC8));               // (its controls raised, the ROM told so: GuiShape)
+            Assert.Equal((White, Blue, 0u), (Role(2), Role(3), Role(7)));
+            Assert.True(Has(White, X + 150, X + 270, Y + 4, Y + 18));
+            Assert.False(Has(0, X + 150, X + 270, Y + 4, Y + 18));
+            Assert.Equal(Blue, Pixel(m, X + 30, Y + 8));
+            Assert.Equal(0xC4C4C4u, Pixel(m, X + 3, Y + 5));    // the close key, and its light edge
+            Assert.Equal(White, Pixel(m, X + 1, Y + 3));
+            Click(X + 10, Y + 11);
+            Assert.False(There());
+
+            Panel();
+            Look(6);                                            // Panes Teal: the name at the left, the keys at the right
+            Assert.True(Has(White, X + 5, X + 100, Y + 4, Y + 18));
+            Click(X + 10, Y + 11);                              // (no button there now)
+            Assert.True(There());
+            Click(X + 420 - 30, Y + 11); Frames(60);            // minimize beside it (it has no zoom)
+            Assert.Equal(1, NovaWord(m, "mini_count"));
+            Panel(); Frames(60);
+            Assert.True(There());
+            Click(X + 420 - 10, Y + 11);
+            Assert.False(There());
+
+            Panel();
+            Look(9);                                            // Pinstripe: stripes from side to side, a line for a shadow
+            for (var y = 5; y < 16; y++) Assert.Equal(y % 2 == 1 ? 0u : White, Pixel(m, X + 60, Y + y));
+            Assert.Equal(0u, Pixel(m, X + 420, Y + 100));
+            Assert.Equal(0xA4A4A4u, Pixel(m, X + 421, Y + 100));
+
+            Assert.Equal(18, NovaWord(m, "look_count"));        // (nineteen files: the last is left out)
+            Look(17);
+            Assert.Equal(0x0050FFu, Role(2));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     [Fact]
@@ -1022,8 +1089,8 @@ public partial class NovaOSTests
             var light = Inked();
             Click(30, 8); Click(70, 46);                                // the Control Panel: Appearance
             const int Box = 42 + 64 + 16;
-            Click(110 + 20 + 90, Box + 11);                             // the looks: two Benches, Dark, Light, Midnight, Paper, Phosphor
-            Click(110 + 20 + 90, Box + 22 + 3 + 6 * 17 + 8);
+            Click(110 + 20 + 90, Box + 11);                             // the looks: two Benches, Dark, Light, Midnight, two Panes, Paper, Phosphor
+            Click(110 + 20 + 90, Box + 22 + 3 + 8 * 17 + 8);
             Assert.Equal(BitmapFont.Magic, m.Bus.Read32(Font()));      // its font, blocky.n68f
             Assert.Equal(0x8CFF9Eu, Text());
             Assert.True(Inked() > light * 4 / 3, $"{Inked()} after {light}");   // all drawn again: the letters thicker

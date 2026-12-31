@@ -1,0 +1,37 @@
+; Panes: white windows with blue title bars and grey keys on them, over a light grey desktop, as
+; the windows of an office computer looked about 1990. A look for the Control Panel's Appearance.
+;
+; A line a colour: its name, then the colour as #RRGGBB. Those not named stay as Light has them
+; (see Light.theme, which names them all). The shapes are named as below: Bench Grey.theme tells which
+; there are.
+
+frame           square
+bar             flat
+buttons         keys
+controls        raised
+signs           arrows
+name            middle
+shadow          none
+accent          #000088
+
+desktop         #BCC0C4
+
+window          #FFFFFF
+title           #000088
+titleoff        #FFFFFF
+border          #000000
+borderdark      #707070
+text            #000000
+textdim         #6A6A6A
+menubar         #FFFFFF
+separator       #000000
+track           #D0D0D0
+thumb           #C0C0C0
+button          #C4C4C4
+buttonedge      #000000
+grey            #C4C4C4
+greydark        #707070
+grip            #000000
+stripe          #FFFFFF
+
+accentlight     25%

@@ -34,7 +34,11 @@ compose:
         subq.w  #2,d2
         move.w  W_H(a0),d3
         subq.w  #2,d3
-        bsr     screen_shadow
+        cmp.w   #2,look_shadow                  ; (a line: as long as the window is)
+        bne.s   .soft
+        addq.w  #2,d2
+        addq.w  #2,d3
+.soft:  bsr     screen_shadow
         move.l  W_BUF(a0),a1
         move.w  W_X(a0),d0
         move.w  W_Y(a0),d1
@@ -114,9 +118,14 @@ compose:
 
 ; A shadow at D0, D1 (D2 × D3), if the look has them
 screen_shadow:
-        tst.w   look_shadow
-        bne.s   shadow_none
         moveq   #C_DESKSHADOW,d4
+        tst.w   look_shadow
+        beq.s   screen_fill
+        cmp.w   #2,look_shadow
+        bne.s   shadow_none
+        subq.w  #2,d0                           ; a line along the right and the foot
+        subq.w  #3,d1
+        moveq   #C_BORDER,d4
 ; A rectangle of colour D4 at D0, D1 (D2 × D3) on the screen being put together, cut to it
 screen_fill:
         movem.l d0-d5/a1,-(sp)

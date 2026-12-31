@@ -1,0 +1,38 @@
+; Panes Teal: grey windows with light and dark edges, the title bar's keys all at the right, over a
+; blue-green desktop, as the same computers had it in the middle of the nineties. A look for the Control
+; Panel's Appearance.
+;
+; A line a colour: its name, then the colour as #RRGGBB. Those not named stay as Light has them
+; (see Light.theme, which names them all). The shapes are named as below: Bench Grey.theme tells which
+; there are.
+
+frame           square
+bar             flat
+buttons         right
+controls        raised
+signs           crosses
+name            left
+shadow          none
+accent          #000088
+
+desktop         #0A8080
+
+window          #C4C4C4
+title           #000088
+titleoff        #A0A0A0
+border          #404040
+borderdark      #707070
+text            #000000
+textdim         #585858
+menubar         #C4C4C4
+separator       #8C8C8C
+track           #DCDCDC
+thumb           #C4C4C4
+button          #CCCCCC
+buttonedge      #404040
+grey            #CCCCCC
+greydark        #707070
+grip            #707070
+stripe          #CCCCCC
+
+accentlight     25%

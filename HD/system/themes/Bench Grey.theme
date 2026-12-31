@@ -7,11 +7,16 @@
 ;
 ; The shapes, a line each; without them they are as Light has them, the first of each:
 ;   frame     round or square           the corners of windows, menus and the Dock
-;   bar       flat, raised, lined or    a window's title bar (lined: in the window's colour on the
-;             dotted                    text's; dotted: in the text's on the window's)
-;   buttons   dots or boxes             its buttons: dots at the left, or boxes at both ends
+;   bar       flat, raised, lined,      a window's title bar (lined: in the window's colour on the
+;             dotted or striped         text's; dotted, striped: in the text's on the window's)
+;   buttons   dots, boxes, keys or      its buttons: dots at the left, boxes at both ends, keys there
+;             right                     (raised, in the colour button), or keys at the right, close last
+;   signs     squares, crosses, arrows  what is on the boxes or the keys
+;             or frames
+;   controls  round, square or      the buttons and fields in windows (raised: square, a light and a
+;             raised                    dark line inside a button's edge)
 ;   name      middle or left            where in the bar its name is
-;   shadow    yes or none               under windows and menus
+;   shadow    yes, none or line         under windows and menus
 ;   menus     shown or held             the menus in the bar, or a title there and the menus out while
 ;                                       the right button is held, an item done when it is let go on
 ;   accent    any, or blue, purple,     the accent colour it brings with it (any: the one there is);
@@ -21,6 +26,7 @@
 frame           square
 bar             raised
 buttons         boxes
+controls        raised
 name            left
 shadow          none
 menus           held

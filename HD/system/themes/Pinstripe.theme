@@ -1,0 +1,39 @@
+; Pinstripe: black on white over grey, stripes in the title bar and small frames in them, a line for a
+; shadow, as the first computers with a mouse and a desktop that many had at home showed it in 1984.
+; A look for the Control Panel's Appearance.
+;
+; A line a colour: its name, then the colour as #RRGGBB. Those not named stay as Light has them
+; (see Light.theme, which names them all). The shapes are named as below: Bench Grey.theme tells which
+; there are.
+
+font            blocky
+
+frame           square
+bar             striped
+buttons         boxes
+signs           frames
+name            middle
+shadow          line
+accent          #000000
+
+desktop         #A4A4A4
+
+window          #FFFFFF
+title           #FFFFFF
+titleoff        #FFFFFF
+border          #000000
+borderdark      #000000
+text            #000000
+textdim         #707070
+menubar         #FFFFFF
+separator       #A0A0A0
+track           #D4D4D4
+thumb           #FFFFFF
+button          #FFFFFF
+buttonedge      #000000
+grey            #FFFFFF
+greydark        #707070
+grip            #000000
+stripe          #FFFFFF
+
+accentlight     20%

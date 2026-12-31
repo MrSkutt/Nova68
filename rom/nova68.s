@@ -10,7 +10,7 @@
 
         include "hardware.i"
 
-ROM_VERSION     equ     $00000015       ; 0.21 (upper word = major, lower = minor)
+ROM_VERSION     equ     $00000016       ; 0.22 (upper word = major, lower = minor)
 
 ; --- RAM used by the ROM -----------------------------------------------------
 
@@ -73,6 +73,9 @@ sv_appwinhook   equ     $0DB8           ; L  what opens an app's own windows (No
 sv_confont      equ     $0DBC           ; L  the console's font (ConsoleFont: an 8 × 8 .n68f), 0 the ROM's
 sv_guifont      equ     $0DC0           ; L  the GUI's font (GuiFont: an .n68f, 10 rows at most), 0 the ROM's
 sv_printhook    equ     $0DC4           ; L  what shows Print's sheet (PrintAsk: NovaOS's), 0 none
+sv_guishape     equ     $0DC8           ; W  the controls' corners round (0), square (1), or square and raised (2) …
+sv_guilight     equ     $0DCA           ; B  … with this colour along their top and left …
+sv_guidark      equ     $0DCB           ; B  … and this along their foot and right (GuiShape)
 SV_END          equ     $1000
 
 ; Standard colours (palette indices)
@@ -211,6 +214,7 @@ init_system:
         clr.l   (sv_confont).w
         clr.l   (sv_guifont).w
         clr.l   (sv_printhook).w
+        clr.l   (sv_guishape).w
         bsr     gui_init
 
         ; Video: mode 1 with the text screen as the bitmap; no sprites, tile layers, scroll
@@ -374,6 +378,7 @@ run_program:
         clr.l   (sv_appwinhook).w       ; (no windows of its own: NovaOS gives those)
         clr.l   (sv_confont).w          ; (the console's font the ROM's)
         clr.l   (sv_guifont).w          ; (and the GUI's)
+        clr.l   (sv_guishape).w         ; (its controls round, as they are made)
         clr.l   (sv_printhook).w        ; (Print's sheet: NovaOS's, when it says so)
         bsr     load_program
         tst.l   d0
@@ -1196,6 +1201,7 @@ functab:
         dc.w    f_gui_font-functab      ; 66 GuiFont      A0 = a font 10 rows high at most, or 0 the ROM's
         dc.w    f_print_ask-functab     ; 67 PrintAsk     D1 = pages, D2 = the page shown, A1 = 0 or six bytes → 1 print, 0 not
         dc.w    f_print_hook-functab    ; 68 PrintHook    A0 = what shows Print's sheet, or 0
+        dc.w    f_gui_shape-functab     ; 69 GuiShape     D1 = 0 round, 1 square, 2 raised, D2 = light, D3 = dark
 functab_end:
 
 f_version:
@@ -1681,7 +1687,7 @@ exc_names:
 txt_novaos:     dc.b    "system/novaos.n68",0
 txt_title:      dc.b    "N O V A   6 8",0
 txt_machine:    dc.b    "68040 · 100 MHz · 128 MB RAM",0
-txt_rom:        dc.b    "System ROM 0.21",0
+txt_rom:        dc.b    "System ROM 0.22",0
 txt_ready:      dc.b    "Ready.",0
 txt_drive:      dc.b    "The drive: /",0
 txt_keys:       dc.b    "Up/Down choose · Return starts or opens · Backspace goes back",0

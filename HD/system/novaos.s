@@ -207,7 +207,7 @@ SCREEN_SEG      equ     100                     ; (room for "640 x 480 (4:3)")
 DOCK_SEG        equ     60
 MENU_SEG        equ     100
 MENU_WAYS       equ     3                       ; as the look has it, always shown, held with the right button
-LOOKS_MAX       equ     12                      ; the looks (system/themes/*.theme) listed, at most
+LOOKS_MAX       equ     18                      ; the looks (system/themes/*.theme) listed, at most
 LOOK_NAME       equ     24                      ; a look's name, at most (with its 0)
 LOOK_FILE_MAX   equ     4096                    ; its file, at most
 LOOK_FONT       equ     32                      ; the name of the font it names, at most

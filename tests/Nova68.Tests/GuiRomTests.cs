@@ -130,6 +130,55 @@ public class GuiRomTests
     private static int Long(Machine m, uint at) => (int)m.Bus.Read32(at);
 
     [Fact]
+    public void The_controls_are_round_square_or_raised_as_GuiShape_has_it()
+    {
+        // four buttons 40 × 20: as they are made, square, raised, and a raised default one; then the shape asked for
+        const string Button = """
+                    lea     label,a0
+                    moveq   #40,d3
+                    moveq   #20,d4
+                    rom     ROM_GUIBUTTON
+
+            """;
+        using var m = Draw($"""
+                    moveq   #2,d1
+                    moveq   #2,d2
+                    moveq   #0,d5
+            {Button}
+                    moveq   #1,d1
+                    rom     ROM_GUISHAPE
+                    move.l  d0,$500000
+                    moveq   #50,d1
+                    moveq   #2,d2
+                    moveq   #0,d5
+            {Button}
+                    moveq   #2,d1
+                    move.l  #200,d2
+                    move.l  #201,d3
+                    rom     ROM_GUISHAPE
+                    move.l  d0,$500004
+                    moveq   #2,d1
+                    moveq   #40,d2
+                    moveq   #0,d5
+            {Button}
+                    moveq   #50,d1
+                    moveq   #40,d2
+                    moveq   #1,d5
+            {Button}
+                    moveq   #-1,d1
+                    rom     ROM_GUISHAPE
+                    move.l  d0,$500008
+            """);
+        const byte Accent = 9, Face = 17, Edge = 18, Window = 2, Light = 200, Dark = 201;
+        Assert.Equal((0u, 1u, 2u), (m.Bus.Read32(0x500000), m.Bus.Read32(0x500004), m.Bus.Read32(0x500008)));
+        Assert.Equal((Window, Edge, Face), (Pixel(m, 2, 2), Pixel(m, 20, 2), Pixel(m, 5, 4)));                     // round
+        Assert.Equal((Edge, Edge, Face), (Pixel(m, 50, 2), Pixel(m, 89, 21), Pixel(m, 51, 3)));                     // square
+        Assert.Equal((Edge, Light, Light, Light), (Pixel(m, 2, 40), Pixel(m, 3, 41), Pixel(m, 20, 41), Pixel(m, 3, 50)));  // raised
+        Assert.Equal((Dark, Dark, Dark, Face), (Pixel(m, 40, 58), Pixel(m, 40, 50), Pixel(m, 20, 58), Pixel(m, 5, 43)));
+        Assert.Equal((Edge, Accent), (Pixel(m, 50, 40), Pixel(m, 51, 41)));                                         // the default one flat
+    }
+
+    [Fact]
     public void A_checkbox_ticked_and_not_and_a_hit_test()
     {
         using var m = Draw("""

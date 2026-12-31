@@ -564,6 +564,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_GUIFONT` | `66` | A0 = a font (.n68f) at most 10 rows high, or 0: the ROM's. The text of |
 | `ROM_PRINTASK` | `67` | Print's sheet, asked before a printout is sent: D1 = its pages (0: not |
 | `ROM_PRINTHOOK` | `68` | A0 = what shows Print's sheet (NovaOS's), 0 none: called with |
+| `ROM_GUISHAPE` | `69` | the controls' boxes: D1 = 0 round corners, 1 square, 2 square and raised |
 | `FORM_MAGIC` | `0` | L  "NFRM" |
 | `FORM_VERSION` | `4` | W  1 |
 | `FORM_W` | `6` | W  its size: the window's contents |

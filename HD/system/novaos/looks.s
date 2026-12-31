@@ -7,7 +7,7 @@
 ; The look chosen (look_name: system/themes/look_name.theme) put into effect: the roles as
 ; NovaOS has them (palette.bin: Light), then each colour the file names, then the accent's light
 apply_look:
-        movem.l d0-d1/a0-a1,-(sp)
+        movem.l d0-d3/a0-a1,-(sp)
         tst.b   look_name                       ; (none chosen yet: Light)
         bne.s   .named
         lea     txt_light,a0
@@ -22,7 +22,8 @@ apply_look:
         clr.l   look_frame                      ; (and its shapes)
         clr.l   look_buttons
         clr.l   look_shadow                     ; (and look_accent)
-        clr.w   look_menus
+        clr.l   look_menus                      ; (and look_signs)
+        clr.w   look_controls
         clr.w   look_desks
         lea     look_path,a1                    ; its file
         lea     looks_path,a0
@@ -43,7 +44,13 @@ apply_look:
         bsr     read_look
 .mixed: bsr     apply_accent
         bsr     apply_font
-        movem.l (sp)+,d0-d1/a0-a1
+        moveq   #0,d1                           ; the controls, NovaOS's and its apps'
+        move.w  look_controls,d1
+        moveq   #0,d2
+        not.b   d2                              ; (C_SNOW)
+        moveq   #C_BORDERDARK,d3
+        rom     ROM_GUISHAPE
+        movem.l (sp)+,d0-d3/a0-a1
         rts
 
 ; The look's font (look_font: system/fonts/look_font.n68f) the text of all NovaOS and its apps is
@@ -508,13 +515,15 @@ look_roles:
 ; The shapes a look may say, in look_shape's order: each one's name, and what it can be
 look_shapes:
         dc.b    "frame",0,"round",0,"square",0,0
-        dc.b    "bar",0,"flat",0,"raised",0,"lined",0,"dotted",0,0
-        dc.b    "buttons",0,"dots",0,"boxes",0,0
+        dc.b    "bar",0,"flat",0,"raised",0,"lined",0,"dotted",0,"striped",0,0
+        dc.b    "buttons",0,"dots",0,"boxes",0,"keys",0,"right",0,0
         dc.b    "name",0,"middle",0,"left",0,0
-        dc.b    "shadow",0,"yes",0,"none",0,0
+        dc.b    "shadow",0,"yes",0,"none",0,"line",0,0
         dc.b    "accent",0,"any",0,"blue",0,"purple",0,"pink",0,"red",0,"orange",0,"yellow",0
         dc.b    "green",0,"grey",0,0
         dc.b    "menus",0,"shown",0,"held",0,0
+        dc.b    "signs",0,"squares",0,"crosses",0,"arrows",0,"frames",0,0
+        dc.b    "controls",0,"round",0,"square",0,"raised",0,0
         dc.b    0
 txt_lookdesk:    dc.b    "desktop",0,"desktopfoot",0,"accent",0
 txt_accentlight: dc.b   "accentlight",0

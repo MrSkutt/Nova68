@@ -207,12 +207,17 @@ panel_tab:  ds.w    1                           ; the Control Panel's tab: 0 App
 look_count: ds.w    1                           ; the looks in system/themes …
 look_shape:                                     ; … and its shapes (looks.s: look_shapes):
 look_frame: ds.w    1                           ; the corners round (0) or square (1),
-look_bar:   ds.w    1                           ; a title bar flat (0), raised (1), lined (2) or dotted (3),
-look_buttons: ds.w  1                           ; its buttons dots (0) or boxes (1),
+look_bar:   ds.w    1                           ; a title bar flat (0), raised (1), lined (2), dotted (3) or
+                                                ;   striped (4),
+look_buttons: ds.w  1                           ; its buttons dots (0), boxes (1), keys (2) or keys at the
+                                                ;   right (3),
 look_words: ds.w    1                           ; its name in the middle (0) or at the left (1),
-look_shadow: ds.w   1                           ; shadows (0) or none (1),
+look_shadow: ds.w   1                           ; shadows (0), none (1) or a line (2),
 look_accent: ds.w   1                           ; an accent of its own (1–8) or not (0),
-look_menus: ds.w    1                           ; the menus always shown (0), or held with the right button (1)
+look_menus: ds.w    1                           ; the menus always shown (0), or held with the right button (1),
+look_signs: ds.w    1                           ; what is on the boxes: squares (0), crosses (1), arrows (2) or
+                                                ;   frames (3),
+look_controls: ds.w 1                           ; the controls' corners round (0), square (1), or raised (2)
 look_desk:  ds.b    6                           ; the desktop's colours it brings: top, bottom
 look_desks: ds.w    1                           ; (1: it does)
 theme_was:  ds.w    1                           ; the desktop's colours and the accent before a look's own

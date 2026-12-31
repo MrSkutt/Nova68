@@ -88,14 +88,19 @@ desk_icon:
         bsr     fill_rect
         movem.w (sp)+,d0-d1
         bra.s   .white
-.plain: addq.w  #1,d0
+.plain: jsr     light_desk                      ; (on a light desktop black, without a shadow)
+        bne.s   .shaded
+        moveq   #C_BLACK,d2
+        bra.s   .name
+.shaded:
+        addq.w  #1,d0
         addq.w  #1,d1
         moveq   #C_DESKDARK,d2
         bsr     draw_text_keep
         subq.w  #1,d0
         subq.w  #1,d1
 .white: move.l  #C_DESKTEXT,d2
-        bsr     draw_text_keep
+.name:  bsr     draw_text_keep
         movem.l (sp)+,d0-d6/a0-a2
         rts
 
