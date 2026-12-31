@@ -525,6 +525,12 @@ Del	Delete
 Cmd+A	Choose All
 Cmd+R	Turn a Quarter
 Cmd+G	Put Together
+E	Pull Faces Out...
+M	Corner in the Middle
+Take Hold of
+O	Objects
+F	Faces
+C	Corners
 View
 +	Closer
 -	Farther Away

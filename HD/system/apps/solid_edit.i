@@ -13,6 +13,7 @@ ASK_NAME        equ     3
 ASK_ROW         equ     4
 ASK_ROUND       equ     5
 ASK_DEPTH       equ     6
+ASK_PULL        equ     7
 ASK_MAX         equ     60
 WORLD           equ     32000                   ; no point further out than this
 
@@ -35,6 +36,10 @@ how_many:
 
 ; All of them chosen (D0 = 1) or none (0)
 choose_all:
+        tst.w   part
+        beq.s   .objects
+        jmp     part_all
+.objects:
         movem.l d7/a2,-(sp)
         bsr     first_object
         bra.s   .next
@@ -74,6 +79,10 @@ object_of:
 
 ; How far the chosen ones reach, as they are shown: bx_lo, bx_hi (x, y, z) → D0 how many, Z set if none
 chosen_box:
+        tst.w   part
+        beq.s   .objects
+        jmp     part_box
+.objects:
         movem.l d1-d7/a0-a4,-(sp)
         moveq   #0,d4
         lea     bx_lo,a4
@@ -234,7 +243,7 @@ press_object:
 choose_in_box:
         movem.l d0-d7/a0-a3,-(sp)
         tst.l   ms_mem
-        beq.s   .done
+        beq     .done
         move.w  cur_pane,d7
         bsr     pane_set
         bsr     ms_turn
@@ -245,7 +254,11 @@ choose_in_box:
         lsl.l   #4,d2
         lsl.l   #4,d3
         lsl.l   #4,d4
-        bsr     first_object
+        tst.w   part
+        beq.s   .whole
+        jsr     part_in_box
+        bra     .done
+.whole: bsr     first_object
         lea     ms_objs,a3
         bra.s   .next
 .object:
@@ -442,6 +455,12 @@ live_show:
         bsr     lt_fits
         bne.s   .out
         movem.l d0/d7/a0-a3,-(sp)
+        tst.w   part
+        beq.s   .objects
+        jsr     part_live
+        bsr     ms_normals
+        bra.s   .ways
+.objects:
         bsr     first_object
         lea     ms_objs,a3
         bra.s   .next
@@ -520,8 +539,14 @@ live_keep:
         bra.s   .next
 .object:
         bsr     im_copy
-        beq.s   .next
+        beq.s   .not
+        tst.w   part
+        bne.s   .part
         bsr     lt_object
+        bra.s   .next
+.not:   tst.w   part
+        beq.s   .next
+.part:  jsr     part_object
 .next:  dbf     d7,.object
         bsr     im_end
 .out:   movem.l (sp)+,d1-d3/d7/a1-a3
@@ -595,6 +620,12 @@ handle_box:
 ; Handle D0 (1–8 round the box, 9 the round one above it) → D1, D2 its middle; Z set: it is not there (the
 ; box is too small for those in the middle of its sides)
 handle_place:
+        tst.w   part
+        beq.s   .objects
+        jsr     part_handle                     ; (a corner has none)
+        bne.s   .objects
+        rts
+.objects:
         movem.l d0/d3-d4/a0,-(sp)
         cmp.w   #9,d0
         beq.s   .turn
@@ -916,7 +947,11 @@ work_axes:
         move.l  (sp)+,d7
         rts
 
-delete: bsr     how_many
+delete: tst.w   part
+        beq.s   .objects
+        jmp     part_delete
+.objects:
+        bsr     how_many
         beq     nothing
         moveq   #0,d1
         moveq   #-1,d2
@@ -937,6 +972,13 @@ take_colour:
         lea     pal,a0
         and.l   #15,d0
         move.l  (a0,d0.l*4),cur_rgb
+; … or cur_rgb is
+colour_chosen:
+        tst.w   part
+        beq.s   .objects
+        jsr     part_colour
+        bra     redraw
+.objects:
         bsr     how_many
         beq     redraw
         moveq   #0,d1
@@ -957,6 +999,7 @@ take_colour:
         addq.l  #8,a0
 .fnext: dbf     d0,.face
 .next:  dbf     d7,.each
+        jsr     colour_drop
         bsr     im_end
         bra     redraw
 
@@ -1059,6 +1102,10 @@ double: bsr     lt_begin
 
 ; Those chosen as one object, after the others, with the first one's name
 together:
+        tst.w   part
+        beq.s   .objects
+        jmp     part_together
+.objects:
         bsr     how_many
         cmp.l   #2,d0
         blo     nothing
@@ -1291,6 +1338,8 @@ asked:  move.w  asking,d7
         bne     refused
         cmp.w   #ASK_DEPTH,d7
         beq     .depth
+        cmp.w   #ASK_PULL,d7
+        beq     .pull
         clr.w   rp_alone
         move.l  nums,d0
         divs.l  #100,d0
@@ -1316,6 +1365,14 @@ asked:  move.w  asking,d7
 .many:  move.l  #txt_many,msg
         bsr     beep
         bra     redraw
+.pull:  cmp.w   #2,d6
+        bhi     refused
+        move.l  nums+4,d1
+        cmp.w   #2,d6
+        beq.s   .both
+        moveq   #0,d1
+.both:  move.l  nums,d0
+        jmp     part_pull
 .depth: move.l  nums,d0
         cmp.l   #1,d0
         blt     refused

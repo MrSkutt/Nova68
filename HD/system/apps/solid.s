@@ -12,7 +12,7 @@
 ; Four Views has it from above, from the front and from the right too, and there objects are chosen, moved,
 ; sized and turned with the mouse, on a grid, or by numbers typed (solid_edit.i). Add has ready shapes,
 ; letters, and two that begin with a line drawn: a profile spun round, and an outline with depth
-; (solid_make.i). The objects, Undo and files are solid_doc.i's.
+; (solid_make.i). F and C take hold of faces and corners instead of whole objects (solid_part.i). The objects, Undo and files are solid_doc.i's.
 ;
 ; Lamps has three of them to place round it, Lens how far away the camera is (solid_light.i); Make a Picture
 ; draws what the camera sees with shadows, a floor and all its colours (solid_picture.i).
@@ -43,6 +43,8 @@ PAL_X           equ     (ADD_X+ADD_W+8)         ; sixteen colours, in two rows
 PAL_STEP        equ     11
 FOUR_X          equ     (PAL_X+(8*PAL_STEP)+8)
 FOUR_W          equ     50
+PART_X          equ     (FOUR_X+FOUR_W+6)       ; Objects, Faces, Corners, if the window has room for them
+PART_W          equ     49
 ZOOM_MIN        equ     32
 ZOOM_MAX        equ     4096
 TURN_STEP       equ     8                       ; tenths of a degree a frame, by itself
@@ -67,6 +69,7 @@ D_SPIN          equ     7
 D_LAMP          equ     8                       ; … or in the lamps' panel: one moved, how strong it is, the light
 D_STRENGTH      equ     9                       ;   without them
 D_BASE          equ     10
+D_RED           equ     11                      ; … or a colour made: its red, green, blue
 FONT_NAME       equ     48
 SH_LINE         equ     0                       ; a shape's outline: points, spun …
 SH_ARC          equ     1                       ; … part of a circle, spun …
@@ -122,6 +125,10 @@ M_GRID          equ     70                      ; … +5
 M_LENS          equ     80                      ; … +2
 M_LAMPS         equ     84
 M_PICTURE       equ     85
+M_PART          equ     90                      ; … +2: objects, faces, corners
+M_PULL          equ     93
+M_MIDDLE        equ     94
+M_OWN           equ     95
 M_FONT          equ     100
 M_PIC_FIRST     equ     200                     ; the picture's own
 M_SIZE          equ     200                     ; … +3
@@ -675,6 +682,7 @@ draw:   movem.l d1-d7/a0-a4,-(sp)
 .bands: clr.w   todo
         jsr     draw_panel
         bsr     draw_band
+        jsr     draw_colour
         bsr     draw_status
         bsr     draw_ask
         movem.l (sp)+,d1-d7/a0-a4
@@ -700,10 +708,14 @@ draw_pane:
 .marked:
         cmp.w   #P_CAMERA,d7
         bne.s   .flat
-        cmp.w   #P_CAMERA+1,drawn_last          ; (its own ground is as it left it)
+        cmp.w   #PART_CORNERS,part              ; (its own ground is as it left it, but for corners)
+        beq.s   .ground
+        cmp.w   #P_CAMERA+1,drawn_last
         beq.s   .draw
+.ground:
         move.w  #1,ms_whole
 .draw:  bsr     ms_draw
+        jsr     part_draw
         bra.s   .over
 .flat:  move.l  #draw_grid,ms_under
         move.w  #1,ms_whole
@@ -715,6 +727,7 @@ draw_pane:
         bsr     mk_draw
         bra.s   .over
 .chosen:
+        jsr     part_draw
         bsr     draw_handles
         cmp.w   #D_BOX,doing
         bne.s   .over
@@ -1016,6 +1029,17 @@ draw_band:
         addq.l  #1,d7
         cmp.l   #PAL_N,d7
         bne.s   .colour
+        cmp.l   #PART_X+(3*PART_W)+4,win_w      ; what is taken hold of
+        blt.s   .narrow
+        lea     part_names,a0
+        move.l  #PART_X,d1
+        moveq   #LOOK_Y,d2
+        moveq   #PART_W,d3
+        moveq   #LOOK_H,d4
+        moveq   #0,d5
+        move.w  part,d5
+        rom     ROM_GUISEGMENTS
+.narrow:
         rts
 
 draw_status:
@@ -1124,7 +1148,12 @@ say_what:
         bra.s   .said
 .bnext: bsr     append
         bra.s   .by
-.size:  bsr     chosen_box                      ; "Box: 10 × 10 × 10", "3 chosen: …"
+.size:  tst.w   part                            ; "Faces: 10 × 10 × 0"
+        beq.s   .objects
+        jsr     part_words
+        bra     .said
+.objects:
+        bsr     chosen_box                      ; "Box: 10 × 10 × 10", "3 chosen: …"
         beq.s   .words
         cmp.l   #1,d0
         beq.s   .one
@@ -1313,7 +1342,10 @@ press:  clr.w   doing
         lea     menu_add,a0
         move.l  #APP_POPUP,d0
         rts
-.left:  jsr     panel_press
+.left:  jsr     colour_press
+        beq.s   .under
+        rts
+.under: jsr     panel_press
         beq.s   .view
         rts
 .view:  bsr     pane_at
@@ -1402,6 +1434,12 @@ press:  clr.w   doing
         moveq   #D_SPIN,d0
         bra.s   .from
 .object:
+        tst.w   part                            ; (a face, a corner)
+        beq.s   .whole_one
+        move.w  d3,shift
+        jsr     part_press
+        bra     .from
+.whole_one:
         bsr     pick                            ; → D0 the object there
         move.w  d0,pressed
         move.w  d3,shift
@@ -1458,15 +1496,31 @@ band_press:
         subq.l  #4,d2
         bmi     none
         cmp.l   #PAL_STEP,d2
-        blt     take_colour
+        blt.s   .take
         cmp.l   #2*PAL_STEP,d2
         bge     none
         addq.l  #8,d0
-        bra     take_colour
+.take:  move.l  cp_cell,d4
+        move.l  d0,cp_cell
+        btst    #4,d3                           ; twice: one of one's own, from it
+        beq     take_colour
+        cmp.l   d0,d4
+        bne     take_colour
+        jmp     colour_open
 .four:  sub.l   #FOUR_X-PAL_X,d1
         bmi     none
         cmp.l   #FOUR_W,d1
+        blo.s   four_on_off
+        sub.l   #PART_X-FOUR_X,d1               ; objects, faces, corners
+        bmi     none
+        cmp.l   #PART_X+(3*PART_W)+4,win_w
+        blt     none
+        cmp.l   #3*PART_W,d1
         bhs     none
+        divu.w  #PART_W,d1
+        moveq   #0,d0
+        move.w  d1,d0
+        jmp     part_on
 ; Four views, or the camera's alone
 four_on_off:
         bsr     stop_making
@@ -1484,7 +1538,10 @@ drag:   move.w  #1,held
         beq     none
         cmp.w   #D_LAMP,d4
         blo.s   .views
-        jmp     panel_drag
+        cmp.w   #D_RED,d4
+        blo.s   .panel
+        jmp     colour_drag
+.panel: jmp     panel_drag
 .views: move.w  cur_pane,d7
         bsr     pane_where
         sub.l   pn_x,d1
@@ -1603,7 +1660,10 @@ let_go: clr.w   behind
         clr.w   doing
         cmp.w   #D_LAMP,d4
         blo.s   .views
-        jmp     panel_let_go
+        cmp.w   #D_RED,d4
+        blo.s   .panel
+        jmp     colour_let_go
+.panel: jmp     panel_let_go
 .views:
         move.w  cur_pane,d7
         cmp.w   #D_MOVE,d4
@@ -1620,6 +1680,13 @@ let_go: clr.w   behind
         bne     none
         move.l  at_x,d1
         move.l  at_y,d2
+        tst.w   part
+        beq.s   .whole_one
+        jsr     part_at
+        move.w  shift,d3
+        jsr     part_click
+        bra     redraw
+.whole_one:
         bsr     pick
 .click: moveq   #0,d3
         move.w  shift,d3
@@ -1640,7 +1707,12 @@ let_go: clr.w   behind
         bne     redraw
         tst.w   was_chosen
         beq     redraw
-        move.w  pressed,d0
+        move.w  shift,d3
+        tst.w   part
+        beq.s   .whole
+        jsr     part_clicked
+        bra     redraw
+.whole: move.w  pressed,d0
         ext.l   d0
         bra.s   .click
 
@@ -1703,6 +1775,12 @@ key:    clr.l   msg
         bne     ask_key
         btst    #3,d3
         bne     .command
+        tst.w   colour_on                       ; Esc: first the colours away
+        beq.s   .none_on
+        cmp.w   #KEY_ESC,d2
+        bne.s   .none_on
+        jmp     colour_shut
+.none_on:
         tst.w   making
         beq.s   .free
         cmp.w   #KEY_ESC,d2
@@ -1739,7 +1817,19 @@ key:    clr.l   msg
         beq     persp
         tst.w   making
         bne.s   .camera
-        bsr     how_many                        ; something chosen: numbers for it
+        lea     part_keys,a0                    ; objects, faces, corners, and what is done with those
+.part:  moveq   #0,d0
+        move.b  (a0)+,d0
+        beq.s   .numbers
+        cmp.l   d0,d1
+        beq.s   .item
+        addq.l  #1,a0
+        bra.s   .part
+.item:  moveq   #0,d1
+        move.b  (a0),d1
+        bra     menu_chosen
+.numbers:
+        jsr     any_chosen                      ; something chosen: numbers for it
         beq.s   .camera
         lea     txt_typing,a0
 .typing:
@@ -1766,7 +1856,7 @@ key:    clr.l   msg
         beq.s   .turned
         tst.w   making
         bne.s   .turned
-        bsr     how_many
+        jsr     any_chosen
         bne.s   .step
 .turned:
         moveq   #50,d0                          ; … or the camera turned
@@ -1817,8 +1907,13 @@ key:    clr.l   msg
 .stop:  bsr     stop_making
         bra     redraw
 .nobody:
-        bsr     how_many
+        jsr     any_chosen
+        bne.s   .some
+        tst.w   part                            ; (no face, no corner: whole objects again)
         beq     none
+        jsr     part_off
+        bra     redraw
+.some:
         moveq   #0,d0
         bsr     choose_all
         bra     redraw
@@ -1877,6 +1972,8 @@ menu_chosen:
         beq     .whole
         cmp.w   #M_FONT,d1
         bhs     .font
+        cmp.w   #M_PART,d1
+        bhs     .part
         cmp.w   #M_LENS,d1
         bhs     .light
         cmp.w   #M_GRID,d1
@@ -1919,13 +2016,20 @@ menu_chosen:
         bne     mk_back
 .not:   clr.w   asking
         bsr     stop_making
-        lea     menu_does,a0
+        lea     whole_only,a0                   ; (those that are for whole objects)
+.only:  move.b  (a0)+,d0
+        beq.s   .do
+        cmp.b   d0,d1
+        bne.s   .only
+        jsr     part_off
+.do:    lea     menu_does,a0
         move.l  -M_NEW*4(a0,d1.l*4),a0
         jmp     (a0)
 .shape: move.l  d1,d0
         sub.l   #M_SHAPE,d0
         cmp.l   #SHAPES,d0
         bhs     none
+        jsr     part_off
         clr.w   asking
         bsr     stop_making
         bra     make_shape
@@ -1935,7 +2039,26 @@ menu_chosen:
         cmp.l   #3,d0
         bhs     none
         bsr     stop_making
+        jsr     part_off
         bra     mirror
+.part:  moveq   #0,d0
+        move.w  d1,d0
+        sub.w   #M_PART,d0
+        cmp.w   #3,d0
+        bhs.s   .parts
+        jmp     part_on
+.parts: cmp.w   #M_OWN,d1
+        bne.s   .doing
+        jmp     colour_open
+.doing: bsr     stop_making
+        cmp.w   #M_PULL,d1
+        bne.s   .middle
+        jmp     ask_pull
+.middle:
+        cmp.w   #M_MIDDLE,d1
+        bne     none
+        clr.w   asking
+        jmp     part_middle
 .sides: sub.l   #M_SIDES,d1
         cmp.l   #8,d1
         bhs     none
@@ -2000,7 +2123,7 @@ ticks:  movem.l d0-d3/a0-a1,-(sp)
         moveq   #LOOKS,d1
         moveq   #0,d2
         move.w  ms_look,d2
-        bsr     .one_of
+        bsr     ticks_one_of
         move.w  #M_PERSP|MENU_CHECKED,menu_persp
         tst.w   ms_flat
         beq.s   .persp
@@ -2022,7 +2145,7 @@ ticks:  movem.l d0-d3/a0-a1,-(sp)
         lea     menu_grid+4,a0
         moveq   #M_GRID,d0
         moveq   #6,d1
-        bsr     .one_of
+        bsr     ticks_one_of
         lea     sides_many,a1
         moveq   #-1,d2
 .sides: addq.l  #1,d2
@@ -2032,7 +2155,7 @@ ticks:  movem.l d0-d3/a0-a1,-(sp)
         lea     menu_sides+4,a0
         moveq   #M_SIDES,d0
         moveq   #8,d1
-        bsr     .one_of
+        bsr     ticks_one_of
         lea     lens_of,a1                      ; the lens, the lamps' panel
         lea     menu_lenses,a0
         moveq   #M_LENS,d0
@@ -2040,7 +2163,7 @@ ticks:  movem.l d0-d3/a0-a1,-(sp)
         moveq   #0,d2
         move.b  scene+SC_LENS,d2
         move.b  (a1,d2.l),d2
-        bsr     .one_of
+        bsr     ticks_one_of
         move.w  #M_LAMPS,item_lamps
         tst.w   panel
         beq.s   .away
@@ -2049,22 +2172,22 @@ ticks:  movem.l d0-d3/a0-a1,-(sp)
         move.w  #M_SIZE,d0
         moveq   #4,d1
         move.w  pic_size,d2
-        bsr.s   .one_of
+        bsr.s   ticks_one_of
         lea     menu_backs,a0
         move.w  #M_BACK,d0
         moveq   #BACKS,d1
         move.b  scene+SC_BACK,d2
-        bsr.s   .one_of
+        bsr.s   ticks_one_of
         lea     menu_floors,a0
         move.w  #M_FLOOR,d0
         moveq   #FLOORS,d1
         move.b  scene+SC_FLOOR,d2
-        bsr.s   .one_of
+        bsr.s   ticks_one_of
         lea     menu_shines,a0
         move.w  #M_SHINE,d0
         moveq   #SHINES,d1
         move.b  scene+SC_SHINE,d2
-        bsr.s   .one_of
+        bsr.s   ticks_one_of
         moveq   #0,d1
         move.w  n_fonts,d1
         beq.s   .done
@@ -2072,10 +2195,11 @@ ticks:  movem.l d0-d3/a0-a1,-(sp)
         moveq   #M_FONT,d0
         moveq   #0,d2
         move.w  font,d2
-        bsr.s   .one_of
-.done:  movem.l (sp)+,d0-d3/a0-a1
+        bsr.s   ticks_one_of
+.done:  jsr     part_ticks
+        movem.l (sp)+,d0-d3/a0-a1
         rts
-.one_of:                                        ; the items A0, D1 of them from the id D0: number D2 ticked
+ticks_one_of:                                        ; the items A0, D1 of them from the id D0: number D2 ticked
         moveq   #0,d3
 .item:  move.w  d0,(a0)
         cmp.l   d3,d2
@@ -2164,6 +2288,8 @@ beep:   movem.l d0/a0,-(sp)
         include "solid_make.i"
         include "../files.s"
         include "../mesh.s"
+        include "solid_part.i"
+        include "solid_colour.i"
         include "solid_light.i"                 ; (far from the first ones: called with jsr)
         include "solid_picture.i"
         include "../whole.s"
@@ -2212,6 +2338,16 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_together
         dc.w    M_NAME
         dc.l    txt_m_name
+        dc.w    0
+        dc.l    0
+        dc.w    MENU_SUB
+        dc.l    menu_part
+        dc.w    M_PULL
+        dc.l    txt_m_pull
+        dc.w    M_MIDDLE
+        dc.l    txt_m_middle
+        dc.w    M_OWN
+        dc.l    txt_m_own
         dc.w    MENU_MORE
         dc.l    txt_view
 menu_four:
@@ -2375,6 +2511,8 @@ commands:                                       ; Cmd and: its letter, its key, 
         dc.b    "l",KEY_L,M_LAMPS,M_LAMPS
         dc.b    13,KEY_RETURN,M_PICTURE,M_PICTURE
         dc.b    0,0
+whole_only:                                     ; (from the menus)
+        dc.b    M_DOUBLE,M_ROW,M_ROUND,M_NAME,M_LETTERS,M_SPIN,M_DEPTH,0
 
 sides_seen:
         dc.w    0,0,1800,0,900,0,2700,0         ; front, back, left, right (yaw, pitch)
@@ -2459,9 +2597,9 @@ std_colours:
 
 errors: dc.l    txt_notread,txt_notmesh,txt_damaged,txt_toolarge,txt_nomemory
 ask_texts:
-        dc.l    txt_a_typed,txt_a_letters,txt_a_name,txt_a_row,txt_a_round,txt_a_depth
+        dc.l    txt_a_typed,txt_a_letters,txt_a_name,txt_a_row,txt_a_round,txt_a_depth,txt_a_pull
 ask_hints:
-        dc.l    txt_h_typed,txt_h_letters,txt_h_name,txt_h_row,txt_h_round,txt_h_deep
+        dc.l    txt_h_typed,txt_h_letters,txt_h_name,txt_h_row,txt_h_round,txt_h_deep,txt_h_pull
 
 mesh_exts:      dc.b    "n68m",0,"3d2",0,0
 mesh_exts_dot:  dc.b    ".n68m",0,".3d2",0,0

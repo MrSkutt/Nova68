@@ -15,6 +15,7 @@ PAL_N           equ     16
 ; ── What it was before ───────────────────────────────────────────────────────
 
 hist_clear:
+        jsr     part_drop                       ; (its faces and corners are nobody's then)
         movem.l d0/a0-a1,-(sp)
 .each:  move.l  hist_n,d0
         beq.s   .none
@@ -119,6 +120,7 @@ show_doc:
 .shown: movem.l (sp)+,d0/a0
 ; … they are: what follows from them
 shown:  jsr     scene_read
+        jsr     sel_fit
         bsr     mark_chosen
         bsr     read_words
         bsr     read_palette
@@ -143,6 +145,11 @@ mark_chosen:
         movem.l d0-d3/d7/a0-a3,-(sp)
         tst.l   ms_mem
         beq.s   .done
+        tst.w   part
+        beq.s   .objects
+        jsr     part_mark
+        bra.s   .done
+.objects:
         bsr     first_object                    ; → A2, D7
         lea     ms_objs,a3
         bra.s   .next
@@ -211,7 +218,14 @@ read_palette:
         lea     std_colours,a0
         moveq   #PAL_N,d7
         bsr.s   .take
-        lea     pal,a1
+        lea     pal,a1                          ; the one there is is always among them
+        move.l  cur_rgb,d0
+        moveq   #PAL_N-1,d7
+.mine:  cmp.l   (a1)+,d0
+        beq.s   .there
+        dbf     d7,.mine
+        move.l  d0,-(a1)
+.there: lea     pal,a1
         lea     pal_inks,a2
         moveq   #PAL_N-1,d7
 .ink:   move.l  (a1)+,d0
@@ -226,6 +240,7 @@ read_palette:
         bsr     ms_nearest
         move.b  d0,(a2)+
         dbf     d7,.ink
+        jsr     own_read
         movem.l (sp)+,d0-d7/a0-a4
         rts
 .take:  bra.s   .tnext

@@ -16,6 +16,13 @@
 - *Draft → Save as DXF* writes the drawing in millimetres for release 12, which every program reads.
 - Up to 16,000 lines and shapes in a drawing, before 4,000 (which 0.18.0 opens at most); scales to 1:1000 and a grid to 10 m, with the rulers in metres when it is seen from that far away.
 
+### Solid: faces, corners and own colours
+
+- *Faces* (`F`) and *Corners* (`C`), beside *Objects* (`O`), are chosen, moved, sized and turned as whole objects are, by the mouse or by numbers. A flat face is one, however many three-cornered ones it is made of.
+- A colour for a face alone, and colours of one's own: one of the sixteen pressed twice opens three sliders.
+- *Edit → Pull Faces Out* (`E`): `3` out, `-2` in, `0.5,0.3` out and smaller all round, which gives letters slanting edges, `0,2` a smaller face in the middle of it. Short curves close as they should, and when there is no room it says so and nothing is changed.
+- *Edit → Corner in the Middle* (`M`): of a face, for a roof; or of the edges between chosen corners. Corners are put together with Cmd+G, and faces deleted.
+
 ### Dots, a demo
 
 - After a contest on the Atari ST: as many dots as a frame has room for, every one drawn by the CPU at a new place 60 times a second, at 640 × 480. 171,392 whose light adds up, 300,304 plain ones, and a planet of 58,964 with a place in space each. *Apps → Demos → Dots*, or `/examples/asm/dots`.
