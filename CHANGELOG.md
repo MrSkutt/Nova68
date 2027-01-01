@@ -15,6 +15,14 @@
 - *Insert Disk*, in the right button's menu on a disk's image (`.st`, `.msa`, `.adf`, `.dms`), puts it in drive A: an icon on the desktop, and a window on what is on the disk, to copy from. *Eject* takes it out.
 - A CD's image (`.iso`) goes in the CD drive the same way, beside the disk: ISO 9660 read with Joliet's and Rock Ridge's long names, an image of whole 2352-byte sectors too. Archives opens a `.iso` as well.
 - The disk drive is heard: recordings of a real one (an Amiga 600's, by asie at OpenGameArt, in the public domain), in `system/sounds/disk`. The CD drive plays recordings put in `system/sounds/cd`; none come with it yet.
+- The Control Panel has a third tab, *Drives*: **Drive Sounds** on or off; **Disk and CD Speed**, *Full Speed* or *As It Was*: a copy from a disk then comes as slowly as the drive gave it (12 KB a second from a disk, 150 from a CD), and the disk drive is heard reading all the while; and **Hard Drive Speed**, the same for a copy on the drive itself (500 KB a second).
+- **A copy that takes a while shows a box**: the file at hand, a bar and how far it is in percent, which file of how many and how many are left, how much of how much, and *Stop* (Esc), which ends the copy and removes what was made of the file at hand. Several files pasted or dragged together are counted first. From a slow drive the box has *Full Speed* too. A copy is made a step each frame now (`HOST_COPYSTART`, `HOST_COPYSTEP`, `HOST_COPYSTOP`, new host calls), so NovaOS no longer stands still while a large folder is copied.
+- **An Amiga's disk shows its own icon** on the desktop when it has one (`Disk.info`, as a Workbench disk has), in the colours of the Amiga's desktop (`HOST_ICONREAD`, a new host call).
+- **A hard disk's image is mounted as a third drive, HD:**, with *Mount Drive* in the right button's menu on it: an Amiga's hardfile (`.hdf`, `.hda`: one partition, or a whole disk with a Rigid Disk Block; OFS and FFS), an Atari's or a PC's (`.img`, `.ima`, `.hd`: the PC's table of partitions or Atari's AHDI, or none; FAT12, 16 and 32 with long names), plain or in a `.vhd`. Several partitions are folders. Read where the files are, not whole, so a disk of a gigabyte lists in a blink; Archives opens them too. One that holds more than the drive has room for is not unpacked (`ERR_FULL`, a new error of `HOST_ARCEXTRACT`'s; a CD's the same).
+- A disk with nothing on it that can be read is not put in the drive: a box says so (it was an empty window).
+- An Amiga disk whose boot block does not say "DOS" (wiped, or another's) is read all the same when its root block is a root: such disks listed no files. OFS or FFS is then seen from a file's first block.
+- An Atari ST disk with every file deleted shows the deleted files, in a folder *Deleted*, each read as the clusters after its first.
+- `HOST_DIRSIZE` answers for a file too: itself.
 
 ### Orbs, a demo
 

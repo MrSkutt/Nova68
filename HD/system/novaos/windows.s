@@ -682,6 +682,11 @@ window_title:
         lea     txt_ps_title,a0
         bra     .done
 .notprint:
+        cmp.w   #ALERT_COPY,W_VIEW(a3)           ; a copy's box
+        bne.s   .notcopy
+        lea     txt_cp_title,a0
+        bra     .done
+.notcopy:
         cmp.w   #ALERT_BUILD,W_VIEW(a3)
         bne     .done
         lea     txt_build_title,a0

@@ -3,6 +3,9 @@ namespace Nova68.Core;
 /// <summary>A file or folder in an archive: its path in it ("/" between folders), its size, time and packed size.</summary>
 public sealed record ArchiveEntry(string Path, long Size, DateTime Time, bool IsFolder, long Packed);
 
+/// <summary>What is in an archive is more than the drive has room for (a CD's or a hard disk's image).</summary>
+public sealed class DriveFullException(string message) : IOException(message);
+
 /// <summary>
 /// Archives for NovaOS (ARCLIST, ARCEXTRACT, ARCCREATE): zip, LHA, tar and the rest, read and made by the
 /// host. Set on <see cref="HostInterface.Archives"/> by the host (Nova68.Archives.Archives).

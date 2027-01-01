@@ -9,19 +9,37 @@ namespace Nova68.Archives;
 /// next in its chain at 496 from its start); a file's header lists its data blocks (the first at 308,
 /// back to 24), its extension blocks the rest. Names at 432 (a length, then the letters), sizes at
 /// 324, times as days since 1978, minutes and ticks at 420. A disk with no DOS (a game's or a demo's
-/// own loader) has no files to read.
+/// own loader) has no files to read. A disk whose boot block is not DOS's (wiped, or another's) but
+/// whose root block is a root is read all the same: OFS or FFS is then seen from a file's first block.
 /// </summary>
 public static class Adf
 {
     public const int Block = 512;
 
     /// <summary>
-    /// Whether the disk has AmigaDOS's file system on it: "DOS" and a known flag, and its root block a
-    /// root (many a demo's disk boots as DOS does, then loads its own way).
+    /// Whether the disk has AmigaDOS's file system on it: its root block a root (many a demo's disk
+    /// boots as DOS does, then loads its own way), and, where the boot block says "DOS", a known flag.
     /// </summary>
     public static bool IsDos(byte[] disk) =>
-        disk.Length >= 1760 * Block / 2 && disk.Length % Block == 0 && disk[0] == 'D' && disk[1] == 'O' && disk[2] == 'S' && disk[3] <= 7
+        disk.Length >= 1760 * Block / 2 && disk.Length % Block == 0 && (!Signed(disk) || disk[3] <= 7)
         && Header(disk, Root(disk)) && L(disk, Root(disk), 508) == 1;
+
+    private static bool Signed(byte[] disk) => disk[0] == 'D' && disk[1] == 'O' && disk[2] == 'S';
+
+    // FFS (data blocks all data) or OFS: the boot block's flag, or, with no "DOS" there, what a file's
+    // first data block is: OFS's begins with an 8 and its file's header's number
+    private static bool Ffs(byte[] disk)
+    {
+        if (Signed(disk)) return (disk[3] & 1) != 0;
+        for (var block = 2; block < disk.Length / Block; block++)
+        {
+            if (L(disk, block, 0) != 2 || L(disk, block, 508) != -3 || L(disk, block, 324) <= 0 || !Header(disk, block)) continue;
+            var first = L(disk, block, 308);
+            if (first < 2 || (first + 1) * Block > disk.Length) continue;
+            return !(L(disk, first, 0) == 8 && L(disk, first, 4) == block);
+        }
+        return false;
+    }
 
     // A header block (a root, a folder's, a file's, a list): its kind, its sum, its own number
     private static bool Header(byte[] disk, int block)
@@ -43,7 +61,7 @@ public static class Adf
     public static List<PackedFile> Files(byte[] disk)
     {
         if (!IsDos(disk)) throw new InvalidDataException("not an AmigaDOS disk (it boots its own way)");
-        var ffs = (disk[3] & 1) != 0;
+        var ffs = Ffs(disk);
         var files = new List<PackedFile>();
         var seen = new HashSet<int>();
         Folder(disk, Root(disk), "", ffs, files, seen, 0);

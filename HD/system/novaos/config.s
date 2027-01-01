@@ -37,7 +37,8 @@ write_cfg:
         move.w  tube,(a1)+
         move.w  monitor,(a1)+
         move.w  screen,(a1)+
-        move.w  dock_hide,(a1)+
+        move.b  disk_set,(a1)+                  ; (the drives' settings in the Dock's high byte)
+        move.b  dock_hide+1,(a1)+
         lea     look_name,a0                    ; NOSA: the look
         moveq   #LOOK_NAME-1,d0
 .look:  move.b  (a0)+,(a1)+
@@ -288,6 +289,10 @@ load_cfg:
         move.w  (a1)+,d0
         btst    #0,d4
         beq.s   .nohide
+        move.w  d0,d1                           ; (and in its high byte the drives' settings)
+        lsr.w   #8,d1
+        and.b   #7,d1
+        move.b  d1,disk_set
         and.w   #1,d0
         move.w  d0,dock_hide
 .nohide:

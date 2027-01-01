@@ -1,6 +1,7 @@
 ; ════════════════════════════════════════════════════════════════════════
 ; The Control Panel: the look, the accent, the desktop's colours and picture (Appearance); the
-; double-click, the Dock, the picture tube, the monitor, the screen (General)
+; double-click, the Dock, the picture tube, the monitor, the screen (General); whether the disk
+; drives are heard, and whether they are as slow as they were (Drives)
 ; ════════════════════════════════════════════════════════════════════════
 
 ; Every setting put into effect: at the start, after novaos.cfg
@@ -104,7 +105,11 @@ dclick_names:
 dock_names:
         dc.l    txt_s_always,txt_s_autohide
 tab_names:
-        dc.l    txt_p_appearance,txt_p_general
+        dc.l    txt_p_appearance,txt_p_general,txt_p_drives
+dsound_names:
+        dc.l    txt_s_on,txt_s_off
+dspeed_names:
+        dc.l    txt_s_dfast,txt_s_dslow
 way_names:
         dc.l    txt_s_look,txt_s_shown,txt_s_held
 screen_names:
@@ -583,13 +588,15 @@ render_panel:
         move.w  W_W(a3),d2
         move.w  W_H(a3),d3
         jsr     set_clip
-        moveq   #TAB_X,d0                       ; the tabs: Appearance, General
+        moveq   #TAB_X,d0                       ; the tabs: Appearance, General, Drives
         moveq   #TAB_Y,d1
         moveq   #TAB_W,d2
-        moveq   #2,d3
+        moveq   #3,d3
         move.w  panel_tab,d4
         lea     tab_names(pc),a0
         bsr     draw_segments
+        cmp.w   #2,panel_tab
+        beq     .drives
         tst.w   panel_tab
         bne     .general
         ; the look: its name between < and >
@@ -749,6 +756,68 @@ render_panel:
         moveq   #0,d5
         jsr     draw_button
         bra     .done
+.drives:
+        lea     txt_p_dsound,a0                 ; the drives: heard, or not
+        moveq   #20,d0
+        moveq   #ROW2_Y,d1
+        moveq   #C_TEXT,d2
+        moveq   #1,d3
+        jsr     draw_text
+        moveq   #20,d0
+        moveq   #ROW2_Y+16,d1
+        moveq   #DRIVE_SEG,d2
+        moveq   #2,d3
+        moveq   #0,d4
+        btst    #0,disk_set
+        sne     d4
+        and.w   #1,d4
+        lea     dsound_names(pc),a0
+        bsr     draw_segments
+        lea     txt_p_dspeed,a0                 ; as fast as can be, or as slow as they were
+        moveq   #20,d0
+        moveq   #ROW3_Y,d1
+        moveq   #C_TEXT,d2
+        moveq   #1,d3
+        jsr     draw_text
+        moveq   #20,d0
+        move.w  #ROW3_Y+16,d1
+        moveq   #DRIVE_SEG,d2
+        moveq   #2,d3
+        moveq   #0,d4
+        btst    #1,disk_set
+        sne     d4
+        and.w   #1,d4
+        lea     dspeed_names(pc),a0
+        bsr     draw_segments
+        lea     txt_p_hspeed,a0                 ; and the hard drive
+        moveq   #20,d0
+        move.w  #ROW4_Y,d1
+        moveq   #C_TEXT,d2
+        moveq   #1,d3
+        jsr     draw_text
+        moveq   #20,d0
+        move.w  #ROW4_Y+16,d1
+        moveq   #DRIVE_SEG,d2
+        moveq   #2,d3
+        moveq   #0,d4
+        btst    #2,disk_set
+        sne     d4
+        and.w   #1,d4
+        lea     dspeed_names(pc),a0
+        bsr     draw_segments
+        lea     txt_p_dnote,a0
+        moveq   #20,d0
+        move.w  #ROW5_Y,d1
+        moveq   #C_TEXTDIM,d2
+        moveq   #0,d3
+        jsr     draw_text
+        lea     txt_p_dnote2,a0
+        moveq   #20,d0
+        move.w  #ROW5_Y+14,d1
+        moveq   #C_TEXTDIM,d2
+        moveq   #0,d3
+        jsr     draw_text
+        bra     .done
 .general:
         ; the double-click: slow, medium, fast
         lea     txt_p_dclick,a0
@@ -880,7 +949,7 @@ panel_press:
         movem.l d0-d7/a0,-(sp)
         moveq   #TAB_X,d2                       ; a tab?
         moveq   #TAB_Y,d3
-        move.w  #2*TAB_W,d4
+        move.w  #3*TAB_W,d4
         moveq   #22,d5
         bsr     in_box
         bne.s   .nottab
@@ -890,6 +959,8 @@ panel_press:
         move.w  d0,panel_tab
         bra     .drawn
 .nottab:
+        cmp.w   #2,panel_tab
+        beq     .drives
         tst.w   panel_tab
         bne     .general
         moveq   #20,d2                          ; the look?
@@ -1050,7 +1121,7 @@ panel_press:
         bsr     step_it
         move.w  d6,monitor
         bsr     apply_screen
-        bra.s   .changed
+        bra     .changed
 .notmonitor:
         moveq   #20,d2                          ; the menus?
         move.w  #ROW5_Y+16,d3
@@ -1063,21 +1134,56 @@ panel_press:
         divu.w  #MENU_SEG,d0
         move.w  d0,menu_way
         jsr     render_bar
-        bra.s   .changed
+        bra     .changed
 .notway:
         moveq   #20,d2                          ; the screen's size: NovaOS again, in it
         move.w  #ROW4_Y+16,d3
         move.w  #SCREENS*SCREEN_SEG,d4
         moveq   #22,d5
         bsr     in_box
-        bne.s   .done
+        bne     .done
         sub.w   #20,d0
         ext.l   d0
         divu.w  #SCREEN_SEG,d0
         cmp.w   screen,d0
-        beq.s   .done
+        beq     .done
         move.w  d0,screen
         bra     restart
+.drives:
+        moveq   #20,d2                          ; the drives heard?
+        moveq   #ROW2_Y+16,d3
+        move.w  #2*DRIVE_SEG,d4
+        moveq   #22,d5
+        bsr     in_box
+        bne.s   .notsound
+        bclr    #0,disk_set
+        cmp.w   #20+DRIVE_SEG,d0
+        blo     .changed
+        bset    #0,disk_set
+        bra     .changed
+.notsound:
+        moveq   #20,d2                          ; as slow as they were?
+        move.w  #ROW3_Y+16,d3
+        move.w  #2*DRIVE_SEG,d4
+        moveq   #22,d5
+        bsr     in_box
+        bne.s   .nothow
+        bclr    #1,disk_set
+        cmp.w   #20+DRIVE_SEG,d0
+        blo     .changed
+        bset    #1,disk_set
+        bra     .changed
+.nothow:
+        moveq   #20,d2                          ; and the hard drive?
+        move.w  #ROW4_Y+16,d3
+        move.w  #2*DRIVE_SEG,d4
+        moveq   #22,d5
+        bsr     in_box
+        bne     .done
+        bclr    #2,disk_set
+        cmp.w   #20+DRIVE_SEG,d0
+        blo     .changed
+        bset    #2,disk_set
 .changed:
         bsr     save_cfg
 .drawn: move.l  a3,a0

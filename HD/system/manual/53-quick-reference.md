@@ -410,6 +410,10 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_PRNPRINT` | `66` | ARG0 = a preview's .prn (HOST_PRNPAGES with PRN_PREVIEW, HOST_PRNEND), ARG1 |
 | `HOST_DIRSTAMP` | `67` | ARG0 = folder → a number (0 or more) for what HOST_DIRINFO tells of it |
 | `HOST_DRIVEFREE` | `68` | ARG0 = buffer (8 bytes) → the room on the disk the drive is kept on: |
+| `HOST_ICONREAD` | `69` | ARG0 = an Amiga's icon (a .info file; a disk's own is "Disk.info"), |
+| `HOST_COPYSTART` | `70` | ARG0 = path, ARG1 = the copy's path, ARG2 = buffer (16 bytes) or 0 → a |
+| `HOST_COPYSTEP` | `71` | ARG0 = the most bytes to copy now, ARG1 = buffer (16 bytes) or 0, ARG2 |
+| `HOST_COPYSTOP` | `72` | the copy begun is ended, and what was made of it removed |
 | `HOST_DIRSIZE` | `65` | ARG0 = folder, ARG1 = buffer (16 bytes) → how much is in it, and in the |
 | `HOST_POWER` | `64` | The machine's power button: closing its window. ARG0 = POWER_BUTTON |
 | `POWER_BUTTON` | `0` |  |
@@ -486,6 +490,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ERR_NOT_PICTURE` | `-25` | HOST_PICREAD: not one of the old computers' pictures |
 | `ERR_NOT_DOCUMENT` | `-26` | HOST_DOCREAD: not a Calamus document |
 | `ERR_NOT_FONT` | `-27` | HOST_FONTREAD: not a Calamus font |
+| `ERR_FULL` | `-28` | HOST_ARCEXTRACT: a CD's or a hard disk's image holds more than the drive has room for |
 
 ## The system ROM and the SDK
 

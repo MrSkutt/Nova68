@@ -88,8 +88,12 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnPages = 63;   // Arg0 = the first page (from 1), Arg1 = the last (0: to the end), Arg2 = copies (1–99): what is printed of the printout ended next (PRNEND), and how many times → 0
     public const uint CmdPower = 64;      // Arg0 = 0: was the power button pressed (the machine's window closed)? → 1 once; 1: it stays on; 2: it is switched off; 3: another program is to start in its place
     public const uint CmdPrnPrint = 66;   // Arg0 = a preview's path (PRNEND's, after PRNPAGES with PrnPreview), Arg1 = a buffer (256) → printed: its pages; the path of its .prn in /Printouts
-    public const uint CmdDirSize = 65;    // Arg0 = a folder's path, Arg1 = a buffer (16 bytes) → how much is in it, in its folders too: files.l, folders.l, bytes.l (2 GB − 1 at most), kilobytes.l; 0, or 1 if there was more than is counted
+    public const uint CmdDirSize = 65;    // Arg0 = a folder's path (or a file's: itself), Arg1 = a buffer (16 bytes) → how much is in it, in its folders too: files.l, folders.l, bytes.l (2 GB − 1 at most), kilobytes.l; 0, or 1 if there was more than is counted
     public const uint CmdDriveFree = 68;  // Arg0 = a buffer (8 bytes) → the room on the disk the drive is kept on: free kilobytes.l, all of it in kilobytes.l (2 TB − 1 KB at most); 0, or an error where the computer does not tell (a browser)
+    public const uint CmdIconRead = 69;   // Arg0 = an Amiga's icon (a .info file; a disk's own is "Disk.info"), Arg1 = a buffer, Arg2 = the most it may be: width << 16 | height (each 1–128) → its picture, made smaller to fit: width.w, height.w, then its pixels row by row, a long each, $AARRGGBB (A 0: see-through); the bytes written, or ErrNotPicture
+    public const uint CmdCopyStart = 70;  // Arg0 = path, Arg1 = the copy's path, Arg2 = a buffer (16 bytes) or 0 → a copy as COPY makes, begun and not yet made: what there is to copy as DIRSIZE tells it (files.l, folders.l, bytes.l, kilobytes.l; here every file, those DIRINFO leaves out too); 0, or COPY's errors. One at a time: one begun before and not ended is stopped. Arg1 = 0: nothing is begun, only counted
+    public const uint CmdCopyStep = 71;   // Arg0 = the most bytes to copy now, Arg1 = a buffer (16 bytes) or 0, Arg2 = a buffer (64 bytes) or 0 for the name of the file at hand → the copy begun goes on: files done.l, files in all.l, bytes done.l, bytes in all.l (2 GB − 1 at most); 1 there is more, 0 all of it is copied, or an error (and the copy is stopped)
+    public const uint CmdCopyStop = 72;   // the copy begun is ended, and what was made of it removed → 0
     public const uint CmdDirStamp = 67;   // Arg0 = a folder's path, Arg1 = 1: looked at anew → a number for what DIRINFO tells of it now (another one when that changes)
     public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
@@ -121,6 +125,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const int ErrNotPicture = -25; // PICREAD: not one of the old computers' pictures (or damaged)
     public const int ErrNotDocument = -26; // DOCREAD: not a Calamus document (or damaged)
     public const int ErrNotFont = -27;     // FONTREAD: not a Calamus font (or damaged)
+    public const int ErrFull = -28;        // ARCEXTRACT: what is in a CD's or a hard disk's image is more than the drive has room for
     public const int ErrDamaged = -24;    // ARCEXTRACT: the archive is damaged, or packed in a way that cannot be read    // SONG: not a song that can be read (as the ROM's ERR_NOT_SONG)
 
     public const int MaxFiles = 16;
@@ -541,6 +546,7 @@ public sealed class HostInterface : IDevice, IDisposable
             var extracted = Archives.Extract(full, folder, wanted, (flags & 1) != 0);
             return extracted >= 0 && Sent(folder) is var sent && sent != 0 ? sent : extracted;
         }
+        catch (DriveFullException) { return ErrFull; }
         catch (Exception e) when (e is InvalidDataException or FormatException or NotSupportedException or IndexOutOfRangeException or ArgumentException)
         {
             return e.Message.StartsWith("not an archive") ? ErrNotArchive : ErrDamaged;
@@ -1417,7 +1423,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private int Execute(uint command)
     {
         // what changes files: the folders listed are listed again
-        if (command is CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd or CmdPrnPrint or CmdMapWrite or CmdSfxWrite or CmdSfxInst
+        if (command is CmdMakeDir or CmdRename or CmdCopy or CmdCopyStart or CmdCopyStep or CmdCopyStop or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd or CmdPrnPrint or CmdMapWrite or CmdSfxWrite or CmdSfxInst
             || command == CmdTrackMake && (_arg2 is TrackKeep or TrackForget)
             || command == CmdWrite && Link(_arg0) is null
             || command == CmdOpen && _arg1 != 0 && !IsLinkAddress(_arg0))
@@ -1492,6 +1498,10 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdPower => Power(_arg0),
                 CmdDirSize => DirSize(_arg0, _arg1),
                 CmdDriveFree => DriveFree(_arg0),
+                CmdIconRead => IconRead(_arg0, _arg1, _arg2),
+                CmdCopyStart => CopyStart(_arg0, _arg1, _arg2),
+                CmdCopyStep => CopyStep(_arg0, _arg1, _arg2),
+                CmdCopyStop => CopyStop(),
                 CmdDirStamp => DirStamp(_arg0, _arg1 != 0),
                 CmdPrnScroll => PrnScroll((int)_arg0, _arg1, _arg2),
                 CmdArcList => ArcList(_arg0, _arg1, _arg2),
@@ -1584,11 +1594,17 @@ public sealed class HostInterface : IDevice, IDisposable
         if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
         var folder = path.Trim('/', '\\').Length == 0 ? _root : Resolve("/" + path);
         if (folder is null) return ErrAccess;
-        if (!Directory.Exists(folder)) return ErrNotFound;
         if (buffer > _ram.Length - 16) return ErrBadArgument;
         int files = 0, folders = 0;
         long bytes = 0;
-        var left = new Stack<DirectoryInfo>([new DirectoryInfo(folder)]);
+        if (System.IO.File.Exists(folder))                      // (a file: itself)
+        {
+            files = 1;
+            bytes = Remote?.SizeOf(folder) ?? new FileInfo(folder).Length;
+        }
+        else if (!Directory.Exists(folder)) return ErrNotFound;
+        var left = new Stack<DirectoryInfo>();
+        if (files == 0) left.Push(new DirectoryInfo(folder));
         while (left.Count > 0 && files + folders < DirSizeMost)
         {
             try
@@ -1864,6 +1880,208 @@ public sealed class HostInterface : IDevice, IDisposable
             if (isFolder) Directory.Move(from, to);
             else System.IO.File.Move(from, to);
         }
+    }
+
+    // ── A copy made a step at a time (COPYSTART, COPYSTEP, COPYSTOP): for a program that shows how far it is ──
+
+    private sealed class Copying
+    {
+        public required string To;                              // what is made: a file, or a folder
+        public readonly List<string> Folders = [];              // the folders to make, each after the one it is in
+        public readonly List<(string From, string To, long Length)> Files = [];
+        public bool Made;                                       // (the folders)
+        public int File;                                        // the file at hand
+        public long Done, All;                                  // bytes
+        public FileStream? In, Out;
+    }
+
+    private Copying? _copying;
+
+    private void CopyEnd(bool remove)
+    {
+        if (_copying is not { } c) return;
+        _copying = null;
+        c.In?.Dispose();
+        c.Out?.Dispose();
+        if (!remove) return;
+        try
+        {
+            if (Directory.Exists(c.To)) Directory.Delete(c.To, recursive: true);
+            else if (System.IO.File.Exists(c.To)) System.IO.File.Delete(c.To);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }     // (what could be removed is)
+    }
+
+    private int CopyStart(uint fromAddress, uint toAddress, uint buffer)
+    {
+        var only = toAddress == 0;                              // (only counted: what is begun goes on)
+        if (!only) CopyEnd(remove: true);
+        if (_root is null) return ErrNoDrive;
+        if (buffer != 0 && buffer > _ram.Length - 16) return ErrBadArgument;
+        if (ReadString(fromAddress) is not { } fromPath) return ErrBadArgument;
+        if (Resolve(fromPath) is not { } from) return ErrAccess;
+        var to = from;
+        if (!only)
+        {
+            if (ReadString(toAddress) is not { } toPath) return ErrBadArgument;
+            if (Resolve(toPath) is not { } there) return ErrAccess;
+            to = there;
+        }
+        void Tell(int files, int folders, long bytes)
+        {
+            if (buffer == 0) return;
+            var at = _ram.AsSpan((int)buffer);
+            BinaryPrimitives.WriteInt32BigEndian(at, files);
+            BinaryPrimitives.WriteInt32BigEndian(at[4..], folders);
+            BinaryPrimitives.WriteInt32BigEndian(at[8..], (int)Math.Min(bytes, int.MaxValue));
+            BinaryPrimitives.WriteInt32BigEndian(at[12..], (int)Math.Min((bytes + 1023) / 1024, int.MaxValue));
+            Wrote(buffer, 16);
+        }
+        if (InRemote(from) || InRemote(to))                     // a server's drive: all of it at once, as COPY
+        {
+            var whole = only ? 0 : MoveOrCopy(fromAddress, toAddress, copy: true);
+            if (whole == 0) Tell(0, 0, 0);
+            if (whole == 0 && !only) _copying = new Copying { To = to, Made = true };      // (made: a step finds nothing left)
+            return whole;
+        }
+        var isFolder = Directory.Exists(from);
+        if (!isFolder && !System.IO.File.Exists(from)) return ErrNotFound;
+        if (!only)
+        {
+            var own = Path.GetFileName(from);                   // (a long name known by its short one: as COPY)
+            if (Path.GetFileName(to) is var given && given != own && (ShortName(own) == given || ShortName(own + "/") == given + "/"))
+                to = Path.Combine(Path.GetDirectoryName(to)!, own);
+            if (ReadOnly(to)) return ErrAccess;
+            if (!Directory.Exists(Path.GetDirectoryName(to))) return ErrNotFound;
+            if (System.IO.File.Exists(to) || Directory.Exists(to)) return ErrExists;
+            if (isFolder && to.StartsWith(from + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return ErrBadArgument;
+        }
+        var c = new Copying { To = to };
+        try
+        {
+            if (!isFolder) c.Files.Add((from, to, new FileInfo(from).Length));
+            else
+            {
+                var left = new Stack<(string From, string To)>();
+                left.Push((from, to));
+                while (left.Count > 0)
+                {
+                    var (f, t) = left.Pop();
+                    c.Folders.Add(t);
+                    foreach (var file in Directory.GetFiles(f)) c.Files.Add((file, Path.Combine(t, Path.GetFileName(file)), new FileInfo(file).Length));
+                    foreach (var folder in Directory.GetDirectories(f))
+                        if (new DirectoryInfo(folder).LinkTarget is null)                   // (a link, perhaps back: not gone into)
+                            left.Push((folder, Path.Combine(t, Path.GetFileName(folder))));
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
+        c.All = c.Files.Sum(f => f.Length);
+        Tell(c.Files.Count, Math.Max(0, c.Folders.Count - 1), c.All);
+        if (!only) _copying = c;
+        return 0;
+    }
+
+    private int CopyStep(uint most, uint buffer, uint nameBuffer)
+    {
+        if (_copying is not { } c) return ErrBadArgument;
+        if (buffer != 0 && buffer > _ram.Length - 16 || nameBuffer != 0 && nameBuffer > _ram.Length - 64) return ErrBadArgument;
+        long left = Math.Max(1, most);
+        try
+        {
+            if (!c.Made)
+            {
+                foreach (var folder in c.Folders) Directory.CreateDirectory(folder);
+                c.Made = true;
+            }
+            var chunk = new byte[65536];
+            while (c.File < c.Files.Count)
+            {
+                var (from, to, _) = c.Files[c.File];
+                c.In ??= new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read);
+                c.Out ??= new FileStream(to, FileMode.CreateNew, FileAccess.Write);
+                var read = left > 0 ? c.In.Read(chunk, 0, (int)Math.Min(chunk.Length, left)) : -1;
+                if (read > 0)
+                {
+                    c.Out.Write(chunk, 0, read);
+                    c.Done += read;
+                    left -= read;
+                    continue;
+                }
+                if (read < 0 && c.In.Position < c.In.Length) break;         // (no more now, and more of it)
+                c.In.Dispose(); c.In = null;
+                c.Out.Dispose(); c.Out = null;
+                System.IO.File.SetLastWriteTimeUtc(to, System.IO.File.GetLastWriteTimeUtc(from));
+                c.File++;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            CopyEnd(remove: true);
+            return ErrIo;
+        }
+        if (buffer != 0)
+        {
+            var at = _ram.AsSpan((int)buffer);
+            BinaryPrimitives.WriteInt32BigEndian(at, c.File);
+            BinaryPrimitives.WriteInt32BigEndian(at[4..], c.Files.Count);
+            BinaryPrimitives.WriteInt32BigEndian(at[8..], (int)Math.Min(c.Done, int.MaxValue));
+            BinaryPrimitives.WriteInt32BigEndian(at[12..], (int)Math.Min(c.All, int.MaxValue));
+            Wrote(buffer, 16);
+        }
+        if (nameBuffer != 0)                                    // the file at hand (the last one, when all is copied)
+        {
+            var name = c.Files.Count == 0 ? "" : Path.GetFileName(c.Files[Math.Min(c.File, c.Files.Count - 1)].To);
+            var bytes = Encoding.UTF8.GetBytes(name);
+            var length = Math.Min(bytes.Length, 63);
+            while (length > 0 && length < bytes.Length && (bytes[length] & 0xC0) == 0x80) length--;    // (whole letters)
+            bytes.AsSpan(0, length).CopyTo(_ram.AsSpan((int)nameBuffer));
+            _ram[nameBuffer + length] = 0;
+            Wrote(nameBuffer, length + 1);
+        }
+        if (c.File < c.Files.Count) return 1;
+        CopyEnd(remove: false);
+        return 0;
+    }
+
+    private int CopyStop()
+    {
+        CopyEnd(remove: true);
+        return 0;
+    }
+
+    /// <summary>
+    /// An Amiga's icon (<see cref="AmigaIcon"/>) as pixels into the buffer: its width and height, a word each,
+    /// then a long a pixel. A name is found whatever its capitals (a disk's is "Disk.info", or "disk.info").
+    /// </summary>
+    private int IconRead(uint pathAddress, uint buffer, uint most)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        int mostWidth = (int)(most >> 16), mostHeight = (int)(most & 0xFFFF);
+        if (mostWidth is < 1 or > 128 || mostHeight is < 1 or > 128) return ErrBadArgument;
+        if (buffer > _ram.Length || 4 + mostWidth * mostHeight * 4 > _ram.Length - buffer) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        try
+        {
+            if (!System.IO.File.Exists(full))
+            {
+                var folder = Path.GetDirectoryName(full);
+                if (folder is null || !Directory.Exists(folder)) return ErrNotFound;
+                var same = Directory.EnumerateFiles(folder).FirstOrDefault(f => string.Equals(Path.GetFileName(f), Path.GetFileName(full), StringComparison.OrdinalIgnoreCase));
+                if (same is null) return ErrNotFound;
+                full = same;
+            }
+            if (new FileInfo(full).Length > 1 << 20) return ErrNotPicture;
+            if (AmigaIcon.Read(System.IO.File.ReadAllBytes(full), mostWidth, mostHeight) is not var (width, height, pixels)) return ErrNotPicture;
+            var at = _ram.AsSpan((int)buffer);
+            BinaryPrimitives.WriteUInt16BigEndian(at, (ushort)width);
+            BinaryPrimitives.WriteUInt16BigEndian(at[2..], (ushort)height);
+            for (var i = 0; i < pixels.Length; i++) BinaryPrimitives.WriteUInt32BigEndian(at[(4 + i * 4)..], pixels[i]);
+            Wrote(buffer, 4 + pixels.Length * 4);
+            return 4 + pixels.Length * 4;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
     }
 
     private static void CopyFolder(string from, string to)
@@ -2439,6 +2657,7 @@ public sealed class HostInterface : IDevice, IDisposable
 
     private void CloseAll()
     {
+        CopyEnd(remove: false);
         for (var i = 0; i < _links.Length; i++)
         {
             _links[i]?.Dispose();

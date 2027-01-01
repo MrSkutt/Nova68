@@ -8,6 +8,10 @@ namespace Nova68.Archives;
 /// length, then its bytes, E5 and a byte and a count for a run). The disk is TOS's FAT12, as MS-DOS's:
 /// its boot sector's sizes (or, where they are not sense, the usual 9 sectors and 2 sides), two FATs,
 /// the root's entries, then the clusters; names in 8.3, times as DOS keeps them.
+/// A disk with every file deleted (nothing left to list) shows the deleted ones, in a folder Deleted:
+/// a deleted entry keeps its size and its first cluster, and loses its name's first letter (shown
+/// as _) and its chain, so each is read as the clusters that follow its first, which is right for a
+/// file that was written in one piece and has not been written over since.
 /// </summary>
 public static class AtariDisk
 {
@@ -74,12 +78,72 @@ public static class AtariDisk
         var clusters = (total * 512 - data) / (perCluster * 512) + 2;
         var files = new List<PackedFile>();
         var disk2 = new Fat(disk, fat, data, perCluster * 512, clusters);
-        disk2.Folder(disk.AsSpan(root, rootEntries * 32).ToArray(), "", files, 0);
+        var top = disk.AsSpan(root, rootEntries * 32).ToArray();
+        disk2.Folder(top, "", files, 0);
+        if (files.Count == 0)                                   // (nothing on it: what was deleted from it)
+        {
+            disk2.Deleted(top, DeletedFolder + "/", files, 0, true);
+            if (files.Count > 0) files.Insert(0, new PackedFile(DeletedFolder, 0, default, 0, () => [], IsFolder: true));
+        }
         return files;
     }
 
+    /// <summary>The folder a disk's deleted files are shown in, when it has no others.</summary>
+    public const string DeletedFolder = "Deleted";
+
     private sealed class Fat(byte[] disk, byte[] fat, int data, int clusterSize, int clusters)
     {
+        // The deleted entries of a folder (in a deleted folder: all its entries), each read as the clusters
+        // after its first; one whose first cluster is another's now, or beyond the disk, is left out
+        public void Deleted(byte[] entries, string path, List<PackedFile> files, int depth, bool onlyDeleted)
+        {
+            if (depth > 8) return;
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (var at = 0; at + 32 <= entries.Length; at += 32)
+            {
+                var first = entries[at];
+                if (first == 0) break;
+                if (first == '.' || onlyDeleted && first != 0xE5) continue;
+                var attributes = entries[at + 11];
+                if ((attributes & 0x08) != 0) continue;         // (a label, or a long name's part)
+                var sense = true;
+                for (var k = 1; k < 11; k++) sense &= entries[at + k] is >= 0x20 and <= 0x7E;
+                if (!sense) continue;
+                var name = ((first == 0xE5 ? "_" : ((char)first).ToString()) + Encoding.Latin1.GetString(entries, at + 1, 7)).TrimEnd();
+                var ext = Encoding.Latin1.GetString(entries, at + 8, 3).TrimEnd();
+                var shown = (ext.Length > 0 ? name + "." + ext : name).Replace('/', '_').Replace('\\', '_');
+                for (var n = 2; !names.Add(shown); n++) shown = (ext.Length > 0 ? $"{name} {n}.{ext}" : $"{name} {n}");
+                var time = DosTime(W16(entries, at + 24), W16(entries, at + 22));
+                var cluster = W16(entries, at + 26);
+                var size = (int)(entries[at + 28] | entries[at + 29] << 8 | entries[at + 30] << 16 | (uint)entries[at + 31] << 24);
+                var from = data + (cluster - 2) * clusterSize;
+                if ((attributes & 0x10) != 0)
+                {
+                    if (cluster < 2 || cluster >= clusters || Next(cluster) != 0 || from + clusterSize > disk.Length) continue;
+                    var inner = new List<byte>();
+                    for (var c = cluster; c < clusters && inner.Count < 8 * clusterSize && Next(c) == 0; c++)
+                    {
+                        var o = data + (c - 2) * clusterSize;
+                        if (o + clusterSize > disk.Length) break;
+                        inner.AddRange(disk.AsSpan(o, clusterSize).ToArray());
+                        var ended = false;
+                        for (var e = 0; e < clusterSize; e += 32) ended |= disk[o + e] == 0;
+                        if (ended) break;
+                    }
+                    var before = files.Count;
+                    files.Add(new PackedFile(path + shown, 0, time, 0, () => [], IsFolder: true));
+                    Deleted([.. inner], path + shown + "/", files, depth + 1, false);
+                    if (files.Count == before + 1) files.RemoveAt(before);      // (nothing of it left)
+                }
+                else
+                {
+                    if (size < 0) continue;
+                    if (size > 0 && (cluster < 2 || cluster >= clusters || Next(cluster) != 0 || from + size > disk.Length)) continue;
+                    files.Add(new PackedFile(path + shown, size, time, size, () => size == 0 ? [] : disk.AsSpan(from, size).ToArray()));
+                }
+            }
+        }
+
         private int Next(int cluster)
         {
             var o = cluster * 3 / 2;

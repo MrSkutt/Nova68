@@ -1062,6 +1062,9 @@ context_press:
         jsr     is_image
         bne.s   .show
         lea     ctx_image,a1
+        jsr     is_hard                         ; (a hard disk's: Mount Drive)
+        bne.s   .show
+        lea     ctx_hard,a1
         bra.s   .show
 .desktop:
         bsr     desk_at                         ; the drive (1), the Trash (2), or neither (0)

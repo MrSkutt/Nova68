@@ -107,7 +107,8 @@ check_trash:
         rts
 
 ; The name A0 (without a /; D3 = 1 if a folder) tried in the folder dst_dir, then others until one
-; is free. D1 = the host's command (HOST_RENAME or HOST_COPY, from src_buf; or HOST_MKDIR), D2 = how
+; is free. D1 = the host's command (HOST_RENAME or HOST_COPY, from src_buf; or HOST_MKDIR; after a copy or
+; several the caller calls copy_done: its box away), D2 = how
 ; the names go on (0: "a.png", "a copy.png", "a copy 2.png" …; 1: "a", "a 2", "a 3" …; 2: as 0, from
 ; "a copy") → D0 = the host's result, op_name the name it got, dst_buf its path
 try_names:
@@ -169,11 +170,15 @@ try_names:
         cmp.w   #HOST_MKDIR,d1
         bne.s   .two
         lea     dst_buf,a0
-.two:   move.l  a0,HOST+HOST_ARG0
+.two:   cmp.l   #HOST_COPY,d1                   ; a copy: a step each frame, with its box if it takes a
+        bne.s   .cmd                            ; while (copying.s)
+        jsr     copy_run
+        bra.s   .asked
+.cmd:   move.l  a0,HOST+HOST_ARG0
         move.l  #dst_buf,HOST+HOST_ARG1
         move.l  d1,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
-        cmp.l   #ERR_EXISTS,d0
+.asked: cmp.l   #ERR_EXISTS,d0
         bne.s   .done
         addq.w  #1,d7
         cmp.w   #100,d7
@@ -444,11 +449,16 @@ duplicate:
         moveq   #HOST_COPY,d1
         moveq   #2,d2
         bsr     try_names
+        move.w  cp_stop,d1                      ; (stopped: no beep)
+        jsr     copy_done
         tst.l   d0
-        bne.s   .cannot
+        bne.s   .failed
         bsr     reload_folders
         bsr     select_made
         bra.s   .done
+.failed:
+        tst.w   d1
+        bne.s   .done
 .cannot:
         bsr     beep
 .done:  movem.l (sp)+,d0-d3/a0-a1
@@ -521,6 +531,11 @@ file_clip:
         bra     .done
 .paste: tst.w   fclip_has
         beq     .cannot
+        tst.w   fclip_move                      ; copied: counted first, for the box that tells how far
+        bne.s   .planned
+        lea     clip_list,a1
+        jsr     copy_plan
+.planned:
         moveq   #0,d7
 .each:  cmp.w   clip_list,d7
         bhs     .pasted
@@ -573,9 +588,12 @@ file_clip:
         bsr     select_made
         bra     .each
 .inside:
+        tst.w   cp_stop                         ; (stopped: the others not either, and no beep)
+        bne     .each
         bsr     beep                            ; (that one not: the others go on)
         bra     .each
 .pasted:
+        jsr     copy_done                       ; (the box away)
         tst.w   fclip_move                      ; moved: done; copied: again, if wanted
         beq.s   .done
         clr.w   fclip_has
@@ -1479,9 +1497,11 @@ drop_icon:
         lea     drop_name,a1
         bsr     copy_str
         move.l  (sp)+,a3
-.named: moveq   #0,d7
+.named: lea     drag_list,a1                    ; counted first, for the box that tells how far
+        jsr     copy_plan
+        moveq   #0,d7
 .each:  cmp.w   drag_list,d7
-        bhs     .done
+        bhs     .dropped
         move.w  drag_win,d0                     ; (its window: A3 again)
         bsr     win_ptr
         move.l  a0,a3
@@ -1547,8 +1567,12 @@ drop_icon:
         bsr     select_made
         bra     .each
 .cannot:
+        tst.w   cp_stop                         ; (stopped: the others not either, and no beep)
+        bne     .each
         bsr     beep
         bra     .each
+.dropped:
+        jsr     copy_done                       ; (the box away)
 .done:  movem.l (sp)+,d0-d7/a0-a3
         rts
 
@@ -1630,6 +1654,12 @@ render_alert:
         movem.l (sp)+,d0-d7/a0-a2
         rts
 .notprint:
+        cmp.w   #ALERT_COPY,W_VIEW(a3)          ; a copy's box
+        bne.s   .notcopy
+        jsr     cp_draw
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+.notcopy:
         cmp.w   #ALERT_APP,W_VIEW(a3)
         bne.s   .ours
         bsr     app_canvas                      ; an app's: the ROM's alert, on its window's inside

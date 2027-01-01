@@ -203,7 +203,7 @@ cov_h:      ds.w    1
 cov_x:      ds.w    1
 cov_y:      ds.w    1
 panel_lit:  ds.w    1                           ; a picture dragged over the Control Panel's desktop
-panel_tab:  ds.w    1                           ; the Control Panel's tab: 0 Appearance, 1 General
+panel_tab:  ds.w    1                           ; the Control Panel's tab: 0 Appearance, 1 General, 2 Drives
 look_count: ds.w    1                           ; the looks in system/themes …
 look_shape:                                     ; … and its shapes (looks.s: look_shapes):
 look_frame: ds.w    1                           ; the corners round (0) or square (1),
@@ -327,10 +327,31 @@ icons_now:  ds.w    1                           ; … the set that is in their p
 pointer_now: ds.w   1                           ; … and the pointer's
 pointer_made: ds.b  P_POINTER_W*P_POINTER_H     ; … the pointer as made …
 icons_made: ds.b    ICONS*(1024+256)            ; … and the icons, large and small
-disk_in:    ds.w    2                           ; a disk is in drive A, in the CD's (its folder is there)
+disk_in:    ds.w    3                           ; a disk is in drive A, in the CD's, a hard disk's image is mounted
+                                                ; (its folder is there)
 disk_snd:   ds.w    1                           ; the frames the recording heard now has left, 0 none
 disk_turn:  ds.w    1                           ; the recording of the drive reading that was heard last
 disk_queue: ds.b    4                           ; those that wait (DISK_…), 0 after them
+disk_set:   ds.b    1                           ; the Control Panel's Drives: bit 0 the drives are not heard,
+            ds.b    1                           ; bit 1 a disk's and a CD's are as slow as they were, bit 2 the hard drive
+disk_why:   ds.w    1                           ; a disk could not be read (1; 2 a hard disk's image), or there is no
+                                                ; room for it (3, 4): said by the main loop (disk_sound)
+disk_own:   ds.w    2                           ; drive A's disk has an icon of its own (an Amiga's): its width and
+disk_pic:   ds.b    DICON_W*DICON_H             ; height (0: none), and its picture in NovaOS's colours
+dicon_w:    ds.w    1                           ; desk_icon: its picture's width …
+dicon_h:    ds.w    1                           ; … and height
+cp_all:     ds.l    2                           ; the copies at hand (copying.s): their files and bytes in all …
+cp_done:    ds.l    2                           ; … and those of the copies made
+cp_plan:    ds.l    4                           ; HOST_COPYSTART's answer: what there is to copy
+cp_now:     ds.l    4                           ; HOST_COPYSTEP's: files done, in all, bytes done, in all
+cp_shown:   ds.l    2                           ; what the box shows: how far, and the file
+cp_win:     ds.w    1                           ; the box's window and one more, 0 none
+cp_stop:    ds.w    1                           ; stopped: those that are left are not copied
+cp_slow:    ds.w    1                           ; as slow as the drive was: 1 drive A, 2 the CD, 3 the hard drive; 0 at full speed
+cp_held:    ds.w    1                           ; the mouse's button was down the frame before
+cp_fast:    ds.w    1                           ; Full Speed was pressed: the copies left are not slowed
+cp_name:    ds.b    64                          ; the file at hand
+cp_text:    ds.b    96                          ; a line of the box
 disk_clip:  ds.b    DISK_ROOM                   ; the recording heard
 was_win:    ds.l    1                           ; keep_marks: the window whose choice is kept, 0 none
 was_scroll: ds.l    1                           ; … how far it was scrolled

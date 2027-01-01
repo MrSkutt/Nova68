@@ -1122,7 +1122,8 @@ txt_m_choose:   dc.b    "Select All",0
 txt_title:      dc.b    "Archives",0
 types:          dc.b    "zip",0,"lha",0,"lzh",0,"tar",0,"tgz",0,"gz",0,"bz2",0,"tbz",0,"tbz2",0
                 dc.b    "xz",0,"txz",0,"7z",0,"rar",0,"arc",0,"arj",0,"ace",0,"lz",0,"zst",0,"z",0
-                dc.b    "lzx",0,"zoo",0,"adf",0,"adz",0,"dms",0,"st",0,"msa",0,"iso",0,0
+                dc.b    "lzx",0,"zoo",0,"adf",0,"adz",0,"dms",0,"st",0,"msa",0,"iso",0
+                dc.b    "hdf",0,"hda",0,"img",0,"ima",0,"hd",0,"vhd",0,0
 txt_b_all:      dc.b    "Extract All",0
 txt_b_one:      dc.b    "Extract",0
 txt_b_zip:      dc.b    "Make Zip",0

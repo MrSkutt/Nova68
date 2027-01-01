@@ -509,6 +509,22 @@ HOST_DIRSTAMP   equ     67              ; ARG0 = folder → a number (0 or more)
 HOST_DRIVEFREE  equ     68              ; ARG0 = buffer (8 bytes) → the room on the disk the drive is kept on:
                                         ;   free kilobytes.l, all of it in kilobytes.l (2 TB - 1 KB if there is
                                         ;   more). The result 0, or an error where it is not told (in a browser)
+HOST_ICONREAD   equ     69              ; ARG0 = an Amiga's icon (a .info file; a disk's own is "Disk.info"),
+                                        ;   ARG1 = buffer, ARG2 = the most it may be: width << 16 | height (each
+                                        ;   1–128) → its picture, made smaller to fit: width.w, height.w, then
+                                        ;   its pixels row by row, a long each, $AARRGGBB (A 0: see-through), in
+                                        ;   the colours of the Amiga's desktop. The bytes written, or an error
+HOST_COPYSTART  equ     70              ; ARG0 = path, ARG1 = the copy's path, ARG2 = buffer (16 bytes) or 0 → a
+                                        ;   copy as HOST_COPY makes, begun and not yet made: what there is to
+                                        ;   copy as HOST_DIRSIZE tells it (here every file). 0, or HOST_COPY's
+                                        ;   errors. One at a time: one begun before and not ended is stopped.
+                                        ;   ARG1 = 0: nothing is begun, only counted
+HOST_COPYSTEP   equ     71              ; ARG0 = the most bytes to copy now, ARG1 = buffer (16 bytes) or 0, ARG2
+                                        ;   = buffer (64 bytes) or 0 for the name of the file at hand → the copy
+                                        ;   begun goes on: files done.l, files in all.l, bytes done.l, bytes in
+                                        ;   all.l. 1 there is more, 0 all of it is copied, or an error (and the
+                                        ;   copy is stopped). A program calls it each frame, and shows how far
+HOST_COPYSTOP   equ     72              ; the copy begun is ended, and what was made of it removed
 HOST_DIRSIZE    equ     65              ; ARG0 = folder, ARG1 = buffer (16 bytes) → how much is in it, and in the
                                         ;   folders in it, of what HOST_DIRINFO tells of: files.l, folders.l,
                                         ;   bytes.l (2 GB - 1 if there are more), kilobytes.l. The result 0, or 1
@@ -672,3 +688,4 @@ ERR_DAMAGED     equ     -24             ; HOST_ARCEXTRACT: damaged, or packed in
 ERR_NOT_PICTURE equ     -25             ; HOST_PICREAD: not one of the old computers' pictures
 ERR_NOT_DOCUMENT equ    -26             ; HOST_DOCREAD: not a Calamus document
 ERR_NOT_FONT    equ     -27             ; HOST_FONTREAD: not a Calamus font
+ERR_FULL        equ     -28             ; HOST_ARCEXTRACT: a CD's or a hard disk's image holds more than the drive has room for

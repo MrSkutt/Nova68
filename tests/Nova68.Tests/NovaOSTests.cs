@@ -3433,6 +3433,257 @@ public partial class NovaOSTests
         }
     }
 
+    // A disk with nothing on it that can be read is said so in a box, and not put in the drive.
+    // A copy is made a step each frame. At full speed a small one is there at once and nothing is shown. With
+    // the drives as slow as they were (the Control Panel's Drives), a copy from a disk comes at the drive's 200
+    // bytes a frame, the drive heard reading meanwhile, and a box tells how far it is: the files pasted counted
+    // first. Esc or the box's close button stops it: what was made of the file at hand is removed. Full Speed:
+    // the rest at once
+    [Fact]
+    public void A_copy_from_a_disk_comes_at_the_drives_speed_and_a_box_tells_how_far_it_is()
+    {
+        var text = ArchiveWriters.Sample(24000, 3);
+        var small = ArchiveWriters.Sample(1000, 5);
+        var dir = DriveWith("games.st", ArchiveWriters.AtariSt(("B.TXT", small), ("README.TXT", text)));
+        File.WriteAllBytes(Path.Combine(dir, "blank.st"), new byte[720 * 1024]);
+        var large = ArchiveWriters.Sample(600_000, 7);
+        File.WriteAllBytes(Path.Combine(dir, "zz.bin"), large);
+        Directory.CreateDirectory(Path.Combine(dir, "system", "sounds", "disk"));
+        foreach (var f in Directory.GetFiles(Path.Combine(Root(), "HD", "system", "sounds", "disk")))
+            File.Copy(f, Path.Combine(dir, "system", "sounds", "disk", Path.GetFileName(f)));
+        var sym = NovaSymbols.Value;
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Right(int x, int y, int toX, int toY)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(1, true); Frames(4);
+                m.Input.MouseMove(toX, toY); Frames(2);
+                m.Input.MouseButton(1, false); Frames(20);
+            }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(0, true); Frames(3);
+                m.Input.MouseButton(0, false); Frames(3);
+            }
+            void Key(int key) { m.Input.KeyDown(key); Frames(2); m.Input.KeyUp(key); Frames(6); }
+            void Cmd(int key)
+            {
+                m.Input.KeyDown(0xE3); Frames(1);
+                m.Input.KeyDown(key); Frames(2);
+                m.Input.KeyUp(key); m.Input.KeyUp(0xE3); Frames(6);
+            }
+            int Long(string name, int at = 0) => (int)m.Bus.Read32(0x100000 + (uint)sym[name] + (uint)at);
+            int Copied() => Long("cp_done", 4) + Long("cp_now", 8);
+            bool There(string name) => File.Exists(Path.Combine(dir, name));
+            const int A = 0x04, C = 0x06, D = 0x07, V = 0x19, W = 0x1A, Return = 0x28, Esc = 0x29;
+            // the drive's window: system/, blank.st, games.st and zz.bin in a row
+            Right(220, 90, 240, 90 + 3 + 17 + 8);                           // blank.st: Insert Disk
+            Frames(20);
+            Assert.Equal(0, NovaWord(m, "disk_in"));                        // not in the drive: a box says why
+            Assert.False(Directory.Exists(Path.Combine(dir, ".disk-a")));
+            var windows = NovaWord(m, "zcount");                            // (the box: a window in front)
+            Key(Return);                                                    // OK
+            Frames(20);
+            Assert.Equal(windows - 1, NovaWord(m, "zcount"));
+            // the hard drive as slow as it was: a file on it duplicated comes at 8,333 bytes a frame, with the
+            // box, and nothing is heard; Full Speed: the rest at once
+            m.Bus.Write8(0x100000 + (uint)sym["disk_set"], 4);
+            Click(390, 90);                                                 // zz.bin
+            Cmd(D);
+            Assert.NotEqual(0, NovaWord(m, "cp_win"));
+            Assert.Equal(3, NovaWord(m, "cp_slow"));
+            Assert.Equal((1, 600_000), (Long("cp_all"), Long("cp_all", 4)));
+            var then = Copied();
+            Frames(20);
+            Assert.Equal(20 * 8333, Copied() - then);
+            Assert.Equal(0, NovaWord(m, "disk_snd"));
+            Click(139 + 1 + 172 + 41, 112 + 22 + 80 + 11);                  // Full Speed
+            Frames(10);
+            Assert.Equal(0, NovaWord(m, "cp_win"));
+            Assert.Equal(large, File.ReadAllBytes(Path.Combine(dir, "zz copy.bin")));
+            m.Bus.Write8(0x100000 + (uint)sym["disk_set"], 0);
+            Right(305, 90, 325, 90 + 3 + 17 + 8);                           // games.st: Insert Disk
+            Assert.Equal(1, NovaWord(m, "disk_in"));
+            Frames(400);
+            Assert.Equal(0, NovaWord(m, "disk_snd"));
+            // the disk's window is in front: both its files copied, and pasted in the drive's. At full speed
+            // they are there at once, and no box was shown
+            Cmd(A); Cmd(C); Cmd(W);
+            windows = NovaWord(m, "zcount");
+            Cmd(V);
+            Assert.Equal(text, File.ReadAllBytes(Path.Combine(dir, "README.TXT")));
+            Assert.Equal(small, File.ReadAllBytes(Path.Combine(dir, "B.TXT")));
+            Assert.Equal((0, windows), (NovaWord(m, "cp_win"), NovaWord(m, "zcount")));
+            Assert.Equal(0, NovaWord(m, "disk_snd"));
+            // as slow as they were: 200 bytes a frame, the box there, the drive heard
+            m.Bus.Write8(0x100000 + (uint)sym["disk_set"], 2);
+            Cmd(V);
+            Assert.NotEqual(0, NovaWord(m, "cp_win"));
+            Assert.Equal(windows + 1, NovaWord(m, "zcount"));
+            Assert.Equal((2, 25000), (Long("cp_all"), Long("cp_all", 4)));  // (counted first: two files, all their bytes)
+            var before = Copied();
+            Frames(20);
+            Assert.InRange(Copied() - before, 4000, 4400);
+            Assert.True(NovaWord(m, "disk_snd") > 0);
+            Assert.Equal(1u, m.Bus.Read32(0xFF03_0000u + 30 * 0x100) & 1);  // (a recording, in the drive's voice)
+            Assert.True(There("B copy.TXT"));                               // (the small one is made, the other not yet)
+            Assert.True(new FileInfo(Path.Combine(dir, "README copy.TXT")).Length < 24000);
+            Frames(120);
+            Assert.Equal((0, windows), (NovaWord(m, "cp_win"), NovaWord(m, "zcount")));     // made: the box away
+            Assert.Equal(text, File.ReadAllBytes(Path.Combine(dir, "README copy.TXT")));
+            Assert.Equal(0, Long("cp_all"));
+            // Esc: stopped. The file at hand is removed, the one made before it stays
+            Cmd(V);
+            Frames(20);
+            Assert.NotEqual(0, NovaWord(m, "cp_win"));
+            Key(Esc);
+            Frames(10);
+            Assert.Equal((0, windows), (NovaWord(m, "cp_win"), NovaWord(m, "zcount")));
+            Assert.True(There("B copy 2.TXT"));
+            Assert.False(There("README copy 2.TXT"));
+            Assert.Equal(0, NovaWord(m, "cp_stop"));
+            // Full Speed, the box's other button: the rest at once (and the ones after it in the same paste)
+            Cmd(V);
+            Frames(10);
+            Assert.NotEqual(0, NovaWord(m, "cp_win"));
+            Assert.False(There("README copy 2.TXT") && new FileInfo(Path.Combine(dir, "README copy 2.TXT")).Length == 24000);
+            Click(139 + 1 + 172 + 41, 112 + 22 + 80 + 11);
+            Frames(10);
+            Assert.Equal(0, NovaWord(m, "cp_win"));
+            Assert.Equal(text, File.ReadAllBytes(Path.Combine(dir, "README copy 2.TXT")));
+            Assert.Equal(small, File.ReadAllBytes(Path.Combine(dir, "B copy 3.TXT")));
+            // the drives not heard, and as slow: the box all the same; its close button stops the copy
+            Frames(400);
+            m.Bus.Write8(0x100000 + (uint)sym["disk_set"], 3);
+            Cmd(V);
+            Frames(20);
+            Assert.NotEqual(0, NovaWord(m, "cp_win"));
+            Assert.Equal(0, NovaWord(m, "disk_snd"));
+            Click(139 + 13, 112 + 11);
+            Frames(10);
+            Assert.Equal(0, NovaWord(m, "cp_win"));
+            Assert.False(There("README copy 3.TXT"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // An Amiga's disk with an icon of its own (Disk.info at its top) has that on the desktop, in NovaOS's
+    // nearest colours, as large as it is; another disk has drive A's plain one
+    [Fact]
+    public void An_Amiga_disk_with_an_icon_of_its_own_shows_it_on_the_desktop()
+    {
+        var dir = DriveWith("games.st", ArchiveWriters.AtariSt(("README.TXT", "Atari ST\r\n"u8.ToArray())));
+        File.WriteAllBytes(Path.Combine(dir, "work.adf"), ArchiveWriters.Adf("Work", true,
+            ("Disk.info", ArchiveWriters.AmigaIcon(1)), ("Readme", "Hello from the Amiga\n"u8.ToArray())));
+        var sym = NovaSymbols.Value;
+        Machine? m = null;
+        try
+        {
+            m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Right(int x, int y, int toX, int toY)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(1, true); Frames(4);
+                m.Input.MouseMove(toX, toY); Frames(2);
+                m.Input.MouseButton(1, false); Frames(20);
+            }
+            (int, int) Own() => (NovaWord(m, "disk_own"), (short)m.Bus.Read16(0x100000 + (uint)sym["disk_own"] + 2));
+            int Made(int x, int y) => m.Bus.Read8(0x100000 + (uint)sym["disk_pic"] + (uint)(y * 8 + x));
+            // the drive's window: system/, games.st and work.adf in a row. Drive A's place on the desktop: a column
+            // 64 wide from 562, its icon's top at 91
+            Right(220, 90, 240, 90 + 3 + 17 + 8);                           // games.st: Insert Disk
+            Assert.Equal(1, NovaWord(m, "disk_in"));
+            Assert.Equal((0, 0), Own());                                    // an Atari ST's: drive A's plain icon
+            var plain = Pixel(m, 562 + 32, 91 + 16);
+            Frames(300);
+            m.Input.MouseMove(300, 300); Frames(4);
+            Right(600, 110, 560, 138);                                      // Eject
+            Assert.Equal(0, NovaWord(m, "disk_in"));
+            var desk = Pixel(m, 562 + 32, 91 + 16);
+            Assert.NotEqual(plain, desk);
+            Right(305, 90, 325, 90 + 3 + 17 + 8);                           // work.adf: Insert Disk
+            Assert.Equal(1, NovaWord(m, "disk_in"));
+            Assert.Equal((8, 8), Own());                                    // its own: 8 × 8, each row two
+            Assert.Equal(0, Made(0, 0));                                    // around it: see-through
+            Assert.Equal(76, Made(1, 0));                                   // black,
+            Assert.Equal(255, Made(1, 2));                                  // white,
+            Assert.InRange(Made(3, 2), 40, 254);                            // the later desktop's grey, inside it,
+            Assert.InRange(Made(5, 2), 40, 254);                            // and blue
+            Assert.NotEqual(Made(3, 2), Made(5, 2));
+            m.Input.MouseMove(300, 300); Frames(4);
+            Assert.Equal(0x000000u, Pixel(m, 562 + 28 + 1, 91));            // on the desktop, in the middle of its column
+            Assert.Equal(0xFFFFFFu, Pixel(m, 562 + 28 + 1, 91 + 2));
+            Assert.Equal(Pixel(m, 562 + 27, 91), Pixel(m, 562 + 28, 91));   // (its corner: the desktop, as beside it)
+            m.Dispose();
+            m = Boot(dir);                                                  // a new start: the disk is in, its icon too
+            Assert.Equal(1, NovaWord(m, "disk_in"));
+            Assert.Equal((8, 8), Own());
+            Assert.Equal(0xFFFFFFu, Pixel(m, 562 + 28 + 1, 91 + 2));
+            void Frames2(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            m.Input.MouseMove(600, 110); Frames2(2);                        // Eject: none
+            m.Input.MouseButton(1, true); Frames2(4);
+            m.Input.MouseMove(560, 138); Frames2(2);
+            m.Input.MouseButton(1, false); Frames2(20);
+            Assert.Equal(0, NovaWord(m, "disk_in"));
+            Assert.Equal((0, 0), Own());
+        }
+        finally
+        {
+            m?.Dispose();
+            Directory.Delete(dir, true);
+        }
+    }
+
+    // The Control Panel's third tab, Drives: the drives heard or not; a disk's and a CD's, and the hard drive,
+    // as fast as can be or as slow as they were; kept in novaos.cfg
+    [Fact]
+    public void The_Control_Panels_Drives_tab_sets_the_drives_sound_and_speed_and_they_are_kept()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        var sym = NovaSymbols.Value;
+        Machine? m = null;
+        try
+        {
+            m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(60);
+            }
+            int Set() => m.Bus.Read8(0x100000 + (uint)sym["disk_set"]);
+            Assert.Equal(0, Set());                             // heard, and at full speed
+            Click(30, 8); Click(70, 46);                        // NovaOS → Control Panel
+            Click(110 + 62 + 250, 42 + 30 + 11);                // its tab Drives
+            Assert.Equal(2, NovaWord(m, "panel_tab"));
+            Click(110 + 20 + 110 + 55, 42 + 64 + 16 + 11);      // Drive Sounds: Off
+            Assert.Equal(1, Set());
+            Click(110 + 20 + 110 + 55, 42 + 114 + 16 + 11);     // Drive Speed: As It Was
+            Assert.Equal(3, Set());
+            Click(110 + 20 + 55, 42 + 64 + 16 + 11);            // Drive Sounds: On
+            Assert.Equal(2, Set());
+            Click(110 + 20 + 110 + 55, 42 + 164 + 16 + 11);     // Hard Drive Speed: As It Was
+            Assert.Equal(6, Set());
+            Click(110 + 20 + 55, 42 + 114 + 16 + 11);           // Disk and CD Speed: Full Speed
+            Assert.Equal(4, Set());
+            m.Dispose();
+            m = Boot(dir);                                      // a new start: as it was set
+            Assert.Equal(4, Set());
+            Assert.Equal(0, NovaWord(m, "dock_hide"));
+        }
+        finally
+        {
+            m?.Dispose();
+            Directory.Delete(dir, true);
+        }
+    }
+
     // A CD's image (.iso) goes in the CD drive, a drive of its own beside A: Insert Disk on it, an icon CD: on the
     // desktop (under A's when a disk is in that too) and its window; each is taken out by its own icon's Eject
     [Fact]
@@ -3498,6 +3749,135 @@ public partial class NovaOSTests
             Assert.False(Directory.Exists(Path.Combine(dir, ".disk-a")));
             Frames(10);
             Assert.Equal((blank1, blank2), (Pixel(m, 600, 110), Pixel(m, 600, 168)));
+        }
+        finally
+        {
+            m?.Dispose();
+            Directory.Delete(dir, true);
+        }
+    }
+
+    // A hard disk's image, as the emulators keep them, is a third drive: Mount Drive on it, an icon HD: on the
+    // desktop and its window, its partitions as folders; nothing is heard. One that cannot be read, or that
+    // holds more than the drive has room for, is said so in a box and not mounted. A copy from it comes at the
+    // hard drive's speed, when that is set to be as it was
+    [Fact]
+    public void A_hard_disks_image_is_mounted_as_a_third_drive()
+    {
+        var program = ArchiveWriters.Sample(60_000, 6);
+        var work = ArchiveWriters.Adf("Work", true, ("S/Startup-Sequence", "echo hello\n"u8.ToArray()), ("Tools/big", program));
+        var large = ArchiveWriters.Sample(400_000, 8);
+        var games = ArchiveWriters.Adf("Games", false, ("Pong/pong", large));
+        var other = (byte[])games.Clone();
+        "PFS\x01"u8.CopyTo(other);
+        var dir = DriveWith("amiga.hdf", ArchiveWriters.Rdb(work, games));
+        File.WriteAllBytes(Path.Combine(dir, "pfs.hdf"), ArchiveWriters.Rdb(other));
+        File.WriteAllBytes(Path.Combine(dir, "st.img"), ArchiveWriters.Mbr((0x06, ArchiveWriters.Fat(16, ("AUTO/XBOOT.PRG", program), ("Read Me First.txt", "Hello\r\n"u8.ToArray())))));
+        Directory.CreateDirectory(Path.Combine(dir, "system", "sounds", "disk"));
+        File.WriteAllBytes(Path.Combine(dir, "system", "sounds", "disk", "insert.raw"), new byte[22050]);
+        var sym = NovaSymbols.Value;
+        Machine? m = null;
+        try
+        {
+            m = Boot(dir);
+            const int C = 0x06, V = 0x19, W = 0x1A, Return = 0x28;
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Right(int x, int y, int toX, int toY)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(1, true); Frames(4);
+                m.Input.MouseMove(toX, toY); Frames(2);
+                m.Input.MouseButton(1, false); Frames(20);
+            }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(0, true); Frames(3);
+                m.Input.MouseButton(0, false); Frames(8);
+            }
+            void Key(int code) { m.Input.KeyDown(code); Frames(3); m.Input.KeyUp(code); Frames(8); }
+            void Cmd(int code)
+            {
+                foreach (var key in new[] { 0xE3, code }) m.Input.KeyDown(key);
+                Frames(4);
+                foreach (var key in new[] { code, 0xE3 }) m.Input.KeyUp(key);
+                Frames(20);
+            }
+            int In(int drive) => (short)m.Bus.Read16(0x100000 + (uint)sym["disk_in"] + (uint)drive * 2);
+            string FrontPath()
+            {
+                var front = m.Bus.Read8(0x100000 + (uint)sym["zorder"] + (uint)NovaWord(m, "zcount") - 1);
+                var at = 0x100000 + (uint)sym["wins"] + front * (uint)sym["W_SIZE"] + (uint)sym["W_PATH"];
+                var b = new List<byte>();
+                for (byte c; (c = m.Bus.Read8(at++)) != 0 && b.Count < 200;) b.Add(c);
+                return System.Text.Encoding.UTF8.GetString([.. b]);
+            }
+            var blank = Pixel(m, 600, 110);                                 // (the desktop, where its icon will be)
+            // the drive's window: system/, amiga.hdf, pfs.hdf, st.img in a row; its menu: Open, Mount Drive
+            Right(220, 90, 240, 90 + 3 + 17 + 8);
+            Assert.Equal((0, 0, 1), (In(0), In(1), In(2)));
+            Assert.Equal("echo hello\n", File.ReadAllText(Path.Combine(dir, ".disk-hd", "Work", "S", "Startup-Sequence")));
+            Assert.Equal(large, File.ReadAllBytes(Path.Combine(dir, ".disk-hd", "Games", "Pong", "pong")));
+            Assert.Equal(".disk-hd/", FrontPath());
+            Assert.Equal(0, NovaWord(m, "disk_snd"));                       // (no drive is heard)
+            Assert.Equal(0, NovaWord(m, "busy"));
+            Assert.NotEqual(blank, Pixel(m, 600, 110));                     // its icon, under the drive's
+            // a new start: it is still mounted; a copy from it with the hard drive as slow as it was: its speed
+            m.Dispose();
+            m = Boot(dir);
+            Assert.Equal(1, In(2));
+            Assert.Equal(".disk-hd/", FrontPath());                         // its window: Games, Work
+            m.Bus.Write8(0x100000 + (uint)sym["disk_set"], 4);
+            var window = 0x100000 + (uint)sym["wins"] + m.Bus.Read8(0x100000 + (uint)sym["zorder"] + (uint)NovaWord(m, "zcount") - 1) * (uint)sym["W_SIZE"];
+            Click(m.Bus.Read16(window + (uint)sym["W_X"]) + 87, m.Bus.Read16(window + (uint)sym["W_Y"]) + 48);      // Games
+            Cmd(C);
+            Cmd(W);
+            Cmd(V);                                                         // into the drive's own window
+            Assert.NotEqual(0, NovaWord(m, "cp_win"));
+            Assert.Equal(3, NovaWord(m, "cp_slow"));
+            m.Bus.Write8(0x100000 + (uint)sym["disk_set"], 0);
+            Click(139 + 1 + 172 + 41, 112 + 22 + 80 + 11);                  // Full Speed
+            Frames(10);
+            Assert.Equal(0, NovaWord(m, "cp_win"));
+            Assert.Equal(large, File.ReadAllBytes(Path.Combine(dir, "Games", "Pong", "pong")));
+            // another image mounted in its place: an Atari's, one partition, its files at the top, long names too
+            // (the window now: Games/, system/, amiga.hdf and pfs.hdf in a row, st.img under them)
+            Right(136, 164, 156, 164 + 3 + 17 + 8);
+            Assert.Equal(1, In(2));
+            Assert.False(Directory.Exists(Path.Combine(dir, ".disk-hd", "Work")));
+            Assert.Equal(program, File.ReadAllBytes(Path.Combine(dir, ".disk-hd", "AUTO", "XBOOT.PRG")));
+            Assert.Equal("Hello\r\n", File.ReadAllText(Path.Combine(dir, ".disk-hd", "Read Me First.txt")));
+            Cmd(W);
+            // one of a file system that is not read: a box says so, and nothing is mounted
+            var windows = NovaWord(m, "zcount");
+            Right(390, 90, 410, 90 + 3 + 17 + 8);
+            Frames(20);
+            Assert.Equal(0, In(2));
+            Assert.False(Directory.Exists(Path.Combine(dir, ".disk-hd")));
+            Assert.Equal(windows + 1, NovaWord(m, "zcount"));               // (the box: a window in front)
+            Key(Return);
+            Frames(20);
+            Assert.Equal(windows, NovaWord(m, "zcount"));
+            // one that holds more than the drive has room for: a box, and nothing of it unpacked
+            m.Host.Archives = new Nova68.Archives.Archives { Free = _ => Nova68.Archives.Archives.Spare + 1000 };
+            Right(305, 90, 325, 90 + 3 + 17 + 8);                           // amiga.hdf
+            Frames(20);
+            Assert.Equal(0, In(2));
+            Assert.False(Directory.Exists(Path.Combine(dir, ".disk-hd")));
+            Assert.Equal(windows + 1, NovaWord(m, "zcount"));
+            Key(Return);
+            Frames(20);
+            m.Host.Archives = new Nova68.Archives.Archives();
+            Right(305, 90, 325, 90 + 3 + 17 + 8);
+            Assert.Equal(1, In(2));
+            Cmd(W);
+            // the icon's menu: Open, Eject
+            Right(600, 110, 560, 110 + 3 + 17 + 8);
+            Assert.Equal(0, In(2));
+            Assert.False(Directory.Exists(Path.Combine(dir, ".disk-hd")));
+            Assert.True(File.Exists(Path.Combine(dir, "amiga.hdf")));       // (the image is as it was)
+            Frames(10);
+            Assert.Equal(blank, Pixel(m, 600, 110));
         }
         finally
         {

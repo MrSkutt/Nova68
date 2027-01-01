@@ -101,8 +101,11 @@ ALERT_TRASH     equ     0                       ; an alert's kind, in W_VIEW
 ALERT_BUILD     equ     1
 ALERT_APP       equ     2                       ; an app's (ROM_ALERT): the ROM's layout, drawn by the ROM
 ALERT_PRINT     equ     3                       ; Print's sheet (ROM_PRINTASK: printsheet.s)
+ALERT_COPY      equ     4                       ; a copy that takes a while: how far it is (copying.s)
 HOST_BUILD_SIZE equ     256                     ; BUILD's buffer
 DRIVE_W         equ     64                      ; the drive's place on the desktop
+DICON_W         equ     DRIVE_W                 ; a disk's own icon on the desktop: no larger than this
+DICON_H         equ     40
 DOCK_ICON       equ     32                      ; the Dock: an icon
 DOCK_SLOT       equ     40                      ; an icon's room (less when there are many)
 DOCK_H          equ     42                      ; its height
@@ -181,7 +184,7 @@ TPL_MAX         equ     65536                   ; a template New makes a file fr
 STACK_ROOM      equ     $100000                 ; the stack's, at the end of the RAM (the apps' rooms below it)
 PANEL_W         equ     420
 PANEL_H         equ     264                     ; (above the Dock, on 640 × 360 too)
-TAB_X           equ     110                     ; its places: the tabs, Appearance and General
+TAB_X           equ     62                      ; its places: the tabs, Appearance, General and Drives
 TAB_Y           equ     30
 TAB_W           equ     100
 LOOK_Y          equ     64                      ; Appearance: the look and the accent …
@@ -207,6 +210,7 @@ SCREENS         equ     3                       ; 640 × 360, 1280 × 720, 640 �
 SCREEN_SEG      equ     100                     ; (room for "640 x 480 (4:3)")
 DOCK_SEG        equ     60
 MENU_SEG        equ     100
+DRIVE_SEG       equ     110                     ; Drives: heard or not, as fast as can be or as they were
 MENU_WAYS       equ     3                       ; as the look has it, always shown, held with the right button
 LOOKS_MAX       equ     18                      ; the looks (system/themes/*.theme) listed, at most
 LOOK_NAME       equ     24                      ; a look's name, at most (with its 0)
@@ -499,6 +503,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         include "novaos/power.s"                   ; the machine's power button, and Shut Down
         include "novaos/info.s"                    ; Info: what a file or a folder is
         include "novaos/disks.s"                   ; a disk's image in drive A, and how the drive sounds
+        include "novaos/copying.s"                 ; a copy a step each frame, and the box that tells how far it is
         include "novaos/refresh.s"                 ; Refresh, and folders read again when their files change
         include "novaos/whole_picture.s"           ; a picture on the whole screen, in all its colours (whole.s)
         include "whole.s"

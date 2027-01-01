@@ -226,6 +226,29 @@ internal static class ArchiveWriters
     // ── Amiga disks (ADF) ────────────────────────────────────────────────────
 
     /// <summary>An Amiga double-density disk with AmigaDOS (FFS or OFS), its files (paths with "/", a folder each part before the last).</summary>
+    /// <summary>
+    /// An Amiga's icon (a .info file) of 8 × 4 pixels in two planes: a black edge (colour 1) with see-through
+    /// corners, white at the left (2), two of the desktop's own colour inside (0), the fourth colour at the right (3).
+    /// The revision: 0 the first Amigas' colours, 1 the later ones'.
+    /// </summary>
+    public static byte[] AmigaIcon(int revision)
+    {
+        string[] rows = ["01111110", "12200331", "12200331", "01111110"];
+        var f = new byte[78 + 20 + 2 * 4 * 2];
+        f[0] = 0xE3; f[1] = 0x10; f[3] = 1;
+        f[13] = 8; f[15] = 4;                               // (the gadget: 8 × 4)
+        f[25] = 1;                                          // (it has a picture)
+        f[47] = (byte)revision;
+        f[48] = 1;                                          // (a disk's)
+        f[78 + 5] = 8; f[78 + 7] = 4; f[78 + 9] = 2;        // the picture: 8 × 4, two planes
+        f[78 + 13] = 1; f[78 + 14] = 3;
+        for (var p = 0; p < 2; p++)
+            for (var y = 0; y < 4; y++)
+                for (var x = 0; x < 8; x++)
+                    if ((rows[y][x] - '0' >> p & 1) != 0) f[98 + p * 8 + y * 2] |= (byte)(0x80 >> x);
+        return f;
+    }
+
     public static byte[] Adf(string name, bool ffs, params (string Path, byte[] Data)[] files)
     {
         var d = new byte[1760 * 512];
@@ -696,6 +719,254 @@ internal static class ArchiveWriters
             o.AddRange(e);
             o.AddRange(packed);
         }
+        return [.. o];
+    }
+
+    // ── Hard disks' images ──────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// A FAT16 or FAT32 volume (bits), a sector a cluster: its files in their folders, each file's clusters with
+    /// others between them, a name that is not 8.3 in capitals as a long one (VFAT) before its short one.
+    /// </summary>
+    public static byte[] Fat(int bits, params (string Path, byte[] Data)[] files)
+    {
+        const int clusters = 4200;
+        int reserved = bits == 32 ? 32 : 1, rootEntries = bits == 32 ? 0 : 112;
+        var perFat = ((clusters + 2) * (bits / 8) + 511) / 512;
+        var rootAt = (reserved + 2 * perFat) * 512;
+        var data = rootAt + rootEntries * 32;
+        var total = data / 512 + clusters;
+        var d = new byte[total * 512];
+        void W16(int at, int v) { d[at] = (byte)v; d[at + 1] = (byte)(v >> 8); }
+        void W32(int at, uint v) { W16(at, (int)(v & 0xFFFF)); W16(at + 2, (int)(v >> 16)); }
+        W16(11, 512); d[13] = 1; W16(14, reserved); d[16] = 2; W16(17, rootEntries); W16(19, total); d[21] = 0xF8;
+        if (bits == 32) { W32(36, (uint)perFat); W32(44, 2); }
+        else W16(22, perFat);
+        var fat = new uint[clusters + 2];
+        var end = bits == 32 ? 0x0FFFFFFFu : 0xFFFFu;
+        fat[0] = end & 0xFFFFFFF8; fat[1] = end;
+        var next = bits == 32 ? 3 : 2;                          // (FAT32: cluster 2 is the root's)
+        int Store(byte[] bytes, int first = 0)
+        {
+            var before = 0;
+            for (var at = 0; at < bytes.Length || at == 0; at += 512)
+            {
+                var c = at == 0 && first != 0 ? first : next;
+                if (c == next) next += 2;                       // (one left free after each: no chain in a row)
+                if (before != 0) fat[before] = (uint)c; else first = c;
+                fat[c] = end;
+                bytes.AsSpan(at, Math.Min(512, bytes.Length - at)).CopyTo(d.AsSpan(data + (c - 2) * 512));
+                before = c;
+            }
+            return first;
+        }
+        var tree = new SortedDictionary<string, List<(string Name, byte[]? Data)>>(StringComparer.Ordinal) { [""] = [] };
+        void Folder(string path)
+        {
+            if (tree.ContainsKey(path)) return;
+            var cut = path.LastIndexOf('/');
+            var parent = cut < 0 ? "" : path[..cut];
+            Folder(parent);
+            tree[path] = [];
+            tree[parent].Add((cut < 0 ? path : path[(cut + 1)..], null));
+        }
+        foreach (var (path, bytes) in files)
+        {
+            var cut = path.LastIndexOf('/');
+            var parent = cut < 0 ? "" : path[..cut];
+            Folder(parent);
+            tree[parent].Add((cut < 0 ? path : path[(cut + 1)..], bytes));
+        }
+        byte[] Entries(string path)
+        {
+            var o = new List<byte>();
+            var n = 0;
+            foreach (var (name, bytes) in tree[path])
+            {
+                var dot = name.LastIndexOf('.');
+                string stem = dot > 0 ? name[..dot] : name, ext = dot > 0 ? name[(dot + 1)..] : "";
+                var plain = stem.Length is > 0 and <= 8 && ext.Length <= 3 && name == name.ToUpperInvariant() && name.All(c => c < 127 && c != ' ');
+                if (!plain)
+                {
+                    stem = new string(stem.ToUpperInvariant().Where(char.IsAsciiLetterOrDigit).Take(6).ToArray()) + "~" + ++n;
+                    ext = new string(ext.ToUpperInvariant().Where(char.IsAsciiLetterOrDigit).Take(3).ToArray());
+                }
+                var e = new byte[32];
+                Encoding.ASCII.GetBytes(stem.PadRight(8) + ext.PadRight(3)).CopyTo(e, 0);
+                if (!plain)
+                {
+                    var sum = 0;
+                    for (var k = 0; k < 11; k++) sum = ((sum & 1) << 7 | sum >> 1) + e[k] & 0xFF;
+                    var parts = (name.Length + 12) / 13;
+                    for (var part = parts; part >= 1; part--)
+                    {
+                        var l = new byte[32];
+                        l[0] = (byte)(part | (part == parts ? 0x40 : 0)); l[11] = 0x0F; l[13] = (byte)sum;
+                        var k = 0;
+                        foreach (var at in (int[])[1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30])
+                        {
+                            var i = (part - 1) * 13 + k++;
+                            var c = i < name.Length ? name[i] : i == name.Length ? '\0' : '\uFFFF';
+                            l[at] = (byte)c; l[at + 1] = (byte)(c >> 8);
+                        }
+                        o.AddRange(l);
+                    }
+                }
+                var first = bytes is null ? Store(Entries(path.Length > 0 ? path + "/" + name : name)) : bytes.Length > 0 ? Store(bytes) : 0;
+                e[11] = (byte)(bytes is null ? 0x10 : 0x20);
+                e[22] = (13 << 11 | 37 << 5 | 10) & 0xFF; e[23] = (13 << 11 | 37 << 5 | 10) >> 8;         // 1996-12-15 13:37:20
+                e[24] = (16 << 9 | 12 << 5 | 15) & 0xFF; e[25] = (16 << 9 | 12 << 5 | 15) >> 8;
+                e[20] = (byte)(first >> 16); e[21] = (byte)(first >> 24); e[26] = (byte)first; e[27] = (byte)(first >> 8);
+                if (bytes is not null) { e[28] = (byte)bytes.Length; e[29] = (byte)(bytes.Length >> 8); e[30] = (byte)(bytes.Length >> 16); }
+                o.AddRange(e);
+            }
+            return [.. o];
+        }
+        var top = Entries("");
+        if (bits == 32) Store(top, 2);
+        else top.CopyTo(d, rootAt);
+        for (var copy = 0; copy < 2; copy++)
+            for (var c = 0; c < fat.Length; c++)
+            {
+                var at = (reserved + copy * perFat) * 512 + c * (bits / 8);
+                if (bits == 32) W32(at, fat[c]); else W16(at, (int)fat[c]);
+            }
+        return d;
+    }
+
+    /// <summary>
+    /// A hard disk with the PC's table of partitions: the first two in its root sector, the rest behind an
+    /// extended one, each in a sector of its own that points on to the next.
+    /// </summary>
+    public static byte[] Mbr(params (byte Type, byte[] Volume)[] parts)
+    {
+        var o = new List<byte>(new byte[63 * 512]);
+        void Entry(int sector, int slot, byte type, long start, long size)
+        {
+            var at = sector * 512 + 446 + slot * 16;
+            o[at + 4] = type;
+            for (var k = 0; k < 4; k++) { o[at + 8 + k] = (byte)(start >> (k * 8)); o[at + 12 + k] = (byte)(size >> (k * 8)); }
+            o[sector * 512 + 510] = 0x55; o[sector * 512 + 511] = 0xAA;
+        }
+        o[510] = 0x55; o[511] = 0xAA;
+        var extended = 0;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var (type, volume) = parts[i];
+            if (i < 2)
+            {
+                Entry(0, i, type, o.Count / 512, volume.Length / 512);
+                o.AddRange(volume);
+                continue;
+            }
+            var own = o.Count / 512;                            // its own sector, and 62 more before it
+            o.AddRange(new byte[63 * 512]);
+            if (extended == 0)
+            {
+                extended = own;
+                Entry(0, 2, 0x05, own, parts.Skip(2).Sum(p => p.Volume.Length / 512 + 63));
+            }
+            Entry(own, 0, type, 63, volume.Length / 512);
+            o.AddRange(volume);
+            if (i + 1 < parts.Length) Entry(own, 1, 0x05, o.Count / 512 - extended, parts[i + 1].Volume.Length / 512 + 63);
+        }
+        return [.. o];
+    }
+
+    /// <summary>A hard disk with Atari's table of partitions (AHDI): the first two in its root sector, the rest in a chain (XGM).</summary>
+    public static byte[] Ahdi(params byte[][] parts)
+    {
+        var o = new List<byte>(new byte[2 * 512]);
+        void Entry(int sector, int slot, string id, long start, long size)
+        {
+            var at = sector * 512 + 454 + slot * 12;
+            o[at] = 1;
+            for (var k = 0; k < 3; k++) o[at + 1 + k] = (byte)id[k];
+            for (var k = 0; k < 4; k++) { o[at + 4 + k] = (byte)(start >> (24 - k * 8)); o[at + 8 + k] = (byte)(size >> (24 - k * 8)); }
+        }
+        var extended = 0;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (i < 2)
+            {
+                Entry(0, i, i == 0 ? "GEM" : "BGM", o.Count / 512, parts[i].Length / 512);
+                o.AddRange(parts[i]);
+                continue;
+            }
+            var own = o.Count / 512;
+            o.AddRange(new byte[512]);
+            if (extended == 0)
+            {
+                extended = own;
+                Entry(0, 2, "XGM", own, parts.Skip(2).Sum(p => p.Length / 512 + 1));
+            }
+            Entry(own, 0, "BGM", 1, parts[i].Length / 512);
+            o.AddRange(parts[i]);
+            if (i + 1 < parts.Length) Entry(own, 1, "XGM", o.Count / 512 - extended, parts[i + 1].Length / 512 + 1);
+        }
+        return [.. o];
+    }
+
+    /// <summary>
+    /// An Amiga's hard disk with a Rigid Disk Block: each partition (a disk of 1760 blocks, as <see cref="Adf"/>
+    /// makes) 55 cylinders of 32 blocks, the first cylinder the disk's own blocks (RDSK, then a PART for each).
+    /// </summary>
+    public static byte[] Rdb(params byte[][] parts)
+    {
+        const int cylinder = 32;
+        var d = new byte[(1 + parts.Length * 55) * cylinder * 512];
+        void L(int block, int at, uint v) { var p = block * 512 + at; d[p] = (byte)(v >> 24); d[p + 1] = (byte)(v >> 16); d[p + 2] = (byte)(v >> 8); d[p + 3] = (byte)v; }
+        "RDSK"u8.CopyTo(d);
+        L(0, 16, 512); L(0, 28, 1);
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var block = 1 + i;
+            "PART"u8.CopyTo(d.AsSpan(block * 512));
+            L(block, 16, i + 1 < parts.Length ? (uint)block + 1 : 0xFFFFFFFF);
+            var name = Encoding.ASCII.GetBytes("DH" + i);
+            d[block * 512 + 36] = (byte)name.Length;
+            name.CopyTo(d, block * 512 + 37);
+            uint[] env = [16, 128, 0, 1, 1, cylinder, 2, 0, 0, (uint)(1 + i * 55), (uint)(55 + i * 55), 30, 0, 0x7FFFFFFF, 0xFFFFFFFF, 0];
+            for (var k = 0; k < env.Length; k++) L(block, 128 + k * 4, env[k]);
+            parts[i].AsSpan(0, 4).CopyTo(d.AsSpan(block * 512 + 192));
+            parts[i].CopyTo(d, (1 + i * 55) * cylinder * 512);
+        }
+        return d;
+    }
+
+    /// <summary>
+    /// A disk in a VHD: as it is with the foot after it, or one that grows: the foot's copy, a header, the table
+    /// of blocks (4096 bytes each; one that is all zeros is not kept), then each block behind its bitmap.
+    /// </summary>
+    public static byte[] Vhd(byte[] disk, bool growing)
+    {
+        var foot = new byte[512];
+        "conectix"u8.CopyTo(foot);
+        void B(byte[] b, int at, ulong v, int bytes) { for (var k = 0; k < bytes; k++) b[at + k] = (byte)(v >> ((bytes - 1 - k) * 8)); }
+        B(foot, 48, (ulong)disk.Length, 8);
+        B(foot, 60, growing ? 3u : 2u, 4);
+        if (!growing) return [.. disk, .. foot];
+        const int block = 4096;
+        B(foot, 16, 512, 8);
+        var count = (disk.Length + block - 1) / block;
+        var header = new byte[1024];
+        "cxsparse"u8.CopyTo(header);
+        B(header, 16, 1536, 8); B(header, 28, (ulong)count, 4); B(header, 32, block, 4);
+        var table = new byte[(count * 4 + 511) / 512 * 512];
+        Array.Fill(table, (byte)0xFF);
+        var o = new List<byte>();
+        o.AddRange(foot); o.AddRange(header); o.AddRange(table);
+        for (var i = 0; i < count; i++)
+        {
+            var part = disk.AsSpan(i * block, Math.Min(block, disk.Length - i * block));
+            if (!part.ContainsAnyExcept((byte)0)) continue;
+            var at = (uint)(o.Count / 512);
+            for (var k = 0; k < 4; k++) o[1536 + i * 4 + k] = (byte)(at >> (24 - k * 8));
+            o.AddRange(Enumerable.Repeat((byte)0xFF, 512));      // (its bitmap)
+            o.AddRange(part.ToArray());
+            o.AddRange(new byte[block - part.Length]);
+        }
+        o.AddRange(foot);
         return [.. o];
     }
 }

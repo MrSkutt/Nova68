@@ -146,6 +146,113 @@ public class SafeFilesTests : IDisposable
         Assert.Equal(HostInterface.ErrBadArgument, Do(h, HostInterface.CmdDriveFree, (1 << 12) - 4));
     }
 
+    // COPYSTART, COPYSTEP, COPYSTOP: a copy as COPY makes, so many bytes at a time, telling how far it is
+    [Fact]
+    public void A_copy_is_made_a_step_at_a_time_and_tells_how_far_it_is()
+    {
+        Directory.CreateDirectory(At("a/b"));
+        var one = Enumerable.Range(0, 1000).Select(i => (byte)i).ToArray();
+        var two = Enumerable.Range(0, 2500).Select(i => (byte)(i * 7)).ToArray();
+        File.WriteAllBytes(At("a/one"), one);
+        File.WriteAllBytes(At("a/b/two"), two);
+        File.WriteAllBytes(At("a/b/none"), []);
+        File.SetLastWriteTimeUtc(At("a/one"), new DateTime(1991, 6, 17, 13, 37, 20, DateTimeKind.Utc));
+        var ram = new byte[1 << 12];
+        using var h = new HostInterface(ram);
+        void Name(int at, string path) => Encoding.UTF8.GetBytes(path + "\0").CopyTo(ram, at);
+        int Long(int at) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(ram.AsSpan(at));
+        const uint From = 0x100, To = 0x180, Told = 0x200, File1 = 0x300;
+        Name(0x100, "/a"); Name(0x180, "/copy");
+        Assert.Equal(HostInterface.ErrNoDrive, Do(h, HostInterface.CmdCopyStart, From, To, Told));
+        h.Mount(_dir);
+        Assert.Equal(HostInterface.ErrBadArgument, Do(h, HostInterface.CmdCopyStep, 1000, Told, File1));  // (none begun)
+        Assert.Equal(0, Do(h, HostInterface.CmdCopyStart, From, 0, Told));                               // only counted
+        Assert.Equal((3, 1, 3500, 4), (Long(0x200), Long(0x204), Long(0x208), Long(0x20C)));
+        Assert.Equal(HostInterface.ErrBadArgument, Do(h, HostInterface.CmdCopyStep, 1000, Told, File1));
+        Assert.Equal(0, Do(h, HostInterface.CmdCopyStart, From, To, Told));                              // begun:
+        Assert.Equal((3, 1, 3500, 4), (Long(0x200), Long(0x204), Long(0x208), Long(0x20C)));
+        Assert.False(Directory.Exists(At("copy")));                                                      // nothing made yet
+        int steps = 0, more;
+        do
+        {
+            more = Do(h, HostInterface.CmdCopyStep, 600, Told, File1);
+            steps++;
+            Assert.InRange(more, 0, 1);
+            Assert.Equal((3, 3500), (Long(0x204), Long(0x20C)));
+            Assert.InRange(Long(0x208), more == 1 ? steps * 600 : 3500, steps * 600);
+            Assert.Contains(Encoding.UTF8.GetString(ram, 0x300, Array.IndexOf(ram, (byte)0, 0x300) - 0x300), new[] { "one", "two", "none" });
+        }
+        while (more == 1 && steps < 20);
+        Assert.Equal(6, steps);
+        Assert.Equal((3, 3500), (Long(0x200), Long(0x208)));
+        Assert.Equal(one, File.ReadAllBytes(At("copy/one")));
+        Assert.Equal(two, File.ReadAllBytes(At("copy/b/two")));
+        Assert.Empty(File.ReadAllBytes(At("copy/b/none")));
+        Assert.Equal(new DateTime(1991, 6, 17, 13, 37, 20, DateTimeKind.Utc), File.GetLastWriteTimeUtc(At("copy/one")));
+        Assert.Equal(HostInterface.ErrBadArgument, Do(h, HostInterface.CmdCopyStep, 600, Told, File1));  // (it is made)
+        Assert.Equal(HostInterface.ErrExists, Do(h, HostInterface.CmdCopyStart, From, To));
+
+        Name(0x180, "/half");                                                                            // stopped:
+        Assert.Equal(0, Do(h, HostInterface.CmdCopyStart, From, To));
+        Assert.Equal(1, Do(h, HostInterface.CmdCopyStep, 1200));
+        Assert.True(Directory.Exists(At("half")));
+        Assert.Equal(0, Do(h, HostInterface.CmdCopyStop, 0));
+        Assert.False(Directory.Exists(At("half")));                                                      // what was made is away
+        Assert.Equal(HostInterface.ErrBadArgument, Do(h, HostInterface.CmdCopyStep, 1200));
+
+        Name(0x100, "/a/one"); Name(0x180, "/a/one copy");                                               // a file, at once
+        Assert.Equal(0, Do(h, HostInterface.CmdCopyStart, From, To, Told));
+        Assert.Equal((1, 0, 1000, 1), (Long(0x200), Long(0x204), Long(0x208), Long(0x20C)));
+        Assert.Equal(0, Do(h, HostInterface.CmdCopyStep, 1 << 20, Told, File1));
+        Assert.Equal(one, File.ReadAllBytes(At("a/one copy")));
+        Name(0x100, "/a"); Name(0x180, "/a/b/in");
+        Assert.Equal(HostInterface.ErrBadArgument, Do(h, HostInterface.CmdCopyStart, From, To));         // (not into itself)
+        Name(0x100, "/none");
+        Assert.Equal(HostInterface.ErrNotFound, Do(h, HostInterface.CmdCopyStart, From, To));
+        Assert.Equal(HostInterface.ErrNotFound, Do(h, HostInterface.CmdCopyStart, From, 0));
+    }
+
+    // ICONREAD: an Amiga's icon as pixels, in the colours of the desktop of its day
+    [Fact]
+    public void An_Amigas_icon_is_read_as_pixels_in_its_desktops_colours()
+    {
+        File.WriteAllBytes(At("Disk.info"), ArchiveWriters.AmigaIcon(1));
+        File.WriteAllBytes(At("old.info"), ArchiveWriters.AmigaIcon(0));
+        File.WriteAllText(At("text.info"), "not an icon at all, only a text that is long enough to be looked at as one might be, and then some more of it");
+        var ram = new byte[1 << 12];
+        using var h = new HostInterface(ram);
+        Encoding.UTF8.GetBytes("/Disk.info\0").CopyTo(ram, 0x100);
+        Encoding.UTF8.GetBytes("/old.info\0").CopyTo(ram, 0x140);
+        Encoding.UTF8.GetBytes("/text.info\0").CopyTo(ram, 0x180);
+        Encoding.UTF8.GetBytes("/none.info\0").CopyTo(ram, 0x1C0);
+        const uint Most = 16 << 16 | 16;
+        Assert.Equal(HostInterface.ErrNoDrive, Do(h, HostInterface.CmdIconRead, 0x100, 0x400, Most));
+        h.Mount(_dir);
+        uint At2(int x, int y) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(ram.AsSpan(0x404 + (y * 8 + x) * 4));
+        Assert.Equal(4 + 8 * 8 * 4, Do(h, HostInterface.CmdIconRead, 0x100, 0x400, Most));
+        Assert.Equal(new byte[] { 0, 8, 0, 8 }, ram[0x400..0x404]);                 // 8 × 8: each row is two
+        Assert.Equal(0u, At2(0, 0));                                                // around it: see-through
+        Assert.Equal(0u, At2(7, 7));
+        Assert.Equal(0xFF000000, At2(1, 0));                                        // the later desktop's: black,
+        Assert.Equal(0xFFFFFFFF, At2(1, 2));                                        // white,
+        Assert.Equal(0xFFFFFFFF, At2(1, 3));
+        Assert.Equal(0xFF6688BB, At2(5, 2));                                        // blue,
+        Assert.Equal(0xFFAAAAAA, At2(3, 2));                                        // and its grey inside the picture
+        Assert.Equal(0xFFAAAAAA, At2(4, 5));
+        Assert.Equal(4 + 8 * 8 * 4, Do(h, HostInterface.CmdIconRead, 0x140, 0x400, Most));
+        Assert.Equal(0u, At2(0, 0));
+        Assert.Equal(0xFFFFFFFF, At2(1, 0));                                        // the first desktop's: white,
+        Assert.Equal(0xFF000020, At2(1, 2));                                        // black,
+        Assert.Equal(0xFFFF8800, At2(5, 2));                                        // orange,
+        Assert.Equal(0xFF0055AA, At2(3, 2));                                        // and its blue
+        Assert.Equal(4 + 4 * 4 * 4, Do(h, HostInterface.CmdIconRead, 0x100, 0x400, 4 << 16 | 6));   // made smaller to fit
+        Assert.Equal(new byte[] { 0, 4, 0, 4 }, ram[0x400..0x404]);
+        Assert.Equal(HostInterface.ErrNotPicture, Do(h, HostInterface.CmdIconRead, 0x180, 0x400, Most));
+        Assert.Equal(HostInterface.ErrNotFound, Do(h, HostInterface.CmdIconRead, 0x1C0, 0x400, Most));
+        Assert.Equal(HostInterface.ErrBadArgument, Do(h, HostInterface.CmdIconRead, 0x100, 0x400, 0));
+        Assert.Equal(HostInterface.ErrBadArgument, Do(h, HostInterface.CmdIconRead, 0x100, 0x400, 64 << 16 | 64));   // (more than the memory has)
+    }
+
     [Fact]
     public void A_folders_stamp_is_another_when_what_is_told_of_it_changes()
     {

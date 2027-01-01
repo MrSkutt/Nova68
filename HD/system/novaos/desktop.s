@@ -41,9 +41,19 @@ render_desktop:
         rts
 
 ; One of the desktop's icons: D0, D1 its column's top left, A0 its picture, A1 its name, D6 which
-; (1 the drive, 2 the Trash), chosen when desk_sel or desk_hover is it
+; (1 the drive, 2 the Trash), chosen when desk_sel or desk_hover is it.
+; desk_icon_of: its picture is D2 × D3 (a disk's own: no larger than DICON_W × DICON_H), not 32 × 32
 desk_icon:
+        movem.l d2-d3,-(sp)
+        moveq   #32,d2
+        moveq   #32,d3
+        bsr.s   desk_icon_of
+        movem.l (sp)+,d2-d3
+        rts
+desk_icon_of:
         movem.l d0-d6/a0-a2,-(sp)
+        move.w  d2,dicon_w
+        move.w  d3,dicon_h
         move.l  a1,a2
         moveq   #0,d5
         cmp.w   desk_sel,d6
@@ -52,18 +62,26 @@ desk_icon:
         bne.s   .icon
 .lit:   moveq   #1,d5
         movem.w d0-d1,-(sp)                     ; chosen: a little darker behind it, rounded
-        add.w   #(DRIVE_W-40)/2,d0
+        move.w  dicon_w,d2                      ; (four pixels wider than the picture on every side)
+        addq.w  #8,d2
+        move.w  #DRIVE_W,d3
+        sub.w   d2,d3
+        asr.w   #1,d3
+        add.w   d3,d0
         subq.w  #4,d1
-        moveq   #40,d2
-        moveq   #40,d3
+        move.w  dicon_h,d3
+        addq.w  #8,d3
         moveq   #C_DESKSEL,d4
         bsr     fill_rect
         bsr     round_corners                   ; (the corners the desktop's colour 0)
         movem.w (sp)+,d0-d1
 .icon:  movem.w d0-d1,-(sp)
-        add.w   #(DRIVE_W-32)/2,d0
-        moveq   #32,d2
-        moveq   #32,d3
+        move.w  dicon_w,d2                      ; its picture, in the middle of its column
+        move.w  #DRIVE_W,d3
+        sub.w   d2,d3
+        asr.w   #1,d3
+        add.w   d3,d0
+        move.w  dicon_h,d3
         bsr     draw_pic
         movem.w (sp)+,d0-d1
         move.l  a2,a0                           ; its name, centred, with a shadow
@@ -74,7 +92,8 @@ desk_icon:
         add.w   #DRIVE_W,d0
         asr.w   #1,d0
         add.w   d4,d0
-        add.w   #36,d1
+        add.w   dicon_h,d1                      ; (four pixels under the picture)
+        addq.w  #4,d1
         tst.w   d5
         beq.s   .plain
         movem.w d0-d1,-(sp)                     ; chosen: on the accent
@@ -105,7 +124,8 @@ desk_icon:
         movem.l (sp)+,d0-d6/a0-a2
         rts
 
-; The desktop's icon under the pointer → D0 = 0 none, 1 the drive, 2 the Trash, 3 the disk in A, 4 the CD
+; The desktop's icon under the pointer → D0 = 0 none, 1 the drive, 2 the Trash, 3 the disk in A, 4 the CD,
+; 5 the hard disk that is mounted
 desk_at:
         movem.l d1-d3,-(sp)
         moveq   #1,d3
