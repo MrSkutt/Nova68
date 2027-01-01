@@ -13,7 +13,7 @@ FONT_H          equ     10
 ROWS_MEM        equ     $100000                 ; its rows, as they are laid out
 ROWS_MAX        equ     16000
 LINKS_MAX       equ     600
-LINK_SIZE       equ     256                     ; a link's target
+LINK_SIZE       equ     512                     ; a link's target (a web page's address may be long)
 HEADS_MAX       equ     400
 HEAD_SIZE       equ     64                      ; a heading: its row.l, its name as links have it
 PARA_MAX        equ     8192

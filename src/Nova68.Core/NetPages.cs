@@ -34,8 +34,9 @@ public interface INetPages
 }
 
 /// <summary>
-/// Gemini (TLS, port 1965) and Gopher (port 70) pages fetched and made the Markdown NovaOS's Help and
-/// Browser lay out: Gemtext's lines and a Gopher menu's items, links made whole URLs.
+/// Gemini (TLS, port 1965) and Gopher (port 70) pages, and the web's (<see cref="HtmlPages"/>), fetched and made
+/// the Markdown NovaOS's Help and Browser lay out: Gemtext's lines, a Gopher menu's items, a web page's text, links
+/// made whole URLs.
 /// </summary>
 public sealed class NetPages(INetConnector connector) : INetPages
 {
@@ -80,8 +81,27 @@ public sealed class NetPages(INetConnector connector) : INetPages
                         return GopherPage(uri, await Gopher(net, uri, timeout.Token));
                     case "ftp":
                         return await Ftp(net, uri, timeout.Token);
+                    case "http" or "https":
+                        if (query is null && uri.Fragment.StartsWith("#" + HtmlPages.Ask, StringComparison.Ordinal))      // (a search: its text first)
+                            return new NetPage(url, NetPageKind.Input, "# " + Escape(uri.Host) + "\n\nA search: what is it to look for?\n");
+                        var answer = await HtmlPages.Get(net, uri, MaxBytes, timeout.Token);
+                        if (answer.Status is 301 or 302 or 303 or 307 or 308 && answer.Headers.TryGetValue("location", out var elsewhere))
+                        {
+                            if (hop >= MaxRedirects) return Problem(url, "Too many redirects", "It kept sending the browser elsewhere.");
+                            url = Resolve(uri, elsewhere) ?? url;
+                            continue;
+                        }
+                        // (a page that only says where to go, as a search's results do of their links)
+                        if (answer.Status is >= 200 and < 300 && answer.Body.Length < 65536 && IsHtml(answer)
+                            && HtmlPages.Elsewhere(HtmlPages.Text(answer.Body, answer.Type), uri) is { } sent)
+                        {
+                            if (hop >= MaxRedirects) return Problem(url, "Too many redirects", "It kept sending the browser elsewhere.");
+                            url = sent.AbsoluteUri;
+                            continue;
+                        }
+                        return WebPage(uri, answer);
                     default:
-                        return Problem(url, "Not here", $"Only **gemini://**, **gopher://** and **ftp://** pages can be read here, not {uri.Scheme}:// ones.\n\n```\n{url}\n```");
+                        return Problem(url, "Not here", $"Only web pages (**https://**, **http://**) and **gemini://**, **gopher://** and **ftp://** ones can be read here, not {uri.Scheme}:// ones.\n\n```\n{url}\n```");
                 }
             }
         }
@@ -137,19 +157,27 @@ public sealed class NetPages(INetConnector connector) : INetPages
     // Under an FTP folder: the browser's own link to send a file there
     public const string UploadLink = "\n- [Upload a file here...](nova:upload)\n";
 
-    /// <summary>An address as typed made whole: gemini:// if it says nothing, a / after a server alone.</summary>
+    /// <summary>An address as typed made whole: https:// if it says nothing (the web), a / after a server alone.</summary>
     public static string Normalise(string url)
     {
         url = url.Trim();
-        if (!url.Contains("://")) url = "gemini://" + url;
+        if (!url.Contains("://")) url = "https://" + url;
         var host = url.IndexOf("://", StringComparison.Ordinal) + 3;
         if (url.IndexOf('/', host) < 0) url += "/";
         return url;
     }
 
-    /// <summary>The address with its search's text: Gemini's after ?, Gopher's after a tab (%09).</summary>
+    /// <summary>The address with its search's text: Gemini's after ?, Gopher's after a tab (%09), a web form's as its field
+    /// (named after <see cref="HtmlPages.Ask"/> in the address's fragment).</summary>
     public static string WithQuery(string url, string query)
     {
+        if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            var ask = url.IndexOf("#" + HtmlPages.Ask, StringComparison.Ordinal);
+            if (ask < 0) return url;
+            var head = url[..ask];
+            return head + (head.Contains('?') ? "&" : "?") + url[(ask + 1 + HtmlPages.Ask.Length)..] + "=" + Uri.EscapeDataString(query).Replace("%20", "+");
+        }
         if (url.StartsWith("gopher://", StringComparison.OrdinalIgnoreCase))
         {
             var tab = url.IndexOf("%09", StringComparison.Ordinal);
@@ -195,6 +223,48 @@ public sealed class NetPages(INetConnector connector) : INetPages
             default:
                 return Problem(url, $"Error {status}", Escape(meta.Length > 0 ? meta : "The server said no."));
         }
+    }
+
+    // ── The web ──────────────────────────────────────────────────────────────
+
+    // A web server's answer as a page: its HTML made Markdown, a plain text as it is, anything else a file to keep
+    private static string TypeOf(HttpAnswer answer)
+    {
+        var type = answer.Type.Split(';')[0].Trim().ToLowerInvariant();
+        return type.Length > 0 ? type : LooksLikeHtml(answer.Body) ? "text/html" : "application/octet-stream";
+    }
+
+    private static bool IsHtml(HttpAnswer answer) => TypeOf(answer) is "text/html" or "application/xhtml+xml";
+
+    private static NetPage WebPage(Uri uri, HttpAnswer answer)
+    {
+        var url = uri.AbsoluteUri;
+        var type = TypeOf(answer);
+        var html = IsHtml(answer);
+        if (answer.Status is < 200 or >= 300)
+        {
+            var why = answer.Status switch
+            {
+                401 or 407 => "The page asks for a name and a password, which the browser cannot give it.",
+                403 => "The server does not let the browser read this page.",
+                404 or 410 => "There is no page at this address.",
+                429 => "The server says it has been asked too often: try again in a while.",
+                >= 500 => "The server could not answer: something is wrong at its end.",
+                _ => "The server did not give the page.",
+            };
+            var said = html && answer.Body.Length > 0 ? "\n\n---\n\n" + HtmlPages.ToMarkdown(HtmlPages.Text(answer.Body, answer.Type), uri) : "";
+            return Problem(url, $"Error {answer.Status}", why + (answer.Reason.Length > 0 ? " (" + Escape(answer.Reason) + ")" : "") + said);
+        }
+        if (html) return new NetPage(url, NetPageKind.Page, HtmlPages.ToMarkdown(HtmlPages.Text(answer.Body, answer.Type), uri));
+        if (type.StartsWith("text/") || type is "application/json" or "application/xml" or "application/rss+xml" or "application/atom+xml" or "application/javascript")
+            return new NetPage(url, NetPageKind.Page, Plain(HtmlPages.Text(answer.Body, answer.Type)));
+        return new NetPage(url, NetPageKind.File, "", answer.Body, FileNameOf(uri, type));
+    }
+
+    private static bool LooksLikeHtml(byte[] body)
+    {
+        var start = Encoding.Latin1.GetString(body, 0, Math.Min(body.Length, 512)).TrimStart('\uFEFF', ' ', '\r', '\n', '\t');
+        return start.StartsWith("<!doctype html", StringComparison.OrdinalIgnoreCase) || start.StartsWith("<html", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Gemtext made Markdown: each text line a paragraph, => links a list of whole URLs, ``` as it is.</summary>

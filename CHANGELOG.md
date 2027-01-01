@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The web in the Browser
+
+- **Browser reads web pages** (`https://`, `http://`), as their text: the computer Nova 68 runs on fetches the page and makes its HTML the Markdown the Browser lays out. Headings, paragraphs, lists, quotes, code and tables of figures; each link a whole address; a picture its caption and a link to it. The page's own text comes first, and its menus and footers after it, under a line. A form that searches is a link that asks for the text. No scripts are run, no styles followed, no cookies kept. An address typed with no `gemini://` or the like before it is now a web page's. (A first step: pictures drawn in the page are to come.)
+
 ### Disks made and written: empty images, drive A written back, real disks
 
 - *New → Disk Image* makes an empty disk's image, formatted as its computer formats one: a PC's of 720 KB or 1.44 MB (`.img`), an Atari ST's of 720 KB (`.st`), an Amiga's of 880 KB with the old file system or the fast one (`.adf`). Its name is typed as a new file's, its ending kept; an Amiga's disk is named as its file (`HOST_DISKNEW`, a new host call).

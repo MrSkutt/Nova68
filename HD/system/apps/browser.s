@@ -1,12 +1,12 @@
-; Browser: Gemini and Gopher pages, FTP and SFTP folders, read in NovaOS, an app (see the manual's Apps).
+; Browser: web pages, Gemini and Gopher pages, FTP and SFTP folders, read in NovaOS, an app (see the manual's Apps).
 ;
 ; The computer Nova 68 runs on fetches the pages (HOST_NETGET, HOST_NETDONE) and makes them the
-; Markdown Help lays out (system/markdown.s): Gemtext's lines, a Gopher menu's items, an FTP
-; folder's files, each link a whole address. While a page comes the window goes on; it shows the page when it is there.
+; Markdown Help lays out (system/markdown.s): a web page's text (its HTML read by the host: no scripts are
+; run), Gemtext's lines, a Gopher menu's items, an FTP folder's files, each link a whole address. While a page comes the window goes on; it shows the page when it is there.
 ;
 ; At the top: Home (its own page of places to start), Back, Reload and the address. A press on the
 ; address, Cmd+L or a letter typed edits it; Return goes there, Esc leaves it as it was. An address
-; without gemini://, gopher:// or ftp:// is taken as Gemini's. A page that asks for a text (a search) has
+; without https://, gemini://, gopher:// or ftp:// is taken as the web's (https://). A page that asks for a text (a search) has
 ; the address field ask for it, Return sends it (a password shown as *s). A link pressed goes there. A file that is no page
 ; is asked about first: Download (into /Downloads), Download As... (the file sheet, files.s) or
 ; Cancel; then Open, Unpack (an archive, beside it) and Show in Folder. An FTP folder has Upload a
@@ -995,12 +995,20 @@ txt_loading:    dc.b    "Loading...",0
 txt_b_home:     dc.b    "Home",0
 txt_b_back:     dc.b    "Back",0
 txt_b_reload:   dc.b    "Reload",0
-txt_hint_url:   dc.b    "An address: gemini://..., gopher://... or ftp://...",0
+txt_hint_url:   dc.b    "An address: a web page's, or gemini://..., gopher://..., ftp://...",0
 txt_hint_query: dc.b    "What to look for, then Return",0
 txt_home:       dc.b    "# Browser",10,10
-                dc.b    "Pages from **Gemini** and **Gopher**, the small webs of text, and **FTP** folders, "
-                dc.b    "fetched by the computer Nova 68 runs on. Type an address at the top (without a "
-                dc.b    "gemini://, gopher:// or ftp:// it is taken as Gemini's), or start here:",10,10
+                dc.b    "Pages from **the web**, from **Gemini** and **Gopher**, the small webs of text, and **FTP** "
+                dc.b    "folders, fetched by the computer Nova 68 runs on. Type an address at the top (without a "
+                dc.b    "gemini://, gopher:// or ftp:// it is taken as a web page's), or start here:",10,10
+                dc.b    "## The web",10,10
+                dc.b    "A web page is read as its text: its headings, its paragraphs and its links, the menus after "
+                dc.b    "the text. No scripts are run, so a page that is made by them is empty here.",10,10
+                dc.b    "- [Search the web (DuckDuckGo)...](https://lite.duckduckgo.com/lite/#nova-ask=q)",10
+                dc.b    "- [Wikipedia](https://en.wikipedia.org/wiki/Main_Page)",10
+                dc.b    "- [Search Wikipedia...](https://en.wikipedia.org/w/index.php#nova-ask=search)",10
+                dc.b    "- [68k.news: the news, for old computers](http://68k.news/)",10
+                dc.b    "- [The first web page of all (CERN)](http://info.cern.ch/hypertext/WWW/TheProject.html)",10,10
                 dc.b    "## Gemini",10,10
                 dc.b    "- [Project Gemini](gemini://geminiprotocol.net/)",10
                 dc.b    "- [Kennedy: search Geminispace](gemini://kennedy.gemi.dev/)",10
