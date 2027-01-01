@@ -436,6 +436,88 @@ internal static class ArchiveWriters
         return [.. o];
     }
 
+    // ── CD images (ISO 9660) ─────────────────────────────────────────────────
+
+    /// <summary>A CD's image, its files (paths with "/", a folder each part before the last): plain names
+    /// (upper case, ";1" after a file's), or Joliet's long ones in a second descriptor.</summary>
+    public static byte[] Iso(bool joliet, params (string Path, byte[] Data)[] files)
+    {
+        const int sector = 2048;
+        var folders = new List<string> { "" };
+        foreach (var (path, _) in files)
+        {
+            var parts = path.Split('/');
+            for (var k = 1; k < parts.Length; k++)
+                if (string.Join('/', parts[..k]) is var f && !folders.Contains(f)) folders.Add(f);
+        }
+        var firstDir = joliet ? 19 : 18;                    // 16 the first descriptor, (17 Joliet's,) the last one
+        var next = firstDir + folders.Count;
+        var where = new Dictionary<string, int>();
+        foreach (var (path, data) in files)
+        {
+            where[path] = next;
+            next += Math.Max(1, (data.Length + sector - 1) / sector);
+        }
+        var d = new byte[next * sector];
+        void Both32(int at, uint v)
+        {
+            for (var k = 0; k < 4; k++) { d[at + k] = (byte)(v >> 8 * k); d[at + 7 - k] = (byte)(v >> 8 * k); }
+        }
+        byte[] Name(string name, bool folder) => joliet
+            ? System.Text.Encoding.BigEndianUnicode.GetBytes(name)
+            : System.Text.Encoding.ASCII.GetBytes(name.ToUpperInvariant() + (folder ? "" : ";1"));
+        int Record(int at, byte[] name, int extent, int size, bool folder)
+        {
+            var len = 33 + name.Length;
+            len += len & 1;
+            d[at] = (byte)len;
+            Both32(at + 2, (uint)extent);
+            Both32(at + 10, (uint)size);
+            byte[] when = [99, 12, 31, 23, 59, 58, 0];      // 31 December 1999, 23:59:58
+            when.CopyTo(d, at + 18);
+            d[at + 25] = (byte)(folder ? 2 : 0);
+            d[at + 28] = 1; d[at + 31] = 1;
+            d[at + 32] = (byte)name.Length;
+            name.CopyTo(d, at + 33);
+            return at + len;
+        }
+        string Parent(string f) => f.Contains('/') ? f[..f.LastIndexOf('/')] : "";
+        for (var k = 0; k < folders.Count; k++)
+        {
+            var folder = folders[k];
+            var at = (firstDir + k) * sector;
+            at = Record(at, [0], firstDir + k, sector, true);
+            at = Record(at, [1], firstDir + folders.IndexOf(Parent(folder)), sector, true);
+            foreach (var sub in folders.Where(f => f != "" && Parent(f) == folder))
+                at = Record(at, Name(sub[(sub.LastIndexOf('/') + 1)..], true), firstDir + folders.IndexOf(sub), sector, true);
+            foreach (var (path, data) in files.Where(f => Parent(f.Path) == folder))
+            {
+                at = Record(at, Name(path[(path.LastIndexOf('/') + 1)..], false), where[path], data.Length, false);
+                data.CopyTo(d, where[path] * sector);
+            }
+            if (at > (firstDir + k + 1) * sector) throw new InvalidOperationException("full");
+        }
+        void Descriptor(int at, byte type)
+        {
+            d[at] = type;
+            "CD001"u8.CopyTo(d.AsSpan(at + 1));
+            d[at + 6] = 1;
+            Both32(at + 80, (uint)next);
+            Record(at + 156, [0], firstDir, sector, true);
+        }
+        Descriptor(16 * sector, 1);
+        if (joliet)
+        {
+            Descriptor(17 * sector, 2);
+            d[17 * sector + 88] = 0x25; d[17 * sector + 89] = 0x2F; d[17 * sector + 90] = 0x45;
+        }
+        var end = (joliet ? 18 : 17) * sector;
+        d[end] = 255;
+        "CD001"u8.CopyTo(d.AsSpan(end + 1));
+        d[end + 6] = 1;
+        return d;
+    }
+
     // ── Atari ST disks (FAT12) and MSA ───────────────────────────────────────
 
     /// <summary>A 720 KB Atari ST disk as TOS formats it, its files (paths with "/", 8.3 names, a folder each part before the last).</summary>

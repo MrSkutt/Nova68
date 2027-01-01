@@ -1075,7 +1075,7 @@ context_press:
         beq.s   .show
         lea     ctx_drive,a1
         cmp.w   #DESK_DISK,d0
-        bne.s   .show
+        blo.s   .show
         lea     ctx_disk,a1
 .show:  move.l  a1,ctx_items
         move.w  d6,ctx_held

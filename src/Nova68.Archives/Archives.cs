@@ -15,7 +15,7 @@ namespace Nova68.Archives;
 /// <summary>
 /// NovaOS's archives: LHA, LZX, zoo and the old computers' disks read here (<see cref="Lha"/>,
 /// <see cref="Lzx"/>, <see cref="Zoo"/>; the Amiga's ADF and DMS, <see cref="Adf"/> and
-/// <see cref="Dms"/>; the Atari ST's .ST and .MSA, <see cref="AtariDisk"/>), zip, 7z, rar, tar (also
+/// <see cref="Dms"/>; the Atari ST's .ST and .MSA, <see cref="AtariDisk"/>; a CD's .ISO, <see cref="Iso"/>), zip, 7z, rar, tar (also
 /// .gz, .bz2, .xz, .lz, .zst), gz, arc, arj and ace by SharpCompress, and a file packed alone in
 /// bzip2, xz, lzip or compress (.Z). A packed disk (DMS, MSA) shows its files and the whole disk
 /// beside them, unpacked (.adf, .st). Made: zip, tar, tar.gz and gz. A Mac's own files (__MACOSX,
@@ -161,7 +161,7 @@ public sealed class Archives : IArchives
         return true;
     }
 
-    // The files of an LZX or zoo archive, or of a disk (ADF, DMS, ST, MSA); null if it is none of them.
+    // The files of an LZX or zoo archive, or of a disk (ADF, DMS, ST, MSA, ISO); null if it is none of them.
     // Known by what it starts with, a disk by its name's ending too
     private static List<PackedFile>? OldFiles(string fullPath, byte[] head)
     {
@@ -178,6 +178,7 @@ public sealed class Archives : IArchives
             if (diz is not null) files.Add(new PackedFile("FILE_ID.DIZ", diz.Length, time, diz.Length, () => diz));
             return files;
         }
+        if (ext == ".iso") return Iso.Files(fullPath);           // (a CD: read where its files are, not whole)
         if (ext == ".adf")
         {
             var disk = File.ReadAllBytes(fullPath);

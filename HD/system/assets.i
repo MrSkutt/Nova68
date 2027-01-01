@@ -132,3 +132,6 @@ P_LOGO_H         equ     48
 P_FLOPPY         equ     14200
 P_FLOPPY_W       equ     32
 P_FLOPPY_H       equ     32
+P_CD             equ     15224
+P_CD_W           equ     32
+P_CD_H           equ     32

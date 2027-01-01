@@ -3433,6 +3433,79 @@ public partial class NovaOSTests
         }
     }
 
+    // A CD's image (.iso) goes in the CD drive, a drive of its own beside A: Insert Disk on it, an icon CD: on the
+    // desktop (under A's when a disk is in that too) and its window; each is taken out by its own icon's Eject
+    [Fact]
+    public void A_CDs_image_is_put_in_the_CD_drive_beside_drive_A()
+    {
+        var program = ArchiveWriters.Sample(5000, 6);
+        var dir = DriveWith("games.st", ArchiveWriters.AtariSt(("README.TXT", "Atari ST\r\n"u8.ToArray())));
+        File.WriteAllBytes(Path.Combine(dir, "cd.iso"), ArchiveWriters.Iso(true, ("Read Me.txt", "A CD\r\n"u8.ToArray()), ("Games/Pong, the game.prg", program)));
+        var sym = NovaSymbols.Value;
+        Machine? m = null;
+        try
+        {
+            m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Right(int x, int y, int toX, int toY)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(1, true); Frames(4);
+                m.Input.MouseMove(toX, toY); Frames(2);
+                m.Input.MouseButton(1, false); Frames(20);
+            }
+            int In(int drive) => (short)m.Bus.Read16(0x100000 + (uint)sym["disk_in"] + (uint)drive * 2);
+            string FrontPath()
+            {
+                var front = m.Bus.Read8(0x100000 + (uint)sym["zorder"] + (uint)NovaWord(m, "zcount") - 1);
+                var at = 0x100000 + (uint)sym["wins"] + front * (uint)sym["W_SIZE"] + (uint)sym["W_PATH"];
+                var b = new List<byte>();
+                for (byte c; (c = m.Bus.Read8(at++)) != 0 && b.Count < 200;) b.Add(c);
+                return System.Text.Encoding.UTF8.GetString([.. b]);
+            }
+            var blank1 = Pixel(m, 600, 110);                                // (the desktop, where the icons will be)
+            var blank2 = Pixel(m, 600, 168);
+            // the drive's window: system/, cd.iso, games.st in a row
+            Right(220, 90, 240, 90 + 3 + 17 + 8);                           // the CD's image: Insert Disk
+            Assert.Equal((0, 1), (In(0), In(1)));
+            Assert.Equal("A CD\r\n", File.ReadAllText(Path.Combine(dir, ".disk-cd", "Read Me.txt")));
+            Assert.Equal(program, File.ReadAllBytes(Path.Combine(dir, ".disk-cd", "Games", "Pong, the game.prg")));
+            Assert.Equal(".disk-cd/", FrontPath());
+            Assert.NotEqual(blank1, Pixel(m, 600, 110));                    // its icon: the first place under the drive's
+            Assert.Equal(blank2, Pixel(m, 600, 168));
+            // a new start: the CD is still in
+            m.Dispose();
+            m = Boot(dir);
+            Assert.Equal((0, 1), (In(0), In(1)));
+            foreach (var key in new[] { 0xE3, 0x1A }) m.Input.KeyDown(key);     // Cmd+W: its window away,
+            Frames(4);
+            foreach (var key in new[] { 0x1A, 0xE3 }) m.Input.KeyUp(key);
+            Frames(20);
+            Assert.Equal("", FrontPath());                                  // the drive's in front
+            Right(304, 90, 324, 90 + 3 + 17 + 8);                           // the disk's image: Insert Disk
+            Assert.Equal((1, 1), (In(0), In(1)));
+            Assert.Equal(".disk-a/", FrontPath());
+            Assert.True(File.Exists(Path.Combine(dir, ".disk-cd", "Read Me.txt")));     // (the CD stays in)
+            Assert.NotEqual(blank2, Pixel(m, 600, 168));                    // the CD's icon: now under the disk's
+            m.Dispose();
+            m = Boot(dir);
+            Right(600, 168, 560, 168 + 3 + 17 + 8);                         // the CD's icon: Eject
+            Assert.Equal((1, 0), (In(0), In(1)));
+            Assert.False(Directory.Exists(Path.Combine(dir, ".disk-cd")));
+            Assert.True(Directory.Exists(Path.Combine(dir, ".disk-a")));
+            Right(600, 110, 560, 110 + 3 + 17 + 8);                         // the disk's: Eject
+            Assert.Equal((0, 0), (In(0), In(1)));
+            Assert.False(Directory.Exists(Path.Combine(dir, ".disk-a")));
+            Frames(10);
+            Assert.Equal((blank1, blank2), (Pixel(m, 600, 110), Pixel(m, 600, 168)));
+        }
+        finally
+        {
+            m?.Dispose();
+            Directory.Delete(dir, true);
+        }
+    }
+
     // A click on the name in an Info window edits it there, as in a folder: Return gives the file or the folder
     // the new name, the window says so in its title, and a folder's window goes with it; Esc forgets it
     [Fact]

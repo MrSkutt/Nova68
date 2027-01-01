@@ -105,15 +105,14 @@ desk_icon:
         movem.l (sp)+,d0-d6/a0-a2
         rts
 
-; The desktop's icon under the pointer → D0 = 0 none, 1 the drive, 2 the Trash
+; The desktop's icon under the pointer → D0 = 0 none, 1 the drive, 2 the Trash, 3 the disk in A, 4 the CD
 desk_at:
         movem.l d1-d3,-(sp)
         moveq   #1,d3
         bsr     drive_place
         bsr.s   .hit
         beq.s   .done
-        moveq   #DESK_DISK,d3                   ; (the disk, under it)
-        jsr     disk_at
+        jsr     disk_at                         ; (a disk, under it: D3 which)
         beq.s   .done
         moveq   #0,d3
 .done:  move.l  d3,d0
@@ -141,9 +140,13 @@ open_desk:
         beq.s   .trash
         lea     empty,a0
         cmp.w   #DESK_DISK,d0
-        bne.s   .open
-        lea     txt_disk_dir,a0
+        blo.s   .open
+        move.l  d4,-(sp)                        ; a disk: its drive's folder
+        move.w  d0,d4
+        sub.w   #DESK_DISK,d4
+        jsr     disk_dir
         jsr     disk_read                       ; (the drive is heard)
+        move.l  (sp)+,d4
 .open:  bsr     open_window
         bra.s   .done
 .trash: bsr     open_trash

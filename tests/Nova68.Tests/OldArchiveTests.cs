@@ -101,6 +101,34 @@ public class OldArchiveTests
     }
 
     [Fact]
+    public void A_CDs_image_lists_its_files_by_their_plain_names_or_by_Joliets_long_ones()
+    {
+        using var t = new Temp();
+        var big = ArchiveWriters.Sample(5000, 9);           // (more than two sectors)
+        var plain = t.File("plain.iso", ArchiveWriters.Iso(false, ("README.TXT", "A CD\r\n"u8.ToArray()), ("GAMES/PONG.PRG", big), ("GAMES/DATA/EMPTY.DAT", [])));
+        Assert.Equal("GAMES/ GAMES/DATA/ GAMES/DATA/EMPTY.DAT:0 GAMES/PONG.PRG:5000 README.TXT:6", Listing(plain));
+        Assert.Equal(new DateTime(1999, 12, 31, 23, 59, 58, DateTimeKind.Utc), Archives.List(plain)![^1].Time);
+        Archives.Extract(plain, Path.Combine(t.Dir, "out"), null, false);
+        Assert.Equal(big, File.ReadAllBytes(Path.Combine(t.Dir, "out", "GAMES", "PONG.PRG")));
+        Assert.True(Directory.Exists(Path.Combine(t.Dir, "out", "GAMES", "DATA")));
+
+        var joliet = t.File("long.iso", ArchiveWriters.Iso(true, ("Read Me First.txt", "A CD\r\n"u8.ToArray()), ("Spel och sånt/Pong, the game.prg", big)));
+        Assert.Equal("Spel och sånt/ Spel och sånt/Pong, the game.prg:5000 Read Me First.txt:6", Listing(joliet));
+        Archives.Extract(joliet, Path.Combine(t.Dir, "long"), p => p.EndsWith(".prg"), false);
+        Assert.Equal(big, File.ReadAllBytes(Path.Combine(t.Dir, "long", "Spel och sånt", "Pong, the game.prg")));
+        Assert.False(File.Exists(Path.Combine(t.Dir, "long", "Read Me First.txt")));
+
+        // whole sectors of 2352 bytes (a .bin's), named .iso: read too; a file that is no CD: not one
+        var raw = new byte[File.ReadAllBytes(plain).Length / 2048 * 2352];
+        for (var k = 0; k < raw.Length / 2352; k++) File.ReadAllBytes(plain).AsSpan(k * 2048, 2048).CopyTo(raw.AsSpan(k * 2352 + 16));
+        Assert.Equal(Listing(plain), Listing(t.File("raw.iso", raw)));
+        Assert.False(Nova68.Archives.Iso.IsIso(t.File("not.iso", new byte[100_000])));
+        // cut short: damaged
+        var cut = t.File("cut.iso", File.ReadAllBytes(plain)[..(21 * 2048 + 100)]);
+        Assert.Throws<InvalidDataException>(() => Archives.Extract(cut, Path.Combine(t.Dir, "cut"), null, false));
+    }
+
+    [Fact]
     public void Zoo_files_stored_and_LZW_packed_unpack_in_their_folders()
     {
         using var t = new Temp();

@@ -1,33 +1,59 @@
 ; ════════════════════════════════════════════════════════════════════════
-; A disk in drive A: a disk's image on the drive (an Atari ST's .st or .msa, an Amiga's .adf or .dms),
-; put in with Insert Disk in the right button's menu on it. What is on the disk is unpacked by the host
-; (HOST_ARCEXTRACT) into a folder of its own that is not shown, /.disk-a, as the Trash is: an icon on the
-; desktop under the drive's, A:, opens it as any folder, to copy from. Eject, in the icon's menu, takes
-; it out. The drive is heard: recordings of a disk drive (system/sounds/disk, see its README), played one
-; after the other in one of the sound chip's voices.
+; Disks: a disk's image on the drive (an Atari ST's .st or .msa, an Amiga's .adf or .dms) goes in drive A,
+; a CD's (.iso) in the CD drive, with Insert Disk in the right button's menu on it. What is on it is
+; unpacked by the host (HOST_ARCEXTRACT) into a folder of its own that is not shown, /.disk-a or /.disk-cd,
+; as the Trash is: an icon on the desktop under the drive's, A: or CD:, opens it as any folder, to copy
+; from. Eject, in the icon's menu, takes it out. A drive is heard: recordings of it (system/sounds/disk,
+; system/sounds/cd; see the README there), played one after the other in one of the sound chip's voices.
+; Where a drive is told, it is D4: 0 drive A, 1 the CD's.
 ; At the end of the code: what is before it stays within a bsr's reach.
 ; ════════════════════════════════════════════════════════════════════════
 
-DESK_DISK       equ     3                       ; the desktop's icons: 1 the drive, 2 the Trash, 3 the disk
-DISK_GAP        equ     58                      ; the disk's icon: so far under the drive's
-DISK_VOICE      equ     30                      ; the voice it is heard in
+DESK_DISK       equ     3                       ; the desktop's icons: 1 the drive, 2 the Trash, 3 the disk in A,
+DESK_CD         equ     4                       ; 4 the CD
+DRIVES          equ     2
+DISK_GAP        equ     58                      ; a disk's icon: so far under the one above it
+DISK_VOICE      equ     30                      ; the voice a drive is heard in
 DISK_RATE       equ     22050                   ; its recordings: so many a second, 16 bits
 DISK_READS      equ     6                       ; the recordings: 1–6 the drive reading (access1.raw …),
 DISK_INSERT     equ     7                       ; a disk put in,
-DISK_EJECT      equ     8                       ; and taken out
+DISK_EJECT      equ     8                       ; and taken out (the CD's: these and 8 more)
 
-; At the start: is there a disk in the drive? (its folder is there)
+; At the start: is there a disk in a drive? (its folder is there)
 disk_check:
-        move.l  d0,-(sp)
-        clr.w   disk_in
-        move.l  #txt_disk_dir,HOST+HOST_ARG0
+        movem.l d0/d4/a0-a1,-(sp)
+        moveq   #DRIVES-1,d4
+.each:  bsr     disk_flag
+        clr.w   (a1)
+        bsr     disk_dir
+        move.l  a0,HOST+HOST_ARG0
         clr.l   HOST+HOST_ARG1
         move.l  #HOST_DIRSTAMP,HOST+HOST_CMD
         tst.l   HOST+HOST_RESULT
         bmi.s   .none
-        move.w  #1,disk_in
-.none:  move.l  (sp)+,d0
+        move.w  #1,(a1)
+.none:  dbf     d4,.each
+        movem.l (sp)+,d0/d4/a0-a1
         rts
+
+; Drive D4 → A1: where its flag is (a disk is in it); disk_dir → A0 its folder; disk_top: with "/" first
+disk_flag:
+        lea     disk_in,a1
+        adda.w  d4,a1
+        adda.w  d4,a1
+        rts
+disk_dir:
+        lea     txt_disk_dir,a0
+        tst.w   d4
+        beq.s   .a
+        lea     txt_cd_dir,a0
+.a:     rts
+disk_top:
+        lea     txt_disk_top,a0
+        tst.w   d4
+        beq.s   .a
+        lea     txt_cd_top,a0
+.a:     rts
 
 ; Z set if the name A0 is a disk's image, by its ending
 is_image:
@@ -47,18 +73,39 @@ is_image:
         cmp.w   d0,d0
         rts
 
-; Z set if window A3 shows the disk's top; is_on_disk: if it shows the disk, or a folder on it
-is_disk:
-        movem.l a0-a1,-(sp)
+; Z set if window A3 shows a disk's top, and then A0 its name (A:, CD:); is_disk: Z only
+disk_title:
+        movem.l d4/a1,-(sp)
+        moveq   #DRIVES-1,d4
+.each:  move.l  a0,-(sp)
+        bsr     disk_dir
+        move.l  a0,a1
         lea     W_PATH(a3),a0
-        lea     txt_disk_dir,a1
         jsr     same_text
-        movem.l (sp)+,a0-a1
+        move.l  (sp)+,a0
+        beq.s   .found
+        dbf     d4,.each
+        moveq   #1,d4                           ; (Z clear)
+        bra.s   .out
+.found: lea     txt_disk,a0
+        tst.w   d4
+        beq.s   .out
+        lea     txt_cd,a0
+        cmp.w   d4,d4
+.out:   movem.l (sp)+,d4/a1
         rts
+is_disk:
+        move.l  a0,-(sp)
+        bsr     disk_title
+        move.l  (sp)+,a0
+        rts
+
+; Z set if window A3 shows drive D4's disk, or a folder on it
 is_on_disk:
         movem.l d0/a0-a1,-(sp)
+        bsr     disk_dir
+        move.l  a0,a1
         lea     W_PATH(a3),a0
-        lea     txt_disk_dir,a1
 .cmp:   move.b  (a1)+,d0
         beq.s   .yes
         cmp.b   (a0)+,d0
@@ -69,10 +116,10 @@ is_on_disk:
 .out:   movem.l (sp)+,d0/a0-a1
         rts
 
-; The image chosen in window A3 put in the drive: the disk that was there out first; a beep if it is not
-; a disk that can be read. Its window opens
+; The image chosen in window A3 put in its drive (a .iso the CD's): the disk that was there out first; a
+; beep if it is not a disk that can be read. Its window opens
 insert_disk:
-        movem.l d0-d3/a0-a1,-(sp)
+        movem.l d0-d4/a0-a1,-(sp)
         move.w  W_SEL(a3),d0
         bmi     .cannot
         jsr     entry_source                    ; → src_buf its path, D3 = 1 a folder
@@ -81,23 +128,31 @@ insert_disk:
         lea     name_buf,a0
         bsr     is_image
         bne     .cannot
-        bsr     disk_out
+        moveq   #0,d4
+        lea     ext_iso,a1
+        jsr     has_ext
+        bne.s   .drive
+        moveq   #1,d4
+.drive: bsr     disk_out
         move.l  #src_buf,HOST+HOST_ARG0
-        move.l  #txt_disk_top,HOST+HOST_ARG1
+        bsr     disk_top
+        move.l  a0,HOST+HOST_ARG1
         clr.l   HOST+HOST_ARG2
         move.l  #1,HOST+HOST_ARG3
         move.l  #HOST_ARCEXTRACT,HOST+HOST_CMD
         tst.l   HOST+HOST_RESULT
         bmi.s   .bad
-        move.l  #txt_disk_dir,HOST+HOST_ARG0    ; (a disk with nothing on it: its folder all the same)
+        bsr     disk_dir                        ; (a disk with nothing on it: its folder all the same)
+        move.l  a0,HOST+HOST_ARG0
         move.l  #HOST_MKDIR,HOST+HOST_CMD
-        move.w  #1,disk_in
+        bsr     disk_flag
+        move.w  #1,(a1)
         moveq   #DISK_INSERT,d0                 ; heard: the disk goes in, and the drive reads twice
         bsr     disk_heard
         bsr     disk_read
         bsr     disk_read
         jsr     render_desktop
-        lea     txt_disk_dir,a0
+        bsr     disk_dir
         jsr     open_window
         st      dirty
         bra.s   .done
@@ -106,13 +161,19 @@ insert_disk:
         st      dirty
 .cannot:
         jsr     beep
-.done:  movem.l (sp)+,d0-d3/a0-a1
+.done:  movem.l (sp)+,d0-d4/a0-a1
         rts
 
-; The disk taken out (the desktop's menu): its windows close, and it is heard
+; The disk chosen on the desktop taken out (its menu): its windows close, and it is heard
 eject_disk:
-        move.l  d0,-(sp)
-        tst.w   disk_in
+        movem.l d0/d4/a1,-(sp)
+        move.w  desk_sel,d4
+        sub.w   #DESK_DISK,d4
+        bmi.s   .done
+        cmp.w   #DRIVES,d4
+        bhs.s   .done
+        bsr     disk_flag
+        tst.w   (a1)
         beq.s   .done
         bsr     disk_out
         moveq   #DISK_EJECT,d0
@@ -120,12 +181,12 @@ eject_disk:
         clr.w   desk_sel
         jsr     render_desktop
         st      dirty
-.done:  move.l  (sp)+,d0
+.done:  movem.l (sp)+,d0/d4/a1
         rts
 
-; The disk's folder away, and the windows on it closed
+; Drive D4's folder away, and the windows on it closed
 disk_out:
-        movem.l d0/d2/a0/a3,-(sp)
+        movem.l d0/d2/a0-a1/a3,-(sp)
         moveq   #MAX_WIN-1,d2
 .win:   move.l  d2,d0
         jsr     win_ptr
@@ -139,50 +200,74 @@ disk_out:
         move.l  d2,d0
         jsr     close_window
 .next:  dbf     d2,.win
-        move.l  #txt_disk_top,HOST+HOST_ARG0
+        bsr     disk_top
+        move.l  a0,HOST+HOST_ARG0
         move.l  #HOST_DELETE,HOST+HOST_CMD
-        clr.w   disk_in
-        movem.l (sp)+,d0/d2/a0/a3
+        bsr     disk_flag
+        clr.w   (a1)
+        movem.l (sp)+,d0/d2/a0-a1/a3
         rts
 
-; The disk's icon on the desktop, if a disk is in (render_desktop's)
-disk_icon:
-        movem.l d0-d1/d6/a0-a1,-(sp)
+; Where drive D4's icon is on the desktop → D0, D1: under the drive's, the CD's under the disk's if one is in
+disk_place:
+        jsr     drive_place
+        add.w   #DISK_GAP,d1
+        tst.w   d4
+        beq.s   .done
         tst.w   disk_in
         beq.s   .done
-        jsr     drive_place
         add.w   #DISK_GAP,d1
+.done:  rts
+
+; The disks' icons on the desktop, of those that are in (render_desktop's)
+disk_icon:
+        movem.l d0-d1/d4/d6/a0-a1,-(sp)
+        moveq   #DRIVES-1,d4
+.each:  bsr     disk_flag
+        tst.w   (a1)
+        beq.s   .next
+        bsr     disk_place
         lea     pictures+P_FLOPPY,a0
         lea     txt_disk,a1
-        moveq   #DESK_DISK,d6
+        tst.w   d4
+        beq.s   .draw
+        lea     pictures+P_CD,a0
+        lea     txt_cd,a1
+.draw:  moveq   #DESK_DISK,d6
+        add.w   d4,d6
         jsr     desk_icon
-.done:  movem.l (sp)+,d0-d1/d6/a0-a1
+.next:  dbf     d4,.each
+        movem.l (sp)+,d0-d1/d4/d6/a0-a1
         rts
 
-; Z set if the pointer is on the disk's icon (desk_at's)
+; Z set if the pointer is on a disk's icon, and then D3 which (DESK_DISK, DESK_CD) (desk_at's)
 disk_at:
-        movem.l d0-d2,-(sp)
-        tst.w   disk_in
-        beq.s   .miss
-        jsr     drive_place
-        add.w   #DISK_GAP,d1
+        movem.l d0-d2/d4/a1,-(sp)
+        moveq   #DRIVES-1,d4
+.each:  bsr     disk_flag
+        tst.w   (a1)
+        beq.s   .next
+        bsr     disk_place
         move.w  mouse_x,d2
         sub.w   d0,d2
-        bmi.s   .miss
+        bmi.s   .next
         cmp.w   #DRIVE_W,d2
-        bge.s   .miss
+        bge.s   .next
         move.w  mouse_y,d2
         sub.w   d1,d2
-        bmi.s   .miss
+        bmi.s   .next
         cmp.w   #50,d2
-        bge.s   .miss
+        bge.s   .next
+        moveq   #DESK_DISK,d3
+        add.w   d4,d3
         cmp.w   d2,d2
         bra.s   .out
-.miss:  moveq   #1,d2
-.out:   movem.l (sp)+,d0-d2
+.next:  dbf     d4,.each
+        moveq   #1,d2
+.out:   movem.l (sp)+,d0-d2/d4/a1
         rts
 
-; The drive heard reading: one of its six recordings, another one each time
+; Drive D4 heard reading: one of its six recordings, another one each time
 disk_read:
         move.l  d0,-(sp)
         move.w  disk_turn,d0
@@ -195,9 +280,13 @@ disk_read:
         move.l  (sp)+,d0
         rts
 
-; Recording D0 (DISK_…) heard: now, or after those that are waiting (three wait at most)
+; Recording D0 (DISK_…) of drive D4 heard: now, or after those that are waiting (three wait at most)
 disk_heard:
-        movem.l d1/a0,-(sp)
+        movem.l d0-d1/a0,-(sp)
+        tst.w   d4
+        beq.s   .which
+        addq.w  #8,d0                           ; (the CD's)
+.which:
         tst.w   disk_snd
         beq.s   .now
         lea     disk_queue,a0
@@ -208,7 +297,7 @@ disk_heard:
         move.b  d0,-(a0)
         bra.s   .done
 .now:   bsr     disk_start
-.done:  movem.l (sp)+,d1/a0
+.done:  movem.l (sp)+,d0-d1/a0
         rts
 
 ; Recording D0 read from its file and started in the drive's voice; disk_snd the frames it lasts
@@ -218,6 +307,11 @@ disk_start:
         move.w  d0,d2
         lea     look_path,a1                    ; (a path's room: /system/sounds/disk/access1.raw)
         lea     disk_sounds,a0
+        cmp.w   #8,d2
+        bls.s   .folder
+        subq.w  #8,d2                           ; (the CD's: the same names, in its folder)
+        lea     cd_sounds,a0
+.folder:
         jsr     copy_str
         lea     disk_names,a0
 .name:  subq.w  #1,d2
@@ -290,9 +384,14 @@ txt_dotraw:     dc.b    ".raw",0
 txt_disk_dir:   dc.b    ".disk-a/",0
 txt_disk_top:   dc.b    "/.disk-a/",0
 txt_disk:       dc.b    "A:",0
+cd_sounds:      dc.b    "/system/sounds/cd/",0
+txt_cd_dir:     dc.b    ".disk-cd/",0
+txt_cd_top:     dc.b    "/.disk-cd/",0
+txt_cd:         dc.b    "CD:",0
+ext_iso:        dc.b    "iso",0
 txt_i_insert:   dc.b    "Insert Disk",0
 txt_i_eject:    dc.b    "Eject",0
-ext_images:     dc.b    "st",0,"msa",0,"adf",0,"dms",0,0
+ext_images:     dc.b    "st",0,"msa",0,"adf",0,"dms",0,"iso",0,0
         even
 ctx_image:                                      ; a disk's image: as any file's, and Insert Disk
         dc.w    ACT_OPEN

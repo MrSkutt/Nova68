@@ -310,6 +310,20 @@ def icon_floppy():
     p.rect(10, 19, 12, 10, 'metal1'); p.rect(17, 21, 3, 6, 'fold2')
     return p.outline('foldol')
 
+def icon_cd():
+    """A CD for the CD drive: a silver disc, its hole, and the light caught in it."""
+    p = Pic(32, 32)
+    p.disc(16, 16, 13, 'metal1')
+    for k in range(9):                                      # the light: a wedge up to the right, one down to the left
+        p.line(16, 16, 20 + k, 4 + k // 3, 'sky'); p.line(16, 16, 12 - k, 28 - k // 3, 'sun')
+    p.disc(16, 16, 13, 'metal1') if False else None
+    for y in range(32):                                     # (the wedges kept within the disc)
+        for x in range(32):
+            if (x - 16) ** 2 + (y - 16) ** 2 > 13 * 13 + 6: p.p[y][x] = 0
+    p.disc(16, 16, 5, 'metal0')
+    p.disc(16, 16, 2, 'fold2')
+    return p.outline('foldol')
+
 def icon_folder():
     p = Pic(32, 32)
     p.rrect(2, 6, 12, 6, 2, 'fold2')
@@ -1112,7 +1126,7 @@ PICTURES = [('pointer', pointer()), ('back', back_button()), ('backdown', back_b
             ('minoff', button('grey', 'greydark')),
             ('backoff', back_button(off=True)), ('fwd', back_button(fwd=True)),
             ('fwddown', back_button(True, fwd=True)), ('fwdoff', back_button(fwd=True, off=True)),
-            ('logo', logo()), ('floppy', icon_floppy())]
+            ('logo', logo()), ('floppy', icon_floppy()), ('cd', icon_cd())]
 
 # ── Icons and pointers of a look's own (system/themes/<set>.icons, <set>.pointer) ─────────────
 # A look may name a set (icons bench, pointer bench): the same eleven icons and the pointer, drawn again in the

@@ -10,10 +10,11 @@
 - The drive's Info tells how much room is free on the disk it is kept on (`HOST_DRIVEFREE`, a new host call), and an app's Info shows the app's own icon.
 - A click on the name in an Info window edits it there: Return renames the file or the folder.
 
-### A disk in drive A
+### A disk in drive A, a CD in the CD drive
 
 - *Insert Disk*, in the right button's menu on a disk's image (`.st`, `.msa`, `.adf`, `.dms`), puts it in drive A: an icon on the desktop, and a window on what is on the disk, to copy from. *Eject* takes it out.
-- The disk drive is heard: recordings of a real one (an Amiga 600's, by asie at OpenGameArt, in the public domain), in `system/sounds/disk`.
+- A CD's image (`.iso`) goes in the CD drive the same way, beside the disk: ISO 9660 read with Joliet's and Rock Ridge's long names, an image of whole 2352-byte sectors too. Archives opens a `.iso` as well.
+- The disk drive is heard: recordings of a real one (an Amiga 600's, by asie at OpenGameArt, in the public domain), in `system/sounds/disk`. The CD drive plays recordings put in `system/sounds/cd`; none come with it yet.
 
 ### Themes with icons and a pointer of their own
 

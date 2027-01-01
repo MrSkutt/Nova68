@@ -310,7 +310,7 @@ The manual describes everything: the editor and its tools, NovaOS and its apps, 
 | `src/Nova68.Basic` | The Basic compiler; its runtime library is `sdk/basic/runtime.s` |
 | `src/Nova68.Asm` | The `nova68-asm` command-line tool |
 | `src/Nova68.Convert` | The `nova68-convert` command-line tool |
-| `src/Nova68.Archives` | Archives for NovaOS: LHA, LZX and zoo read here, the Amiga's ADF and DMS disks and the Atari ST's, zip, 7z, rar and tar |
+| `src/Nova68.Archives` | Archives for NovaOS: LHA, LZX and zoo read here, the Amiga's ADF and DMS disks and the Atari ST's, CD images (ISO), zip, 7z, rar and tar |
 | `src/Nova68.Printer` | The dot matrix printer: what a program prints, as a 9-pin printer would, on green-bar paper, as a PDF |
 | `src/Nova68.Ssh` | SSH and SFTP for NovaOS's terminal and browser |
 | `src/Nova68.Relay` | `nova68-relay`, beside the web version in Docker: programs in the page connect to other computers through it, and write on the server's drive; machines anywhere meet in it (`link://`) |

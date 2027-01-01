@@ -692,8 +692,7 @@ window_title:
         bne.s   .named
         bsr     is_trash
         beq     .done
-        lea     txt_disk,a0                     ; (a disk's top: A:)
-        jsr     is_disk
+        jsr     disk_title                      ; (a disk's top: A:, CD:)
         beq     .done
 .named: lea     txt_i_panel,a0
         cmp.w   #KIND_PANEL,W_KIND(a3)

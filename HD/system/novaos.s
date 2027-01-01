@@ -296,7 +296,7 @@ ACT_VOLUME      equ     $3F00                   ; the volume's menu: its slider 
 ACT_MUTE        equ     91                      ; … all of it muted …
 ACT_MIXER       equ     92                      ; … and the mixer opened
 DISK_ROOM       equ     64000                   ; the disk drive's recordings: the longest, at most (bytes)
-ACT_INSERT      equ     88                      ; a disk's image put in drive A (disks.s)
+ACT_INSERT      equ     88                      ; a disk's image put in its drive (disks.s)
 ACT_EJECT       equ     89                      ; the disk taken out
 ACT_DOCKINFO    equ     90                      ; (the Dock's menus) Info for the drive or the Trash
 ACT_INFO        equ     94                      ; what the file or folder chosen is, in a box (info.s)
