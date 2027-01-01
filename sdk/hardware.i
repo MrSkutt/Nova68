@@ -545,6 +545,37 @@ HOST_FLOPPYWATCH equ    77              ; ARG0 = 1: the real drive is watched (e
                                         ;   whether a disk is in it: its motor is heard for a moment), 0: not any
                                         ;   more → 1: a disk has been put in since it was asked last, 2: the disk
                                         ;   has been taken out, 0: neither
+HOST_FLOPPYWRITE equ    80              ; ARG0 = a disk's image (of 720 KB, 880 KB or 1.44 MB: a PC's, an Atari
+                                        ;   ST's, an Amiga's), or 0 and ARG1 = a kind of disk + 1 (DISK_…): an
+                                        ;   empty one of that kind → 0: it begins to be written to the disk in
+                                        ;   the real drive, in the background, over ALL that is on that disk, each
+                                        ;   track read back and checked. HOST_FLOPPYSTEP tells how far it is (0
+                                        ;   when it is written; why not, in its buffer, also 6: the disk is
+                                        ;   write-protected, 7: a track did not read back as it was written);
+                                        ;   HOST_FLOPPYSTOP leaves the disk half written. ERR_NOT_ARCHIVE: not an
+                                        ;   image that is written. Ask the user first
+HOST_DISKNEW    equ     78              ; ARG0 = a file's path, ARG1 = the kind of disk (DISK_…) → 0: the file is
+                                        ;   an empty disk of that kind, formatted as its computer does it, no
+                                        ;   files on it. ERR_EXISTS: the path is taken (nothing is replaced)
+DISK_PC720      equ     0               ; (a PC's of 720 KB: .img)
+DISK_PC1440     equ     1               ; (a PC's of 1.44 MB: .img)
+DISK_ST720      equ     2               ; (an Atari ST's of 720 KB, which a PC reads too: .st)
+DISK_AMIGA      equ     3               ; (an Amiga's of 880 KB, the file system every Amiga reads: .adf)
+DISK_AMIGAFFS   equ     4               ; (the same with the fast file system, Kickstart 2's and later)
+DISK_KINDS      equ     5
+DISK_AGAIN      equ     256             ; (added to the kind: the file is there, an empty disk just made, and is
+                                        ;   made anew: an Amiga's disk is named as its file, so one renamed gets
+                                        ;   its new name. ERR_EXISTS if the file is anything but an empty disk)
+HOST_DISKSAVE   equ     79              ; ARG0 = the folder a disk's image was unpacked to (HOST_ARCEXTRACT with
+                                        ;   flag 4: a disk going in a drive), ARG1 = 0: told; 1: the image written
+                                        ;   from the folder if it has been changed, ARG2 = buffer (8 bytes) or 0
+                                        ;   → 0: the folder holds what the image does (or has been written to it);
+                                        ;   1: it has been changed, and can be written; 2: changed, but the image
+                                        ;   is not of a kind that is written (a PC's, an Atari ST's and an Amiga's
+                                        ;   plain images are: .img, .ima, .st, .adf); 3: changed, and more than
+                                        ;   the disk holds (the buffer: the kilobytes it takes.l, the kilobytes
+                                        ;   the disk has for files.l); 4: the image is not where it was (moved,
+                                        ;   renamed or deleted: whether the folder has been changed is not known)
 HOST_DIRSIZE    equ     65              ; ARG0 = folder, ARG1 = buffer (16 bytes) → how much is in it, and in the
                                         ;   folders in it, of what HOST_DIRINFO tells of: files.l, folders.l,
                                         ;   bytes.l (2 GB - 1 if there are more), kilobytes.l. The result 0, or 1

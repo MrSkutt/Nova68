@@ -249,6 +249,8 @@ edit_entry: ds.w    1
 edit_len:   ds.w    1                           ; its bytes
 edit_cur:   ds.w    1                           ; the cursor, a byte
 edit_all:   ds.w    1                           ; all of it chosen: typing replaces it
+edit_kind:  ds.w    1                           ; … and its kind + 1 (an Amiga's is named as its file when that is named)
+edit_tail:  ds.l    1                           ; an ending the name keeps if it is typed without it (a new disk's image), 0 = none
 edit_blink: ds.w    1
 edit_box:   ds.w    4                           ; where its box is, in the window
 edit_pend_win:
@@ -344,6 +346,9 @@ rd_text:    ds.b    160                         ; what is said of it afterwards
 rd_real:    ds.w    1                           ; drive A's disk is the one in the real drive: 1 shown as it is, 2 by its image
 rd_list:    ds.w    1                           ; only its list of files is being read (Show Real Disk)
 rd_watch:   ds.w    1                           ; the host has been told to watch the real drive
+disk_stat:  ds.l    2                           ; HOST_DISKSAVE's: the kilobytes what is on drive A's disk takes, and those it has
+disk_say:   ds.b    240                         ; a box's text, made (how much more than the disk holds)
+disk_src:   ds.b    PATH_MAX*2                  ; the image going in, while the disk before it is asked about
 disk_own:   ds.w    2                           ; drive A's disk has an icon of its own (an Amiga's): its width and
 disk_pic:   ds.b    DICON_W*DICON_H             ; height (0: none), and its picture in NovaOS's colours
 dicon_w:    ds.w    1                           ; desk_icon: its picture's width …

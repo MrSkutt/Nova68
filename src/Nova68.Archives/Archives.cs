@@ -30,6 +30,9 @@ public sealed class Archives : IArchives
         return Walk(fullPath, (e, _) => { list.Add(e); return true; }, open: false) ? list : null;
     }
 
+    public int SaveDisk(string imagePath, string folder, bool write, out long needed, out long room) =>
+        DiskWriter.Save(this, imagePath, folder, write, out needed, out room);
+
     public int Extract(string fullPath, string folder, Func<string, bool>? wanted, bool replace)
     {
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 namespace Nova68.Floppy;
 
 /// <summary>
@@ -156,5 +157,137 @@ public static class Mfm
                 i = at + (size + 2) * 16 - 1;
             }
         }
+    }
+
+    // ── Writing: a track's cells made from its sectors ─────────────────────────────────────────────────
+
+    private sealed class Track(int length)
+    {
+        public readonly List<byte> Cells = new(length + length / 8);
+        private int _before;
+
+        // A bit of data: its clock cell (1 only between two 0s), then itself
+        public void Bit(int bit)
+        {
+            Cells.Add((byte)((_before | bit) == 0 ? 1 : 0));
+            Cells.Add((byte)bit);
+            _before = bit;
+        }
+
+        public void Byte(int b) { for (var k = 7; k >= 0; k--) Bit(b >> k & 1); }
+        public void Bytes(int b, int count) { for (var k = 0; k < count; k++) Byte(b); }
+
+        // Sixteen cells as they are: a sync, which no data gives ($4489: $A1 with a clock cell left out)
+        public void Raw(int cells, int lastBit)
+        {
+            for (var k = 15; k >= 0; k--) Cells.Add((byte)(cells >> k & 1));
+            _before = lastBit;
+        }
+
+        // The rest of the turn: whole bytes of the gap's
+        public byte[] Filled(int b)
+        {
+            while (Cells.Count + 16 <= length) Byte(b);
+            return [.. Cells];
+        }
+    }
+
+    /// <summary>The cells of a turn of an IBM track: 2 µs each on a disk of 720 KB, 1 µs on one of 1.44 MB.</summary>
+    public static int TurnCells(bool high) => high ? 200_000 : 100_000;
+
+    /// <summary>
+    /// An IBM track's cells from the index pulse on, as a PC formats and writes it (System 34: the gap, the
+    /// index mark, then each sector's address and its 512 bytes, both with their CRC, and the gaps between),
+    /// for a turn of the disk: <paramref name="data"/> is the track's sectors one after the other.
+    /// </summary>
+    public static byte[] IbmTrack(ReadOnlySpan<byte> data, int cylinder, int head, int sectors, bool high)
+    {
+        var t = new Track(TurnCells(high));
+        void Marked(int mark, ReadOnlySpan<byte> bytes)
+        {
+            t.Bytes(0, 12);
+            ushort crc = 0xFFFF;
+            for (var k = 0; k < 3; k++) { t.Raw(0x4489, 1); crc = Crc(crc, 0xA1); }
+            t.Byte(mark);
+            crc = Crc(crc, (byte)mark);
+            foreach (var b in bytes) { t.Byte(b); crc = Crc(crc, b); }
+            t.Byte(crc >> 8); t.Byte(crc & 0xFF);
+        }
+        t.Bytes(0x4E, 80);
+        t.Bytes(0, 12);
+        for (var k = 0; k < 3; k++) t.Raw(0x5224, 0);           // (the index mark: $C2 with a clock cell left out, then $FC)
+        t.Byte(0xFC);
+        t.Bytes(0x4E, 50);
+        for (var s = 0; s < sectors; s++)
+        {
+            Marked(0xFE, [(byte)cylinder, (byte)head, (byte)(s + 1), 2]);
+            t.Bytes(0x4E, 22);
+            Marked(0xFB, data.Slice(s * 512, 512));
+            t.Bytes(0x4E, 84);                                  // (shorter than a PC formats 1.44 MB with: room for a drive that turns fast)
+        }
+        return t.Filled(0x4E);
+    }
+
+    /// <summary>
+    /// An Amiga track's cells from the index pulse on, as AmigaDOS writes it: its 11 sectors one after the
+    /// other (two zero bytes, two syncs, then what tells which sector it is, its label, the two sums and its
+    /// 512 bytes, each as its odd bits and then its even ones), and zeros for the rest of the turn.
+    /// <paramref name="track"/> is the cylinder × 2 + the side.
+    /// </summary>
+    public static byte[] AmigaTrack(ReadOnlySpan<byte> data, int track)
+    {
+        const int sectors = 11;
+        var t = new Track(TurnCells(false));
+        void Halves(ReadOnlySpan<uint> longs)
+        {
+            foreach (var v in longs) for (var k = 31; k > 0; k -= 2) t.Bit((int)(v >> k & 1));
+            foreach (var v in longs) for (var k = 30; k >= 0; k -= 2) t.Bit((int)(v >> k & 1));
+        }
+        static uint Sum(ReadOnlySpan<uint> longs)
+        {
+            uint sum = 0;
+            foreach (var v in longs) sum ^= v >> 1 & 0x55555555 ^ v & 0x55555555;
+            return sum;
+        }
+        t.Bytes(0, 32);
+        Span<uint> label = stackalloc uint[4];
+        Span<uint> longs = stackalloc uint[128];
+        for (var s = 0; s < sectors; s++)
+        {
+            t.Bytes(0, 2);
+            t.Raw(0x4489, 1); t.Raw(0x4489, 1);
+            ReadOnlySpan<uint> info = [0xFF000000 | (uint)track << 16 | (uint)s << 8 | (uint)(sectors - s)];
+            for (var k = 0; k < 128; k++) longs[k] = BinaryPrimitives.ReadUInt32BigEndian(data.Slice(s * 512 + k * 4, 4));
+            Halves(info);
+            Halves(label);
+            Halves([Sum(info) ^ Sum(label)]);
+            Halves([Sum(longs)]);
+            Halves(longs);
+        }
+        return t.Filled(0);
+    }
+
+    /// <summary>
+    /// The times between the reversals of a track's cells, in ticks: the flux that writes it. The cells are
+    /// those of a turn; a tenth more of the gap they end with follows, for a drive that turns too slowly (the
+    /// writing ends at the index pulse, wherever in the gap that comes).
+    /// </summary>
+    public static uint[] Flux(ReadOnlySpan<byte> cells, double cellTicks)
+    {
+        var flux = new List<uint>(cells.Length / 2 + cells.Length / 20);
+        double ticks = 0;
+        void Cell(byte cell)
+        {
+            ticks += cellTicks;
+            if (cell == 0) return;
+            var whole = Math.Round(ticks);
+            flux.Add((uint)whole);
+            ticks -= whole;
+        }
+        foreach (var cell in cells) Cell(cell);
+        var gap = cells[^32..];
+        for (var k = cells.Length / 320; k > 0; k--)
+            foreach (var cell in gap) Cell(cell);
+        return [.. flux];
     }
 }

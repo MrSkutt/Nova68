@@ -296,6 +296,9 @@ ACT_SORTSIZE    equ     (ACT_FIND+2)
 ACT_SORTDATE    equ     (ACT_FIND+3)
 ACT_SORTREV     equ     (ACT_FIND+4)            ; … or in its order the other way round
 ACT_LOOK0       equ     60                      ; the Control Panel's list of looks (LOOKS_MAX)
+ACT_WRITEDISK   equ     83                      ; a disk's image written to the disk in a real drive (realdisk.s)
+ACT_FORMATDISK  equ     84                      ; … or an empty disk of a kind: the disk formatted
+ACT_BLANK0      equ     78                      ; New → Disk Image: an empty disk's image, ACT_BLANK0 + its kind (DISK_KINDS)
 ACT_VOLUME      equ     $3F00                   ; the volume's menu: its slider (the master's fader): a number
                                                 ; no app gives an item of its own menus, which look the same …
 ACT_MUTE        equ     91                      ; … all of it muted …

@@ -422,4 +422,270 @@ public class FloppyTests
         Assert.Equal([100u, 249, 250, 504, 505, 510, 50], track.Flux);
         Assert.Equal([100L + 249 + 250 + 504 + 505 + 510 + 40], track.Index);
     }
+
+    // ── Writing ─────────────────────────────────────────────────────────────────────────────────────────
+
+    // An image of each kind that is made empty, every sector after its boot sector something of its own
+    private static byte[] ImageOf(int kind, int seed)
+    {
+        var blank = BlankDisks.Make(kind, new DateTime(2027, 1, 1, 12, 0, 0), "Work")!;
+        var image = ArchiveWriters.Sample(blank.Length, seed);
+        blank.AsSpan(0, 1024).CopyTo(image);
+        return image;
+    }
+
+    // A track's cells as they are made to be written are read by the reader's own decoder, every sector; they
+    // are a turn of the disk, and the last sector ends well before it (a drive may turn fast)
+    [Fact]
+    public void A_tracks_cells_hold_its_sectors_and_leave_the_end_of_the_turn_free()
+    {
+        var data = ArchiveWriters.Sample(18 * 512, 3);
+        foreach (var (sectors, high) in new[] { (9, false), (18, true) })
+        {
+            var cells = Mfm.IbmTrack(data.AsSpan(0, sectors * 512), 41, 1, sectors, high);
+            Assert.InRange(cells.Length, Mfm.TurnCells(high) - 15, Mfm.TurnCells(high));
+            var have = new Dictionary<int, byte[]>();
+            Mfm.Ibm(cells, 41, have);
+            Assert.Equal(Enumerable.Range(1, sectors), have.Keys.Order());
+            for (var s = 0; s < sectors; s++) Assert.Equal(data.AsSpan(s * 512, 512).ToArray(), have[s + 1]);
+            have.Clear();
+            Mfm.Ibm(cells, 40, have);                           // (another cylinder's: none of them)
+            Assert.Empty(have);
+            var used = (80 + 12 + 4 + 50 + sectors * (12 + 4 + 4 + 2 + 22 + 12 + 4 + 512 + 2)) * 16 + (sectors - 1) * 84 * 16;
+            Assert.True(used < Mfm.TurnCells(high) * 0.96, $"{used} of {Mfm.TurnCells(high)}");
+            for (var k = 0; k < 64; k++) Assert.Equal(cells[^(64 - k)], cells[^(32 - k % 32)]);     // (the gap it ends with, over and over)
+        }
+        var amiga = Mfm.AmigaTrack(data.AsSpan(0, 11 * 512), 83);
+        Assert.InRange(amiga.Length, Mfm.TurnCells(false) - 15, Mfm.TurnCells(false));
+        var found = new Dictionary<int, byte[]>();
+        Mfm.Amiga(amiga, 83, found);
+        Assert.Equal(Enumerable.Range(0, 11), found.Keys.Order());
+        for (var s = 0; s < 11; s++) Assert.Equal(data.AsSpan(s * 512, 512).ToArray(), found[s]);
+        Assert.True((32 + 11 * 544) * 16 < Mfm.TurnCells(false) * 0.97);
+
+        // No two reversals nearer than two cells or farther than four (MFM's rule; a sync has one of four)
+        foreach (var track in new[] { amiga, Mfm.IbmTrack(data.AsSpan(0, 9 * 512), 0, 0, 9, false) })
+        {
+            var last = Array.IndexOf(track, (byte)1);
+            for (var i = last + 1; i < track.Length; i++)
+                if (track[i] != 0) { Assert.InRange(i - last, 2, 4); last = i; }
+        }
+
+        // The flux of them: as many reversals, a tenth more of the gap after the turn, times that add up
+        var flux = Mfm.Flux(amiga, 144);
+        Assert.Equal(amiga.Count(c => c != 0) + amiga.Length / 320 * 16, flux.Length);
+        Assert.Equal(144u, flux[0]);                            // (the first cell after the index pulse: a gap's clock bit)
+        Assert.All(flux.Skip(1), f => Assert.Contains(f, new uint[] { 288, 432, 576 }));
+        var odd = Mfm.Flux(amiga, 143.7);                       // (a clock that is no whole number of ticks: no drift)
+        Assert.InRange(odd.Sum(f => (double)f) / flux.Sum(f => (double)f), 143.7 / 144 - 1e-5, 143.7 / 144 + 1e-5);
+    }
+
+    // The stream a track is sent as, to be written, is read as the stream a track comes as: the same times,
+    // and one more that is never written
+    [Fact]
+    public void Flux_to_write_is_the_stream_that_flux_read_is()
+    {
+        uint[] times = [1, 100, 249, 250, 251, 504, 505, 1524, 1525, 1526, 7200, 100_000, 5_000_000];
+        var stream = Greaseweazle.Encode(times, 72e6);
+        Assert.Equal(0, stream[^1]);
+        Assert.DoesNotContain((byte)0, stream[..^1]);
+        Assert.Equal([.. times, 7200u], Greaseweazle.Decode(stream, 72e6).Flux);
+    }
+
+    // A disk's image is written to the disk in the drive, every track from the index pulse to the next, each
+    // read back and held against what was written; the reader then reads the disk as the image, sector for
+    // sector. The drive's motor is off and the drive let go when it is done
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void An_image_is_written_to_the_disk_and_the_disk_reads_back_as_the_image(int kind)
+    {
+        var fake = new FakeGreaseweazle();
+        fake.Ibm(PcDisk(9, 1440, 8), 2, 9);                     // (a disk with other things on it is in the drive)
+        var image = ImageOf(kind, kind + 1);
+        var told = new List<int>();
+        (int, int)? known = null;
+        using (var gw = new Greaseweazle(fake))
+            RealDisk.Write(gw, ref known, image, p => told.Add(p.Track));
+        Assert.Equal(Enumerable.Range(0, 161), told);
+        Assert.Equal(160, fake.Writes);
+        Assert.Equal(Enumerable.Range(0, 160).Select(t => (t / 2, t % 2)), fake.WrittenTracks);
+        Assert.Equal(160, fake.Reads);                          // (each read back once)
+        Assert.False(fake.MotorOn);
+        Assert.False(fake.Selected);
+
+        using var reader = new Greaseweazle(fake);
+        var back = RealDisk.Read(reader);
+        Assert.Empty(back.Bad);
+        Assert.Equal(image, back.Bytes);
+        Assert.Equal(kind switch { 0 => (DiskKind.Pc, 9, false), 1 => (DiskKind.Pc, 18, true), 2 => (DiskKind.AtariSt, 9, false), _ => (DiskKind.Amiga, 11, false) },
+            (back.Kind, back.Sectors, back.HighDensity));
+    }
+
+    // A track that does not read back as it was written is written again, three times at most; one that never
+    // does ends the writing, and says which. A disk whose tab is open is not written at all
+    [Fact]
+    public void A_track_written_wrong_is_written_again_and_a_protected_disk_not_at_all()
+    {
+        var old = PcDisk(9, 1440, 8);
+        var image = ImageOf(BlankDisks.Pc720, 2);
+        var fake = new FakeGreaseweazle();
+        fake.Ibm(old, 2, 9);
+        fake.Spoiled[(5, 1)] = 2;
+        (int, int)? known = null;
+        using (var gw = new Greaseweazle(fake))
+            RealDisk.Write(gw, ref known, image);
+        Assert.Equal(162, fake.Writes);
+        Assert.Equal(3, fake.WrittenTracks.Count(t => t == (5, 1)));
+        using (var gw = new Greaseweazle(fake))
+            Assert.Equal(image, RealDisk.Read(gw).Bytes);
+
+        fake = new FakeGreaseweazle();
+        fake.Ibm(old, 2, 9);
+        fake.Spoiled[(7, 0)] = 3;
+        using (var gw = new Greaseweazle(fake))
+        {
+            var e = Assert.Throws<FloppyException>(() => RealDisk.Write(gw, ref known, image));
+            Assert.Equal(FloppyError.NotWritten, e.Error);
+            Assert.Contains("cylinder 7, side 0", e.Message);
+        }
+        Assert.Equal((7, 0), fake.WrittenTracks[^1]);
+        Assert.Equal(14 + 3, fake.Writes);
+        Assert.False(fake.MotorOn);
+
+        fake = new FakeGreaseweazle { Protected = true };
+        fake.Ibm(old, 2, 9);
+        using (var gw = new Greaseweazle(fake))
+            Assert.Equal(FloppyError.WriteProtected, Assert.Throws<FloppyException>(() => RealDisk.Write(gw, ref known, image)).Error);
+        Assert.Equal(0, fake.Writes);
+        Assert.False(fake.MotorOn);
+        using (var gw = new Greaseweazle(fake))
+            Assert.Equal(old, RealDisk.Read(gw).Bytes);         // (as it was)
+    }
+
+    // What is wrong is told: no disk in the drive, an image of no disk that is written (nothing is sent to
+    // the drive for it), and the writing stopped between two tracks
+    [Fact]
+    public void Writing_tells_no_disk_an_image_of_another_size_and_stopped()
+    {
+        var image = ImageOf(BlankDisks.AmigaOfs, 2);
+        (int, int)? known = null;
+        var none = new FakeGreaseweazle();
+        using (var gw = new Greaseweazle(none))
+            Assert.Equal(FloppyError.NoDisk, Assert.Throws<FloppyException>(() => RealDisk.Write(gw, ref known, image)).Error);
+        Assert.False(none.MotorOn);
+
+        var fake = new FakeGreaseweazle();
+        fake.Ibm(PcDisk(9, 1440, 8), 2, 9);
+        using (var gw = new Greaseweazle(fake))
+        {
+            foreach (var size in new[] { 0, 512, 800 * 1024, 1440 * 512 - 1, 3520 * 512 })
+                Assert.Equal(FloppyError.UnknownDisk, Assert.Throws<FloppyException>(() => RealDisk.Write(gw, ref known, new byte[size])).Error);
+            Assert.Equal((0, 0), (fake.Seeks, fake.Writes));
+            Assert.Equal((DiskKind.Amiga, 11, false), RealDisk.Shape(image));
+            Assert.Equal((DiskKind.AtariSt, 9, false), RealDisk.Shape(ImageOf(BlankDisks.AtariSt720, 1)));
+            Assert.Equal((DiskKind.Pc, 9, false), RealDisk.Shape(ImageOf(BlankDisks.Pc720, 1)));
+            Assert.Equal((DiskKind.Pc, 18, true), RealDisk.Shape(ImageOf(BlankDisks.Pc1440, 1)));
+
+            using var stop = new CancellationTokenSource();
+            var e = Assert.Throws<FloppyException>(() => RealDisk.Write(gw, ref known, image, p => { if (p.Track == 10) stop.Cancel(); }, stop.Token));
+            Assert.Equal(FloppyError.Stopped, e.Error);
+            Assert.Equal(10, fake.Writes);
+            Assert.False(fake.MotorOn);
+        }
+    }
+
+    // The host's FLOPPYWRITE: a disk's image on the drive, or an empty disk of a kind, begins to be written to
+    // the real disk in the background; FLOPPYSTEP tells how far it is and then that it is done, or why not
+    [Fact]
+    public void The_host_writes_an_image_or_an_empty_disk_to_the_real_disk_in_the_background()
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-fw").FullName;
+        try
+        {
+            var fake = new FakeGreaseweazle();
+            fake.Ibm(PcDisk(9, 1440, 8), 2, 9);
+            using var drive = new RealDrive(() => new Greaseweazle(fake));
+            var ram = new byte[1 << 12];
+            var made = new DateTime(2027, 1, 1, 12, 0, 0);
+            using var h = new HostInterface(ram) { RealDrive = drive, FromOutside = _ => made.Ticks };
+            int Do(uint command, uint a0, uint a1 = 0)
+            {
+                h.Write(HostInterface.Arg0, a0, 4);
+                h.Write(HostInterface.Arg1, a1, 4);
+                h.Write(HostInterface.Command, command, 4);
+                return (int)h.Read(HostInterface.Result, 4);
+            }
+            uint Text(string s) { System.Text.Encoding.UTF8.GetBytes(s + "\0").CopyTo(ram, 0x100); return 0x100; }
+            int Long(int at) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(ram.AsSpan(0x400 + at));
+            int Done()                                          // FLOPPYSTEP till it is no longer underway
+            {
+                var most = 0;
+                for (var n = 0; n < 3000; n++)
+                {
+                    var step = Do(HostInterface.CmdFloppyStep, 0x400, 0x500);
+                    if (step != 1) { Assert.True(most <= 160); return step; }
+                    most = Math.Max(most, Long(0));
+                    Assert.Equal(160, Long(4));
+                    Thread.Sleep(5);
+                }
+                throw new TimeoutException("the writing never ended");
+            }
+            byte[] OnDisk()
+            {
+                using var gw = new Greaseweazle(fake);
+                return RealDisk.Read(gw).Bytes;
+            }
+
+            Assert.Equal(HostInterface.ErrNoDrive, Do(HostInterface.CmdFloppyWrite, Text("a.adf")));
+            h.Mount(dir);
+            var image = ImageOf(BlankDisks.AmigaFfs, 4);
+            File.WriteAllBytes(Path.Combine(dir, "a.adf"), image);
+            File.WriteAllBytes(Path.Combine(dir, "odd.st"), new byte[800 * 1024]);
+            File.WriteAllBytes(Path.Combine(dir, "large.img"), new byte[2880 * 1024 + 512]);
+
+            // An image: written, and the disk is it
+            Assert.Equal(0, Do(HostInterface.CmdFloppyWrite, Text("a.adf")));
+            Assert.Equal(0, Done());
+            Assert.Equal(image, OnDisk());
+            Assert.Equal(HostInterface.ErrBadCommand, Do(HostInterface.CmdFloppyStep, 0x400, 0x500));     // (none is underway now)
+
+            // An empty disk of a kind: the disk formatted (as New → Disk Image makes one, at the host's clock)
+            Assert.Equal(0, Do(HostInterface.CmdFloppyWrite, 0, BlankDisks.Pc1440 + 1));
+            Assert.Equal(0, Done());
+            Assert.Equal(BlankDisks.Make(BlankDisks.Pc1440, made), OnDisk());
+
+            // Not there, of another size, no such kind: nothing is begun
+            var writes = fake.Writes;
+            Assert.Equal(HostInterface.ErrNotFound, Do(HostInterface.CmdFloppyWrite, Text("none.img")));
+            Assert.Equal(HostInterface.ErrNotArchive, Do(HostInterface.CmdFloppyWrite, Text("odd.st")));
+            Assert.Equal(HostInterface.ErrNotArchive, Do(HostInterface.CmdFloppyWrite, Text("large.img")));
+            Assert.Equal(HostInterface.ErrBadArgument, Do(HostInterface.CmdFloppyWrite, 0, 0));
+            Assert.Equal(HostInterface.ErrBadArgument, Do(HostInterface.CmdFloppyWrite, 0, BlankDisks.Kinds + 1));
+            Assert.Equal(HostInterface.ErrAccess, Do(HostInterface.CmdFloppyWrite, Text("../a.adf")));
+            Assert.Equal(writes, fake.Writes);
+
+            // A write-protected disk: said (6), and the disk as it was. A track that never reads back right: 7
+            fake.Protected = true;
+            Assert.Equal(0, Do(HostInterface.CmdFloppyWrite, Text("a.adf")));
+            Assert.Equal(HostInterface.ErrFloppy, Done());
+            Assert.Equal(6, Long(16));
+            Assert.Equal(writes, fake.Writes);
+            fake.Protected = false;
+            fake.Spoiled[(3, 0)] = 3;
+            Assert.Equal(0, Do(HostInterface.CmdFloppyWrite, Text("a.adf")));
+            Assert.Equal(HostInterface.ErrFloppy, Done());
+            Assert.Equal(7, Long(16));
+
+            // Stopped: none underway, the drive's motor off
+            Assert.Equal(0, Do(HostInterface.CmdFloppyWrite, Text("a.adf")));
+            Assert.Equal(0, Do(HostInterface.CmdFloppyStop, 0));
+            Assert.Equal(HostInterface.ErrBadCommand, Do(HostInterface.CmdFloppyStep, 0x400, 0x500));
+            Assert.False(fake.MotorOn);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

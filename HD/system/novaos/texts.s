@@ -71,12 +71,16 @@ items_file:
         dc.l    txt_rd_show
         dc.w    ACT_READDISK
         dc.l    txt_rd_image
+        dc.w    ACT_FORMATDISK
+        dc.l    txt_rd_format
         dc.w    -1
 items_new:                                      ; New: in the folder in front
         dc.w    ACT_NEWFOLDER
         dc.l    txt_n_folder
         dc.w    ACT_NEWFILE                     ; (a file of any name and kind)
         dc.l    txt_n_file
+        dc.w    MENU_SUB                        ; (an empty disk's image, of a kind: a menu beside this one)
+        dc.l    sub_disks
         dc.w    0
         dc.l    0
         dc.w    ACT_NEWBAS
@@ -97,6 +101,19 @@ items_new:                                      ; New: in the folder in front
         dc.l    txt_n_basgame
         dc.w    ACT_NEWASMGAME
         dc.l    txt_n_asmgame
+        dc.w    -1
+sub_disks:                                      ; New → Disk Image: the kinds of empty disks (HOST_DISKNEW)
+        dc.l    txt_n_disk
+        dc.w    ACT_BLANK0+DISK_PC720
+        dc.l    txt_n_pc720
+        dc.w    ACT_BLANK0+DISK_PC1440
+        dc.l    txt_n_pc1440
+        dc.w    ACT_BLANK0+DISK_ST720
+        dc.l    txt_n_st720
+        dc.w    ACT_BLANK0+DISK_AMIGA
+        dc.l    txt_n_amiga
+        dc.w    ACT_BLANK0+DISK_AMIGAFFS
+        dc.l    txt_n_amigaffs
         dc.w    -1
 items_edit:
         dc.w    ACT_UNDO
@@ -471,6 +488,16 @@ txt_m_apps:     dc.b    "Apps",0
 txt_m_new:      dc.b    "New",0
 txt_n_folder:   dc.b    "Folder",9,"Shift+Cmd+N",0
 txt_n_file:     dc.b    "File",0
+txt_n_disk:     dc.b    "Disk Image",0
+txt_n_pc720:    dc.b    "PC, 720 KB",0
+txt_n_pc1440:   dc.b    "PC, 1.44 MB",0
+txt_n_st720:    dc.b    "Atari ST, 720 KB",0
+txt_n_amiga:    dc.b    "Amiga, 880 KB",0
+txt_n_amigaffs: dc.b    "Amiga, 880 KB (FFS)",0
+txt_nd_name:    dc.b    "Empty Disk",0
+ext_nd_img:     dc.b    ".img",0
+ext_nd_st:      dc.b    ".st",0
+ext_nd_adf:     dc.b    ".adf",0
 txt_n_bas:      dc.b    "Basic Program",0
 txt_n_asm:      dc.b    "Assembler Source",0
 txt_n_form:     dc.b    "Form",0

@@ -21,7 +21,11 @@ show_disk:
         movem.l d0-d7/a0-a6,-(sp)
         moveq   #1,d6                           ; D6 = 1: only its list of files
         moveq   #0,d4
-        jsr     disk_out                        ; (drive A's folder is made anew)
+        jsr     disk_keep                       ; (an image's disk in the drive: written first, if that is wanted)
+        beq.s   .free
+        movem.l (sp)+,d0-d7/a0-a6
+        rts
+.free:  jsr     disk_out                        ; (drive A's folder is made anew)
         jsr     render_desktop
         st      dirty
         jsr     disk_top
@@ -117,6 +121,123 @@ rd_go:  jsr     copy_clear
 .done:  movem.l (sp)+,d0-d7/a0-a6
         rts
 
+; Write to Real Disk..., in the menu on a disk's image (window A3's chosen entry), writes that image to the disk
+; in the real drive; File → Format Real Disk... an empty disk of the kind chosen. ALL that is on the disk is
+; gone, so it is asked first (the question's buttons are the kinds to format). The host writes in the
+; background, each track read back and checked (HOST_FLOPPYWRITE); the box tells the track, with Stop, which
+; leaves the disk half written: that is said. A real disk shown in drive A leaves it first: it is another
+; disk after this. What is wrong is said in a box (no disk, a write-protected one, a track that does not
+; read back as written), and that it is done
+write_disk:
+        movem.l d0-d7/a0-a6,-(sp)
+        move.w  W_SEL(a3),d0
+        bmi     wd_done
+        jsr     entry_source                    ; → src_buf its path, D3 = 1 a folder
+        tst.w   d3
+        bne     wd_done
+        lea     rd_text,a1                      ; "… is replaced by what is in Work.img …"
+        lea     txt_rw_ask1,a0
+        jsr     copy_str
+        lea     name_buf,a0
+        jsr     copy_str
+        lea     txt_rw_ask2,a0
+        jsr     copy_str
+        lea     rd_text,a0
+        lea     txt_rw_buttons,a1
+        lea     txt_rd_title,a2
+        moveq   #ALERT_WARNING,d1
+        rom     ROM_ALERT
+        cmp.l   #1,d0
+        bne     wd_done
+        moveq   #0,d5                           ; D5 = 0: the image at src_buf
+        bra.s   wd_go
+format_disk:
+        movem.l d0-d7/a0-a6,-(sp)
+        lea     txt_rf_ask,a0
+        lea     txt_rf_buttons,a1
+        lea     txt_rd_title,a2
+        moveq   #ALERT_WARNING,d1
+        rom     ROM_ALERT
+        tst.l   d0
+        beq     wd_done
+        cmp.l   #3,d0                           ; (Cancel, the last)
+        bhi     wd_done
+        lea     rf_kinds,a0
+        moveq   #0,d5
+        move.b  -1(a0,d0.w),d5                  ; D5 = the kind + 1: an empty disk of it
+wd_go:  tst.w   rd_real                         ; a real disk shown in drive A: out of it
+        beq.s   .free
+        moveq   #0,d4
+        jsr     eject_drive
+.free:  jsr     copy_clear
+        move.l  #src_buf,HOST+HOST_ARG0
+        tst.w   d5
+        beq.s   .image
+        clr.l   HOST+HOST_ARG0
+.image: move.l  d5,HOST+HOST_ARG1
+        move.l  #HOST_FLOPPYWRITE,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        beq.s   .begun
+        moveq   #14,d1                          ; not an image that is written …
+        cmp.l   #ERR_NOT_ARCHIVE,d0
+        beq     wd_why
+        moveq   #10,d1                          ; … no real drive can be had here …
+        cmp.l   #ERR_BAD_CMD,d0
+        beq     wd_why
+        moveq   #17,d1                          ; … or the image could not be read
+        bra     wd_why
+.begun: move.w  #2,cp_real                      ; (2: it is written)
+        clr.w   rd_list
+        lea     rd_state,a0
+        clr.l   (a0)+
+        clr.l   (a0)+
+        clr.l   (a0)+
+        clr.l   (a0)+
+        clr.l   (a0)+
+.step:  move.l  #rd_state,HOST+HOST_ARG0
+        move.l  #dst_buf,HOST+HOST_ARG1
+        move.l  #HOST_FLOPPYSTEP,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .failed
+        beq.s   .written
+        jsr     cp_show
+        jsr     cp_frame                        ; → D0 = 1 Stop
+        cmp.w   #1,d0
+        bne.s   .step
+        move.l  #HOST_FLOPPYSTOP,HOST+HOST_CMD
+        jsr     copy_done
+        moveq   #15,d1                          ; stopped: the disk is half written
+        bra.s   wd_why
+.failed:
+        jsr     copy_done
+        move.l  rd_state+16,d0                  ; why: 6 write-protected → 12, 7 a track not as written → 13,
+        moveq   #12,d1                          ;   3 no disk → 7, 1 and 2 (no device, no drive) → 5 and 6,
+        cmp.l   #6,d0                           ;   else → 16 (the device gave up)
+        beq.s   wd_why
+        moveq   #13,d1
+        cmp.l   #7,d0
+        beq.s   wd_why
+        moveq   #16,d1
+        tst.l   d0
+        beq.s   wd_why
+        cmp.l   #3,d0
+        bhi.s   wd_why
+        move.l  d0,d1
+        addq.w  #4,d1
+        bra.s   wd_why
+.written:
+        jsr     copy_done
+        lea     txt_rw_done,a0
+        sub.l   a1,a1                           ; (OK)
+        lea     txt_rd_title,a2
+        moveq   #ALERT_INFO,d1
+        rom     ROM_ALERT
+        bra.s   wd_done
+wd_why: move.w  d1,disk_why
+wd_done:
+        movem.l (sp)+,d0-d7/a0-a6
+        rts
+
 ; Each frame, from the main loop: the real drive watched, if that is asked for. The host is asked now and then:
 ; a disk has been put in (it is read, as Read Real Disk does), or the disk has been taken out (out of drive A
 ; too, if that is the one there). Not while a menu is open or the mouse's button is held
@@ -172,7 +293,10 @@ rd_draw:
         moveq   #0,d0
 .kind:  lsl.w   #2,d0
         lea     rd_kinds,a0
-        move.l  (a0,d0.w),a0
+        cmp.w   #2,cp_real                      ; (or which kind of disk is written)
+        bne.s   .kinds
+        lea     rw_kinds,a0
+.kinds: move.l  (a0,d0.w),a0
         moveq   #CP_X,d0
         moveq   #CP_NAME_Y,d1
         moveq   #C_TEXT,d2
@@ -214,6 +338,9 @@ rd_draw:
         moveq   #C_TEXT,d2
         moveq   #0,d3
         jsr     draw_text
+        lea     txt_rw_back,a0                  ; (written: each track is read back)
+        cmp.w   #2,cp_real
+        beq.s   .bad
         lea     txt_rd_all,a0                   ; the sectors that could not be read
         move.l  rd_state+8,d0
         beq.s   .bad
@@ -254,8 +381,30 @@ rd_draw:
 
 rd_kinds:       dc.l    txt_rd_look,txt_rd_amiga,txt_rd_st,txt_rd_pc
 rd_whys:        dc.l    txt_rd_nodev,txt_rd_nodrive,txt_rd_nodisk,txt_rd_unknown,txt_rd_gaveup,txt_rd_nohost,rd_text
+                dc.l    txt_rw_protected,txt_rw_wrong,txt_rw_kind,txt_rw_stopped,txt_rw_gaveup,txt_rw_noimage
+rw_kinds:       dc.l    txt_rw_look,txt_rw_amiga,txt_rw_st,txt_rw_pc
+rf_kinds:       dc.b    DISK_PC1440+1,DISK_PC720+1,DISK_AMIGA+1,0
 
 txt_rd_title:   dc.b    "Real Disk",0
+txt_rd_write:   dc.b    "Write to Real Disk...",0
+txt_rd_format:  dc.b    "Format Real Disk...",0
+txt_rw_ask1:    dc.b    "All that is on the disk in the real drive is replaced by what is in ",0
+txt_rw_ask2:    dc.b    ". Nothing of what was on the disk can be had back.",0
+txt_rw_buttons: dc.b    "Write|Cancel",0
+txt_rf_ask:     dc.b    "Format the disk in the real drive? All that is on it is gone, and nothing of it can be had back. (An Atari ST reads a PC's disk of 720 KB.)",0
+txt_rf_buttons: dc.b    "PC, 1.44 MB|PC, 720 KB|Amiga, 880 KB|Cancel",0
+txt_rw_look:    dc.b    "Looking for the disk",0
+txt_rw_amiga:   dc.b    "Writing an Amiga disk",0
+txt_rw_st:      dc.b    "Writing an Atari ST disk",0
+txt_rw_pc:      dc.b    "Writing a PC disk",0
+txt_rw_back:    dc.b    "Each track is read back and checked",0
+txt_rw_done:    dc.b    "The disk is written. Every track of it was read back and is as it should be.",0
+txt_rw_protected: dc.b  "The disk is write-protected: nothing was written. Close the tab in its corner and try once more.",0
+txt_rw_wrong:   dc.b    "A track did not read back as it was written, three times over. The disk is worn out, or of the wrong kind (a disk of 1.44 MB has a second hole, one of 720 KB does not). What is on it now is part old, part new.",0
+txt_rw_kind:    dc.b    "This image is of no disk that is written to a real one. A PC's of 720 KB and 1.44 MB, an Atari ST's of 720 KB and an Amiga's of 880 KB are (.img, .st, .adf).",0
+txt_rw_noimage: dc.b    "The image could not be read, so nothing was written to the disk.",0
+txt_rw_stopped: dc.b    "The writing was stopped. What is on the disk now is part old, part new: write it or format it again before it is used.",0
+txt_rw_gaveup:  dc.b    "The disk could not be written: the Greaseweazle did not answer as it should. Plug it in again and try once more. What is on the disk now may be part old, part new.",0
 txt_rd_show:    dc.b    "Show Real Disk",0
 txt_rd_image:   dc.b    "Read Real Disk to an Image...",0
 txt_rd_list:    dc.b    "Its list of files: ",0

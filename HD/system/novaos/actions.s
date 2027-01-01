@@ -60,6 +60,11 @@ do_action:
         jsr     read_disk
         bra     .done
 .notreal:
+        cmp.w   #ACT_FORMATDISK,d0              ; … or formatted: an empty disk written to it
+        bne.s   .notformat
+        jsr     format_disk
+        bra     .done
+.notformat:
         cmp.w   #ACT_IMAGEDISK,d0               ; the real disk that is shown: an image made of it
         bne.s   .notimaged
         jsr     image_disk
@@ -292,6 +297,15 @@ do_action:
         bsr     new_file
         bra     .done
 .notmkfile:
+        cmp.w   #ACT_BLANK0,d2                  ; New → Disk Image: an empty disk of that kind
+        blo.s   .notblank
+        cmp.w   #ACT_BLANK0+DISK_KINDS,d2
+        bhs.s   .notblank
+        move.w  d2,d0
+        sub.w   #ACT_BLANK0,d0
+        bsr     new_disk
+        bra     .done
+.notblank:
         cmp.w   #ACT_FIND,d2                    ; Find, in the folder chosen or in this one
         bne.s   .notfind
         bsr     find_in
@@ -320,6 +334,11 @@ do_action:
         jsr     insert_disk
         bra     .done
 .notinsert:
+        cmp.w   #ACT_WRITEDISK,d2               ; … or written to the disk in the real drive
+        bne.s   .notwrite
+        jsr     write_disk
+        bra     .done
+.notwrite:
         cmp.w   #ACT_INFO,d2                    ; what it is, in a box
         bne.s   .notinfo
         jsr     file_info

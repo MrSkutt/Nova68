@@ -90,14 +90,7 @@ public sealed class RealDrive(Func<Greaseweazle>? open = null) : IRealDrive, IDi
             }
             catch (FloppyException e)
             {
-                end = e.Error == FloppyError.Stopped ? default : new RealDriveState(3, 0, 0, 0, 0, e.Error switch
-                {
-                    FloppyError.NoDevice => 1,
-                    FloppyError.NoDrive => 2,
-                    FloppyError.NoDisk => 3,
-                    FloppyError.UnknownDisk => 4,
-                    _ => 5,
-                });
+                end = e.Error == FloppyError.Stopped ? default : new RealDriveState(3, 0, 0, 0, 0, Why(e.Error));
             }
             catch (InvalidDataException)                        // (its list of files makes no sense)
             {
@@ -114,6 +107,66 @@ public sealed class RealDrive(Func<Greaseweazle>? open = null) : IRealDrive, IDi
                 if (_stop == stop) (_state, _image) = (end, image);
             }
         });
+    }
+
+    private static int Why(FloppyError error) => error switch
+    {
+        FloppyError.NoDevice => 1,
+        FloppyError.NoDrive => 2,
+        FloppyError.NoDisk => 3,
+        FloppyError.UnknownDisk => 4,
+        FloppyError.WriteProtected => 6,
+        FloppyError.NotWritten => 7,
+        _ => 5,
+    };
+
+    public bool Write(byte[] image)
+    {
+        if (RealDisk.Shape(image) is not var (kind, _, _)) return false;
+        Stop();
+        var stop = new CancellationTokenSource();
+        lock (_lock)
+        {
+            _stop = stop;
+            _image = null;
+            (_live, _files) = (null, null);                     // (a disk shown is another one after this)
+            _state = new RealDriveState(1, 0, 160, 0, Kind(kind), 0);
+        }
+        _reading = Task.Run(() =>
+        {
+            RealDriveState end;
+            lock (_port)
+            try
+            {
+                using var gw = _open();
+                _name = gw.Name;
+                RealDisk.Write(gw, ref _known, image, p =>
+                {
+                    lock (_lock)
+                        if (_stop == stop) _state = new RealDriveState(1, p.Track, p.Tracks, 0, Kind(p.Kind), 0);
+                }, stop.Token);
+                end = new RealDriveState(4, 160, 160, 0, Kind(kind), 0);
+            }
+            catch (FloppyException e)
+            {
+                end = e.Error == FloppyError.Stopped ? default : new RealDriveState(3, 0, 0, 0, Kind(kind), Why(e.Error));
+            }
+            catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                end = new RealDriveState(3, 0, 0, 0, Kind(kind), 5);
+            }
+            lock (_lock)
+            {
+                if (end.State == 4)                             // (the watch: a new disk, as far as NovaOS knows)
+                {
+                    _present = true;
+                    if (_watchStop is not null) _arrived = true;
+                }
+                else if (end is { State: 3, Reason: 3 }) _present = false;
+                if (_stop == stop) _state = end;
+            }
+        });
+        return true;
     }
 
     // The disk in the drive told, and its list of files read: only the tracks that tell of them

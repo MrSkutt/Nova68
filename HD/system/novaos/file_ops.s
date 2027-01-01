@@ -437,6 +437,62 @@ new_file:
 .done:  movem.l (sp)+,d0-d3/d7/a0-a1
         rts
 
+; A new, empty disk's image of the kind D0 (DISK_…: the host formats it, HOST_DISKNEW) in window A3's ("Empty
+; Disk.img", "Empty Disk 2.img" …, ending as its kind does), chosen, its name to be typed: the ending, which says
+; what it is, is kept if the name is typed without it. Insert Disk puts it in drive A
+new_disk:
+        movem.l d0-d3/d6-d7/a0-a2,-(sp)
+        move.w  d0,d6                           ; its kind
+        moveq   #0,d7                           ; the try
+.try:   lea     op_name,a1
+        lea     txt_nd_name,a0
+        bsr     copy_str
+        tst.w   d7
+        beq.s   .ext
+        move.b  #' ',(a1)+
+        moveq   #0,d0
+        move.w  d7,d0
+        addq.w  #1,d0
+        bsr     put_number
+.ext:   lea     ext_nd_img,a0                   ; a PC's ends .img, an Atari ST's .st, an Amiga's .adf
+        cmp.w   #DISK_ST720,d6
+        blo.s   .ending
+        lea     ext_nd_st,a0
+        beq.s   .ending
+        lea     ext_nd_adf,a0
+.ending:
+        move.l  a0,a2
+        bsr     copy_str
+        lea     dst_buf,a1                      ; its path: the folder, then the name
+        bsr     win_dir
+        lea     op_name,a0
+        bsr     copy_str
+        move.l  #dst_buf,HOST+HOST_ARG0
+        moveq   #0,d0
+        move.w  d6,d0
+        move.l  d0,HOST+HOST_ARG1
+        move.l  #HOST_DISKNEW,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        beq.s   .made
+        cmp.l   #ERR_EXISTS,d0                  ; (that name is taken: the next)
+        bne.s   .cannot
+        addq.w  #1,d7
+        cmp.w   #100,d7
+        blo     .try
+.cannot:
+        bsr     beep
+        bra.s   .done
+.made:  bsr     reload_folders
+        moveq   #0,d3
+        bsr     select_made
+        move.w  W_SEL(a3),d0
+        bsr     start_edit
+        move.l  a2,edit_tail
+        addq.w  #1,d6
+        move.w  d6,edit_kind
+.done:  movem.l (sp)+,d0-d3/d6-d7/a0-a2
+        rts
+
 ; Window A3's chosen entry copied beside it ("… copy"), and the copy chosen
 duplicate:
         movem.l d0-d3/a0-a1,-(sp)
@@ -667,6 +723,8 @@ start_edit:
         move.w  d0,edit_len
         move.w  d0,edit_cur
         move.w  #1,edit_all
+        clr.l   edit_tail
+        clr.w   edit_kind
         clr.w   edit_blink
         move.l  frame,edit_t0
         clr.l   edit_pending
@@ -698,6 +756,7 @@ stop_edit:
         beq     .bad
         cmp.b   #'.',edit_buf
         beq     .bad
+        bsr     keep_tail                       ; (a new disk's image: the ending that says what it is)
         lea     edit_old,a0                     ; as it was: nothing to do
         lea     name_buf,a1
         bsr     put_name
@@ -725,7 +784,16 @@ stop_edit:
         move.l  #HOST_RENAME,HOST+HOST_CMD
         tst.l   HOST+HOST_RESULT
         bne.s   .bad
-        lea     edit_buf,a0                     ; chosen by its new name
+        moveq   #0,d0                           ; a new Amiga disk's image, named: the disk on it is named so too
+        move.w  edit_kind,d0                    ;   (the host makes the empty disk anew, under its new name)
+        clr.w   edit_kind
+        cmp.w   #DISK_AMIGA+1,d0
+        blo.s   .named
+        add.w   #DISK_AGAIN-1,d0
+        move.l  #dst_buf,HOST+HOST_ARG0
+        move.l  d0,HOST+HOST_ARG1
+        move.l  #HOST_DISKNEW,HOST+HOST_CMD
+.named: lea     edit_buf,a0                     ; chosen by its new name
         lea     op_name,a1
         bsr     copy_str
         bsr     followed
@@ -738,6 +806,36 @@ stop_edit:
         bsr     render_window
         st      dirty
 .done:  movem.l (sp)+,d0-d3/a0-a3
+        rts
+
+; The name typed keeps the ending edit_tail (".img" …: a new disk's image is known by it), put after it if it
+; was typed without it and there is room
+keep_tail:
+        movem.l d0-d1/a0-a2,-(sp)
+        move.l  edit_tail,d1
+        beq.s   .done
+        clr.l   edit_tail
+        move.l  d1,a2                           ; the ending, with its .
+        lea     edit_buf,a0
+        move.w  edit_len,d0
+        clr.b   (a0,d0.w)
+        lea     1(a2),a1
+        bsr     has_ext                         ; typed with it: as it is
+        beq.s   .done
+        move.l  a2,a0
+        moveq   #-1,d0
+.len:   addq.w  #1,d0
+        tst.b   (a0)+
+        bne.s   .len
+        add.w   edit_len,d0                     ; room for it?
+        cmp.w   #EDIT_MAX,d0
+        bhi.s   .done
+        lea     edit_buf,a1
+        add.w   edit_len,a1
+        move.w  d0,edit_len
+        move.l  a2,a0
+        bsr     copy_str
+.done:  movem.l (sp)+,d0-d1/a0-a2
         rts
 
 ; Z set if entry D7 of window A3 is the one whose name is edited

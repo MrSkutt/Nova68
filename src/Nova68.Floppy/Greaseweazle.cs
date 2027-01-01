@@ -17,6 +17,10 @@ public enum FloppyError
     Device,
     /// <summary>The reading was stopped.</summary>
     Stopped,
+    /// <summary>The disk is write-protected (its tab is open): nothing was written.</summary>
+    WriteProtected,
+    /// <summary>A track did not read back as it was written (the disk is worn, or the drive does not write).</summary>
+    NotWritten,
 }
 
 public sealed class FloppyException(FloppyError error, string message) : Exception(message)
@@ -51,14 +55,16 @@ public sealed record FluxTrack(uint[] Flux, long[] Index, double TicksPerSecond)
 /// ends: a byte 1–249 is a time; 250–254 and a byte more a longer one; 255 an opcode (1 an index pulse, 2 a
 /// space with no reversal) and 28 bits in four bytes, each one's lowest bit set so that no byte is 0.
 /// The bus is IBM PC's (drive A after the cable's twist: unit 0) or Shugart's (units 0–3, by their jumpers).
-/// Only what reads a disk is here: nothing that writes to one or erases it.
+/// A track is written as it is read: the flux of a turn sent as the same stream, begun and ended by the
+/// drive's index pulse (WriteFlux); a disk whose tab is open is refused by the device itself. Writing is only
+/// ever begun by <see cref="RealDisk.Write"/>, for a whole disk, which NovaOS asks before.
 /// </summary>
 public sealed class Greaseweazle : IDisposable
 {
     private const byte CmdGetPin = 20, CmdNoClickStep = 22;
-    private const byte CmdGetInfo = 0, CmdSeek = 2, CmdHead = 3, CmdMotor = 6, CmdReadFlux = 7, CmdGetFluxStatus = 9,
+    private const byte CmdGetInfo = 0, CmdSeek = 2, CmdHead = 3, CmdMotor = 6, CmdReadFlux = 7, CmdWriteFlux = 8, CmdGetFluxStatus = 9,
         CmdSelect = 12, CmdDeselect = 13, CmdSetBusType = 14;
-    private const byte AckNoIndex = 2, AckNoTrk0 = 3, AckFluxOverflow = 4;
+    private const byte AckNoIndex = 2, AckNoTrk0 = 3, AckFluxOverflow = 4, AckFluxUnderflow = 5, AckWriteProtected = 6;
 
     private static readonly string[] Acks =
     [
@@ -122,9 +128,55 @@ public sealed class Greaseweazle : IDisposable
     private void Command(ReadOnlySpan<byte> command)
     {
         var ack = Ask(command);
-        if (ack == 0) return;
-        throw new FloppyException(ack switch { AckNoIndex => FloppyError.NoDisk, AckNoTrk0 => FloppyError.NoDrive, _ => FloppyError.Device },
-            "the Greaseweazle: " + (ack < Acks.Length ? Acks[ack] : "error " + ack));
+        if (ack != 0) throw Said(ack);
+    }
+
+    private static FloppyException Said(byte ack) => new(
+        ack switch { AckNoIndex => FloppyError.NoDisk, AckNoTrk0 => FloppyError.NoDrive, AckWriteProtected => FloppyError.WriteProtected, _ => FloppyError.Device },
+        "the Greaseweazle: " + (ack < Acks.Length ? Acks[ack] : "error " + ack));
+
+    /// <summary>
+    /// The track under the head written: the flux (the times between its reversals, in ticks) from the drive's
+    /// index pulse on, until the next one. All that was on the track is gone. A disk whose write-protect tab
+    /// is open is not written: <see cref="FloppyError.WriteProtected"/>.
+    /// </summary>
+    public void WriteFlux(ReadOnlySpan<uint> flux)
+    {
+        var stream = Encode(flux, TicksPerSecond);
+        for (var tries = 0; ; tries++)
+        {
+            Command([CmdWriteFlux, 4, 1, 1]);                   // (begun at the index pulse, ended at the next)
+            _line.Write(stream);
+            Span<byte> done = stackalloc byte[1];
+            Read(done);
+            var ack = Ask([CmdGetFluxStatus, 2]);
+            if (ack == AckFluxUnderflow && tries < 5) continue; // (the USB port was too slow for it: again)
+            if (ack != 0) throw Said(ack);
+            return;
+        }
+    }
+
+    /// <summary>Flux as the stream the device takes to write: as it sends what it reads, a 0 last.</summary>
+    public static byte[] Encode(ReadOnlySpan<uint> flux, double ticksPerSecond)
+    {
+        var stream = new List<byte>(flux.Length + 16);
+        void Time(uint time)
+        {
+            if (time == 0) return;
+            if (time < 250) stream.Add((byte)time);
+            else if (time < 250 + 5 * 255) { stream.Add((byte)(250 + (time - 250) / 255)); stream.Add((byte)(1 + (time - 250) % 255)); }
+            else                                                // (a long one: a space with no reversal, then the rest)
+            {
+                var space = time - 249;
+                stream.Add(255); stream.Add(2);
+                stream.Add((byte)(1 | space << 1)); stream.Add((byte)(1 | space >> 6)); stream.Add((byte)(1 | space >> 13)); stream.Add((byte)(1 | space >> 20));
+                stream.Add(249);
+            }
+        }
+        foreach (var time in flux) Time(time);
+        Time((uint)Math.Round(100e-6 * ticksPerSecond));        // (one more, never written: the writing ends as it is taken up,
+        stream.Add(0);                                          //   so the last real one is written whole)
+        return [.. stream];
     }
 
     /// <summary>The bus the drive is on: 1 IBM PC's, 2 Shugart's.</summary>

@@ -501,7 +501,7 @@ public partial class NovaOSTests
             Assert.Equal("", Saved());
             // New → Basic Program: untitled.bas, from its template (one that runs), beside the text in front
             m.Input.MouseMove(138, 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2);
-            m.Input.MouseMove(160, 18 + 3 + 17 * 2 + 7 + 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);   // (under Folder, File and a line)
+            m.Input.MouseMove(160, 18 + 3 + 17 * 3 + 7 + 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);   // (under Folder, File, Disk Image and a line)
             Assert.Equal(File.ReadAllText(Path.Combine(Root(), "HD", "system", "templates", "Basic Program.bas")), File.ReadAllText(Path.Combine(dir, "untitled.bas")));
         }
         finally { Directory.Delete(dir, true); }
@@ -3277,6 +3277,262 @@ public partial class NovaOSTests
         finally { Directory.Delete(dir, true); }
     }
 
+    // New → Disk Image: an empty disk's image of the kind chosen in the menu beside it (a PC's of 720 KB or
+    // 1.44 MB, an Atari ST's, an Amiga's with the old or the fast file system), formatted by the host as the
+    // computer's own Format leaves a disk. It is named "Empty Disk" with the ending that says what it is (the
+    // next name where that is taken), chosen with its name to be typed: a name typed without the ending keeps it
+    [Fact]
+    public void New_Disk_Image_makes_an_empty_disk_of_the_kind_chosen_and_a_typed_name_keeps_its_ending()
+    {
+        var dir = DriveWith("Empty Disk.adf", "old"u8.ToArray());
+        try
+        {
+            using var m = Boot(dir);
+            var sym = NovaSymbols.Value;
+            var archives = new Nova68.Archives.Archives();
+            int Word(string name) => (short)m.Bus.Read16(0x100000 + (uint)sym[name]);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(20);
+            }
+            void Return() { m.Input.KeyDown(0x28); Frames(2); m.Input.KeyUp(0x28); Frames(20); }
+            string[] Files() => [.. Directory.GetFiles(dir).Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal)];
+            byte[] Disk(string name)
+            {
+                Assert.Contains(name, Files());
+                Assert.Empty(archives.List(Path.Combine(dir, name))!);      // (a disk that is read, with no files)
+                return File.ReadAllBytes(Path.Combine(dir, name));
+            }
+            void New(int kind)
+            {
+                Click(138, 8);                                  // New, and Disk Image: its third item, a menu beside it
+                m.Input.MouseMove(160, 18 + 3 + 17 * 2 + 8); Frames(40);
+                Click(Word("sub_left") + 30, Word("sub_top") + 3 + 17 * kind + 8);
+            }
+
+            New(1);                                             // a PC's of 1.44 MB
+            var pc = Disk("Empty Disk.img");
+            Assert.Equal((2880 * 512, 2880, 0xF0, 18), (pc.Length, pc[19] | pc[20] << 8, pc[21], pc[24]));
+            m.Input.Text("Work"); Frames(10);                   // its name typed over, without the ending: kept
+            Return();
+            Assert.Equal(["Empty Disk.adf", "Work.img"], Files());
+            Assert.Equal(pc, File.ReadAllBytes(Path.Combine(dir, "Work.img")));
+
+            New(3);                                             // an Amiga's: "Empty Disk.adf" is taken, so the next name
+            Return();                                           // (as it is named)
+            var amiga = Disk("Empty Disk 2.adf");
+            Assert.Equal((1760 * 512, "DOS\0"), (amiga.Length, System.Text.Encoding.Latin1.GetString(amiga, 0, 4)));
+            Assert.Equal("Empty Disk 2", System.Text.Encoding.Latin1.GetString(amiga, 880 * 512 + 433, amiga[880 * 512 + 432]));
+            Assert.Equal("old", File.ReadAllText(Path.Combine(dir, "Empty Disk.adf")));
+
+            New(4);                                             // the same with the fast file system
+            Assert.Equal((byte)1, Disk("Empty Disk 3.adf")[3]);
+            m.Input.Text("Games.ADF"); Frames(10);              // typed with its ending, in capitals: as typed
+            Return();
+            Assert.Equal(["Empty Disk 2.adf", "Empty Disk.adf", "Games.ADF", "Work.img"], Files());
+            var games = File.ReadAllBytes(Path.Combine(dir, "Games.ADF"));     // (and the disk on it is named as its file now)
+            Assert.Equal("Games", System.Text.Encoding.Latin1.GetString(games, 880 * 512 + 433, games[880 * 512 + 432]));
+            Assert.Equal((byte)1, games[3]);
+            Assert.Empty(archives.List(Path.Combine(dir, "Games.ADF"))!);
+
+            New(2);                                             // an Atari ST's
+            var st = Disk("Empty Disk.st");
+            Assert.Equal((1440 * 512, 0xF9, 5, 9), (st.Length, st[21], st[22] | st[23] << 8, st[24]));
+            m.Input.Text("a.b"); Frames(10);                    // (another ending typed: its own after it)
+            Return();
+            Assert.Contains("a.b.st", Files());
+
+            New(0);                                             // a PC's of 720 KB
+            var low = Disk("Empty Disk.img");
+            Assert.Equal((1440 * 512, 0xF9, 3, 9), (low.Length, low[21], low[22] | low[23] << 8, low[24]));
+            m.Input.KeyDown(0x29); Frames(2); m.Input.KeyUp(0x29); Frames(20);     // Esc: the name it has is kept
+            Assert.Equal(["Empty Disk 2.adf", "Empty Disk.adf", "Empty Disk.img", "Games.ADF", "Work.img", "a.b.st"], Files());
+
+            // A file of any kind made next is renamed as ever: a name typed without an ending has none
+            Click(138, 8);
+            Click(160, 18 + 3 + 17 + 8);                        // New → File: untitled.txt
+            m.Input.Text("plain"); Frames(10);
+            Return();
+            Assert.Contains("plain", Files());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // An empty disk, formatted, goes in drive A with Insert Disk, to be filled. When a disk whose files have been
+    // changed leaves the drive (Eject, or another disk put in), NovaOS asks whether to write it to its image:
+    // Write (Return) lays the image out anew from what is in the drive, Don't Write leaves the image as it was,
+    // Cancel (Esc) keeps the disk in. More than the disk holds is said after Write, with how much, and the disk
+    // stays in. An image of a kind that is not written (a packed one) is said so, and one that is not where it
+    // was: Eject, or Cancel
+    [Fact]
+    public void A_changed_disk_in_drive_A_is_written_to_its_image_when_it_leaves_if_that_is_wanted()
+    {
+        var blank = BlankDisks.Make(BlankDisks.Pc1440, new DateTime(2027, 1, 1, 12, 0, 0))!;
+        var dir = DriveWith("a.img", blank);
+        var note = ArchiveWriters.Sample(3000, 4);
+        File.WriteAllBytes(Path.Combine(dir, "note.txt"), note);
+        var packed = ArchiveWriters.Msa(ArchiveWriters.AtariSt(("OLD.TXT", "old"u8.ToArray())));
+        File.WriteAllBytes(Path.Combine(dir, "packed.msa"), packed);
+        var archives = new Nova68.Archives.Archives();
+        var sym = NovaSymbols.Value;
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(20);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(20);
+            }
+            void Right(int x, int y, int toX, int toY)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(1, true); Frames(4);
+                m.Input.MouseMove(toX, toY); Frames(2);
+                m.Input.MouseButton(1, false); Frames(30);
+            }
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(30); }
+            void Cmd(int key)
+            {
+                m.Input.KeyDown(0xE3); Frames(1);
+                m.Input.KeyDown(key); Frames(2);
+                m.Input.KeyUp(key); m.Input.KeyUp(0xE3); Frames(60);
+            }
+            const int Return = 0x28, Esc = 0x29, C = 0x06, V = 0x19;
+            int In() => NovaWord(m, "disk_in");
+            int Windows() => NovaWord(m, "zcount");
+            string A(string name) => Path.Combine(dir, ".disk-a", name);
+            string[] InA() => [.. Directory.GetFileSystemEntries(A("")).Select(f => Path.GetFileName(f)!).Where(f => f[0] != '.').Order(StringComparer.Ordinal)];
+            string[] On(string image) => [.. archives.List(Path.Combine(dir, image))!.Select(e => $"{e.Path}:{e.Size}").Order(StringComparer.Ordinal)];
+            byte[] Image(string name) => File.ReadAllBytes(Path.Combine(dir, name));
+            string Said()
+            {
+                var b = new List<byte>();
+                for (var at = 0x100000 + (uint)sym["disk_say"]; m.Bus.Read8(at) != 0 && b.Count < 240; at++) b.Add(m.Bus.Read8(at));
+                return System.Text.Encoding.Latin1.GetString([.. b]);
+            }
+            // the drive's window: system/, a.img, note.txt and packed.msa in a row; an image's menu: Open, Insert Disk
+            void Insert(int x) { Right(x, 90, x + 20, 90 + 3 + 17 + 8); Frames(300); }
+            void Eject() => Right(600, 110, 560, 110 + 3 + 17 + 8);        // drive A's icon: Open, Eject
+            var windows = Windows();
+            var (hdTop, hdLeft) = FrontOrigin(m);
+
+            // The empty disk goes in: the drive's folder with nothing in it, and whose image it is noted
+            Insert(220);
+            Assert.Equal(1, In());
+            Assert.Empty(InA());
+            Assert.Equal("/a.img", File.ReadAllText(A(".image")));     // (as NovaOS names it: from the drive's top)
+            Assert.Equal(windows + 1, Windows());
+            var (aTop, aLeft) = FrontOrigin(m);
+
+            // Nothing changed on it: it leaves as ever, without a question
+            Eject();
+            Assert.Equal((0, windows), (In(), Windows()));
+            Assert.False(Directory.Exists(A("")));
+            Assert.Equal(blank, Image("a.img"));
+
+            // In again, and a file copied to it from the drive: note.txt copied, and pasted in drive A's window
+            Insert(220);
+            Click(hdLeft + 200, hdTop - 10);                    // (the drive's window in front, by its title)
+            Click(305, 90);
+            Cmd(C);
+            Click(aLeft + 430, aTop + 150);                     // (drive A's window, where the other does not cover it)
+            Cmd(V);
+            Assert.Equal(["note.txt"], InA());
+            Assert.Equal(note, File.ReadAllBytes(A("note.txt")));
+
+            // Eject: the question, in a window of its own. Cancel (Esc): the disk stays in, its image as it was
+            Eject();
+            Assert.Equal((1, windows + 2), (In(), Windows()));
+            var (askTop, askLeft) = FrontOrigin(m);
+            Key(Esc);
+            Assert.Equal((1, windows + 1), (In(), Windows()));
+            Assert.Equal(blank, Image("a.img"));
+            Assert.Equal(["note.txt"], InA());
+
+            // Don't Write: it leaves, and its image is the empty disk still
+            Eject();
+            Click(askLeft + 328, askTop + 76);
+            Assert.Equal((0, windows), (In(), Windows()));
+            Assert.Equal(blank, Image("a.img"));
+            Assert.False(Directory.Exists(A("")));
+
+            // In again, the file pasted again, and Write (Return): the image holds the file, and all else is as
+            // Format left it
+            Insert(220);
+            Cmd(V);
+            Assert.Equal(["note.txt"], InA());
+            Eject();
+            Assert.Equal(windows + 2, Windows());
+            Key(Return);
+            Assert.Equal((0, windows), (In(), Windows()));
+            Assert.Equal(["note.txt:3000"], On("a.img"));
+            var written = Image("a.img");
+            Assert.Equal(blank[..512], written[..512]);
+            Insert(220);                                        // (and the disk put in again has it)
+            Assert.Equal(note, File.ReadAllBytes(A("note.txt")));
+
+            // More on it than it holds: said after Write, with how much, and the disk stays in
+            File.WriteAllBytes(A("huge.bin"), ArchiveWriters.Sample(1_500_000, 5));
+            Eject();
+            Key(Return);
+            Assert.Equal((1, windows + 2), (In(), Windows()));
+            Assert.StartsWith("What is on the disk in drive A is more than it holds: 1468 KB, and the disk has room for 1423 KB.", Said());
+            Key(Return);                                        // OK
+            Assert.Equal((1, windows + 1), (In(), Windows()));
+            Assert.Equal(written, Image("a.img"));
+            File.Delete(A("huge.bin"));
+
+            // Another disk put in while this one has been changed: asked about first. Cancel: nothing happens
+            File.WriteAllText(A("more.txt"), "more");
+            Click(hdLeft + 200, hdTop - 10);
+            Right(390, 90, 410, 90 + 3 + 17 + 8);               // packed.msa: Insert Disk
+            Assert.Equal(windows + 2, Windows());
+            Key(Esc);
+            Assert.Equal((1, "/a.img"), (In(), File.ReadAllText(A(".image"))));
+            Assert.Equal(["more.txt", "note.txt"], InA());
+            Assert.Equal(written, Image("a.img"));
+            // Write: written, and the other disk goes in
+            Right(390, 90, 410, 90 + 3 + 17 + 8);
+            Key(Return);
+            Frames(300);
+            Assert.Equal((1, "/packed.msa"), (In(), File.ReadAllText(A(".image"))));
+            Assert.Equal(["more.txt:4", "note.txt:3000"], On("a.img"));
+            Assert.Contains("OLD.TXT", InA());
+
+            // A packed image is not written: changed, that is said. Cancel keeps it in, Eject (Return) lets it go
+            File.WriteAllText(A("NEW.TXT"), "new");
+            var count = Windows();
+            Eject();
+            Assert.Equal((1, count + 1), (In(), Windows()));
+            Key(Esc);
+            Assert.Equal((1, count), (In(), Windows()));
+            Eject();
+            Key(Return);
+            Assert.Equal(0, In());
+            Assert.Equal(packed, Image("packed.msa"));
+            Assert.False(Directory.Exists(A("")));
+
+            // The image renamed while its disk is in the drive: nothing to write to, which is said (Eject, Cancel)
+            Insert(220);
+            File.Move(Path.Combine(dir, "a.img"), Path.Combine(dir, "b.img"));
+            count = Windows();
+            Eject();
+            Assert.Equal((1, count + 1), (In(), Windows()));
+            Key(Esc);
+            Assert.Equal(1, In());
+            Eject();
+            Key(Return);
+            Assert.Equal(0, In());
+            Assert.Equal(["more.txt:4", "note.txt:3000"], On("b.img"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // A picture is shown by a double-click; the right button's menu on it (and File's) has Open in Paint, which
     // opens it in Paint, to be changed
     [Fact]
@@ -3780,6 +4036,154 @@ public partial class NovaOSTests
         public void Stop() { Stopped++; Now = default; }
         public int Watched = -1, News;
         public int Watch(bool on) { Watched = on ? 1 : 0; var news = on ? News : 0; News = 0; return news; }
+        public byte[]? Writing;
+        public int Writes;
+        public bool Write(byte[] image)
+        {
+            if (image.Length is not (1440 * 512 or 1760 * 512 or 2880 * 512)) return false;
+            (Writing, Now) = (image, new RealDriveState(1, 0, 160, 0, image.Length == 1760 * 512 ? 1 : 3, 0));
+            Writes++;
+            return true;
+        }
+    }
+
+    // Write to Real Disk..., in the menu on a disk's image, writes the image to the disk in the host's real drive,
+    // and File → Format Real Disk... an empty disk of the kind chosen: all that is on the disk is gone, so it is
+    // asked first (Esc: nothing happens). A box tells the track, with Stop; it is said when the disk is written,
+    // and what is wrong: a write-protected disk, the writing stopped half way, an image of no disk that is written
+    [Fact]
+    public void An_image_is_written_to_a_real_disk_and_a_real_disk_formatted_after_a_question()
+    {
+        var image = BlankDisks.Make(BlankDisks.Pc1440, new DateTime(2027, 1, 1, 12, 0, 0))!;
+        ArchiveWriters.Sample(3000, 2).CopyTo(image, 40 * 512);
+        var dir = DriveWith("work.img", image);
+        File.WriteAllBytes(Path.Combine(dir, "odd.st"), new byte[800 * 1024]);
+        var sym = NovaSymbols.Value;
+        try
+        {
+            using var m = Boot(dir);
+            var drive = new MadeUpDrive();
+            m.Host.RealDrive = drive;
+            const int Esc = 0x29, Return = 0x28;
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(0, true); Frames(3);
+                m.Input.MouseButton(0, false); Frames(8);
+            }
+            void Right(int x, int y, int toX, int toY)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(1, true); Frames(4);
+                m.Input.MouseMove(toX, toY); Frames(2);
+                m.Input.MouseButton(1, false); Frames(20);
+            }
+            void Key(int code) { m.Input.KeyDown(code); Frames(3); m.Input.KeyUp(code); Frames(20); }
+            // the drive's window: system/, odd.st and work.img in a row; an image's menu: Open, Insert Disk, Write to Real Disk...
+            void WriteToRealDisk(int x) => Right(x, 90, x + 20, 90 + 3 + 17 * 2 + 8);
+            void FormatRealDisk() { Click(92, 8); Click(140, 345); }       // File → Format Real Disk... (its last item)
+            int Windows() => NovaWord(m, "zcount");
+            uint State(int n) => m.Bus.Read32(0x100000 + (uint)sym["rd_state"] + (uint)n * 4);
+            string Asked()
+            {
+                var b = new List<byte>();
+                for (var at = 0x100000 + (uint)sym["rd_text"]; m.Bus.Read8(at) != 0 && b.Count < 300; at++) b.Add(m.Bus.Read8(at));
+                return System.Text.Encoding.UTF8.GetString([.. b]);
+            }
+            var windows = Windows();
+
+            // Asked first: Cancel (Esc), and nothing is begun
+            WriteToRealDisk(305);
+            Assert.Equal(windows + 1, Windows());
+            Assert.Equal("All that is on the disk in the real drive is replaced by what is in work.img. Nothing of what was on the disk can be had back.", Asked());
+            Key(Esc);
+            Assert.Equal((windows, 0), (Windows(), drive.Writes));
+
+            // Write (Return): the image is the host's to write, a box tells the track, and that it is done
+            WriteToRealDisk(305);
+            Key(Return);
+            Assert.Equal(1, drive.Writes);
+            Assert.Equal(image, drive.Writing);
+            Assert.Equal(2, NovaWord(m, "cp_real"));
+            Assert.NotEqual(0, NovaWord(m, "cp_win"));
+            var begun = m.Screen.ToArray();
+            drive.Now = new RealDriveState(1, 80, 160, 0, 3, 0);
+            Frames(5);
+            Assert.Equal((80u, 160u, 3u), (State(0), State(1), State(3)));
+            Assert.NotEqual(begun, m.Screen.ToArray());
+            void Shot(string name)                              // (NOVA_SHOT=a folder: pictures of the boxes, to look at)
+            {
+                if (Environment.GetEnvironmentVariable("NOVA_SHOT") is { } folder && Directory.Exists(folder))
+                    File.WriteAllBytes(Path.Combine(folder, name + ".png"), Png(m.Screen.Select(p => p | 0xFF000000).ToArray(), m.Video.ScreenWidth, m.Video.ScreenHeight));
+            }
+            Shot("write-1-track");
+            drive.Now = new RealDriveState(4, 160, 160, 0, 3, 0);
+            Frames(40);
+            Assert.Equal((0, 0), (NovaWord(m, "cp_win"), NovaWord(m, "cp_real")));
+            Assert.Equal(windows + 1, Windows());               // (the box that says it is written)
+            Shot("write-2-written");
+            Key(Return);
+            Assert.Equal(windows, Windows());
+
+            // A write-protected disk: said in a box
+            WriteToRealDisk(305);
+            Key(Return);
+            drive.Now = new RealDriveState(3, 0, 0, 0, 3, 6);
+            Frames(40);
+            Assert.Equal((0, windows + 1), (NovaWord(m, "cp_win"), Windows()));
+            Shot("write-3-protected");
+            Key(Return);
+            Assert.Equal(windows, Windows());
+
+            // Stop (Esc) in the box: the host is told, and that the disk is half written is said
+            WriteToRealDisk(305);
+            Key(Return);
+            drive.Now = new RealDriveState(1, 10, 160, 0, 3, 0);
+            Frames(5);
+            var stopped = drive.Stopped;
+            Key(Esc);
+            Frames(20);
+            Assert.Equal(stopped + 1, drive.Stopped);
+            Assert.Equal((0, windows + 1), (NovaWord(m, "cp_win"), Windows()));
+            Shot("write-4-stopped");
+            Key(Return);
+            Assert.Equal(windows, Windows());
+
+            // An image of no disk that is written (800 KB): said, and nothing begun
+            var writes = drive.Writes;
+            WriteToRealDisk(220);
+            Key(Return);
+            Frames(20);
+            Assert.Equal(writes, drive.Writes);
+            Assert.Equal((0, windows + 1), (NovaWord(m, "cp_win"), Windows()));
+            Shot("write-5-no-such-disk");
+            Key(Return);
+            Assert.Equal(windows, Windows());
+
+            // Format Real Disk...: the question's buttons are the kinds (the first a PC's of 1.44 MB), Cancel the last
+            FormatRealDisk();
+            Assert.Equal(windows + 1, Windows());
+            Key(Esc);
+            Assert.Equal((windows, writes), (Windows(), drive.Writes));
+            FormatRealDisk();
+            Key(Return);
+            Assert.Equal(writes + 1, drive.Writes);
+            Assert.Equal((2880 * 512, (byte)0xF0), (drive.Writing!.Length, drive.Writing[21]));
+            Assert.Empty(new Nova68.Archives.Archives().List(WriteTemp(dir, drive.Writing))!);
+            drive.Now = new RealDriveState(4, 160, 160, 0, 3, 0);
+            Frames(40);
+            Key(Return);
+            Assert.Equal(windows, Windows());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static string WriteTemp(string dir, byte[] bytes)
+    {
+        var path = Path.Combine(dir, "system", "written.img");
+        File.WriteAllBytes(path, bytes);
+        return path;
     }
 
     // File → Read Real Disk...: the disk in the host's real drive is read in the background, and a box tells how

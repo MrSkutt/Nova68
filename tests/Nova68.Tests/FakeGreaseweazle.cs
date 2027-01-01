@@ -7,7 +7,8 @@ namespace Nova68.Tests;
 /// A made-up Greaseweazle with a disk drive on its cable, for the tests: it answers the commands the reader
 /// sends as the real one does, and a track read is the flux of a disk image's sectors, MFM as a drive would
 /// have written them (IBM's or the Amiga's), the drive turning a little too fast, each reversal a little off
-/// its place, the reading begun anywhere on the track.
+/// its place, the reading begun anywhere on the track. A track written is kept as the flux that came, from
+/// the index pulse to the next (what comes after that is never written), and read back as that.
 /// </summary>
 public sealed class FakeGreaseweazle : IFluxLine
 {
@@ -28,7 +29,16 @@ public sealed class FakeGreaseweazle : IFluxLine
     /// <summary>The cells a sector takes on a track and where the first begins, for <see cref="Faults"/>.</summary>
     public (int First, int Each) Layout;
 
-    public int Reads, Seeks;
+    public int Reads, Seeks, Writes;
+
+    /// <summary>The disk's write-protect tab is open: a track is not written, and the device says so.</summary>
+    public bool Protected;
+
+    /// <summary>Tracks (cylinder, head) that are written wrong, each so many times: some of the flux is lost.</summary>
+    public readonly Dictionary<(int, int), int> Spoiled = [];
+
+    /// <summary>The tracks written (cylinder, head), in that order.</summary>
+    public readonly List<(int, int)> WrittenTracks = [];
 
     /// <summary>The cylinders the heads were sent to, in that order.</summary>
     public readonly List<int> Sought = [];
@@ -40,6 +50,9 @@ public sealed class FakeGreaseweazle : IFluxLine
     private readonly List<byte> _in = [];
     private readonly Dictionary<(int, int), int> _readsOf = [];
     private int _bus, _unit = -1, _head, _status;
+    private bool _writing;
+    private readonly Dictionary<(int, int), uint[]> _written = [];
+    private const double Turn = 0.2 * Ticks * 0.988;            // (a drive that turns 1.2 % too fast)
     private readonly Random _random = new(68);
 
     public void Dispose() { }
@@ -56,8 +69,19 @@ public sealed class FakeGreaseweazle : IFluxLine
     public void Write(ReadOnlySpan<byte> bytes)
     {
         _in.AddRange(bytes);
-        while (_in.Count >= 2 && _in.Count >= _in[1])
+        while (true)
         {
+            if (_writing)                                       // (a track's flux, till its 0)
+            {
+                var end = _in.IndexOf(0);
+                if (end < 0) return;
+                var stream = _in.GetRange(0, end + 1).ToArray();
+                _in.RemoveRange(0, end + 1);
+                _writing = false;
+                Written(stream);
+                continue;
+            }
+            if (_in.Count < 2 || _in.Count < _in[1]) return;
             var command = _in.GetRange(0, _in[1]).ToArray();
             _in.RemoveRange(0, command.Length);
             Do(command);
@@ -98,9 +122,83 @@ public sealed class FakeGreaseweazle : IFluxLine
                 Ack(0);
                 Flux(BinaryPrimitives.ReadUInt32LittleEndian(c.AsSpan(2)), BinaryPrimitives.ReadUInt16LittleEndian(c.AsSpan(6)));
                 break;
+            case 8:                                             // WriteFlux: begun and ended at the index pulse
+                if (Protected && There && Disk is not null) { Ack(6); break; }
+                if (c[1] != 4 || c[2] != 1 || c[3] != 1) { Ack(1); break; }
+                Ack(0);
+                _writing = true;
+                break;
             case 9: Ack(_status); break;                                    // GetFluxStatus
-            default: Ack(1); break;                             // (writing and erasing among them: never sent)
+            default: Ack(1); break;                             // (erasing among them: never sent)
         }
+    }
+
+    // A track's flux has come: what of it fits between two index pulses is the track now
+    private void Written(byte[] stream)
+    {
+        Writes++;
+        _status = 0;
+        _out.Enqueue(1);                                        // (done)
+        if (!There || !MotorOn || Disk is null)
+        {
+            _status = 2;                                        // no index pulse
+            return;
+        }
+        var flux = Greaseweazle.Decode(stream, Ticks).Flux;
+        var kept = new List<uint>();
+        double at = 0;
+        foreach (var time in flux.AsSpan(0, flux.Length - 1))   // (the last one is never written)
+        {
+            if (at + time > Turn) break;
+            at += time;
+            kept.Add(time);
+        }
+        if (Spoiled.TryGetValue((Cylinder, _head), out var times) && times > 0)
+        {
+            Spoiled[(Cylinder, _head)] = times - 1;
+            var from = kept.Count / 2;
+            uint lost = 0;
+            for (var k = 0; k < 400; k++) lost += kept[from + k];
+            kept.RemoveRange(from, 400);
+            kept.Insert(from, lost);
+        }
+        _written[(Cylinder, _head)] = [.. kept];
+        WrittenTracks.Add((Cylinder, _head));
+    }
+
+    // A track that was written, read: its flux as it was kept, round and round, begun anywhere
+    private void Back(uint[] kept, uint ticks, int pulses)
+    {
+        void Long(long v) { _out.Enqueue((byte)(1 | v << 1)); _out.Enqueue((byte)(1 | v >> 6)); _out.Enqueue((byte)(1 | v >> 13)); _out.Enqueue((byte)(1 | v >> 20)); }
+        double start = _random.NextDouble() * Turn, end = ticks > 0 ? start + ticks : double.MaxValue, last = start;
+        var fine = kept.Length > 80_000 ? 0.5 : 1;
+        var seen = 0;
+        for (var turn = 0; ; turn++)
+        {
+            double at = turn * Turn;
+            if (at > start)                                     // the index pulse
+            {
+                if (at >= end) break;
+                _out.Enqueue(255); _out.Enqueue(1);
+                Long((long)(at - last));
+                if (pulses > 0 && ++seen >= pulses) break;
+            }
+            var done = false;
+            foreach (var time in kept)
+            {
+                at += time;
+                if (at <= start) continue;
+                if (at >= end) { done = true; break; }
+                var took = (int)Math.Round(at - last + _random.Next(-6, 7) * fine);
+                if (took < 1) took = 1;
+                last += took;
+                if (took < 250) _out.Enqueue((byte)took);
+                else if (took < 250 + 5 * 255) { _out.Enqueue((byte)(250 + (took - 250) / 255)); _out.Enqueue((byte)(1 + (took - 250) % 255)); }
+                else { _out.Enqueue(255); _out.Enqueue(2); Long(took - 249); _out.Enqueue(249); }
+            }
+            if (done) break;
+        }
+        _out.Enqueue(0);
     }
 
     private void Flux(uint ticks, int pulses)
@@ -112,6 +210,11 @@ public sealed class FakeGreaseweazle : IFluxLine
         {
             _status = 2;                                        // no index pulse
             _out.Enqueue(0);
+            return;
+        }
+        if (_written.TryGetValue((Cylinder, _head), out var kept))
+        {
+            Back(kept, ticks, pulses);
             return;
         }
         var cells = (byte[])Disk(Cylinder, _head).Clone();

@@ -25,4 +25,11 @@ public interface IArchives
     /// <summary>A new archive (its kind from its name: .zip, .tar, .tar.gz or .tgz, .gz) of the files and
     /// folders (full paths, each under its own name) → the files in it.</summary>
     int Create(string archivePath, IReadOnlyList<string> items);
+
+    /// <summary>A disk's image and the folder it was unpacked to compared, and with <paramref name="write"/> the
+    /// image written from the folder if they differ (a PC's, an Atari ST's or an Amiga's plain image) → 0: the
+    /// folder holds what the image does, or has been written to it; 1: it has been changed, and can be written;
+    /// 2: changed, but the image is not of a kind that is written; 3: changed, and more than the disk holds
+    /// (<paramref name="needed"/> bytes for <paramref name="room"/>).</summary>
+    int SaveDisk(string imagePath, string folder, bool write, out long needed, out long room);
 }

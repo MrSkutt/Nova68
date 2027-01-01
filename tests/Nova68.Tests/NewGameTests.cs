@@ -85,8 +85,8 @@ public class NewGameTests
     }
 
     [Theory]
-    [InlineData(7, true)]                   // New's items: Folder, File, a line, Basic Program, Assembler Source, a line,
-    [InlineData(8, false)]                  // Basic App, Assembler App, Form, a line, Basic Game, Assembler Game
+    [InlineData(8, true)]                   // New's items: Folder, File, Disk Image, a line, Basic Program, Assembler Source,
+    [InlineData(9, false)]                  // a line, Basic App, Assembler App, Form, a line, Basic Game, Assembler Game
     public void NovaOS_New_Game_makes_the_same_game_that_builds_and_runs(int item, bool basic)
     {
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-newgame-{Guid.NewGuid():N}");

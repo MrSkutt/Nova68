@@ -76,6 +76,84 @@ public static class RealDisk
     }
 
     /// <summary>
+    /// Whose disk an image is and how it lies on a disk, if it is one that is written to a real disk: an
+    /// Amiga's of 880 KB, a PC's or an Atari ST's of 720 KB, a PC's of 1.44 MB (80 cylinders, two sides).
+    /// </summary>
+    public static (DiskKind Kind, int Sectors, bool High)? Shape(ReadOnlySpan<byte> image) => image.Length switch
+    {
+        1760 * 512 => (DiskKind.Amiga, 11, false),
+        1440 * 512 => (PcBoot(image) ? DiskKind.Pc : DiskKind.AtariSt, 9, false),
+        2880 * 512 => (DiskKind.Pc, 18, true),
+        _ => null,
+    };
+
+    /// <summary>
+    /// Whether a boot sector is a PC's and not an Atari ST's: it ends with 55 AA and begins with a jump. An
+    /// Atari's own Format begins it with E9 00 4E, a jump that leads nowhere, there to be taken for a PC's, and
+    /// such a disk is an Atari's whatever it ends with.
+    /// </summary>
+    private static bool PcBoot(ReadOnlySpan<byte> boot) =>
+        boot[510] == 0x55 && boot[511] == 0xAA && boot[0] is 0xEB or 0xE9 && !(boot[0] == 0xE9 && boot[1] == 0x00 && boot[2] == 0x4E);
+
+    /// <summary>
+    /// A disk's image written to the disk in the drive: every track of it, so that all that was on the disk is
+    /// gone. Each track is read back and held against what was written, and written again (three times at
+    /// most) if it is not the same: a track that never is ends it (<see cref="FloppyError.NotWritten"/>). A
+    /// disk whose write-protect tab is open is not written at all (<see cref="FloppyError.WriteProtected"/>).
+    /// Stopped, the disk is left half written.
+    /// </summary>
+    public static void Write(Greaseweazle gw, ref (int Bus, int Unit)? known, byte[] image, Action<DiskProgress>? progress = null,
+        CancellationToken stop = default)
+    {
+        if (Shape(image) is not var (kind, sectors, high))
+            throw new FloppyException(FloppyError.UnknownDisk, "the image is of no disk that is written: 720 KB, 880 KB and 1.44 MB are");
+        var drive = Find(gw, ref known);
+        try
+        {
+            double cell = (high ? 1e-6 : 2e-6) * gw.TicksPerSecond, turn = 0.2 * gw.TicksPerSecond;
+            const int tracks = 160;
+            progress?.Invoke(new DiskProgress(kind, 0, tracks, 0));
+            for (var track = 0; track < tracks; track++)
+            {
+                if (stop.IsCancellationRequested) throw new FloppyException(FloppyError.Stopped, "stopped");
+                int cylinder = track / 2, head = track % 2;
+                if (head == 0) gw.Seek(cylinder);
+                gw.Head(head);
+                var data = image.AsSpan(track * sectors * 512, sectors * 512);
+                var cells = kind == DiskKind.Amiga ? Mfm.AmigaTrack(data, track) : Mfm.IbmTrack(data, cylinder, head, sectors, high);
+                var flux = Mfm.Flux(cells, cell);
+                var right = false;
+                for (var tries = 0; tries < 3 && !right; tries++)
+                {
+                    gw.WriteFlux(flux);
+                    var have = new Dictionary<int, byte[]>();
+                    var back = Mfm.Bits(gw.ReadFlux((uint)(turn * 1.3), 0).Flux, cell);
+                    if (kind == DiskKind.Amiga) Mfm.Amiga(back, track, have);
+                    else Mfm.Ibm(back, cylinder, have);
+                    right = true;
+                    for (var s = 0; s < sectors && right; s++)
+                        right = have.TryGetValue(kind == DiskKind.Amiga ? s : s + 1, out var read) && read.AsSpan().SequenceEqual(data.Slice(s * 512, 512));
+                }
+                if (!right)
+                    throw new FloppyException(FloppyError.NotWritten, $"cylinder {cylinder}, side {head} did not read back as it was written");
+                progress?.Invoke(new DiskProgress(kind, track + 1, tracks, 0));
+            }
+        }
+        catch (TimeoutException e)
+        {
+            throw new FloppyException(FloppyError.Device, "the Greaseweazle stopped answering: " + e.Message);
+        }
+        catch (IOException e)
+        {
+            throw new FloppyException(FloppyError.Device, "the Greaseweazle's port: " + e.Message);
+        }
+        finally
+        {
+            Off(gw, drive.Unit);
+        }
+    }
+
+    /// <summary>
     /// The drive selected and its motor started: the one known, or the first that answers (its heads are then
     /// at track 0), which is kept in <paramref name="known"/>.
     /// </summary>
@@ -165,7 +243,7 @@ public static class RealDisk
             heads = 0;
             if (found.TryGetValue(1, out var boot))
             {
-                if (boot[510] == 0x55 && boot[511] == 0xAA && boot[0] is 0xEB or 0xE9) kind = DiskKind.Pc;
+                if (PcBoot(boot)) kind = DiskKind.Pc;
                 // what the boot sector says of itself, if it says of this track what was found on it
                 int perTrack = boot[24] | boot[25] << 8, sides = boot[26] | boot[27] << 8, total = boot[19] | boot[20] << 8;
                 if ((boot[11] | boot[12] << 8) == 512 && perTrack == sectors && sides is 1 or 2 && total > 0)

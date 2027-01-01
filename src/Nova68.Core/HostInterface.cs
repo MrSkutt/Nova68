@@ -96,9 +96,12 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdCopyStop = 72;   // the copy begun is ended, and what was made of it removed → 0
     public const uint CmdFloppyInfo = 73; // Arg0 = a buffer, Arg1 = its size → what the real disk drive is on ("Greaseweazle F1, firmware 1.6"), its length; ErrNotFound: none is there
     public const uint CmdFloppyRead = 74; // Arg0 = a folder, Arg1 = 0: for the image (made if it is not there); 1: the disk is shown in that folder (made anew), its files only listed, each read from the disk when it is used → 0: the disk in the real drive begins to be read, in the background
-    public const uint CmdFloppyStep = 75; // Arg0 = a buffer (the track at hand.l, the tracks in all.l, the sectors not read.l, whose disk.l: 1 Amiga, 2 Atari ST, 3 PC; why not.l), Arg1 = a buffer (256) for the image's path → 1: it is being read; 0: read, and its image written (its path there); ErrFloppy: it could not be (why: 1 no device, 2 no drive, 3 no disk, 4 a disk not known, 5 the device gave up)
+    public const uint CmdFloppyStep = 75; // Arg0 = a buffer (the track at hand.l, the tracks in all.l, the sectors not read.l, whose disk.l: 1 Amiga, 2 Atari ST, 3 PC; why not.l), Arg1 = a buffer (256) for the image's path → 1: it is being read (or written: FLOPPYWRITE); 0: read, and its image written (its path there), or the disk written; ErrFloppy: it could not be (why: 1 no device, 2 no drive, 3 no disk, 4 a disk not known, 5 the device gave up)
     public const uint CmdFloppyStop = 76; // the reading stopped
+    public const uint CmdFloppyWrite = 80; // Arg0 = a disk's image (of 720 KB, 880 KB or 1.44 MB: a PC's, an Atari ST's, an Amiga's), or 0 and Arg1 = a kind of disk + 1 (BlankDisks): an empty one → 0: it begins to be written to the disk in the real drive, in the background, over all that is on that disk (FLOPPYSTEP tells how far it is, FLOPPYSTOP leaves the disk half written); ErrNotArchive: not an image that is written
     public const uint CmdFloppyWatch = 77; // Arg0 = 1: the real drive is watched (it is looked every few seconds whether a disk is in it), 0: not any more → 1: a disk has been put in since it was asked last, 2: the disk has been taken out, 0: neither
+    public const uint CmdDiskNew = 78;    // Arg0 = a file's path, Arg1 = the kind of disk (0 a PC's of 720 KB, 1 of 1.44 MB, 2 an Atari ST's of 720 KB, 3 an Amiga's of 880 KB, 4 the same with the fast file system) → 0: the file is an empty disk of that kind, formatted; ErrExists: the path is taken (nothing is replaced). 256 added to the kind: the file is there, an empty disk, and is made anew (an Amiga's named as its file is now); ErrExists if it is anything else
+    public const uint CmdDiskSave = 79;   // Arg0 = the folder a disk's image was unpacked to (ARCEXTRACT with flag 4), Arg1 = 0: told; 1: the image written from the folder if it has been changed, Arg2 = a buffer (8 bytes) or 0 → 0: the folder holds what the image does (or has been written to it, or is no disk's); 1: it has been changed, and can be written; 2: changed, but the image is not of a kind that is written; 3: changed, and more than the disk holds (the buffer: the kilobytes it takes.l, the kilobytes the disk holds.l); 4: the image is not where it was (whether changed is not known)
     public const uint CmdDirStamp = 67;   // Arg0 = a folder's path, Arg1 = 1: looked at anew → a number for what DIRINFO tells of it now (another one when that changes)
     public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
@@ -550,6 +553,13 @@ public sealed class HostInterface : IDevice, IDisposable
                 if (WriteString(drivePath, folderAddress, 256) < 0) return ErrBadArgument;
             }
             var extracted = Archives.Extract(full, folder, wanted, (flags & 1) != 0);
+            if ((flags & 4) != 0 && extracted >= 0)
+            {
+                // A disk going in a drive: one with no files goes in if it is an empty disk, formatted (not one
+                // that loads its own way); and the folder is told whose image it holds, for DISKSAVE
+                if (extracted == 0 && !BlankDisk(full)) return ErrNotArchive;
+                System.IO.File.WriteAllText(Path.Combine(folder, DiskNote), path);
+            }
             return extracted >= 0 && Sent(folder) is var sent && sent != 0 ? sent : extracted;
         }
         catch (DriveFullException) { return ErrFull; }
@@ -1539,7 +1549,10 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdFloppyRead => FloppyRead(_arg0, _arg1 != 0),
                 CmdFloppyStep => FloppyStep(_arg0, _arg1),
                 CmdFloppyStop => FloppyStop(),
+                CmdFloppyWrite => FloppyWrite(_arg0, _arg1),
                 CmdFloppyWatch => RealDrive is null ? ErrBadCommand : RealDrive.Watch(_arg0 != 0),
+                CmdDiskNew => DiskNew(_arg0, _arg1),
+                CmdDiskSave => DiskSave(_arg0, _arg1 != 0, _arg2),
                 CmdDirStamp => DirStamp(_arg0, _arg1 != 0),
                 CmdPrnScroll => PrnScroll((int)_arg0, _arg1, _arg2),
                 CmdArcList => ArcList(_arg0, _arg1, _arg2),
@@ -1834,6 +1847,84 @@ public sealed class HostInterface : IDevice, IDisposable
             Wrote(buffer, 5);
         }
         return now.Hour << 16 | now.Minute << 8 | now.Second;
+    }
+
+    private const string DiskNote = ".image";       // in a disk's folder: the path of the image it was unpacked from
+
+    // An empty disk as Format leaves one: a disk's size, a boot sector that tells of FAT's layout (or an Amiga's
+    // "DOS" and a root block in the middle), and nearly all its sectors one byte over and over: the boot sector,
+    // the tables and the root are not. (A disk that loads its own way is full of other things; one never
+    // formatted has no boot sector)
+    private static bool BlankDisk(string full)
+    {
+        var length = new FileInfo(full).Length;
+        if (length is < 160 * 1024 or > 2880 * 1024 || length % 512 != 0) return false;
+        var disk = System.IO.File.ReadAllBytes(full);
+        int reserved = disk[14] | disk[15] << 8, middle = disk.Length / 1024 * 512;
+        var fat = disk[11] == 0 && disk[12] == 2 && disk[13] is 1 or 2 && disk[16] is 1 or 2 && reserved is >= 1 and <= 8
+            && disk[reserved * 512] == disk[21] && disk[21] >= 0xF0;
+        var amiga = disk[0] == 'D' && disk[1] == 'O' && disk[2] == 'S' && disk[3] <= 7
+            && BinaryPrimitives.ReadUInt32BigEndian(disk.AsSpan(middle)) == 2 && BinaryPrimitives.ReadUInt32BigEndian(disk.AsSpan(middle + 508)) == 1;
+        if (!fat && !amiga) return false;
+        var other = 0;
+        for (var at = 0; at < disk.Length; at += 512)
+            if (disk.AsSpan(at, 512).IndexOfAnyExcept(disk[at]) >= 0 && ++other > 8) return false;
+        return true;
+    }
+
+    /// <summary>A disk's folder and the image it was unpacked from (ARCEXTRACT's flag 4 noted which): told how they
+    /// differ, or the image written from the folder (<see cref="IArchives.SaveDisk"/>).</summary>
+    private int DiskSave(uint folderAddress, bool write, uint buffer)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (Archives is null) return ErrBadCommand;
+        if (buffer != 0 && buffer > _ram.Length - 8) return ErrBadArgument;
+        if (ReadString(folderAddress) is not { } folderPath) return ErrBadArgument;
+        if (Resolve(folderPath) is not { } folder) return ErrAccess;
+        var note = Path.Combine(folder, DiskNote);
+        if (!System.IO.File.Exists(note)) return 0;             // (no disk's image: nothing to write)
+        if (Resolve(System.IO.File.ReadAllText(note).Trim()) is not { } image || !System.IO.File.Exists(image)) return 4;   // (moved, renamed or deleted since)
+        try
+        {
+            var answer = Archives.SaveDisk(image, folder, write, out var needed, out var room);
+            if (buffer != 0)
+            {
+                BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan((int)buffer), (uint)((needed + 1023) / 1024));
+                BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan((int)buffer + 4), (uint)(room / 1024));
+                Wrote(buffer, 8);
+            }
+            return answer == 0 && write && Sent(image) is var sent && sent != 0 ? sent : answer;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or FormatException or NotSupportedException or IndexOutOfRangeException or ArgumentException)
+        {
+            return ErrDamaged;
+        }
+    }
+
+    /// <summary>A new file that is an empty disk, formatted (<see cref="BlankDisks"/>): an Amiga's is named as the file
+    /// is. Nothing is replaced: a path that is taken gives ErrExists. With 256 added to the kind the file is there
+    /// already, an empty disk itself (one just made, and renamed: an Amiga's is then named as its file is now); a
+    /// file that is anything else is not touched.</summary>
+    private int DiskNew(uint pathAddress, uint kind)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (ReadOnly(full)) return ErrAccess;
+        var again = (kind & 256) != 0;
+        kind &= ~256u;
+        if (again)
+        {
+            if (!System.IO.File.Exists(full)) return ErrNotFound;
+            if (!BlankDisk(full)) return ErrExists;
+        }
+        else if (System.IO.File.Exists(full) || Directory.Exists(full)) return ErrExists;
+        if (!Directory.Exists(Path.GetDirectoryName(full))) return ErrNotFound;
+        var now = DateTime.Now;
+        if (FromOutside is { } outside) now = new DateTime(outside(now.Ticks), DateTimeKind.Local);
+        if (kind >= BlankDisks.Kinds || BlankDisks.Make((int)kind, now, Path.GetFileNameWithoutExtension(full)) is not { } disk) return ErrBadArgument;
+        SafeFile.WriteAllBytes(full, disk);
+        return Sent(full);
     }
 
     /// <summary>A new folder; its parent must be there.</summary>
@@ -2222,14 +2313,45 @@ public sealed class HostInterface : IDevice, IDisposable
         if (System.IO.File.Exists(full)) return ErrExists;
         _shown.Folder = full;
         _shown.Shown = shown;
+        _shown.Writing = false;
         RealDrive.Start(shown);
+        return 0;
+    }
+
+    /// <summary>A disk's image written to the disk in the real drive, in the background (<see cref="IRealDrive.Write"/>).</summary>
+    private int FloppyWrite(uint pathAddress, uint blank)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (RealDrive is null) return ErrBadCommand;
+        byte[] image;
+        if (pathAddress == 0)                                   // an empty disk of a kind: the disk formatted
+        {
+            var now = DateTime.Now;
+            if (FromOutside is { } outside) now = new DateTime(outside(now.Ticks), DateTimeKind.Local);
+            if (blank < 1 || blank > BlankDisks.Kinds || BlankDisks.Make((int)blank - 1, now) is not { } empty) return ErrBadArgument;
+            image = empty;
+        }
+        else
+        {
+            if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+            if (Resolve(path) is not { } full) return ErrAccess;
+            if (!System.IO.File.Exists(full)) return ErrNotFound;
+            try
+            {
+                if (new FileInfo(full).Length > 2880 * 1024) return ErrNotArchive;
+                image = System.IO.File.ReadAllBytes(full);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
+        }
+        if (!RealDrive.Write(image)) return ErrNotArchive;
+        _shown.Writing = true;
         return 0;
     }
 
     private int FloppyStep(uint buffer, uint pathBuffer)
     {
         if (_root is null) return ErrNoDrive;
-        if (RealDrive is null || _shown.Folder is null) return ErrBadCommand;
+        if (RealDrive is null || _shown.Folder is null && !_shown.Writing) return ErrBadCommand;
         if (buffer > _ram.Length - 20) return ErrBadArgument;
         var state = RealDrive.State();
         var at = _ram.AsSpan((int)buffer);
@@ -2242,7 +2364,11 @@ public sealed class HostInterface : IDevice, IDisposable
         switch (state.State)
         {
             case 1: return 1;
-            case 3: RealDrive.Stop(); return ErrFloppy;
+            case 3: RealDrive.Stop(); _shown.Writing = false; return ErrFloppy;
+            case 4:                                             // written: nothing to keep of it
+                RealDrive.Stop();
+                _shown.Writing = false;
+                return 0;
             case 2: break;
             default: return ErrBadCommand;                      // (none was begun, or it was stopped)
         }
@@ -2268,6 +2394,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private int FloppyStop()
     {
         RealDrive?.Stop();
+        _shown.Writing = false;
         return 0;
     }
 

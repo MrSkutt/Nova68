@@ -419,6 +419,16 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_FLOPPYSTEP` | `75` | ARG0 = buffer (20 bytes), ARG1 = buffer (256 bytes) → how far it is: |
 | `HOST_FLOPPYSTOP` | `76` | the reading is stopped (the drive's motor off) |
 | `HOST_FLOPPYWATCH` | `77` | ARG0 = 1: the real drive is watched (every few seconds it is looked |
+| `HOST_FLOPPYWRITE` | `80` | ARG0 = a disk's image (of 720 KB, 880 KB or 1.44 MB: a PC's, an Atari |
+| `HOST_DISKNEW` | `78` | ARG0 = a file's path, ARG1 = the kind of disk (DISK_…) → 0: the file is |
+| `DISK_PC720` | `0` | (a PC's of 720 KB: .img) |
+| `DISK_PC1440` | `1` | (a PC's of 1.44 MB: .img) |
+| `DISK_ST720` | `2` | (an Atari ST's of 720 KB, which a PC reads too: .st) |
+| `DISK_AMIGA` | `3` | (an Amiga's of 880 KB, the file system every Amiga reads: .adf) |
+| `DISK_AMIGAFFS` | `4` | (the same with the fast file system, Kickstart 2's and later) |
+| `DISK_KINDS` | `5` |  |
+| `DISK_AGAIN` | `256` | (added to the kind: the file is there, an empty disk just made, and is |
+| `HOST_DISKSAVE` | `79` | ARG0 = the folder a disk's image was unpacked to (HOST_ARCEXTRACT with |
 | `HOST_DIRSIZE` | `65` | ARG0 = folder, ARG1 = buffer (16 bytes) → how much is in it, and in the |
 | `HOST_POWER` | `64` | The machine's power button: closing its window. ARG0 = POWER_BUTTON |
 | `POWER_BUTTON` | `0` |  |

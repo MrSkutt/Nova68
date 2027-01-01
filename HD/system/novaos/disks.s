@@ -182,6 +182,14 @@ insert_disk:
 ; desktop and opened; if it cannot be, that is said by the main loop (disk_why)
 disk_put:
         movem.l d0-d4/a0-a1,-(sp)
+        lea     src_buf,a0                      ; (kept while the disk that is in the drive is asked about)
+        lea     disk_src,a1
+        jsr     copy_str
+        bsr     disk_keep                       ; what was changed on that one is written first, if it is wanted
+        bne     .done
+        lea     disk_src,a0
+        lea     src_buf,a1
+        jsr     copy_str
         bsr     disk_out
         move.w  #1,busy
         jsr     draw_pointer
@@ -191,13 +199,19 @@ disk_put:
         move.l  a0,HOST+HOST_ARG1
         clr.l   HOST+HOST_ARG2
         move.l  #1,HOST+HOST_ARG3
-        move.l  #HOST_ARCEXTRACT,HOST+HOST_CMD
+        tst.w   d4                              ; (drive A's: the host notes whose image the folder holds, and an
+        bne.s   .plain                          ;   empty disk, formatted, is one too)
+        move.l  #1+4,HOST+HOST_ARG3
+.plain: move.l  #HOST_ARCEXTRACT,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
         clr.w   busy
         jsr     draw_pointer
         tst.l   d0
-        ble.s   .bad                            ; (not a disk that can be read, or nothing on it)
-        bsr     disk_flag
+        bmi.s   .bad                            ; (not a disk that can be read)
+        bne.s   .in
+        tst.w   d4                              ; nothing on it: an empty disk goes in drive A, to be filled
+        bne.s   .bad
+.in:    bsr     disk_flag
         move.w  #1,(a1)
         bsr     disk_look                       ; (its own icon, if it has one)
         moveq   #DISK_INSERT,d0                 ; heard: the disk goes in, and the drive reads twice
@@ -241,6 +255,8 @@ eject_drive:
         bsr     disk_flag
         tst.w   (a1)
         beq.s   .done
+        bsr     disk_keep                       ; (what was changed on it is written first, if it is wanted)
+        bne.s   .done
         bsr     disk_out
         moveq   #DISK_EJECT,d0
         bsr     disk_heard
@@ -248,6 +264,92 @@ eject_drive:
         jsr     render_desktop
         st      dirty
 .done:  movem.l (sp)+,d0/a1
+        rts
+
+; Drive D4's disk before it leaves the drive. Drive A's, if what is on it has been changed: its image is written
+; from it, if that is wanted (the host compares the folder with the image and lays the image out anew:
+; HOST_DISKSAVE), and the drive is heard → Z set: it may leave. Z clear: it stays in (Cancel; more on it than it
+; holds; the image could not be written). Return writes and Esc cancels; only a button leaves without writing
+disk_keep:
+        movem.l d0-d2/a0-a2,-(sp)
+        moveq   #0,d2                           ; (D2 = 1: it stays)
+        tst.w   d4
+        bne     .out
+        bsr     disk_flag
+        tst.w   (a1)
+        beq     .out
+        moveq   #0,d1
+        bsr     .host
+        cmp.l   #2,d0
+        beq     .fixed
+        cmp.l   #4,d0
+        beq     .gone
+        cmp.l   #1,d0
+        beq.s   .changed
+        cmp.l   #3,d0
+        bne     .out                            ; (as it was, or not an image's disk)
+.changed:
+        lea     txt_dk_changed,a0
+        lea     txt_dk_write,a1
+        bsr     .ask
+        cmp.l   #2,d0                           ; Don't Write: it leaves as its image is
+        beq     .out
+        cmp.l   #1,d0
+        bne     .stay                           ; (Cancel)
+        move.w  #1,busy
+        jsr     draw_pointer
+        rom     ROM_WAITVBL
+        moveq   #1,d1
+        bsr     .host
+        clr.w   busy
+        jsr     draw_pointer
+        tst.l   d0
+        bne.s   .failed
+        bsr     disk_read                       ; (heard: the drive writes)
+        bsr     disk_read
+        bra     .out
+.failed:
+        lea     txt_dk_failed,a0
+        cmp.l   #3,d0
+        bne.s   .tell
+        lea     disk_say,a1                     ; more than it holds: how much it is, and how much the disk has
+        lea     txt_dk_full1,a0
+        jsr     copy_str
+        move.l  disk_stat,d0
+        jsr     put_number
+        lea     txt_dk_full2,a0
+        jsr     copy_str
+        move.l  disk_stat+4,d0
+        jsr     put_number
+        lea     txt_dk_full3,a0
+        jsr     copy_str
+        lea     disk_say,a0
+.tell:  sub.l   a1,a1                           ; (OK)
+        lea     txt_dk_title,a2
+        moveq   #ALERT_WARNING,d1
+        rom     ROM_ALERT
+        bra.s   .stay
+.gone:  lea     txt_dk_gone,a0                  ; (its image moved, renamed or deleted since it went in)
+        bra.s   .leave
+.fixed: lea     txt_dk_fixed,a0
+.leave: lea     txt_dk_eject,a1
+        bsr     .ask
+        cmp.l   #1,d0
+        beq.s   .out
+.stay:  moveq   #1,d2
+.out:   tst.w   d2
+        movem.l (sp)+,d0-d2/a0-a2
+        rts
+.host:  bsr     disk_top                        ; → D0: HOST_DISKSAVE told (D1 = 0) or the image written (1)
+        move.l  a0,HOST+HOST_ARG0
+        move.l  d1,HOST+HOST_ARG1
+        move.l  #disk_stat,HOST+HOST_ARG2
+        move.l  #HOST_DISKSAVE,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        rts
+.ask:   lea     txt_dk_title,a2                 ; → D0: the button pressed
+        moveq   #ALERT_QUESTION,d1
+        rom     ROM_ALERT
         rts
 
 ; Drive D4's folder away, and the windows on it closed
@@ -615,6 +717,16 @@ txt_hd_dir:     dc.b    ".disk-hd/",0
 txt_hd_top:     dc.b    "/.disk-hd/",0
 txt_hd:         dc.b    "HD:",0
 ext_iso:        dc.b    "iso",0
+txt_dk_title:   dc.b    "Drive A",0
+txt_dk_changed: dc.b    "What is on the disk in drive A has been changed. Write it to the disk's image?",0
+txt_dk_write:   dc.b    "Write|Don't Write|Cancel",0
+txt_dk_fixed:   dc.b    "What has been changed on the disk in drive A cannot be kept: NovaOS writes to a PC's, an Atari ST's and an Amiga's plain images (.img, .st, .adf), not to one of this kind.",0
+txt_dk_gone:    dc.b    "The image of the disk in drive A is not where it was (moved, renamed or deleted), so what is on the disk cannot be written to it. Eject the disk, and what is on it is gone.",0
+txt_dk_eject:   dc.b    "Eject|Cancel",0
+txt_dk_full1:   dc.b    "What is on the disk in drive A is more than it holds: ",0
+txt_dk_full2:   dc.b    " KB, and the disk has room for ",0
+txt_dk_full3:   dc.b    " KB. The disk stays in the drive: take something away, or eject it with Don't Write.",0
+txt_dk_failed:  dc.b    "The disk's image could not be written. The disk stays in the drive.",0
 txt_i_insert:   dc.b    "Insert Disk",0
 txt_i_mount:    dc.b    "Mount Drive",0
 txt_i_eject:    dc.b    "Eject",0
@@ -644,11 +756,13 @@ ctx_hard:                                       ; a hard disk's image: as any fi
         dc.w    ACT_COPY
         dc.l    txt_i_copy
         dc.w    -1
-ctx_image:                                      ; a disk's image: as any file's, and Insert Disk
+ctx_image:                                      ; a disk's image: as any file's, Insert Disk and Write to Real Disk
         dc.w    ACT_OPEN
         dc.l    txt_i_open
         dc.w    ACT_INSERT
         dc.l    txt_i_insert
+        dc.w    ACT_WRITEDISK
+        dc.l    txt_rd_write
         dc.w    ACT_INFO
         dc.l    txt_i_info
         dc.w    0

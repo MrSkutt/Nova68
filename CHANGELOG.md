@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Disks made and written: empty images, drive A written back, real disks
+
+- *New → Disk Image* makes an empty disk's image, formatted as its computer formats one: a PC's of 720 KB or 1.44 MB (`.img`), an Atari ST's of 720 KB (`.st`), an Amiga's of 880 KB with the old file system or the fast one (`.adf`). Its name is typed as a new file's, its ending kept; an Amiga's disk is named as its file (`HOST_DISKNEW`, a new host call).
+- An empty disk goes in drive A with *Insert Disk*, to be filled. What is in drive A is changed as in any folder, and when the disk leaves the drive changed (*Eject*, or another disk put in) NovaOS asks: **Write** lays the image out anew from what is in the drive, **Don't Write** leaves the image as it was, **Cancel** keeps the disk in (`HOST_DISKSAVE`, a new host call; flag 4 of `HOST_ARCEXTRACT`).
+- Written are a PC's, an Atari ST's and an Amiga's plain images (`.img`, `.st`, `.adf`, FAT12 and the Amiga's two file systems): the boot sector or boot block, the disk's name and the files' order kept, long names on a PC's, TOS's short ones on an Atari ST's. More than the disk holds is said, with how much. The image is replaced only when what was laid out reads back as what is in the drive. A packed image (`.msa`, `.dms`) is only read.
+- **A real disk is written** through the Greaseweazle: *Write to Real Disk...*, in the menu on a disk's image, writes the image to the disk in the drive (a PC's of 720 KB and 1.44 MB, an Atari ST's, an Amiga's of 880 KB), and *File → Format Real Disk...* an empty disk of the kind chosen. NovaOS asks first, as all on the disk is gone; every track is read back and checked, and written again if it is not as it should be; a box tells the track, and what is wrong is said (no disk, a write-protected one, a track that never reads back right). `HOST_FLOPPYWRITE`, a new host call.
+
 ### Text TV
 
 - **Text TV** (*Apps → Internet → Text TV*) shows SVT Text, Sweden's teletext, as it is now: page 100 first, three digits typed for another, Left and Right for the pages before and after, a page's sub-pages turned with Up and Down, a press on a page's number on the page itself to go there, and *Home* in its bar back to 100. The pages are SVT's own, fetched from `www.svt.se` when they are shown, and again once a minute while the window is in front.
@@ -24,7 +31,7 @@
 
 ### A real disk, in a real drive
 
-- With a [Greaseweazle](https://github.com/keirf/greaseweazle) on a USB port and a disk drive on it, NovaOS reads real disks: a PC's of 720 KB and 1.44 MB, an Atari ST's and an Amiga's. Nothing is written to a disk.
+- With a [Greaseweazle](https://github.com/keirf/greaseweazle) on a USB port and a disk drive on it, NovaOS reads real disks: a PC's of 720 KB and 1.44 MB, an Atari ST's and an Amiga's. Nothing is written to a disk while it is read (writing one is asked for by itself: see above).
 - *Show Real Disk* (the File menu, and the desktop's own) puts the disk in drive A in a couple of seconds: only the tracks that tell of its files are read. A file's own bytes are read from the disk when the file is first used; a copy's box tells how far the drive is.
 - *Read Real Disk to an Image...* reads all of it into an `.img`, `.st` or `.adf` in the folder *Disks*, named as the disk is, with a box that tells the track and the sectors that could not be read, and puts the image in drive A.
 - A real disk shown in drive A has *Create Image* in its icon's menu: the rest of it is read, what was read before is not read again, and its image is in *Disks*; drive A stays as it is.
