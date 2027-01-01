@@ -422,6 +422,10 @@ extensions:
         dc.b    "n68i",0,I_PIC
         dc.b    "svg",0,I_PIC
         dc.b    "gif",0,I_PIC
+        dc.b    "jpeg",0,I_PIC
+        dc.b    "tif",0,I_PIC
+        dc.b    "tiff",0,I_PIC
+        dc.b    "tpa",0,I_PIC
         dc.b    "pi1",0,I_PIC
         dc.b    "pi2",0,I_PIC
         dc.b    "pi3",0,I_PIC
@@ -625,7 +629,7 @@ ext_n68:        dc.b    "n68",0
 txt_textname:   dc.b    "a.txt",0               ; (its app opens texts)
 ext_n68i:       dc.b    "n68i",0
 old_pics:       dc.b    "pi1",0,"pi2",0,"pi3",0,"pc1",0,"pc2",0,"pc3",0,"neo",0,"spu",0,"spc",0  ; (HOST_PICREAD's)
-                dc.b    "iff",0,"ilbm",0,"lbm",0,"img",0,"crg",0,0
+                dc.b    "iff",0,"ilbm",0,"lbm",0,"img",0,"crg",0,"gif",0,"jpg",0,"jpeg",0,"tif",0,"tiff",0,"tpa",0,0
 ext_n68s:       dc.b    "n68s",0
 apps_dir:       dc.b    "system/apps/",0        ; the apps that open files (APP_TYPES)
 txt_subarrow:   dc.b    ">",0

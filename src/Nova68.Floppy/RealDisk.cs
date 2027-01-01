@@ -24,7 +24,7 @@ public sealed record RealDiskImage(DiskKind Kind, byte[] Bytes, int Cylinders, i
 /// of 1.76 MB) or IBM's (9 on one of 720 KB, 18 on one of 1.44 MB; an Atari ST's may have 10 or 11). IBM's
 /// is a PC's if its boot sector ends with 55 AA and begins with a PC's jump, else an Atari ST's; how many
 /// sides and cylinders it has is its boot sector's to say, when that makes sense, else what is found.
-/// Each track is read for a turn and a quarter (so every sector comes whole once); one with sectors missing
+/// Each track is read for a turn and a sector more (so every sector comes whole once); one with sectors missing
 /// is read again, longer, up to five times more, with a step away and back before the fourth.
 /// Nothing is written to the disk.
 /// </summary>
@@ -32,14 +32,33 @@ public static class RealDisk
 {
     private static readonly (int Bus, int Unit)[] Drives = [(1, 0), (1, 1), (2, 0), (2, 1)];
 
-    public static RealDiskImage Read(Greaseweazle gw, Action<DiskProgress>? progress = null, CancellationToken stop = default)
+    /// <param name="shown">
+    /// A disk some of whose tracks are read already. If it is still the one in the drive only the rest of it
+    /// is read; if it is not, <paramref name="gone"/> is told and the disk in the drive is read as any.
+    /// </param>
+    public static RealDiskImage Read(Greaseweazle gw, Action<DiskProgress>? progress = null, CancellationToken stop = default,
+        LiveDisk? shown = null, Action? gone = null)
     {
         (int Bus, int Unit)? known = null;
+        return Read(gw, ref known, progress, stop, shown, gone);
+    }
+
+    public static RealDiskImage Read(Greaseweazle gw, ref (int Bus, int Unit)? known, Action<DiskProgress>? progress = null,
+        CancellationToken stop = default, LiveDisk? shown = null, Action? gone = null)
+    {
         var drive = Find(gw, ref known);
         try
         {
-            var disk = Identify(gw);
-            Fetch(gw, disk, Enumerable.Range(0, disk.Tracks), t => progress?.Invoke(new DiskProgress(disk.Kind, t + 1, disk.Tracks, disk.Bad.Count)), stop);
+            var disk = shown;
+            if (disk is not null && !Same(gw, disk))
+            {
+                gone?.Invoke();
+                disk = null;
+            }
+            disk ??= Identify(gw);
+            void Told() => progress?.Invoke(new DiskProgress(disk.Kind, disk.Have.Count(h => h), disk.Tracks, disk.Bad.Count));
+            if (disk == shown) Told();                          // (how much of it is read already)
+            Fetch(gw, disk, Enumerable.Range(0, disk.Tracks), _ => Told(), stop);
             return disk.Image();
         }
         catch (TimeoutException e)
@@ -172,11 +191,14 @@ public static class RealDisk
     /// Tracks of the disk read (a track: a cylinder's side, cylinder × sides + side), those not read yet: each
     /// up to six times, with a step away and back before the fourth; a sector that never reads right is zeros
     /// and is told as bad. <paramref name="read"/> is told each track as it is done.
+    /// They are read in one sweep of the heads, from the end of them that is nearer to where the heads stand.
     /// </summary>
     public static void Fetch(Greaseweazle gw, LiveDisk disk, IEnumerable<int> tracks, Action<int>? read = null, CancellationToken stop = default)
     {
         var (kind, heads, sectors) = (disk.Kind, disk.Heads, disk.Sectors);
-        foreach (var wanted in tracks.Where(t => t >= 0 && t < disk.Tracks && !disk.Have[t]).Distinct().Order().GroupBy(t => t / heads))
+        var sweep = tracks.Where(t => t >= 0 && t < disk.Tracks && !disk.Have[t]).Distinct().Order().GroupBy(t => t / heads).ToList();
+        if (sweep.Count > 1 && gw.Cylinder is { } at && Math.Abs(sweep[^1].Key - at) < Math.Abs(sweep[0].Key - at)) sweep.Reverse();
+        foreach (var wanted in sweep)
         {
             var cylinder = wanted.Key;
             gw.Seek(cylinder);
@@ -196,7 +218,8 @@ public static class RealDisk
                         gw.Seek(cylinder);
                         gw.Head(head);
                     }
-                    var flux = gw.ReadFlux((uint)(disk.Turn * (tries == 0 ? 1.25 : 2.25)), 0).Flux;
+                    if (tries > 0) disk.Again++;
+                    var flux = gw.ReadFlux((uint)(disk.Turn * (tries == 0 ? disk.Once : 2.25)), 0).Flux;
                     Decode(disk, flux, cylinder, head, have);
                 }
                 for (var s = 0; s < sectors; s++)
@@ -265,6 +288,17 @@ public sealed class LiveDisk(DiskKind kind, int cylinders, int heads, int sector
 
     /// <summary>The tracks read, a track a cylinder's side.</summary>
     public bool[] Have { get; } = new bool[cylinders * heads];
+
+    /// <summary>
+    /// How long a track is read the first time, in turns: one turn, and a sector more, since the reading begins
+    /// anywhere and the sector it begins in comes whole only when it comes round again (a sector and what is
+    /// between it and the next take at most a turn's part by how many they are); and a little more, for a
+    /// drive that does not keep its speed.
+    /// </summary>
+    public double Once { get; set; } = 1 + 1.0 / sectors + 0.03;
+
+    /// <summary>How many times a track had to be read once more, since a sector was missing.</summary>
+    public int Again { get; set; }
 
     public List<(int Cylinder, int Head, int Sector)> Bad { get; } = [];
 

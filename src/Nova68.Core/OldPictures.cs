@@ -13,6 +13,12 @@ public sealed record OldPicture(int Width, int Height, uint[] Pixels, string Kin
     public uint[]? Palette { get; init; }
     public byte[]? Indices { get; init; }
     public IReadOnlyList<CycleRange> Ranges { get; init; } = [];
+
+    /// <summary>
+    /// An animation's frames (<see cref="OldPictures.Animation"/>): so many pictures of this width and height
+    /// under each other in <see cref="Pixels"/> and <see cref="Indices"/>. Else 1.
+    /// </summary>
+    public int Frames { get; init; } = 1;
 }
 
 /// <summary>Colours cycled, as Deluxe Paint's CRNG has them: from Low to High, Rate 16384 = 60 steps a second, Reverse the other way.</summary>
@@ -27,11 +33,15 @@ public sealed record CycleRange(int Low, int High, int Rate, bool Active, bool R
 /// extra bit the lowest, kept first); a medium-resolution picture (640 × 200, its pixels twice as
 /// tall as wide) comes out with each line twice. And the pictures of pixels Calamus took: GEM's
 /// (.IMG, of one plane or more, XIMG's palette if it has one) and its own (.CRG, black and white); and Outline Art's drawings (.OL), as a .CVG.
+/// And the three kinds every computer of those years came to share: GIF (<see cref="GifPicture"/>), TIFF
+/// (<see cref="TiffPicture"/>) and JPEG (<see cref="JpegPicture"/>); and an animation of True Paint's
+/// (<see cref="TpaPicture"/>): its first frame, or all its frames (<see cref="Animation"/>).
 /// </summary>
 public static class OldPictures
 {
     private static readonly string[] Extensions =
-        [".pi1", ".pi2", ".pi3", ".pc1", ".pc2", ".pc3", ".neo", ".spu", ".spc", ".iff", ".ilbm", ".lbm", ".cvg", ".ol", ".img", ".crg"];
+        [".pi1", ".pi2", ".pi3", ".pc1", ".pc2", ".pc3", ".neo", ".spu", ".spc", ".iff", ".ilbm", ".lbm", ".cvg", ".ol", ".img", ".crg",
+         ".gif", ".jpg", ".jpeg", ".jpe", ".jfif", ".tif", ".tiff", ".tpa"];
 
     /// <summary>A Calamus vector picture (a symbol) is drawn this many pixels on its longer side.</summary>
     public const int CvgSide = 256;
@@ -45,6 +55,10 @@ public static class OldPictures
     {
         var ext = Path.GetExtension(name).ToLowerInvariant();
         if (b.Length >= 12 && Ascii(b, 0, 4) == "FORM") return Iff(b);
+        if (GifPicture.Is(b)) return GifPicture.Read(b);
+        if (JpegPicture.Is(b)) return JpegPicture.Read(b);
+        if (TiffPicture.Is(b)) return TiffPicture.Read(b);
+        if (TpaPicture.Is(b)) return TpaPicture.Read(b);
         if (CvgFile.IsCvg(b)) return Cvg(b);
         if (CvgFile.IsOl(b)) return Cvg(CvgFile.FromOl(b));
         if (b.Length >= 10 && Ascii(b, 0, 10) == "CALAMUSCRG") return Crg(b);
@@ -69,9 +83,163 @@ public static class OldPictures
     }
 
     /// <summary>
+    /// An animation's frames, all of them under each other (<see cref="OldPicture.Frames"/>): one of True
+    /// Paint's. Of any other picture: the picture, as <see cref="Read"/> gives it.
+    /// </summary>
+    /// <exception cref="InvalidDataException">Not a picture this reads, or damaged.</exception>
+    public static OldPicture Animation(byte[] b, string name) => TpaPicture.Is(b) ? TpaPicture.Animation(b) : Read(b, name);
+
+    /// <summary>
+    /// The picture made smaller, if it is larger than so many pixels across or down, its shape kept (each of
+    /// its frames, if it has them). One of a palette keeps it and its ranges (each pixel the one at its place
+    /// in the larger picture); another is each pixel the mean of those it covers.
+    /// </summary>
+    public static OldPicture Fit(OldPicture p, int mostWidth, int mostHeight)
+    {
+        if (mostWidth <= 0 || mostHeight <= 0 || p.Width <= mostWidth && p.Height <= mostHeight) return p;
+        var scale = Math.Min((double)mostWidth / p.Width, (double)mostHeight / p.Height);
+        int w = Math.Clamp((int)Math.Round(p.Width * scale), 1, mostWidth), h = Math.Clamp((int)Math.Round(p.Height * scale), 1, mostHeight);
+        var pixels = new uint[w * h * p.Frames];
+        var indices = p.Palette is not null && p.Indices is not null ? new byte[pixels.Length] : null;
+        for (var frame = 0; frame < p.Frames; frame++)
+        {
+            int source = frame * p.Width * p.Height, to = frame * w * h;
+            for (var y = 0; y < h; y++)
+            {
+                if (indices is not null)
+                {
+                    var from = source + (int)((y + 0.5) * p.Height / h) * p.Width;
+                    for (var x = 0; x < w; x++)
+                    {
+                        var at = from + (int)((x + 0.5) * p.Width / w);
+                        indices[to + y * w + x] = p.Indices![at];
+                        pixels[to + y * w + x] = p.Pixels[at];
+                    }
+                    continue;
+                }
+                int top = (int)((long)y * p.Height / h), bottom = Math.Max(top + 1, (int)((long)(y + 1) * p.Height / h));
+                for (var x = 0; x < w; x++)
+                {
+                    int left = (int)((long)x * p.Width / w), right = Math.Max(left + 1, (int)((long)(x + 1) * p.Width / w));
+                    uint a = 0, r = 0, g = 0, b = 0;
+                    for (var sy = top; sy < bottom; sy++)
+                        for (var sx = left; sx < right; sx++)
+                        {
+                            var c = p.Pixels[source + sy * p.Width + sx];
+                            a += c >> 24; r += c >> 16 & 255; g += c >> 8 & 255; b += c & 255;
+                        }
+                    var n = (uint)((bottom - top) * (right - left));
+                    pixels[to + y * w + x] = (a + n / 2) / n << 24 | (r + n / 2) / n << 16 | (g + n / 2) / n << 8 | (b + n / 2) / n;
+                }
+            }
+        }
+        return p with { Width = w, Height = h, Pixels = pixels, Indices = indices };
+    }
+
+    /// <summary>
+    /// A picture without a palette as one of a palette chosen for it, of so many colours at most (all its
+    /// frames together): its colours, told apart by five bits of red, six of green and five of blue, are
+    /// halved into boxes — the box whose colours lie widest apart, at the middle of its pixels along its
+    /// longest side — until there are that many; a box's colour is the mean of its pixels', and each pixel
+    /// gets the nearest of them. Nothing is dithered, so that what does not move in an animation stands
+    /// still. One that has a palette, and uses no more of its colours than that, is given back as it is.
+    /// </summary>
+    public static OldPicture Reduced(OldPicture p, int most = 255)
+    {
+        most = Math.Clamp(most, 1, 256);
+        if (p.Palette is not null && p.Indices is not null && (p.Palette.Length <= most || p.Indices.Distinct().Count() <= most)) return p;
+        var count = new long[65536];
+        var sums = new long[65536 * 3];
+        static int Key(uint c) => (int)(c >> 8 & 0xF800 | c >> 5 & 0x07E0 | c >> 3 & 0x001F);
+        foreach (var c in p.Pixels)
+        {
+            var k = Key(c);
+            count[k]++;
+            sums[k * 3] += c >> 16 & 255; sums[k * 3 + 1] += c >> 8 & 255; sums[k * 3 + 2] += c & 255;
+        }
+        var keys = Enumerable.Range(0, 65536).Where(k => count[k] > 0).ToArray();
+        var mean = new double[65536 * 3];
+        foreach (var k in keys)
+            for (var i = 0; i < 3; i++) mean[k * 3 + i] = (double)sums[k * 3 + i] / count[k];
+
+        // a box: keys[From .. From + Count), the side its colours lie widest along, and how wide (by their pixels)
+        (int From, int Count, int Side, double Spread) Box(int from, int n)
+        {
+            int side = 0;
+            double widest = -1, spread = 0;
+            for (var i = 0; i < 3; i++)
+            {
+                double low = 255, high = 0, sum = 0, squares = 0;
+                long pixels = 0;
+                for (var j = from; j < from + n; j++)
+                {
+                    var v = mean[keys[j] * 3 + i];
+                    low = Math.Min(low, v); high = Math.Max(high, v);
+                    sum += v * count[keys[j]]; squares += v * v * count[keys[j]]; pixels += count[keys[j]];
+                }
+                if (high - low > widest) (widest, side, spread) = (high - low, i, squares - sum * sum / pixels);
+            }
+            return (from, n, side, n > 1 ? spread : -1);
+        }
+        var boxes = new List<(int From, int Count, int Side, double Spread)>();
+        if (keys.Length > 0) boxes.Add(Box(0, keys.Length));
+        while (boxes.Count < most)
+        {
+            var widest = 0;
+            for (var i = 1; i < boxes.Count; i++)
+                if (boxes[i].Spread > boxes[widest].Spread) widest = i;
+            var (from, n, side, spread) = boxes.Count > 0 ? boxes[widest] : default;
+            if (n < 2 || spread < 0) break;
+            Array.Sort(keys, from, n, Comparer<int>.Create((a, b) => mean[a * 3 + side] != mean[b * 3 + side] ? mean[a * 3 + side].CompareTo(mean[b * 3 + side]) : a.CompareTo(b)));
+            long all = 0, before = 0;
+            for (var j = from; j < from + n; j++) all += count[keys[j]];
+            var first = 1;                                      // how many of its colours go in the first half
+            for (; first < n - 1; first++)
+            {
+                before += count[keys[from + first - 1]];
+                if (before * 2 >= all) break;
+            }
+            boxes[widest] = Box(from, first);
+            boxes.Add(Box(from + first, n - first));
+        }
+        var palette = new uint[boxes.Count];
+        for (var i = 0; i < boxes.Count; i++)
+        {
+            double r = 0, g = 0, b = 0;
+            long pixels = 0;
+            for (var j = boxes[i].From; j < boxes[i].From + boxes[i].Count; j++)
+            {
+                var k = keys[j];
+                r += sums[k * 3]; g += sums[k * 3 + 1]; b += sums[k * 3 + 2]; pixels += count[k];
+            }
+            palette[i] = (uint)((int)Math.Round(r / pixels) << 16 | (int)Math.Round(g / pixels) << 8 | (int)Math.Round(b / pixels));
+        }
+        var nearest = new byte[65536];
+        foreach (var k in keys)
+        {
+            var best = double.MaxValue;
+            for (var i = 0; i < palette.Length; i++)
+            {
+                double dr = mean[k * 3] - (palette[i] >> 16 & 255), dg = mean[k * 3 + 1] - (palette[i] >> 8 & 255), db = mean[k * 3 + 2] - (palette[i] & 255);
+                var far = dr * dr * 2 + dg * dg * 4 + db * db * 3;      // (green tells most, as the eye has it)
+                if (far < best) (best, nearest[k]) = (far, (byte)i);
+            }
+        }
+        var indices = new byte[p.Pixels.Length];
+        var pixelsOut = new uint[p.Pixels.Length];
+        for (var i = 0; i < indices.Length; i++)
+        {
+            indices[i] = nearest[Key(p.Pixels[i])];
+            pixelsOut[i] = palette[indices[i]];
+        }
+        return p with { Pixels = pixelsOut, Palette = palette, Indices = indices };
+    }
+
+    /// <summary>
     /// The picture as an .n68i of its own palette, as Paint keeps one: a byte a pixel, its colour
     /// + 1 (0 see-through), its palette from 0 (0 see-through) with the colours it uses (255 at most:
     /// those it uses, if it has more), a CRNG block after it (its ranges); null if it has no palette.
+    /// An animation's frames (<see cref="OldPicture.Frames"/>) are its frames, under each other.
     /// </summary>
     public static byte[]? N68i(OldPicture p)
     {
@@ -98,8 +266,8 @@ public static class OldPictures
         data += data & 1;
         o.Write("N68I"u8);
         W16(1); W16(1);                                         // (version 1, IMGF_INDEXED)
-        W16(p.Width); W16(p.Height); W16(1); W16(0); W16(0); W16(colours);
-        W32((uint)data); W32((uint)indices.Length); W32((uint)indices.Length);
+        W16(p.Width); W16(p.Height); W16(p.Frames); W16(0); W16(0); W16(colours);
+        W32((uint)data); W32((uint)indices.Length); W32((uint)(indices.Length / p.Frames));
         W32(0);                                                 // (colour 0: see-through)
         foreach (var c in palette) W32(0xFF000000 | c);
         o.Write("CRNG"u8);
@@ -114,7 +282,7 @@ public static class OldPictures
         return o.ToArray();
     }
 
-    /// <summary>The picture as a PNG (8-bit RGB, unfiltered).</summary>
+    /// <summary>The picture as a PNG (8-bit RGB, unfiltered); of an animation's frames, the first.</summary>
     public static byte[] Png(OldPicture p)
     {
         var alpha = p.Kind == "Calamus vector picture";             // (see-through round it; the old computers' are whole)

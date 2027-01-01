@@ -731,6 +731,10 @@ kind_of:
         cmp.l   #"n68d",d1                      ; … and .n68d, Draft's
         beq.s   .four
         cmp.l   #"ilbm",d1
+        beq.s   .four
+        cmp.l   #"jpeg",d1
+        beq.s   .four
+        cmp.l   #"tiff",d1
         bne.s   .write
 .four:  moveq   #S_PIC,d0
         bra     .done
@@ -19100,11 +19104,13 @@ exts:           dc.b    "folio",0,"cvg",0,"cdk",0,0
 save_kinds:     dc.b    ".folio",0,0
 open_kinds:     dc.b    ".folio",0,".cdk",0,0
 pic_kinds:      dc.b    ".png",0,".n68i",0,".n68d",0,".cvg",0,".pi1",0,".pi2",0,".pi3",0,".pc1",0,".pc2",0,".pc3",0
-                dc.b    ".neo",0,".spu",0,".spc",0,".iff",0,".ilbm",0,".lbm",0,".img",0,".crg",0,".ol",0,0
+                dc.b    ".neo",0,".spu",0,".spc",0,".iff",0,".ilbm",0,".lbm",0,".img",0,".crg",0,".ol",0
+                dc.b    ".gif",0,".jpg",0,".jpeg",0,".tif",0,".tiff",0,".tpa",0,0
 text_kinds:     dc.b    ".txt",0,".n68w",0,".cdk",0,".doc",0,0
         even
 pic_exts:       dc.l    $637667,$706E67,$706931,$706932,$706933,$706331,$706332,$706333 ; cvg png pi1–3 pc1–3
-                dc.l    $6E656F,$737075,$737063,$696666,$6C626D,0                       ; neo spu spc iff lbm
+                dc.l    $6E656F,$737075,$737063,$696666,$6C626D                         ; neo spu spc iff lbm
+                dc.l    $676966,$6A7067,$746966,$747061,0                               ; gif jpg tif tpa
 sizes:          dc.b    8,9,10,11,12,14,16,18,24,30,36,48,60,72,96
         even
 papers:         dc.w    PAGE_W,PAGE_H,2970,4200,1480,2100,1760,2500,2159,2794,2159,3556   ; A4, A3, A5, B5, Letter, Legal

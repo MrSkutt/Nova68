@@ -73,9 +73,13 @@ SWATCH          equ     7
 NGREYS          equ     12
 PIC_MAXW        equ     640
 PIC_MAXH        equ     512
-PIC_MAX         equ     PIC_MAXW*PIC_MAXH
+PIC_MAX         equ     PIC_MAXW*PIC_MAXH       ; a picture's bytes, at most (a frame's)
+SHEET_MAX       equ     8*PIC_MAX               ; all its frames' (an animation of 40 frames of 320 × 200)
 UNDO_N          equ     12                      ; steps undone
-FILE_MAX        equ     $200000                 ; a file read or written
+FILE_MAX        equ     $300000                 ; a file read or written (all the frames, and more: a PNG's rows)
+PIC_HEAD        equ     2048                    ; (an .n68i's head, palette and ranges: no more)
+PIC_FIT         equ     3|(PIC_MAXW<<4)|(PIC_MAXH<<18)  ; HOST_PICREAD: an .n68i of its own palette, an animation's frames
+                                                ; all in it, no larger than a picture may be
 STACK_MAX       equ     65536                   ; places a fill has still to look at
 CHECK_W         equ     1280                    ; the checks behind what is see-through: a band
 CHECK_H         equ     16
@@ -214,7 +218,7 @@ KEY_PAGEDOWN    equ     $4E
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    (5*PIC_MAX)+(UNDO_N*PIC_MAX)+FILE_MAX+(STACK_MAX*4)+(CHECK_W*CHECK_H)+PNG_RAW_MAX ; after its BSS
+        dc.l    (2*SHEET_MAX)+(3*PIC_MAX)+(UNDO_N*PIC_MAX)+FILE_MAX+(STACK_MAX*4)+(CHECK_W*CHECK_H)+PNG_RAW_MAX ; after its BSS
         dc.l    0                               ; (pictures are dropped on it, or opened by name)
         dc.l    icon_pic
         dc.l    menu
@@ -262,7 +266,7 @@ open:   move.l  d1,d7
         move.l  a0,sheet
         clr.w   frame
         clr.w   playing
-        add.l   #PIC_MAX,a0
+        add.l   #SHEET_MAX,a0
         move.l  a0,undo_mem
         add.l   #UNDO_N*PIC_MAX,a0
         move.l  a0,fbuf
@@ -278,7 +282,7 @@ open:   move.l  d1,d7
         move.l  a0,brush_tmp
         add.l   #PIC_MAX,a0
         move.l  a0,spare
-        add.l   #PIC_MAX,a0
+        add.l   #SHEET_MAX,a0
         move.l  a0,disp                         ; (a picture of its own colours, as shown)
         clr.w   cycling
         bsr     novaos_palette
@@ -350,8 +354,7 @@ open_path:
         bne.s   .fail
         lea     keep,a1
         bsr     copy
-        bsr     as_n68i
-        clr.l   msg
+        bsr     as_n68i                         ; (msg: nothing, or that it was made smaller: load_picture's)
         moveq   #0,d0
         bra.s   .done
 .fail:  bsr     beep
@@ -584,7 +587,7 @@ add_frame:
         move.l  #txt_noroom,msg
         move.l  d3,d0
         mulu.l  d2,d0
-        cmp.l   #PIC_MAX,d0
+        cmp.l   #SHEET_MAX,d0
         bhi     .no
         move.l  d3,d0
         mulu.w  ph,d0
@@ -4750,8 +4753,9 @@ load_picture:
         move.l  #FILE_MAX,d1
         move.l  a0,HOST+HOST_ARG0               ; the Atari ST's or the Amiga's: a PNG of it (HOST_PICREAD)
         move.l  a1,HOST+HOST_ARG1
-        move.l  d1,HOST+HOST_ARG2
-        move.l  #1,HOST+HOST_ARG3               ; (an .n68i of its own palette, if it has one)
+        move.l  #SHEET_MAX+PIC_HEAD,HOST+HOST_ARG2 ; (no more than the sheet holds: an animation of more, its frames smaller)
+        move.l  #PIC_FIT,HOST+HOST_ARG3         ; (an .n68i of its own palette, if it has one, an animation's frames all
+                                                ; in it; made smaller to fit)
         move.l  #HOST_PICREAD,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
         cmp.l   #ERR_NOT_PICTURE,d0
@@ -4791,7 +4795,7 @@ load_picture:
         bhi     .no
         move.l  d1,d4
         mulu.l  d3,d4                           ; its pixels
-        cmp.l   #PIC_MAX,d4
+        cmp.l   #SHEET_MAX,d4
         bhi     .no
         move.l  IMG_DATA(a2),d5
         add.l   d4,d5
@@ -4838,7 +4842,7 @@ load_picture:
         bra.s   .colours
 .own:   bsr     take_palette
 .colours:
-        clr.l   msg
+        bsr     fit_told
         moveq   #0,d0
         bra     .done
 .png:   move.l  #txt_toolarge,msg               ; a PNG: its size (IHDR's) first
@@ -4863,11 +4867,36 @@ load_picture:
         bsr     parts
         bsr     picture_new
         bsr     novaos_palette
-        clr.l   msg
+        bsr     fit_told
         moveq   #0,d0
         bra.s   .done
 .no:    moveq   #1,d0
 .done:  movem.l (sp)+,d1-d7/a0-a3
+        rts
+
+; The picture load_path has been read: nothing to say of it (msg), or that the file's picture is larger than the
+; sheet and the host made it smaller (the file's own size: the start of the PNG the host makes of it as it is)
+fit_told:
+        movem.l d0/a0,-(sp)
+        clr.l   msg
+        move.l  fbuf,a0
+        clr.l   (a0)
+        move.l  load_path,HOST+HOST_ARG0
+        move.l  a0,HOST+HOST_ARG1
+        move.l  #32,HOST+HOST_ARG2
+        clr.l   HOST+HOST_ARG3
+        move.l  #HOST_PICREAD,HOST+HOST_CMD
+        cmp.l   #24,HOST+HOST_RESULT
+        blt.s   .done
+        cmp.l   #$89504E47,(a0)
+        bne.s   .done
+        cmp.l   #PIC_MAXW,16(a0)
+        bhi.s   .smaller
+        cmp.l   #PIC_MAXH,20(a0)
+        bls.s   .done
+.smaller:
+        move.l  #txt_smaller,msg
+.done:  movem.l (sp)+,d0/a0
         rts
 
 ; Z set if the .n68i in fbuf has NovaOS's colours: all 256, from 0, those that stay as they are
@@ -6743,6 +6772,7 @@ txt_notsaved:   dc.b    "Could not be saved",0
 txt_cannotopen: dc.b    "Not a picture it can open",0
 txt_notindexed: dc.b    "Not a byte a pixel: it cannot be changed",0
 txt_toolarge:   dc.b    "Larger than 640 x 512",0
+txt_smaller:    dc.b    "Larger than 640 x 512: made smaller to fit",0
 txt_savefirst:  dc.b    "Save the changes first",0
 txt_ask:        dc.b    "Save the changes to the picture?",0
 txt_save:       dc.b    "Save",0
@@ -6760,7 +6790,8 @@ txt_t_saveas:   dc.b    "Save the Picture As",0
 txt_t_export:   dc.b    "Export as PNG",0
 kinds_pic:      dc.b    ".n68i",0,".png",0,0
 kinds_open:     dc.b    ".n68i",0,".png",0,".pi1",0,".pi2",0,".pi3",0,".pc1",0,".pc2",0,".pc3",0
-                dc.b    ".neo",0,".spu",0,".spc",0,".iff",0,".ilbm",0,".lbm",0,".cvg",0,".img",0,".crg",0,".ol",0,0
+                dc.b    ".neo",0,".spu",0,".spc",0,".iff",0,".ilbm",0,".lbm",0,".cvg",0,".img",0,".crg",0,".ol",0
+                dc.b    ".gif",0,".jpg",0,".jpeg",0,".tif",0,".tiff",0,".tpa",0,0
 kinds_png:      dc.b    ".png",0,0
 txt_newname:    dc.b    "/untitled",0
 txt_dotn68i:    dc.b    ".n68i",0

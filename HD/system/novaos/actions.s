@@ -60,6 +60,11 @@ do_action:
         jsr     read_disk
         bra     .done
 .notreal:
+        cmp.w   #ACT_IMAGEDISK,d0               ; the real disk that is shown: an image made of it
+        bne.s   .notimaged
+        jsr     image_disk
+        bra     .done
+.notimaged:
         cmp.w   #ACT_EJECT,d0                   ; the disk taken out of drive A
         bne.s   .noteject
         jsr     eject_disk

@@ -571,8 +571,17 @@ HOST_PICREAD    equ     43              ; ARG0 = a picture of the Atari ST's or 
                                         ;   .pc1–.pc3, NEOchrome .neo, Spectrum 512 .spu .spc, IFF .iff
                                         ;   .ilbm .lbm; GEM's .img, Calamus's .crg; a Calamus .cvg and
                                         ;   Outline Art's .ol drawn 256 on the longer side, see-through
-                                        ;   round it), ARG1 = a buffer, ARG2 = its size → it as a PNG (as
+                                        ;   round it; True Paint's .tpa, its first frame), a GIF, a TIFF
+                                        ;   or a JPEG, ARG1 = a buffer, ARG2 = its size → it as a PNG (as
                                         ;   much as fits), its whole length; ERR_NOT_PICTURE if it is none.
+                                        ;   ARG3, all of it optional: bit 0 = an .n68i of the picture's own
+                                        ;   palette instead, if it has one of 255 colours or fewer; bit 1
+                                        ;   with it = an animation's frames (a .tpa's), all of them, as the
+                                        ;   .n68i's frames (those without a palette in one of 255 colours
+                                        ;   chosen for them), 8,192 rows at most; the most it may be across
+                                        ;   << 4 and down << 18 (0: as it is): a larger one is made
+                                        ;   smaller, its shape kept, and smaller yet until it is no more
+                                        ;   than the buffer holds.
                                         ;   ARG3 = 1: an .n68i of its own palette (and a CRNG block of
                                         ;   its colour cycling) if it has one, else the PNG
 HOST_MAPREAD    equ     48              ; ARG0 = a map (.amosmap, the map editors' JSON; a Tiled .tmx or .tmj:

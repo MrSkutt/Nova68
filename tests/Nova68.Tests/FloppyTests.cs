@@ -1,3 +1,4 @@
+using Nova68.Archives;
 using Nova68.Core;
 using Nova68.Floppy;
 
@@ -37,6 +38,7 @@ public class FloppyTests
         Assert.Empty(image.Bad);
         Assert.Equal(disk, image.Bytes);
         Assert.Equal(Enumerable.Range(1, 160), tracks);
+        Assert.Equal(161, fake.Reads);                          // (the first track to tell what it is; no track twice)
         Assert.InRange(image.Rpm, 302, 305);                    // (the made-up drive turns 1.2 % too fast)
         Assert.False(fake.MotorOn);
         Assert.False(fake.Selected);
@@ -56,6 +58,61 @@ public class FloppyTests
         Assert.Equal((DiskKind.Amiga, 80, 2, high ? 22 : 11, ".adf"), (image.Kind, image.Cylinders, image.Heads, image.Sectors, image.Ending));
         Assert.Empty(image.Bad);
         Assert.Equal(disk, image.Bytes);
+        Assert.Equal(161, fake.Reads);                          // (a turn and a sector more is enough for every track)
+    }
+
+    // An Amiga's folders are read a wave at a time: the blocks a wave needs are told together before any of
+    // them is read (a folder's chains' first blocks, then what follows each), so a drive can fetch them in one
+    // sweep; a file's blocks likewise. And tracks asked for together are read in one sweep of the heads, from
+    // the end that is nearer to where they stand; what is read already is not read again
+    [Fact]
+    public void An_Amigas_folders_are_asked_for_a_wave_at_a_time_and_fetched_in_one_sweep()
+    {
+        var files = new List<(string, byte[])>();
+        for (var i = 0; i < 90; i++) files.Add(($"{(i % 3 == 0 ? "" : i % 3 == 1 ? "Tools/" : "Tools/More/")}file {i}", ArchiveWriters.Sample(700 + i * 40, i)));
+        var image = ArchiveWriters.Adf("Work", false, [.. files]);
+        var told = new HashSet<long>();
+        var waves = new List<int>();
+        var unasked = new List<long>();
+        var found = HardDisk.Files(image.Length, (at, to) =>
+        {
+            if (at >= 16 * 512 && at / 512 != 880 && !told.Contains(at / 512 * 512)) unasked.Add(at / 512);
+            image.AsSpan((int)at, to.Length).CopyTo(to);
+        }, (at, count) =>
+        {
+            Assert.Equal(512, count);
+            waves.Add(at.Count);
+            foreach (var a in at) told.Add(a);
+        })!;
+        Assert.Equal(92, found.Count);
+        Assert.Empty(unasked);                                  // nothing but the boot blocks and the root was read untold
+        Assert.InRange(waves.Count, 3, 12);                     // (three folders deep, and chains a few long)
+        Assert.Equal(92, waves.Sum());                          // every header once
+        Assert.True(waves.Max() >= 20);
+        var before = (told.Count, waves.Count);
+        var big = found.First(f => f.Path == "Tools/More/file 89");
+        Assert.Equal(ArchiveWriters.Sample(700 + 89 * 40, 89), big.Bytes());
+        Assert.Empty(unasked);                                  // its blocks too, told before they were read
+        Assert.True(told.Count >= before.Item1 + 8 && waves.Count == before.Item2 + 1);
+
+        var fake = new FakeGreaseweazle();
+        fake.Amiga(image);
+        using var gw = new Greaseweazle(fake);
+        (int Bus, int Unit)? known = null;
+        RealDisk.Find(gw, ref known);
+        var disk = RealDisk.Identify(gw);
+        fake.Sought.Clear();
+        RealDisk.Fetch(gw, disk, [141, 10, 80, 81, 11]);        // (the heads at cylinder 0: upwards)
+        Assert.Equal(new[] { 5, 40, 70 }, fake.Sought);
+        fake.Sought.Clear();
+        var reads = fake.Reads;
+        RealDisk.Fetch(gw, disk, [20, 120, 80, 121]);           // (at cylinder 70: the nearer end is the upper one)
+        Assert.Equal(new[] { 60, 10 }, fake.Sought);
+        Assert.Equal(reads + 3, fake.Reads);
+        Assert.Equal(0, disk.Again);
+        Assert.Empty(disk.Bad);
+        Assert.Equal(image.AsSpan(141 * 5632, 5632).ToArray(), disk.Bytes.AsSpan(141 * 5632, 5632).ToArray());
+        RealDisk.Off(gw, known!.Value.Unit);
     }
 
     // An Atari ST's disks: its boot sector has no PC's mark; one whose boot sector says nothing that makes
@@ -259,6 +316,7 @@ public class FloppyTests
         var (readMe, tool, later) = amiga ? ("Read Me", "Tools/big", "later") : ("README.TXT", "TOOLS/BIG.PRG", "LATER.BIN");
         var fake = new FakeGreaseweazle();
         if (amiga) fake.Amiga(image); else fake.Ibm(image, 2, 9);
+        var firstDisk = fake.Disk;
         using var drive = new RealDrive(() => new Greaseweazle(fake));
         RealDriveState Done()
         {
@@ -290,18 +348,53 @@ public class FloppyTests
         Assert.False(fake.MotorOn);
         Assert.Null(drive.File("No such file"));
 
+        // an image of the disk that is shown: only the tracks not read yet are read (and one to see that the disk
+        // is the same); it stays shown, and every file of it is then had without the drive
+        drive.Start();
+        done = Done();
+        Assert.Equal((2, 160, 160), (done.State, done.Track, done.Tracks));
+        Assert.InRange(fake.Reads - read, 100, 156);            // (six tracks or more were read before)
+        var whole = drive.Take()!.Value;
+        Assert.Equal(image, whole.Image);
+        Assert.Equal((amiga ? "Work" : "Disk", amiga ? ".adf" : ".st"), (whole.Name, whole.Ending));
+        Assert.NotNull(drive.Files());
+        read = fake.Reads;
+        Assert.Equal(30_000, drive.File(later)!.Length);
+        Assert.Equal(read, fake.Reads);
+        Assert.False(fake.MotorOn);
+
         // another disk in the drive: not read as if it were the first; told as the disk taken out (what was read
         // of the first before is still that)
         var other = amiga
             ? ArchiveWriters.Adf("Other", true, ("Read Me", "Another disk!!\r\n"u8.ToArray()))
             : ArchiveWriters.AtariSt(("README.TXT", "Another disk!!\r\n"u8.ToArray()), ("X.TXT", [1, 2, 3]));
         if (amiga) fake.Amiga(other); else fake.Ibm(other, 2, 9);
-        Assert.Equal(big, drive.File(tool));
-        Assert.Null(drive.File(later));
-        Assert.Equal(2, drive.Watch(false));
-        Assert.Equal(0, drive.Watch(false));
-        Assert.Null(drive.Files());
+        var otherDisk = fake.Disk;
+        using var second = new RealDrive(() => new Greaseweazle(fake));     // (a drive that has read the first only in part)
+        fake.Disk = firstDisk;
+        second.Start(list: true);
+        for (var i = 0; i < 2000 && second.State().State == 1; i++) Thread.Sleep(5);
+        Assert.Equal(text, second.File(readMe));
+        fake.Disk = otherDisk;
+        Assert.Equal(text, second.File(readMe));
+        Assert.Null(second.File(later));
+        Assert.Equal(2, second.Watch(false));
+        Assert.Equal(0, second.Watch(false));
+        Assert.Null(second.Files());
         Assert.False(fake.MotorOn);
+
+        // … and an image asked for of the disk shown, with another in the drive: the image is of the one in the
+        // drive, and the one shown is told as taken out
+        fake.Disk = firstDisk;
+        second.Start(list: true);
+        for (var i = 0; i < 2000 && second.State().State == 1; i++) Thread.Sleep(5);
+        Assert.NotNull(second.Files());
+        fake.Disk = otherDisk;
+        second.Start();
+        for (var i = 0; i < 2000 && second.State().State == 1; i++) Thread.Sleep(5);
+        Assert.Equal(other, second.Take()!.Value.Image);
+        Assert.Null(second.Files());
+        Assert.Equal(2, second.Watch(false));
     }
 
     // A disk's own name, for its image: an Amiga's from its root block, a PC's its label

@@ -3846,6 +3846,7 @@ public partial class NovaOSTests
             Assert.Equal(0, NovaWord(m, "cp_win"));
             Assert.Equal(0, NovaWord(m, "cp_real"));
             Assert.Equal((1, 0, 0), (In(0), In(1), In(2)));
+            Assert.Equal(2, NovaWord(m, "rd_real"));                        // (the real drive's disk, by its image)
             Assert.Equal("Atari ST\r\n", File.ReadAllText(Path.Combine(dir, ".disk-a", "README.TXT")));
             var text = new List<byte>();
             for (var at = 0x100000 + (uint)sym["rd_text"]; m.Bus.Read8(at) != 0; at++) text.Add(m.Bus.Read8(at));
@@ -3938,6 +3939,32 @@ public partial class NovaOSTests
             Assert.Equal("Atari ST\r\n", File.ReadAllText(readme));
             Assert.Equal(2, Directory.GetFiles(Path.Combine(dir, ".disk-a")).Count(f => File.ReadAllText(f) == "Atari ST\r\n"));
             Assert.Equal(new byte[program.Length], File.ReadAllBytes(Path.Combine(dir, ".disk-a", "GAMES", "PONG.PRG")));
+
+            // the icon of a real disk shown has Create Image in its menu: all of the disk is read (the box tells how
+            // far it is), its image is in the folder Disks, which is opened, and drive A is as it was
+            started = drive.Started;
+            var closed = drive.Closed;
+            drive.Now = new RealDriveState(1, 3, 160, 0, 2, 0);
+            Right(600, 110, 560, 110 + 3 + 17 + 8);                         // the disk's icon: Create Image
+            Assert.Equal(started + 1, drive.Started);
+            Assert.False(drive.Listing);
+            Assert.NotEqual(0, NovaWord(m, "cp_win"));
+            Assert.Equal(0, NovaWord(m, "rd_list"));
+            drive.Image = (st, "SHOWN", ".st");
+            drive.Now = new RealDriveState(2, 160, 160, 0, 2, 0);
+            Frames(40);
+            Assert.Equal(0, NovaWord(m, "cp_win"));
+            Assert.Equal(st, File.ReadAllBytes(Path.Combine(dir, "Disks", "SHOWN.st")));
+            Assert.Equal((1, 1), (In(0), NovaWord(m, "rd_real")));
+            Assert.Equal(closed, drive.Closed);
+            Assert.NotNull(drive.Listed);
+            Assert.Equal(new byte[program.Length], File.ReadAllBytes(Path.Combine(dir, ".disk-a", "GAMES", "PONG.PRG")));
+            Assert.Equal("Disks/", Front());
+            foreach (var key in new[] { 0xE3, 0x1A }) m.Input.KeyDown(key);
+            Frames(4);
+            foreach (var key in new[] { 0x1A, 0xE3 }) m.Input.KeyUp(key);   // (the folder's window closed again)
+            Frames(20);
+            Assert.Equal(".disk-a/", Front());
             drive.News = 2;
             Frames(40);
             Assert.Equal(0, In(0));

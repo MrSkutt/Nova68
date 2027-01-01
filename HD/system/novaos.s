@@ -221,6 +221,7 @@ LOOK_WORD       equ     16                      ; a role's name in it, at most
 LOOK_MIX        equ     24                      ; the accent's light: so many percent of it (Light's)
 PIC_FILE_MAX    equ     $200000                 ; a picture's file, at most
 PIC_RAW_MAX     equ     $800000                 ; and unpacked
+PIC_FIT         equ     (1280<<4)|(1024<<18)    ; the most one the host makes a PNG of may be, across and down (HOST_PICREAD)
 TEXT_MAX        equ     $100000                 ; a picture's pixels, at most (and the desktop's)
 LINE_H          equ     11                      ; (a scroll bar's page: less a line)
 KEY_I           equ     $0C                     ; (Cmd+I: Info. Apps name it themselves, so not in nova68.i)
@@ -302,6 +303,7 @@ ACT_MIXER       equ     92                      ; … and the mixer opened
 DISK_ROOM       equ     64000                   ; the disk drive's recordings: the longest, at most (bytes)
 ACT_INSERT      equ     88                      ; a disk's image put in its drive (disks.s)
 ACT_EJECT       equ     89                      ; the disk taken out
+ACT_IMAGEDISK   equ     85                      ; the real disk shown in drive A read into an image, all of it
 ACT_READDISK    equ     87                      ; the disk in a real drive read into an image (realdisk.s)
 ACT_SHOWDISK    equ     86                      ; … or shown in drive A as it is, its files read when they are used
 ACT_DOCKINFO    equ     90                      ; (the Dock's menus) Info for the drive or the Trash

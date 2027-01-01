@@ -672,3 +672,11 @@ ctx_disk:                                       ; the disk on the desktop
         dc.w    ACT_EJECT
         dc.l    txt_i_eject
         dc.w    -1
+ctx_real:                                       ; … a real drive's, shown in drive A (realdisk.s)
+        dc.w    ACT_OPENDESK
+        dc.l    txt_i_open
+        dc.w    ACT_IMAGEDISK
+        dc.l    txt_rd_make
+        dc.w    ACT_EJECT
+        dc.l    txt_i_eject
+        dc.w    -1

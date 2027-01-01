@@ -8,6 +8,8 @@
 ; or copied, when the copy's box tells how far the drive is).
 ; File → Read Real Disk to an Image...: all of it is read into an image in the folder Disks, and that image put
 ; in drive A.
+; A real disk shown in drive A has Create Image in its icon's menu: the rest of it is read (what was read of it
+; for its list and its files is not read again) and its image is put in the folder Disks; drive A stays as it is.
 ; The host reads in the background; the copy's box tells how far it is (whose disk it is, the track of how
 ; many, the sectors that could not be read), with Stop (Esc).
 ; With the real drive watched (the Control Panel's Drives: A Real Disk Is Read: When Put In), the host looks
@@ -25,19 +27,28 @@ show_disk:
         jsr     disk_top
         move.l  a0,HOST+HOST_ARG0
         bra.s   rd_go
+image_disk:
+        movem.l d0-d7/a0-a6,-(sp)
+        moveq   #2,d6                           ; D6 = 2: an image of the disk shown; drive A left as it is
+        move.l  #txt_rd_folder,HOST+HOST_ARG0
+        bra.s   rd_go
 read_disk:
         movem.l d0-d7/a0-a6,-(sp)
-        moveq   #0,d6
+        moveq   #0,d6                           ; D6 = 0: its image, and that put in drive A
         move.l  #txt_rd_folder,HOST+HOST_ARG0
 rd_go:  jsr     copy_clear
-        move.l  d6,HOST+HOST_ARG1
+        moveq   #0,d5                           ; D5 = 1: only its list of files is read
+        cmp.w   #1,d6
+        bne.s   .whole
+        moveq   #1,d5
+.whole: move.l  d5,HOST+HOST_ARG1
         move.l  #HOST_FLOPPYREAD,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
         beq.s   .begun
         moveq   #10,d1                          ; (no real drive can be had here)
         bra     .why
 .begun: move.w  #1,cp_real
-        move.w  d6,rd_list
+        move.w  d5,rd_list
         lea     rd_state,a0
         clr.l   (a0)+
         clr.l   (a0)+
@@ -63,12 +74,14 @@ rd_go:  jsr     copy_clear
         bne.s   .told
         moveq   #5,d1
 .told:  addq.w  #4,d1
-        bra.s   .why
+        bra     .why
 .read:  move.l  rd_state+8,d7                   ; D7 = the sectors that could not be read
         jsr     copy_done
         moveq   #0,d4
         tst.w   d6
         beq.s   .image
+        cmp.w   #2,d6
+        beq.s   .made
         jsr     disk_flag                       ; shown: its files are listed in drive A's folder already
         move.w  #1,(a1)
         move.w  #1,rd_real
@@ -78,9 +91,18 @@ rd_go:  jsr     copy_clear
         jsr     open_window
         st      dirty
         bra     .done
+.made:  tst.l   d7                              ; an image of the disk shown: the folder it is in opened
+        bne.s   .sectors                        ; (or told of, with the sectors that could not be read)
+        lea     txt_rd_disks,a0
+        jsr     open_window
+        st      dirty
+        bra     .done
 .image:
         jsr     disk_put                        ; its image: into drive A
-        move.w  disk_in,rd_real                 ; (drive A's disk is the real drive's)
+        tst.w   disk_in
+        beq.s   .sectors
+        move.w  #2,rd_real                      ; (drive A's disk is the real drive's, by its image)
+.sectors:
         tst.l   d7
         beq.s   .done
         tst.w   disk_why                        ; (the image could not be put there: that is said)
@@ -239,6 +261,8 @@ txt_rd_image:   dc.b    "Read Real Disk to an Image...",0
 txt_rd_list:    dc.b    "Its list of files: ",0
 txt_rd_tracks:  dc.b    " tracks read",0
 txt_rd_folder:  dc.b    "/Disks",0
+txt_rd_disks:   dc.b    "Disks/",0
+txt_rd_make:    dc.b    "Create Image",0
 txt_rd_look:    dc.b    "Looking for the disk",0
 txt_rd_amiga:   dc.b    "Reading an Amiga disk",0
 txt_rd_st:      dc.b    "Reading an Atari ST disk",0

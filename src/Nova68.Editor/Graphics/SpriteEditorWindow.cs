@@ -403,7 +403,7 @@ public sealed class SpriteEditorWindow : Window
             Title = "Open a Picture",
             FileTypeFilter =
             [
-                new FilePickerFileType("Pictures") { Patterns = ["*.png", "*.n68i", "*.aseprite", "*.ase", "*.json", .. OldPatterns] },
+                new FilePickerFileType("Pictures") { Patterns = ["*.png", "*.n68i", "*.aseprite", "*.ase", "*.json", .. OldPatterns, .. SharedPatterns] },
                 new FilePickerFileType("Aseprite") { Patterns = ["*.aseprite", "*.ase", "*.json"] },
                 new FilePickerFileType("Atari ST and Amiga pictures (DEGAS, NEOchrome, Spectrum 512, IFF)") { Patterns = OldPatterns },
             ],
@@ -420,6 +420,8 @@ public sealed class SpriteEditorWindow : Window
             .FirstOrDefault(p => System.IO.Path.GetExtension(p).ToLowerInvariant() is ".png" or ".n68i" or ".aseprite" or ".ase" or ".json" || Nova68.Core.OldPictures.Known(p));
 
     // The old computers' pictures the sprite editor opens, as NovaOS's Paint does (Nova68.Core.OldPictures)
+    // … and those every computer came to share, and True Paint's animation (its first frame)
+    private static readonly string[] SharedPatterns = ["*.gif", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.tpa"];
     private static readonly string[] OldPatterns = ["*.pi1", "*.pi2", "*.pi3", "*.pc1", "*.pc2", "*.pc3", "*.neo", "*.spu", "*.spc", "*.iff", "*.ilbm", "*.lbm", "*.img", "*.crg", "*.ol"];
 
     private void Load(Func<SpriteSheet> load)

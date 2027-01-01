@@ -160,8 +160,8 @@ cp_speed:
 .from:  lea     txt_disk_dir,a1
         bsr.s   .under
         bne.s   .cd
-        tst.w   rd_real                         ; (a real disk: it is as slow as it is, and heard for itself)
-        bne.s   .done
+        cmp.w   #1,rd_real                      ; (a real disk shown as it is: as slow as it is, and heard for itself)
+        beq.s   .done
         moveq   #1,d0
         move.l  #DISK_FRAME,d1
         bra.s   .disk

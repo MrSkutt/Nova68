@@ -138,7 +138,15 @@ public sealed class Greaseweazle : IDisposable
     public void Motor(int unit, bool on) => Command([CmdMotor, 4, (byte)unit, (byte)(on ? 1 : 0)]);
 
     /// <summary>The heads to a cylinder. To 0: by the drive's own track 0 signal.</summary>
-    public void Seek(int cylinder) => Command([CmdSeek, 3, (byte)(sbyte)cylinder]);
+    public void Seek(int cylinder)
+    {
+        Cylinder = null;
+        Command([CmdSeek, 3, (byte)(sbyte)cylinder]);
+        Cylinder = cylinder;
+    }
+
+    /// <summary>The cylinder the heads were last sent to; null if that is not known.</summary>
+    public int? Cylinder { get; private set; }
 
     public void Head(int head) => Command([CmdHead, 3, (byte)head]);
 

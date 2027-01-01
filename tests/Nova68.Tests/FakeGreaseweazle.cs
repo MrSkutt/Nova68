@@ -29,6 +29,9 @@ public sealed class FakeGreaseweazle : IFluxLine
     public (int First, int Each) Layout;
 
     public int Reads, Seeks;
+
+    /// <summary>The cylinders the heads were sent to, in that order.</summary>
+    public readonly List<int> Sought = [];
     public bool MotorOn, Selected;
     public int Cylinder = 33;
     public Action? OnRead;
@@ -88,7 +91,7 @@ public sealed class FakeGreaseweazle : IFluxLine
             case 2:                                             // Seek
                 if (!Selected) { Ack(7); break; }
                 if (!There) { Ack(3); break; }
-                Cylinder = (sbyte)c[2]; Seeks++; Ack(0);
+                Cylinder = (sbyte)c[2]; Seeks++; Sought.Add(Cylinder); Ack(0);
                 break;
             case 3: _head = c[2]; Ack(0); break;                            // Head
             case 7:                                             // ReadFlux

@@ -1050,7 +1050,7 @@ context_press:
         st      dirty
 .same:  lea     ctx_space,a1                    ; nothing there: the folder's
         tst.w   d5
-        bmi.s   .show
+        bmi     .show
         move.w  d5,d0
         bsr     entry_path                      ; → D1, its icon: what may be done with it
         lea     ctx_icons,a1
@@ -1080,6 +1080,10 @@ context_press:
         cmp.w   #DESK_DISK,d0
         blo.s   .show
         lea     ctx_disk,a1
+        bne.s   .show                           ; (drive A's, and the disk in it a real drive's: Create Image too)
+        cmp.w   #1,rd_real
+        bne.s   .show
+        lea     ctx_real,a1
 .show:  move.l  a1,ctx_items
         move.w  d6,ctx_held
         move.w  mouse_x,ctx_px                  ; (where its button went down)

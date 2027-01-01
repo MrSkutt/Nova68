@@ -26,7 +26,7 @@ whole_view:
         move.l  a0,HOST+HOST_ARG0
         move.l  a2,HOST+HOST_ARG1
         move.l  #FILE_MAX,HOST+HOST_ARG2
-        move.l  #1,HOST+HOST_ARG3
+        move.l  #PIC_FIT,HOST+HOST_ARG3
         move.l  #HOST_PICREAD,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
         cmp.l   #ERR_NOT_PICTURE,d0

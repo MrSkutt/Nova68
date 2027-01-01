@@ -341,7 +341,7 @@ disk_why:   ds.w    1                           ; a disk could not be read (1; 2
 cp_real:    ds.w    1                           ; the copy's box tells of a real disk being read (realdisk.s)
 rd_state:   ds.l    5                           ; … as HOST_FLOPPYSTEP tells it: track, tracks, bad sectors, kind, why
 rd_text:    ds.b    160                         ; what is said of it afterwards
-rd_real:    ds.w    1                           ; drive A's disk is the one in the real drive
+rd_real:    ds.w    1                           ; drive A's disk is the one in the real drive: 1 shown as it is, 2 by its image
 rd_list:    ds.w    1                           ; only its list of files is being read (Show Real Disk)
 rd_watch:   ds.w    1                           ; the host has been told to watch the real drive
 disk_own:   ds.w    2                           ; drive A's disk has an icon of its own (an Amiga's): its width and

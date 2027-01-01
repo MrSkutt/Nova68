@@ -39,12 +39,23 @@ public static class HardDisk
     /// list them only what tells of them is read, and a file's own bytes when its <see cref="PackedFile.Bytes"/>
     /// are asked for. Null if it is not a disk this reads.
     /// </summary>
-    public static List<PackedFile>? Files(long length, ReadAt read) => length < 512 ? null : Files(new Asked(length, read));
+    public static List<PackedFile>? Files(long length, ReadAt read, Ahead? ahead = null) => length < 512 ? null : Files(new Asked(length, read, ahead));
 
-    private sealed class Asked(long length, ReadAt read) : Disk
+    /// <summary>
+    /// Told before they are read: the places, each of <paramref name="count"/> bytes, that will be asked for
+    /// next, in no order. What is slow to fetch one at a time (a real disk's tracks: the heads go to each) can
+    /// be fetched in one go, in the order that suits it.
+    /// </summary>
+    public delegate void Ahead(IReadOnlyList<long> at, int count);
+
+    private sealed class Asked(long length, ReadAt read, Ahead? ahead) : Disk
     {
         public override long Length => length;
         protected override void ReadAt(long at, Span<byte> to) => read(at, to);
+        public override void Want(IReadOnlyList<long> at, int count)
+        {
+            if (ahead is not null && at.Count > 0) ahead(at, count);
+        }
     }
 
     private static List<PackedFile>? Files(Disk disk)
@@ -91,6 +102,9 @@ public static class HardDisk
             return b;
         }
 
+        /// <summary>These places, each of so many bytes, are read next (see <see cref="Ahead"/>). An image's file: nothing to do.</summary>
+        public virtual void Want(IReadOnlyList<long> at, int count) { }
+
         public Disk Part(long at, long length) => new Slice(this, at, Math.Max(0, Math.Min(length, Length - at)));
 
         /// <summary>The image at a path: its sectors as they are, or those a VHD holds. Null if it has none.</summary>
@@ -112,6 +126,8 @@ public static class HardDisk
         {
             public override long Length => length;
             protected override void ReadAt(long at, Span<byte> to) => whole.Read(from + at, to);
+            public override void Want(IReadOnlyList<long> at, int count) =>
+                whole.Want([.. at.Where(a => a >= 0 && a + count <= length).Select(a => from + a)], count);
         }
     }
 
@@ -270,12 +286,70 @@ public static class HardDisk
 
         public string Name => BcplName(_root);
 
+        // What a header block says of a file or a folder, and what is in the folder
+        private sealed record Entry(string Name, int Block, int Kind, int Size, DateTime Time)
+        {
+            public List<Entry>? Inside;
+        }
+
+        /// <summary>
+        /// The volume's files and folders. Its tree is read a wave at a time: a folder's header tells where its
+        /// hash chains begin, each entry's header where its chain goes on, so at any time a whole set of blocks
+        /// is known to be needed. They are asked for together (<see cref="Disk.Want"/>), for a real drive to
+        /// fetch in one sweep of its heads, not one by one in the order the chains happen to give.
+        /// </summary>
         public List<PackedFile> Files()
         {
+            var top = new List<Entry>();
+            var seen = new HashSet<int>();
+            var wave = new List<(int Block, List<Entry> Into, int Depth)>();
+            var slots = _size / 4 - 56;
+            void Table(int folder, List<Entry> into, int depth)
+            {
+                for (var slot = 0; slot < slots; slot++)
+                    if (L(folder, 24 + slot * 4) is var first && first != 0) wave.Add((first, into, depth));
+            }
+            Table(_root, top, 0);
+            while (wave.Count > 0)
+            {
+                var now = wave;
+                wave = [];
+                _disk.Want([.. now.Select(w => w.Block).Where(b => b >= 1 && b < _blocks).Distinct().Select(b => (long)b * _size)], _size);
+                foreach (var (block, into, depth) in now)
+                {
+                    if (!Header(block) || !seen.Add(block)) continue;   // (a chain that goes wrong: no more of it)
+                    var kind = L(block, _size - 4);
+                    var entry = new Entry(BcplName(block), block, kind, kind == -3 ? L(block, _size - 188) : 0, Time(block));
+                    into.Add(entry);
+                    if (L(block, _size - 16) is var next && next != 0) wave.Add((next, into, depth));
+                    if (kind != 2) continue;
+                    if (depth >= 48) throw new InvalidDataException("the disk is damaged (folders in a circle)");
+                    Table(block, entry.Inside = [], depth + 1);
+                }
+            }
             var files = new List<PackedFile>();
-            Folder(_root, "", files, [], 0);
+            List(top, "", files);
             _kept.Clear();
             return files;
+        }
+
+        // A folder's entries by name, each folder followed by what is in it
+        private void List(List<Entry> entries, string path, List<PackedFile> files)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var e in entries.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                if (e.Name.Length == 0 || !names.Add(e.Name)) continue;
+                var full = path + e.Name;
+                if (e.Kind == 2)                                        // a folder
+                {
+                    files.Add(new PackedFile(full, 0, e.Time, 0, () => [], IsFolder: true));
+                    List(e.Inside!, full + "/", files);
+                }
+                else if (e is { Kind: -3, Size: >= 0 })                 // a file
+                    files.Add(new PackedFile(full, e.Size, e.Time, e.Size, () => Data(e.Block, e.Size)));
+                // (links, soft and hard, are left out)
+            }
         }
 
         private byte[] Block(int block)
@@ -299,42 +373,6 @@ public static class HardDisk
             return sum == 0;
         }
 
-        private void Folder(int block, string path, List<PackedFile> files, HashSet<int> seen, int depth)
-        {
-            if (depth > 48) throw new InvalidDataException("the disk is damaged (folders in a circle)");
-            var entries = new List<(string Name, int Block)>();
-            var slots = _size / 4 - 56;
-            for (var slot = 0; slot < slots; slot++)
-            {
-                var next = L(block, 24 + slot * 4);
-                while (next != 0 && Header(next) && seen.Add(next))     // (a chain that goes wrong: no more of it)
-                {
-                    entries.Add((BcplName(next), next));
-                    next = L(next, _size - 16);
-                }
-            }
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var (name, entry) in entries.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase))
-            {
-                if (name.Length == 0 || !names.Add(name)) continue;
-                var kind = L(entry, _size - 4);
-                var full = path + name;
-                var time = Time(entry);
-                if (kind == 2)                                          // a folder
-                {
-                    files.Add(new PackedFile(full, 0, time, 0, () => [], IsFolder: true));
-                    Folder(entry, full + "/", files, seen, depth + 1);
-                }
-                else if (kind == -3)                                    // a file
-                {
-                    var size = L(entry, _size - 188);
-                    if (size < 0) continue;
-                    files.Add(new PackedFile(full, size, time, size, () => Data(entry, size)));
-                }
-                // (links, soft and hard, are left out)
-            }
-        }
-
         // A file's bytes: its data blocks, from its header's list and its extension blocks'
         private byte[] Data(int header, int size)
         {
@@ -348,6 +386,11 @@ public static class HardDisk
                 if (++lists > 1 << 20) throw new InvalidDataException("the disk is damaged (a file)");
                 var head = _disk.Bytes((long)list * _size, _size);
                 var count = Math.Min(most, BinaryPrimitives.ReadInt32BigEndian(head.AsSpan(8)));
+                var ahead = new List<long>();                   // this list's blocks, and the list after it: read next
+                for (var k = 0; k < count; k++)
+                    if (BinaryPrimitives.ReadInt32BigEndian(head.AsSpan(_size - 204 - k * 4)) is var b && b >= 1 && b < _blocks) ahead.Add((long)b * _size);
+                if (BinaryPrimitives.ReadInt32BigEndian(head.AsSpan(_size - 8)) is var after && after >= 1 && after < _blocks) ahead.Add((long)after * _size);
+                _disk.Want(ahead, _size);
                 for (var k = 0; k < count && at < size; k++)
                 {
                     var block = BinaryPrimitives.ReadInt32BigEndian(head.AsSpan(_size - 204 - k * 4));

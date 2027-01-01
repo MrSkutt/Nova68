@@ -67,7 +67,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnView = 40;    // Arg0 = pixels, Arg1 = width << 16 | height, Arg2 = the moment (ms), Arg3 = a line's bytes (0: the width) → its sheet (from 1) << 16, 0x4000 if its pictures were made for another kind of printer, 0x8000 when it is all printed
     public const uint CmdPrnPaper = 41;   // Arg0 = the paper: 0 green-bar, 1 white fan-fold, 2 laser sheets, + 16 sideways (landscape), + 32 a 24-pin head, + 64 a laser printer (+ 96: a colour laser printer), or −1 to ask → the paper (kept in /system/printer.cfg)
     public const uint CmdPrnScroll = 42;  // Arg0 = how far the paper is pulled back (1/72 inch, from the view's own), Arg1 = width << 16 | height, Arg2 = the moment (ms) → as far as it went
-    public const uint CmdPicRead = 43;    // Arg0 = a picture of the Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF), Arg1 = a buffer, Arg2 = its size, Arg3 = 1: an .n68i of its own palette if it has one → it as a PNG (or that .n68i; as much as fits), its whole length
+    public const uint CmdPicRead = 43;    // Arg0 = a picture of the Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF), a GIF, a TIFF or a JPEG, Arg1 = a buffer, Arg2 = its size, Arg3 = 1: an .n68i of its own palette if it has one, + 2: and all the frames of an animation in it (a palette chosen for them if they have none), + the most it may be across << 4 and down << 18 (0: as it is; a larger one is made smaller, its shape kept) → it as a PNG (or that .n68i; as much as fits), its whole length
     public const uint CmdDocRead = 61;    // Arg0 = a Calamus document (.cdk), Arg1 = a buffer, Arg2 = its size → it as a .folio (CalamusDocument; as much as fits), its whole length
     public const uint CmdFontRead = 62;   // Arg0 = a Calamus font (.cfn), Arg1 = a buffer, Arg2 = its size, Arg3 = its letters' rows (6 to 32; 0: 16) → it as an .n68f (CalamusFont; as much as fits), its length, + how many letters were narrowed to 16 pixels << 16; Arg3 = FontOutline: as an outline font (an .n68o), its length; FontOutlineBold: the bold font beside it so (ErrNotFound: it has none)
     public const uint FontOutline = 256, FontOutlineBold = 257;
@@ -1079,7 +1079,11 @@ public sealed class HostInterface : IDevice, IDisposable
         return image.Length;
     }
 
-    // An old picture (OldPictures) as a PNG into the buffer: as much as fits, its whole length
+    /// <summary>The most rows all the frames of an animation have, as HOST_PICREAD gives them (as Paint keeps them).</summary>
+    public const int MostRows = 8192;
+
+    // An old picture (OldPictures) as a PNG into the buffer: as much as fits, its whole length; made smaller first
+    // if the flags give the most it may be across and down
     private int PicRead(uint pathAddress, uint buffer, uint size, uint flags)
     {
         if (_root is null) return ErrNoDrive;
@@ -1091,8 +1095,22 @@ public sealed class HostInterface : IDevice, IDisposable
         byte[] png;
         try
         {
-            var picture = OldPictures.Read(System.IO.File.ReadAllBytes(full), full);
-            png = ((flags & 1) != 0 ? OldPictures.N68i(picture) : null) ?? OldPictures.Png(picture);
+            var file = System.IO.File.ReadAllBytes(full);
+            // (bits 0 and 1 both: an animation's frames, all of them, in a palette of their own: chosen for them if they have none)
+            var picture = (flags & 3) == 3 ? OldPictures.Animation(file, full) : OldPictures.Read(file, full);
+            if (picture.Frames > 1) picture = OldPictures.Reduced(picture);     // (255 colours at most: an .n68i's)
+            int mostWidth = (int)(flags >> 4 & 0x3FFF), mostHeight = (int)(flags >> 18 & 0x3FFF);
+            var fitted = OldPictures.Fit(picture, mostWidth, mostHeight);
+            byte[] Made() => ((flags & 1) != 0 ? OldPictures.N68i(fitted) : null) ?? OldPictures.Png(fitted);
+            png = Made();
+            // (one that may be made smaller, and is still more than the buffer holds, or whose frames are more rows than
+            // an .n68i's are: smaller yet, until it is not)
+            for (var n = 0; n < 12 && (png.Length > size || fitted.Frames * fitted.Height > MostRows) && size >= 4096 && mostWidth > 0 && mostHeight > 0
+                && fitted.Width > 32 && fitted.Height > 32; n++)
+            {
+                fitted = OldPictures.Fit(picture, fitted.Width * 4 / 5, fitted.Height * 4 / 5);
+                png = Made();
+            }
         }
         catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException or ArgumentException) { return ErrNotPicture; }
         Array.Copy(png, 0, _ram, buffer, Math.Min(png.Length, (int)size));

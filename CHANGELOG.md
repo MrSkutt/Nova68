@@ -10,11 +10,20 @@
 - The drive's Info tells how much room is free on the disk it is kept on (`HOST_DRIVEFREE`, a new host call), and an app's Info shows the app's own icon.
 - A click on the name in an Info window edits it there: Return renames the file or the folder.
 
+### GIF, TIFF and JPEG
+
+- A double-click in NovaOS shows a GIF, a TIFF and a JPEG, as it does the Atari ST's and the Amiga's pictures; **F** shows one on the whole screen in all its colours. Paint opens them (one of 255 colours or fewer in its own palette), Folio places them, and the editor's sprite editor and its preview open them too.
+- The readers are the host's own, written for this (`GifPicture`, `TiffPicture`, `JpegPicture` in `src/Nova68.Core`): GIF 87a and 89a, interlaced too; TIFF of either byte order, in strips, not packed or packed by LZW (the first programs' way of it too), PackBits or Deflate, of 1 to 16 bits a colour, a palette's, greys, RGB and four inks; JPEG whole or in passes, with its colours coarser than its light made fine smoothly. Each was compared with other programs' readings of the same files.
+- An animation of True Paint's (`.tpa`, HiSoft's paint program for the Atari Falcon) is shown by its first frame, and Paint opens all its frames, to step through, play, paint on and save: those of the Falcon's 65,536 colours in a palette of 255 chosen for them all. For that Paint's frames may together be eight pictures' worth (2.6 million pixels; they were one picture's), and `HOST_PICREAD` gives all the frames with bit 1 of ARG3. The file's layout was worked out from its files and is told in `TpaPicture.cs`: a whole picture, then for each frame the runs of words that differ from the frame before, exclusive-ored into it.
+- A picture of these larger than Paint's sheet (640 × 512) is made smaller to fit, its shape kept, and Paint says so in its status line; NovaOS shows one larger than 1280 × 1024 made smaller. `HOST_PICREAD` takes the most a picture may be across and down in ARG3.
+
 ### A real disk, in a real drive
 
 - With a [Greaseweazle](https://github.com/keirf/greaseweazle) on a USB port and a disk drive on it, NovaOS reads real disks: a PC's of 720 KB and 1.44 MB, an Atari ST's and an Amiga's. Nothing is written to a disk.
 - *Show Real Disk* (the File menu, and the desktop's own) puts the disk in drive A in a couple of seconds: only the tracks that tell of its files are read. A file's own bytes are read from the disk when the file is first used; a copy's box tells how far the drive is.
 - *Read Real Disk to an Image...* reads all of it into an `.img`, `.st` or `.adf` in the folder *Disks*, named as the disk is, with a box that tells the track and the sectors that could not be read, and puts the image in drive A.
+- A real disk shown in drive A has *Create Image* in its icon's menu: the rest of it is read, what was read before is not read again, and its image is in *Disks*; drive A stays as it is.
+- An Amiga's disk is listed sooner: the blocks that tell of its files are fetched a sweep of the heads at a time (a folder's entries together, then what follows them), not one by one in the order they are found; a file's blocks likewise. Every track is read for a turn and one sector more, not a turn and a quarter, so a whole disk is read sooner too.
 - The Control Panel's *Drives* has *A Real Disk Is Read: When Put In*: the drive is watched, a disk put in it is shown by itself, and taken out it leaves drive A.
 - An `.img` no larger than a disk goes in drive A with *Insert Disk*.
 - New host calls `HOST_FLOPPYINFO`, `HOST_FLOPPYREAD`, `HOST_FLOPPYSTEP`, `HOST_FLOPPYSTOP` and `HOST_FLOPPYWATCH` (73–77), and `ERR_FLOPPY`. The reader is a project of its own, `src/Nova68.Floppy`: the device's protocol, MFM decoding for the Amiga's and the PC's sectors, and the drive as NovaOS has it.

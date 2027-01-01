@@ -78,11 +78,13 @@ public sealed class RealDrive(Func<Greaseweazle>? open = null) : IRealDrive, IDi
                 }
                 else
                 {
-                    image = RealDisk.Read(gw, p =>
+                    LiveDisk? shown;                            // (the disk that is shown: only the rest of it is read)
+                    lock (_lock) shown = _live;
+                    image = RealDisk.Read(gw, ref _known, p =>
                     {
                         lock (_lock)
                             if (_stop == stop) _state = new RealDriveState(1, p.Track, p.Tracks, p.Bad, Kind(p.Kind), 0);
-                    }, stop.Token);
+                    }, stop.Token, shown, () => Gone(shown!));
                     end = new RealDriveState(2, image.Cylinders * image.Heads, image.Cylinders * image.Heads, image.Bad.Count, Kind(image.Kind), 0);
                 }
             }
@@ -123,7 +125,7 @@ public sealed class RealDrive(Func<Greaseweazle>? open = null) : IRealDrive, IDi
             var disk = RealDisk.Identify(gw);
             progress(disk);
             (_device, _fetched, _fetchStop) = (gw, () => progress(disk), stop);
-            files = HardDisk.Files(disk.Bytes.Length, (at, to) => Bytes(disk, at, to))
+            files = HardDisk.Files(disk.Bytes.Length, (at, to) => Bytes(disk, at, to), (at, count) => Ahead(disk, at, count))
                     ?? throw new FloppyException(FloppyError.UnknownDisk, "the disk's list of files is not one that is read");
             return disk;
         }
@@ -145,6 +147,17 @@ public sealed class RealDrive(Func<Greaseweazle>? open = null) : IRealDrive, IDi
             RealDisk.Fetch(gw, disk, tracks, _ => _fetched?.Invoke(), _fetchStop);
         }
         disk.Bytes.AsSpan((int)at, to.Length).CopyTo(to);
+    }
+
+    // Places that are read next (a folder's entries, a file's blocks): the tracks of them not read yet are
+    // fetched together, in one sweep of the heads. Without the device at hand nothing is done
+    private void Ahead(LiveDisk disk, IReadOnlyList<long> at, int count)
+    {
+        if (_device is not { } gw || count <= 0) return;
+        var tracks = at.Where(a => a >= 0 && a + count <= disk.Bytes.Length)
+            .SelectMany(a => Enumerable.Range((int)(a / disk.TrackBytes), (int)((a + count - 1) / disk.TrackBytes - a / disk.TrackBytes) + 1))
+            .Where(t => !disk.Have[t]).Distinct().ToList();
+        if (tracks.Count > 0) RealDisk.Fetch(gw, disk, tracks, _ => _fetched?.Invoke(), _fetchStop);
     }
 
     private sealed class NotAtHand : Exception;
