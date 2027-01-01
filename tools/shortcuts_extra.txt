@@ -374,6 +374,14 @@ Up, Down	The lines typed before
 Ctrl+C	Drop the line
 Cmd+V	Paste
 Page Up	Scroll back
+[Text TV]=system/apps/texttv.app
+@menus
+Keys
+0 to 9	Three digits: that page
+Backspace	Take the last digit back
+Esc	Forget the digits typed
+Space	The next sub-page, round
+Page Up, Page Down	The page before, the next page
 [To Do]=system/apps/todo.app
 @menus
 Tasks

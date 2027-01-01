@@ -20,6 +20,7 @@
     apps/browser_icon.bin    the browser's
     apps/irc_icon.bin        IRC's
     apps/term_icon.bin       Term's
+    apps/texttv_icon.bin     Text TV's
     apps/archives_icon.bin   Archives'
     apps/deepfield_icon.bin  Deep Field's
     apps/stardust_icon.bin   Stardust's
@@ -576,6 +577,22 @@ def icon_irc():
     p.poly([(21, 24), (27, 24), (28, 30)], 'page')
     for x in (15, 20, 25):
         p.rect(x - 1, 19, 2, 2, 'spin0')
+    return p.outline()
+
+def icon_texttv():
+    """Text TV, an app: a television of the time, on its dark screen a page of teletext: a yellow
+    heading, a block of colour, lines of white and cyan text."""
+    p = Pic(32, 32)
+    p.line(11, 1, 15, 5, 'metal3'); p.line(21, 1, 17, 5, 'metal3')
+    p.rrect(2, 5, 28, 21, 3, 'metal2')
+    p.rrect(4, 7, 20, 17, 2, 'black')
+    p.rect(6, 9, 9, 2, 'cube550'); p.rect(17, 9, 5, 2, 'cube054')
+    p.rect(6, 13, 4, 3, 'cube014'); p.rect(11, 13, 11, 1, 'snow'); p.rect(11, 15, 8, 1, 'snow')
+    p.rect(6, 18, 16, 1, 'cube054')
+    p.rect(6, 20, 10, 1, 'snow'); p.rect(18, 20, 4, 1, 'cube550')
+    p.disc(27, 11, 1.6, 'metal3'); p.disc(27, 16, 1.6, 'metal3')
+    for y in (20, 22): p.rect(26, y, 3, 1, 'line')
+    p.rect(6, 26, 4, 2, 'metal3'); p.rect(22, 26, 4, 2, 'metal3')
     return p.outline()
 
 def icon_term():
@@ -1343,6 +1360,7 @@ open(os.path.join('apps', 'help_icon.bin'), 'wb').write(icon_help().flat())
 open(os.path.join('apps', 'browser_icon.bin'), 'wb').write(icon_browser().flat())
 open(os.path.join('apps', 'irc_icon.bin'), 'wb').write(icon_irc().flat())
 open(os.path.join('apps', 'term_icon.bin'), 'wb').write(icon_term().flat())
+open(os.path.join('apps', 'texttv_icon.bin'), 'wb').write(icon_texttv().flat())
 open(os.path.join('apps', 'archives_icon.bin'), 'wb').write(icon_archives().flat())
 open(os.path.join('apps', 'deepfield_icon.bin'), 'wb').write(icon_deepfield().flat())
 open(os.path.join('apps', 'stardust_icon.bin'), 'wb').write(icon_stardust().flat())

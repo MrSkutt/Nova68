@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Text TV
+
+- **Text TV** (*Apps → Internet → Text TV*) shows SVT Text, Sweden's teletext, as it is now: page 100 first, three digits typed for another, Left and Right for the pages before and after, a page's sub-pages turned with Up and Down, a press on a page's number on the page itself to go there, and *Home* in its bar back to 100. The pages are SVT's own, fetched from `www.svt.se` when they are shown, and again once a minute while the window is in front.
+- It is an app in the machine's own assembler (`HD/system/apps/texttv.s`): it writes the HTTP request itself over a `tls://` connection of the host's, finds the page's picture in the answer, and reads it with a GIF reader of its own, `HD/system/gif.s`, which other programs can include as they do `png.s`.
+
 ### Info, a window that stays
 
 - *Info* (Cmd+I) opens a small window of its own, with the icon, the name and the kind, instead of a box with OK. It stays till it is closed, so several can lie side by side, and it can be put away in the Dock.

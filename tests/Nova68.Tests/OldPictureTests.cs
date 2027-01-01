@@ -354,7 +354,7 @@ public class OldPictureTests
 
     // A GIF of one image, as the programs write them: a graphics extension first, the image in the file's palette or
     // one of its own, its rows in order or interlaced, on a screen that may be larger than it
-    private static byte[] Gif(int w, int h, uint[] palette, byte[] indices, bool interlaced = false, bool own = false, (int W, int H, int Left, int Top)? screen = null)
+    internal static byte[] Gif(int w, int h, uint[] palette, byte[] indices, bool interlaced = false, bool own = false, (int W, int H, int Left, int Top)? screen = null)
     {
         var depth = 1;
         while (1 << depth < palette.Length) depth++;
