@@ -16,6 +16,10 @@
 - A CD's image (`.iso`) goes in the CD drive the same way, beside the disk: ISO 9660 read with Joliet's and Rock Ridge's long names, an image of whole 2352-byte sectors too. Archives opens a `.iso` as well.
 - The disk drive is heard: recordings of a real one (an Amiga 600's, by asie at OpenGameArt, in the public domain), in `system/sounds/disk`. The CD drive plays recordings put in `system/sounds/cd`; none come with it yet.
 
+### Orbs, a demo
+
+- 1,440 balls at 1280 × 720 that make a shape in space, turn it, and go over into another, each as large as it is near, with a tune of its own that they swell to. *Apps → Demos → Orbs*, or `/examples/asm/orbs`.
+
 ### Themes with icons and a pointer of their own
 
 - A theme may name a set of icons and a pointer (`icons bench`, `pointer bench`): the drive, folders, files and the Trash drawn again in the theme's manner. *Bench Blue* and *Bench Grey* have a set in four colours, *Sixteen* and *Sixteen Mono* one in black lines on white.

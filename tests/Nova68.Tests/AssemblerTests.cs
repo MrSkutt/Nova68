@@ -72,6 +72,7 @@ public class AssemblerTests
     [InlineData("acidbox")]
     [InlineData("skylark")]
     [InlineData("dots")]
+    [InlineData("orbs")]
     [InlineData("printer")]
     public void Examples_are_byte_for_byte_the_programs_rmac_builds(string name)
     {

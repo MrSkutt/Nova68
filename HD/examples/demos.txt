@@ -37,6 +37,7 @@ Echo Valley=/examples/asm/echovalley/echovalley.n68
 Silver Box=/examples/asm/silverbox/silverbox.n68
 Acid Box=/examples/asm/acidbox/acidbox.n68
 Dots=/examples/asm/dots/dots.n68
+Orbs=/examples/asm/orbs/orbs.n68
 Christmas=/examples/asm/christmas/christmas.n68
 Oldskool Demo=/examples/asm/demo/demo.n68
 Little Hours=/examples/asm/littlehours/littlehours.n68
