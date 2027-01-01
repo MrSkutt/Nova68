@@ -20,7 +20,7 @@ PARA_MAX        equ     8192
 LINE_MAX        equ     1024
 WORD_MAX        equ     400
 LRECTS_MAX      equ     160                     ; the links seen: where they are
-MD_MEMORY       equ     ROWS_MEM+(ROWS_MAX*8)+(LINKS_MAX*LINK_SIZE)+(HEADS_MAX*HEAD_SIZE)
+MD_MEMORY       equ     ROWS_MEM+(ROWS_MAX*12)+(LINKS_MAX*LINK_SIZE)+(HEADS_MAX*HEAD_SIZE)
 
 ; In a row: its height.b, flags.b, indent.w, then its text with these codes in it
 K_LINK          equ     5                       ; a link from here: its number, two bytes (each + 1)
@@ -35,6 +35,9 @@ F_H1            equ     4
 F_H2            equ     8
 F_H3            equ     16
 F_RULE          equ     32                      ; a line across
+F_PICTURE       equ     64                      ; a picture's rows: no text in it, but where its pixels are.l,
+                                                ;   its width.w and its link + 1.w (0 none)
+PIC_SLICE       equ     32                      ; a picture is laid out in rows so high
 
 ; Paragraphs' kinds
 P_TEXT          equ     1

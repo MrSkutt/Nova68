@@ -17,6 +17,13 @@
 ; has Open, Download As... and Copy Address, elsewhere Back, Reload and Copy Page Address; the wheel, the arrows, Page Up and Down,
 ; Home, End and Space scroll. The address shown is kept with the window.
 ;
+; A web page's pictures are drawn in it (PNG, JPEG and GIF): each is a line of its own in the Markdown,
+; [![what it shows](its address)](where a press on it goes), and the host fetches and reads it
+; (HOST_NETPICTURE), a few at once while the page is read, made smaller to fit the text's width. Its
+; pixels are made NovaOS's colours here (the cube's, the two nearest mixed by their place), the page
+; is laid out again with it (markdown.s asks pic_hook at each picture's line), and what is seen stays
+; where it is. Until it is there, and if it cannot be had, what it shows stands for it.
+;
 ; Build:  rmac -p -m68040 -i../../../sdk -o browser.app browser.s
 
         include "nova68.i"
@@ -35,6 +42,26 @@ QUERY_MAX       equ     400
 K_URL           equ     4                       ; in the keep block: the address (no file before)
 KEY_L           equ     $0F                     ; (the keys it uses beyond nova68.i's)
 KEY_R           equ     $15
+PICS_MAX        equ     40                      ; a page's pictures: so many are drawn …
+PIC_MOSTW       equ     400                     ; … no larger than this across (or than the text is wide) …
+PIC_MOSTH       equ     300                     ; … or down …
+PIC_LEAST       equ     32                      ; … and none smaller than this (an ornament)
+PIC_ROOM        equ     (PIC_MOSTW*PIC_MOSTH*4)+16 ; what the host puts one in: width.w, height.w, a long a pixel
+PIC_BUDGET      equ     $800000                 ; their pixels, all together, at most
+PIC_ATONCE      equ     4                       ; as many are waited for at once
+PIC_TOOK        equ     4                       ; the frames a picture made NovaOS's colours counts as
+CUBE_TAB        equ     64*256                  ; a table of pic_cube's: 64 places, 256 strengths
+PIC_HOLD        equ     25                      ; frames between two times the page is laid out again
+PIC_CUBE        equ     76                      ; NovaOS's colours for pictures: 76 + red·30 + green·5 + blue
+PX_KEY          equ     0                       ; L  where its line is in the page's text
+PX_PTR          equ     4                       ; L  its pixels (0: none)
+PX_STATE        equ     8                       ; W  0 to be asked for, 1 asked for, 2 there, 3 there and
+                                                ;    asked for again (another width), -1 not to be had
+PX_W            equ     10                      ; W
+PX_H            equ     12                      ; W
+PX_ASKED        equ     14                      ; W  the width it was made to fit
+PX_WANT         equ     16                      ; W  the width it is to fit now
+PX_SIZE         equ     18
 
         text
 
@@ -43,7 +70,7 @@ KEY_R           equ     $15
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    (FILE_MAX+16)+MD_MEMORY
+        dc.l    (FILE_MAX+16)+MD_MEMORY+PIC_ROOM+(CUBE_TAB*3)
         dc.l    0
         dc.l    icon_pic
         dc.l    0
@@ -80,6 +107,13 @@ open:   move.l  d1,d7
         move.l  a0,fbuf
         add.l   #FILE_MAX+16,a0
         bsr     md_init
+        move.l  a0,picbuf
+        add.l   #PIC_ROOM,a0
+        move.l  a0,cube
+        bsr     cube_tabs
+        move.l  #pic_hook,md_pictures
+        clr.w   n_pics
+        clr.l   pics_bytes
         move.w  #W,win_w
         move.w  #H,win_h
         clr.w   hist_n
@@ -122,6 +156,7 @@ show_text:
         bsr     copy_str
         clr.b   (a1)
         clr.w   loading
+        bsr     pics_forget
         bsr     layout
         clr.l   scroll
         movem.l (sp)+,a0-a1
@@ -154,7 +189,7 @@ fetch:  movem.l d0/a0,-(sp)
 
 ; Each frame: the page asked for, if it is there
 tick:   tst.w   loading
-        beq     none
+        beq     pics_tick
         move.l  #HOST_NETDONE,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
         cmp.l   #1,d0
@@ -163,6 +198,7 @@ tick:   tst.w   loading
         tst.l   d0
         bmi     .fail
         move.l  d0,d7
+        bsr     pics_forget
         bsr     layout
         move.l  want_scroll,scroll
         bsr     page_title
@@ -435,6 +471,7 @@ save_file:
         move.l  #HOST_NETSAVE,HOST+HOST_CMD
         tst.l   HOST+HOST_RESULT
         bmi     beep_none
+        bsr     pics_forget
         bsr     layout
         clr.l   scroll
         lea     txt_t_saved,a0
@@ -526,6 +563,337 @@ page_title:
 .whole: lea     url,a0
 .set:   bsr     set_title
 .done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; ── Pictures ────────────────────────────────────────────────────────────────
+
+; The page's pictures let go: another text is laid out
+pics_forget:
+        movem.l d0-d1/a0/a2,-(sp)
+        lea     pics,a2
+        move.w  n_pics,d1
+        bra.s   .test
+.each:  move.l  PX_PTR(a2),d0
+        beq.s   .next
+        move.l  d0,a0
+        rom     ROM_MEMFREE
+.next:  lea     PX_SIZE(a2),a2
+.test:  dbf     d1,.each
+        clr.w   n_pics
+        clr.w   pics_new
+        clr.l   pics_bytes
+        movem.l (sp)+,d0-d1/a0/a2
+        rts
+
+; markdown.s, laying the text out, at a picture's line: A1 = where the line is in the text, D1 = the most it
+; may be across → D0 = 0 none (yet), else A1 = its pixels, D1 × D2. One met for the first time is kept, to be
+; asked for; one that is wider than the text now, or was made to fit a narrower one, is asked for again
+pic_hook:
+        movem.l d3-d4/a2,-(sp)
+        cmp.w   #PIC_MOSTW,d1
+        bls.s   .wide
+        move.w  #PIC_MOSTW,d1
+.wide:  lea     pics,a2
+        moveq   #0,d3
+.each:  cmp.w   n_pics,d3
+        bhs.s   .new
+        cmp.l   PX_KEY(a2),a1
+        beq.s   .found
+        lea     PX_SIZE(a2),a2
+        addq.w  #1,d3
+        bra.s   .each
+.new:   cmp.w   #PICS_MAX,n_pics
+        bhs.s   .none
+        move.l  a1,PX_KEY(a2)
+        clr.l   PX_PTR(a2)
+        clr.w   PX_STATE(a2)
+        clr.w   PX_ASKED(a2)
+        addq.w  #1,n_pics
+.found: move.w  d1,PX_WANT(a2)
+        tst.l   PX_PTR(a2)
+        beq.s   .none
+        move.w  PX_W(a2),d4
+        cmp.w   d1,d4                           ; wider than the text is now
+        bhi.s   .again
+        cmp.w   PX_ASKED(a2),d1                 ; the text is wider than it was made to fit, and it was as wide
+        bls.s   .have                           ;   as that: it may be larger
+        move.w  PX_ASKED(a2),d3
+        subq.w  #1,d3
+        cmp.w   d3,d4
+        blo.s   .have
+.again: move.w  #3,PX_STATE(a2)
+.have:  move.l  PX_PTR(a2),a1
+        moveq   #0,d1
+        move.w  PX_W(a2),d1
+        moveq   #0,d2
+        move.w  PX_H(a2),d2
+        moveq   #1,d0
+        bra.s   .done
+.none:  moveq   #0,d0
+.done:  movem.l (sp)+,d3-d4/a2
+        rts
+
+; Each frame while no page is coming: the pictures not there yet asked of the host, in their order, a few at
+; once; one that has come is made NovaOS's colours (one a frame), and the page laid out again with those that
+; have, not more often than every PIC_HOLD frames
+pics_tick:
+        movem.l d1-d3/a2,-(sp)
+        tst.w   pics_hold
+        beq.s   .ask
+        subq.w  #1,pics_hold
+.ask:   lea     pics,a2
+        moveq   #0,d2
+        moveq   #PIC_ATONCE,d3
+.each:  cmp.w   n_pics,d2
+        bhs.s   .asked
+        move.w  PX_STATE(a2),d0
+        bmi.s   .next
+        cmp.w   #2,d0
+        beq.s   .next
+        bsr     pic_ask                         ; → D0 = 1: it has come
+        tst.l   d0
+        beq.s   .waits
+        move.w  #1,pics_new
+        cmp.w   #PIC_TOOK,pics_hold             ; (making it NovaOS's colours took a few frames)
+        bhs.s   .took
+        move.w  #PIC_TOOK,pics_hold
+.took:  sub.w   #PIC_TOOK,pics_hold
+        bra.s   .asked
+.waits: move.w  PX_STATE(a2),d0
+        cmp.w   #1,d0
+        beq.s   .one
+        cmp.w   #3,d0
+        bne.s   .next
+.one:   subq.w  #1,d3
+        beq.s   .asked
+.next:  lea     PX_SIZE(a2),a2
+        addq.w  #1,d2
+        bra.s   .each
+.asked: tst.w   pics_new
+        beq.s   .idle
+        tst.w   pics_hold
+        bne.s   .idle
+        clr.w   pics_new
+        move.w  #PIC_HOLD,pics_hold
+        bsr     md_again
+        movem.l (sp)+,d1-d3/a2
+        bra     redraw
+.idle:  movem.l (sp)+,d1-d3/a2
+        bra     none
+
+; The picture A2 asked of the host (its address from its line: ![…](here)), which fetches it while NovaOS goes
+; on → D0 = 1 it has come, and is kept in NovaOS's colours; 0 not (yet, or it is not to be had)
+pic_ask:
+        movem.l d1-d4/a0-a1,-(sp)
+        move.l  PX_KEY(a2),a0
+.find:  move.b  (a0)+,d0
+        beq     .bad
+        cmp.b   #10,d0
+        beq     .bad
+        cmp.b   #']',d0
+        bne.s   .find
+        cmp.b   #'(',(a0)+
+        bne     .bad
+        lea     pic_url,a1
+        move.w  #NET_URL-2,d1
+.copy:  move.b  (a0)+,d0
+        beq.s   .copied
+        cmp.b   #')',d0
+        beq.s   .copied
+        cmp.b   #10,d0
+        beq.s   .copied
+        move.b  d0,(a1)+
+        dbf     d1,.copy
+.copied:
+        clr.b   (a1)
+        moveq   #0,d4
+        move.w  PX_WANT(a2),d4                  ; D4 the width it is to fit
+        move.l  d4,d0
+        swap    d0
+        move.w  #PIC_MOSTH,d0
+        move.l  #pic_url,HOST+HOST_ARG0
+        move.l  picbuf,HOST+HOST_ARG1
+        move.l  #PIC_ROOM,HOST+HOST_ARG2
+        move.l  d0,HOST+HOST_ARG3
+        move.l  #HOST_NETPICTURE,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        cmp.l   #1,d0
+        bne.s   .answered
+        tst.w   PX_STATE(a2)                    ; (being fetched; one that is there stays as it is)
+        bne     .not
+        move.w  #1,PX_STATE(a2)
+        bra     .not
+.answered:
+        tst.l   d0
+        ble     .bad
+        move.l  picbuf,a0
+        cmp.w   #PIC_LEAST,(a0)
+        blo     .bad
+        cmp.w   #PIC_LEAST,2(a0)
+        blo     .bad
+        moveq   #0,d1
+        move.w  (a0),d1
+        mulu.w  2(a0),d1                        ; D1 its pixels
+        move.l  d1,d3
+        move.l  pics_bytes,d0
+        add.l   d1,d0
+        cmp.l   #PIC_BUDGET,d0
+        bhi     .bad
+        moveq   #0,d2
+        rom     ROM_MEMALLOC
+        tst.l   d0
+        beq     .bad
+        move.l  d0,a1
+        bsr     pic_cube
+        add.l   d3,pics_bytes
+        move.l  PX_PTR(a2),d1                   ; (the one it had, of another width)
+        beq.s   .new
+        moveq   #0,d2
+        move.w  PX_W(a2),d2
+        mulu.w  PX_H(a2),d2
+        sub.l   d2,pics_bytes
+        move.l  d0,-(sp)
+        move.l  d1,a0
+        rom     ROM_MEMFREE
+        move.l  (sp)+,d0
+.new:   move.l  d0,PX_PTR(a2)
+        move.l  picbuf,a0
+        move.w  (a0),PX_W(a2)
+        move.w  2(a0),PX_H(a2)
+        move.w  d4,PX_ASKED(a2)
+        move.w  #2,PX_STATE(a2)
+        moveq   #1,d0
+        bra.s   .done
+.bad:   tst.l   PX_PTR(a2)                      ; not to be had: the one it has stays, else what it shows does
+        beq.s   .none
+        move.w  #2,PX_STATE(a2)
+        bra.s   .not
+.none:  move.w  #-1,PX_STATE(a2)
+.not:   moveq   #0,d0
+.done:  movem.l (sp)+,d1-d4/a0-a1
+        rts
+
+; The picture the host put in picbuf (a long a pixel, $AARRGGBB) made NovaOS's colours at A1, a byte a pixel:
+; what is not all there on the page's ground, and each colour the cube's, of the two steps it is between the
+; one its place says (pic_bayer). By the tables cube_tabs makes: a pixel is three bytes looked up and added
+pic_cube:
+        movem.l d0-d7/a0-a4/a6,-(sp)
+        move.l  VID+VID_PALETTE+(C_WHITE*4),d0  ; the ground: red, green, blue
+        lea     pic_ground,a4
+        move.l  d0,d1
+        swap    d1
+        and.w   #$FF,d1
+        move.w  d1,(a4)+
+        move.w  d0,d1
+        lsr.w   #8,d1
+        move.w  d1,(a4)+
+        and.w   #$FF,d0
+        move.w  d0,(a4)+
+        move.l  cube,a2                         ; A2 red's table, A3 green's, A6 blue's
+        lea     CUBE_TAB(a2),a3
+        lea     CUBE_TAB(a3),a6
+        move.l  picbuf,a0
+        move.w  (a0)+,d6                        ; D6 across, D7 the rows left, D5 the row's place in the tables
+        move.w  (a0)+,d7
+        moveq   #0,d5
+.row:   move.w  d6,d3                           ; D3 the pixels left in the row, D4 the pixel's place in them
+        moveq   #0,d4
+.px:    move.l  (a0)+,d0
+        cmp.l   #$FF000000,d0
+        blo.s   .clear
+.whole: move.w  d5,d1                           ; D1 the place in a table: the row's and the pixel's eighth, then
+        or.w    d4,d1                           ;   the colour
+        move.b  d0,d1
+        move.b  (a6,d1.w),d2
+        lsr.l   #8,d0
+        move.b  d0,d1
+        add.b   (a3,d1.w),d2
+        lsr.l   #8,d0
+        move.b  d0,d1
+        add.b   (a2,d1.w),d2
+        move.b  d2,(a1)+
+        add.w   #$100,d4
+        and.w   #$700,d4
+        subq.w  #1,d3
+        bne.s   .px
+        add.w   #$800,d5
+        and.w   #$3800,d5
+        subq.w  #1,d7
+        bne.s   .row
+        movem.l (sp)+,d0-d7/a0-a4/a6
+        rts
+.clear: movem.l d3-d5,-(sp)                     ; on the ground: D1 = 0 to 256 of it, D4 as much of the ground
+        move.l  d0,d1
+        rol.l   #8,d1
+        and.w   #$FF,d1
+        move.w  d1,d4
+        lsr.w   #7,d4
+        add.w   d4,d1
+        move.w  #256,d4
+        sub.w   d1,d4
+        move.l  d0,d3
+        swap    d3
+        and.w   #$FF,d3                         ; D3 red
+        mulu.w  d1,d3
+        move.w  pic_ground,d5
+        mulu.w  d4,d5
+        add.l   d5,d3
+        lsr.l   #8,d3
+        move.w  d0,d2
+        lsr.w   #8,d2                           ; D2 green
+        mulu.w  d1,d2
+        move.w  pic_ground+2,d5
+        mulu.w  d4,d5
+        add.l   d5,d2
+        lsr.l   #8,d2
+        and.l   #$FF,d0                         ; D0 blue
+        mulu.w  d1,d0
+        move.w  pic_ground+4,d5
+        mulu.w  d4,d5
+        add.l   d5,d0
+        lsr.l   #8,d0
+        and.l   #$FF,d0
+        lsl.w   #8,d2
+        or.w    d2,d0
+        swap    d3
+        clr.w   d3
+        or.l    d3,d0                           ; D0 = $00RRGGBB
+        movem.l (sp)+,d3-d5
+        bra     .whole
+
+; The tables pic_cube looks in, made once: for each of the 64 places a pixel may have (pic_bayer) and each of
+; a colour's 256 strengths, what it adds to the cube's number: red's step × 30 (and the cube's first colour),
+; green's × 5, blue's
+cube_tabs:
+        movem.l d0-d4/a0-a3,-(sp)
+        move.l  cube,a1                         ; A1 red's, A2 green's, A3 blue's
+        lea     CUBE_TAB(a1),a2
+        lea     CUBE_TAB(a2),a3
+        lea     pic_bayer,a0
+        moveq   #63,d4
+.place: moveq   #0,d3
+        move.b  (a0)+,d3                        ; D3 the place's part of a step
+        moveq   #0,d2                           ; D2 the strength
+.each:  move.w  d2,d0                           ; red and green: six steps
+        mulu.w  #5,d0
+        add.w   d3,d0
+        lsr.w   #8,d0
+        move.w  d0,d1
+        mulu.w  #5,d1
+        move.b  d1,(a2)+
+        mulu.w  #30,d0
+        add.w   #PIC_CUBE,d0
+        move.b  d0,(a1)+
+        move.w  d2,d0                           ; blue: five
+        lsl.w   #2,d0
+        add.w   d3,d0
+        lsr.w   #8,d0
+        move.b  d0,(a3)+
+        addq.w  #1,d2
+        cmp.w   #256,d2
+        blo.s   .each
+        dbf     d4,.place
+        movem.l (sp)+,d0-d4/a0-a3
         rts
 
 ; ── Drawn ───────────────────────────────────────────────────────────────────
@@ -1002,8 +1370,8 @@ txt_home:       dc.b    "# Browser",10,10
                 dc.b    "folders, fetched by the computer Nova 68 runs on. Type an address at the top (without a "
                 dc.b    "gemini://, gopher:// or ftp:// it is taken as a web page's), or start here:",10,10
                 dc.b    "## The web",10,10
-                dc.b    "A web page is read as its text: its headings, its paragraphs and its links, the menus after "
-                dc.b    "the text. No scripts are run, so a page that is made by them is empty here.",10,10
+                dc.b    "A web page is read as its text and its pictures: its headings, its paragraphs and its links, "
+                dc.b    "the menus after the text. No scripts are run, so a page that is made by them is empty here.",10,10
                 dc.b    "- [Search the web (DuckDuckGo)...](https://lite.duckduckgo.com/lite/#nova-ask=q)",10
                 dc.b    "- [Wikipedia](https://en.wikipedia.org/wiki/Main_Page)",10
                 dc.b    "- [Search Wikipedia...](https://en.wikipedia.org/w/index.php#nova-ask=search)",10
@@ -1053,6 +1421,12 @@ txt_bad:        dc.b    "# Not fetched",10,10
                 dc.b    "That address could not be asked for.",10,0
         even
 icon_pic:       incbin  "browser_icon.bin"
+; Where in a step between two of the cube's colours a pixel is the upper one: by its place, eight by eight
+pic_bayer:      dc.b    5,128,32,160,8,136,40,168,192,64,224,96,200,72,232,104
+                dc.b    48,176,16,144,56,184,24,152,240,112,208,80,248,120,216,88
+                dc.b    12,140,44,172,5,132,36,164,204,76,236,108,196,68,228,100
+                dc.b    60,188,28,156,52,180,20,148,252,124,220,92,244,116,212,84
+                even
 
         bss
 
@@ -1072,5 +1446,15 @@ path_buf:       ds.b    LINK_SIZE+8
 saved_path:     ds.b    264                     ; the file the host keeps: where it is saved
 keep:           ds.b    APP_KEEPSIZE            ; what NovaOS keeps: no file, then the address
 hist:           ds.b    HIST_N*HIST_SIZE
+        even
+cube:           ds.l    1                       ; pic_cube's three tables, CUBE_TAB bytes each, of its memory
+picbuf:         ds.l    1                       ; where the host puts a picture: PIC_ROOM bytes of its memory
+pics_bytes:     ds.l    1                       ; the pictures' pixels, all together
+n_pics:         ds.w    1                       ; the page's pictures: how many are known …
+pics_new:       ds.w    1                       ; … one has come since the page was laid out …
+pics_hold:      ds.w    1                       ; … and the frames until it is laid out again
+pic_ground:     ds.w    3                       ; the page's ground: red, green, blue
+pics:           ds.b    PICS_MAX*PX_SIZE
+pic_url:        ds.b    NET_URL                 ; the address of the one asked for
         even
 room:           ds.l    1                       ; the last: APP_MEMORY bytes from here are its

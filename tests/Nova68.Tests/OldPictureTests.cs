@@ -599,7 +599,7 @@ public class OldPictureTests
     // Four JPEGs of one made-up picture of 21 × 13 (red rising across, green down, blue falling both ways), written by
     // the Independent JPEG Group's cjpeg at quality 95: its colours as fine as its light; at half of it across and
     // down with a restart mark after every MCU; the same in passes (progressive); and its red alone as greys
-    private const string JpegWhole =
+    internal const string JpegWhole =
         "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUGBgYFBgYGBwkIBgcJBwYGCAsICQoKCgoKBggLDAsKDAkKCgr/2wBDAQICAgICAgUDAwUKBwYHCgoKCg" +
         "oKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgr/wAARCAANABUDAREAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAABwj/xAAiEAAABAUFAQAAAAAAAAAAAAAABiKi" +
         "AQUHCCUREhQkMjX/xAAYAQEBAAMAAAAAAAAAAAAAAAAIBwIGCf/EACERAAIBAgYDAAAAAAAAAAAAAAAGBSIyBAcUISQxodHh/9oADAMBAAIRAxEAPwCbyja95xzQrWLMfus05OerahRKNr3nHMEIYs" +

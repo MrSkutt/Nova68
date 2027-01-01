@@ -15,7 +15,7 @@ public sealed record HttpAnswer(int Status, string Reason, IReadOnlyDictionary<s
 /// <summary>
 /// The web for NovaOS's Browser: a page fetched over HTTP (through the same connector as Gemini's, so through a
 /// relay too), and its HTML made the Markdown Help and Browser lay out. The text is text: headings, paragraphs,
-/// lists, quotes, code and tables, each link a whole address; a picture is its caption, and a link to it. A
+/// lists, quotes, code and tables, each link a whole address; a picture is a line of its own, ![its caption](its address), in a link. A
 /// form that searches is a link that asks for the text. No scripts are run, no styles followed and no cookies
 /// kept, so a page that is made by its scripts is empty here.
 /// </summary>
@@ -33,19 +33,22 @@ public static class HtmlPages
     /// <summary>As many links as the Markdown's layout keeps (markdown.i's LINKS_MAX): those after are text.</summary>
     public const int MaxLinks = 600;
 
+    /// <summary>As many of a page's pictures are drawn in it; those after them are their captions, as links.</summary>
+    public const int MaxPictures = 40;
+
     /// <summary>A link's address at most (markdown.i's LINK_SIZE, less its end): a longer one is text.</summary>
     public const int MaxAddress = 500;
 
     // ── HTTP ─────────────────────────────────────────────────────────────────
 
     /// <summary>GET, over a connection of its own that is closed after: the answer, its body whole (or its first <paramref name="maxBytes"/>).</summary>
-    public static async Task<HttpAnswer> Get(INetConnector net, Uri uri, int maxBytes, CancellationToken cancel)
+    public static async Task<HttpAnswer> Get(INetConnector net, Uri uri, int maxBytes, CancellationToken cancel, string? accept = null)
     {
         var tls = uri.Scheme == "https";
         await using var stream = await net.ConnectAsync(uri.IdnHost, uri.Port > 0 ? uri.Port : tls ? 443 : 80, tls, false, cancel);
         var host = uri.IsDefaultPort ? uri.IdnHost : uri.IdnHost + ":" + uri.Port;
         var request = "GET " + uri.PathAndQuery + " HTTP/1.1\r\nHost: " + host + "\r\nUser-Agent: " + Agent
-                      + "\r\nAccept: text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n";
+                      + "\r\nAccept: " + (accept ?? "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5") + "\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(request), cancel);
         await stream.FlushAsync(cancel);
 
@@ -215,6 +218,23 @@ public static class HtmlPages
 
     // ── HTML made Markdown ───────────────────────────────────────────────────
 
+    /// <summary>The picture a newer kind's was made from, by its name: photo.jpg.webp is photo.jpg's, which the
+    /// servers that name them so keep beside it. Null if the name tells of none.</summary>
+    public static string? Older(string address)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var whole)) return null;
+        var path = whole.AbsolutePath;
+        foreach (var newer in (string[])[".webp", ".avif"])
+        {
+            if (!path.EndsWith(newer, StringComparison.OrdinalIgnoreCase)) continue;
+            var before = path[..^newer.Length];
+            foreach (var kind in (string[])[".jpg", ".jpeg", ".png", ".gif"])
+                if (before.EndsWith(kind, StringComparison.OrdinalIgnoreCase))
+                    return new UriBuilder(whole) { Path = before }.Uri.AbsoluteUri;
+        }
+        return null;
+    }
+
     /// <summary>
     /// A page's HTML as Markdown, its links whole addresses (from <paramref name="address"/>, or the page's own
     /// base): its title a heading if it has no heading of its own.
@@ -378,6 +398,9 @@ public static class HtmlPages
         private bool _defer = true;                                     // menus and the like are kept for after the page's text
         private readonly List<(int From, int To)> _deferred = [];
         private bool _rule;                                             // a line across is owed before what is written next
+        private readonly List<(string Caption, string Source, string? Link)> _owed = [];   // pictures met in the block being read: lines of their own before it
+        private readonly HashSet<string> _drawn = [];                   // the pictures drawn so far: one is drawn once
+        private (string Caption, string? Link, int Words)? _pictured;   // the last of them: what it shows, its link, the words before it
         private string? _sole;                                          // the block before was one link and nothing else: it
 
         public string Run()
@@ -656,7 +679,25 @@ public static class HtmlPages
                     if (t["href"] is { } href && Uri.TryCreate(_base, href, out var from) && from.Scheme is "http" or "https") _base = from;
                     break;
                 case "img":
+                    if (Hidden(t)) break;                       // (one the page does not show: a counter of readers, often)
                     var alt = Spaces(t["alt"] ?? t["title"] ?? "");
+                    // Drawn in the page: a line of its own before the block it is in, a press on it where its link goes (or to the
+                    // picture itself). Not among the menus, in a table laid out as one, or more of them than are kept
+                    if (_defer && _cells is null && _pre == 0 && !Tiny(t) && _drawn.Count < MaxPictures
+                        && Source(t) is { } shown && Target(shown, pictures: true) is { } drawn && Readable(drawn))
+                    {
+                        // (the same picture again, cut another way for another screen: it shows the same, in the same link, no
+                        // word between them; the page's styles show one of them)
+                        var caption = Caption(alt);
+                        var again = _pictured is var (showed, led, words) && words == _words && showed == caption && led == _href && (caption.Length > 0 || _href is not null);
+                        if (!again && _drawn.Add(drawn))
+                        {
+                            if (_break) Flush();                // (the block before it has ended: its text first)
+                            _owed.Add((caption, drawn, _href));
+                            _pictured = (caption, _href, _words);
+                        }
+                        break;
+                    }
                     if (_href is not null)                       // in a link: its text, or "Picture" if it has no other
                     {
                         if (alt.Length > 0 && !Tiny(t)) _shows ??= alt;
@@ -674,6 +715,66 @@ public static class HtmlPages
                     }
                     break;
             }
+        }
+
+        // The pictures met since the last block, each a line: [![what it shows](its address)](where a press on it goes)
+        private void Pictures()
+        {
+            foreach (var (caption, source, link) in _owed)
+            {
+                // (a line no longer than the Browser reads one: 1,022 bytes, and a few more for what stands for a picture)
+                var line = $"![{caption}]({source})";
+                if (_links < MaxLinks && Encoding.UTF8.GetByteCount(line) + (link ?? source).Length + 4 <= 960)
+                {
+                    line = $"[{line}]({link ?? source})";
+                    _links++;
+                }
+                if (Encoding.UTF8.GetByteCount(line) <= 960) Write(Block.Text, line);
+            }
+            _owed.Clear();
+        }
+
+        // What a picture shows, as its line has it: nothing in it that ends the line's parts or is a style's sign
+        private static string Caption(string alt) =>
+            string.Concat(Cut(alt, 100).Where(c => c >= ' ' && c is not ('[' or ']' or '*' or '`' or '\\' or '|'))).Trim();
+
+        // Where a picture is fetched from: what a page that loads its pictures late keeps it in, else its src, or of
+        // those it has for screens of several widths the one that fits a window best
+        private static string? Source(Token t)
+        {
+            foreach (var late in new[] { "data-src", "data-lazy-src", "data-original" })
+                if (t[late] is { Length: > 0 } kept && !kept.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return kept;
+            var set = t["srcset"] ?? t["data-srcset"];
+            if (Widest(set) is { } fitting) return fitting;
+            if (t["src"] is { Length: > 0 } source && !source.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return source;
+            return First(set);
+        }
+
+        // Of a srcset that tells its pictures' widths: the narrowest that is 600 pixels or more, else the widest. Null: it tells none
+        private static string? Widest(string? set)
+        {
+            if (set is null) return null;
+            (string Address, int Width)? best = null;
+            foreach (var one in System.Text.RegularExpressions.Regex.Split(set.Trim(), @"\s*,\s+|(?<=\d[wx])\s*,\s*"))
+            {
+                var parts = one.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length != 2 || !parts[1].EndsWith('w') || !int.TryParse(parts[1][..^1], out var width) || width <= 0) continue;
+                if (best is not (_, var had) || (had < 600 ? width > had : width >= 600 && width < had)) best = (parts[0], width);
+            }
+            return best?.Address;
+        }
+
+        // Whether a picture at that address may be one that is read (not one drawn from lines, nor of the newest kinds,
+        // unless its name tells of an older one it was made from: photo.jpg.webp), and is no stand-in for one that
+        // the page puts there later
+        private static bool Readable(string address)
+        {
+            var path = Uri.TryCreate(address, UriKind.Absolute, out var whole) ? whole.AbsolutePath : address;
+            var name = path[(path.LastIndexOf('/') + 1)..];
+            if (name.Contains("placeholder", StringComparison.OrdinalIgnoreCase) || name.Contains("spacer", StringComparison.OrdinalIgnoreCase)) return false;
+            if (Older(address) is not null) return true;
+            return !(path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)
+                     || path.EndsWith(".avif", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".svgz", StringComparison.OrdinalIgnoreCase));
         }
 
         private static string? First(string? set)               // (a srcset's first address)
@@ -840,6 +941,7 @@ public static class HtmlPages
             if (href.Length == 0 || href[0] == '#' || !Uri.TryCreate(_base, href, out var whole)) return null;
             if (whole.Scheme is not ("http" or "https") && (pictures || whole.Scheme is not ("gemini" or "gopher" or "ftp"))) return null;
             var url = whole.AbsoluteUri.Replace(")", "%29").Replace(" ", "%20").Replace("\u0001", "").Replace("\u0002", "");
+            if (pictures) url = url.Replace("[", "%5B").Replace("]", "%5D");    // (a picture's stands inside a link's text)
             return url.Length <= MaxAddress ? url : null;
         }
 
@@ -860,6 +962,7 @@ public static class HtmlPages
             var text = _line.ToString().Trim();
             _line.Clear();
             _space = false;
+            Pictures();                                     // (those in the block: before its text)
             if (text.Length == 0) return;
             // (the same link and nothing else, again: a card's picture, its heading and its text all lead to one place)
             var bare = text.Trim('*');

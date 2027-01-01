@@ -27,6 +27,10 @@ public sealed class SftpPages(INetPages inner, string knownHosts) : INetPages
     public Task<NetPage> PutAsync(string folder, string name, byte[] bytes, CancellationToken cancel) =>
         IsSftp(folder) ? Task.Run(() => Fitted(Fetch(folder, null, (name, bytes), cancel)), cancel) : inner.PutAsync(folder, name, bytes, cancel);
 
+    // (a web page's pictures are the inner one's to fetch: without this they would all be "none", as the
+    // interface answers for one that fetches no pictures)
+    public Task<OldPicture?> PictureAsync(string url, CancellationToken cancel) => inner.PictureAsync(url, cancel);
+
     private static NetPage Fitted(NetPage page) => page with { Markdown = NetPages.Fit(page.Markdown) };
 
     private static bool IsSftp(string url) => url.TrimStart().StartsWith("sftp://", StringComparison.OrdinalIgnoreCase);

@@ -15,6 +15,14 @@
 ;               up and down, Page Up and Down, Home, End)
 ;    md_wheel   D1 = the wheel's steps
 ;    to_heading A0 = a heading's name, as links name them: scrolled there
+;    md_again   laid out again, what is seen kept where it is (a picture has come)
+;
+;  A picture's line, ![what it shows](its address), alone or in a link, [![…](…)](where a press on it
+;  goes), is what it shows, dim ("Picture: …"), unless the app has its picture: md_pictures (L) is the
+;  app's routine that is asked at each such line (0, as it is at first: none is), A0 = its address,
+;  A1 = where its line is in fbuf (the same each time the text is laid out), D1 = the most it may be
+;  across → D0 = 0 none, else A1 = its pixels (a byte each, NovaOS's colours), D1 × D2. It is drawn
+;  where it is as it was given, so the app keeps it until the text is laid out again without it.
 ;
 ;  It has scroll (L, from the top), total_h, win_w and win_h (W), and same_text (Z set if the texts
 ;  A0 and A1 are the same).
@@ -28,6 +36,8 @@ md_init:
         move.l  a0,row_off
         add.l   #ROWS_MAX*4,a0
         move.l  a0,row_y
+        add.l   #ROWS_MAX*4,a0
+        move.l  a0,row_src
         add.l   #ROWS_MAX*4,a0
         move.l  a0,links
         add.l   #LINKS_MAX*LINK_SIZE,a0
@@ -180,6 +190,7 @@ layout: movem.l d0-d7/a0-a6,-(sp)
         move.l  fbuf,a4                         ; the lines
 .line:  tst.b   (a4)
         beq     .end
+        move.l  a4,src_now
         lea     line_buf,a1                     ; the line, without its end (CR and LF)
         move.w  #LINE_MAX-2,d1
 .cp:    move.b  (a4),d0
@@ -234,7 +245,15 @@ layout: movem.l d0-d7/a0-a6,-(sp)
         bne.s   .notpic
         cmp.b   #'[',1(a0)
         beq     .picture
+        bra.s   .nolpic
 .notpic:
+        cmp.b   #'[',d0                         ; [![…](…)](…): a picture that is a link
+        bne.s   .nolpic
+        cmp.b   #'!',1(a0)
+        bne.s   .nolpic
+        cmp.b   #'[',2(a0)
+        beq     .linkpic
+.nolpic:
         cmp.b   #'-',d0                         ; - and * : a list's item (or ---: a line)
         beq.s   .dash
         cmp.b   #'*',d0
@@ -343,32 +362,216 @@ layout: movem.l d0-d7/a0-a6,-(sp)
 .qmore: bsr     para_add
         bra     .line
 .picture:
-        bsr     flush_para                      ; ![caption](…): its caption, dim
+        moveq   #0,d5                           ; ![what it shows](its address)
+        bsr     picture_line
+        bra     .line
+.linkpic:
+        addq.l  #1,a0                           ; the same in a link
+        moveq   #1,d5
+        bsr     picture_line
+        bra     .line
+.end:   bsr     flush_para
+        movem.l (sp)+,d0-d7/a0-a6
+        rts
+
+; A picture's line, A0 at its ! (in line_buf), D5 = 1 in a link (where it goes after it: ](…)). The app's
+; picture of it (md_pictures) in rows PIC_SLICE high, each where its pixels are; else what it shows, dim,
+; a link if it has one; nothing if it says nothing
+picture_line:
+        movem.l d0-d7/a0-a6,-(sp)
+        bsr     flush_para
+        addq.l  #2,a0
+        move.l  a0,a2                           ; A2 what it shows: to its ]
+        sub.l   a3,a3                           ; A3 its address …
+        moveq   #0,d4                           ; … D4 where its link goes (0: none)
+.cap:   move.b  (a0)+,d0
+        beq     .caption
+        cmp.b   #']',d0
+        bne.s   .cap
+        clr.b   -1(a0)
+        cmp.b   #'(',(a0)+
+        bne     .caption
+        move.l  a0,a3                           ; to its )
+.adr:   move.b  (a0)+,d0
+        beq.s   .ask
+        cmp.b   #')',d0
+        bne.s   .adr
+        clr.b   -1(a0)
+        tst.w   d5
+        beq.s   .ask
+        cmp.b   #']',(a0)+
+        bne.s   .ask
+        cmp.b   #'(',(a0)+
+        bne.s   .ask
+        move.l  a0,d4
+.href:  move.b  (a0)+,d0
+        beq.s   .ask
+        cmp.b   #')',d0
+        bne.s   .href
+        clr.b   -1(a0)
+.ask:   move.l  md_pictures,d0
+        beq     .caption
+        move.l  d0,a6
+        move.l  a3,a0
+        move.l  src_now,a1
+        moveq   #0,d1
+        move.w  right,d1
+        sub.l   #MARGIN,d1
+        jsr     (a6)
+        tst.l   d0
+        beq     .caption
+        move.l  d1,d6                           ; D6 its width, D7 the rows of it left, A1 its pixels
+        move.l  d2,d7
+        moveq   #0,d3                           ; D3 its link + 1: where it goes kept as a link's is
+        tst.l   d4
+        beq.s   .rows
+        cmp.w   #LINKS_MAX,n_links
+        bhs.s   .rows
+        move.l  d4,a0
+        move.w  n_links,d0
+        mulu.w  #LINK_SIZE,d0
+        move.l  links,a2
+        add.l   d0,a2
+        move.w  #LINK_SIZE-2,d0
+.keep:  move.b  (a0)+,(a2)+
+        dbeq    d0,.keep
+        clr.b   (a2)
+        addq.w  #1,n_links
+        move.w  n_links,d3
+.rows:  tst.l   d7
+        ble.s   .rowed
+        move.l  d7,d5                           ; D5 this row's height
+        cmp.l   #PIC_SLICE,d5
+        bls.s   .high
+        moveq   #PIC_SLICE,d5
+.high:  sub.l   d5,d7
+        move.l  d5,d0
+        moveq   #F_PICTURE,d1
+        moveq   #0,d2
+        bsr     row_begin
+        move.l  a1,d0                           ; where its pixels are, four bytes …
+        rol.l   #8,d0
+        bsr     emit
+        rol.l   #8,d0
+        bsr     emit
+        rol.l   #8,d0
+        bsr     emit
+        rol.l   #8,d0
+        bsr     emit
+        move.w  d6,d0                           ; … its width, two …
+        lsr.w   #8,d0
+        bsr     emit
+        move.b  d6,d0
+        bsr     emit
+        move.w  d3,d0                           ; … and its link
+        lsr.w   #8,d0
+        bsr     emit
+        move.b  d3,d0
+        bsr     emit
+        bsr     row_end
+        move.l  d5,d0
+        mulu.w  d6,d0
+        add.l   d0,a1
+        bra.s   .rows
+.rowed: clr.w   last_gap
+        bra.s   .done
+.caption:
+        tst.b   (a2)
+        beq.s   .done
         move.w  #P_TEXT,para_kind
         clr.w   para_indent
         move.w  #S_EMPH,para_style
         clr.w   para_flags
         move.w  #LINE_H,para_h
-        move.l  a0,-(sp)
+        tst.l   d4
+        beq.s   .plain
+        lea     cell_buf,a1                     ; [Picture: what it shows](where it goes)
+        move.b  #'[',(a1)+
         lea     txt_picture,a0
-        bsr     para_add
-        move.l  (sp)+,a0
-        addq.l  #2,a0
-        lea     line_buf,a1                     ; (the caption: to its ])
-.cap:   move.b  (a0)+,d0
-        beq.s   .capped
-        cmp.b   #']',d0
-        beq.s   .capped
-        move.b  d0,(a1)+
-        bra.s   .cap
-.capped:
+        bsr.s   .put
+        move.b  #' ',(a1)+
+        move.l  a2,a0
+        bsr.s   .put
+        move.b  #']',(a1)+
+        move.b  #'(',(a1)+
+        move.l  d4,a0
+        bsr.s   .put
+        move.b  #')',(a1)+
         clr.b   (a1)
-        lea     line_buf,a0
+        lea     cell_buf,a0
         bsr     para_add
-        bsr     flush_para
-        bra     .line
-.end:   bsr     flush_para
-        movem.l (sp)+,d0-d7/a0-a6
+        bra.s   .said
+.plain: lea     txt_picture,a0
+        bsr     para_add
+        move.l  a2,a0
+        bsr     para_add
+.said:  bsr     flush_para
+.done:  movem.l (sp)+,d0-d7/a0-a6
+        rts
+.put:   move.b  (a0)+,(a1)+
+        bne.s   .put
+        subq.l  #1,a1
+        rts
+
+; Laid out again, what is seen kept where it is: a picture has come somewhere in the text, and the rows
+; after it are further down. The row at the top is the one from the same place in the text as before
+; (row_src); at its top the text stays at its top
+md_again:
+        movem.l d0-d4/a0,-(sp)
+        tst.l   scroll
+        beq     .plain
+        tst.w   nrows
+        beq     .plain
+        bsr     top_row                         ; → D0: the first row at the top or below it
+        cmp.w   nrows,d0
+        blo.s   .in
+        moveq   #0,d0
+        move.w  nrows,d0
+        subq.l  #1,d0
+.in:    move.l  row_y,a0
+        move.l  scroll,d3
+        sub.l   (a0,d0.l*4),d3                  ; D3 how far from that row's top the scroll is
+        move.l  row_src,a0
+        move.l  (a0,d0.l*4),d2                  ; D2 where in the text that row is from …
+        moveq   #0,d4                           ; … and D4 which of the rows from there it is
+.same:  tst.l   d0
+        beq.s   .counted
+        subq.l  #1,d0
+        cmp.l   (a0,d0.l*4),d2
+        bne.s   .counted
+        addq.l  #1,d4
+        bra.s   .same
+.counted:
+        bsr     layout
+        move.l  row_src,a0
+        moveq   #0,d0
+.find:  cmp.w   nrows,d0
+        bhs.s   .clamp                          ; (none from there or after: as it is)
+        cmp.l   (a0,d0.l*4),d2
+        bls.s   .found
+        addq.l  #1,d0
+        bra.s   .find
+.found: bne.s   .there                          ; (none from there: the first after it)
+.more:  tst.l   d4
+        beq.s   .there
+        move.l  d0,d1
+        addq.l  #1,d1
+        cmp.w   nrows,d1
+        bhs.s   .there
+        cmp.l   (a0,d1.l*4),d2
+        bne.s   .there
+        move.l  d1,d0
+        subq.l  #1,d4
+        bra.s   .more
+.there: move.l  row_y,a0
+        move.l  (a0,d0.l*4),d0
+        add.l   d3,d0
+        move.l  d0,scroll
+.clamp: bsr     clamp_scroll
+        bra.s   .done
+.plain: bsr     layout
+        bsr     clamp_scroll
+.done:  movem.l (sp)+,d0-d4/a0
         rts
 
 ; Z set if the line A0 is a fence (```)
@@ -563,7 +766,7 @@ flush_para:
 row_begin:
         movem.l d0-d3/a0,-(sp)
         cmp.w   #ROWS_MAX,nrows
-        bhs.s   .full
+        bhs     .full
         move.l  rp,a0
         move.l  rows,d3
         add.l   #ROWS_MEM-1024,d3
@@ -576,6 +779,8 @@ row_begin:
         move.l  rp,(a0,d3.l)
         move.l  row_y,a0
         move.l  total_h,(a0,d3.l)
+        move.l  row_src,a0
+        move.l  src_now,(a0,d3.l)
         and.l   #$FF,d0
         add.l   d0,total_h
         move.l  rp,a0
@@ -1080,6 +1285,35 @@ draw_row:
         ext.l   d0
         add.l   #MARGIN,d0
         move.l  d0,d7                           ; the letters' x
+        btst    #6,row_flags+1                  ; a picture's rows: its pixels, and where its link is pressed
+        beq.s   .notpic
+        move.l  (a4)+,a0
+        moveq   #0,d3
+        move.w  (a4)+,d3
+        move.w  (a4)+,d5
+        move.l  d7,d1
+        move.l  d6,d2
+        move.l  row_h,d4
+        rom     ROM_GFXPICTURE
+        tst.w   d5
+        beq     .done
+        cmp.w   #LRECTS_MAX,n_lrects
+        bhs     .done
+        move.w  n_lrects,d0
+        mulu.w  #12,d0
+        lea     lrects,a0
+        add.l   d0,a0
+        move.w  d7,(a0)+                        ; x0, y0, x1, y1, the link
+        move.w  d6,(a0)+
+        add.w   d3,d7
+        move.w  d7,(a0)+
+        add.l   row_h,d6
+        move.w  d6,(a0)+
+        subq.w  #1,d5
+        move.w  d5,(a0)+
+        addq.w  #1,n_lrects
+        bra     .done
+.notpic:
         btst    #0,row_flags+1                  ; code: on grey
         beq.s   .notcode
         moveq   #MARGIN-4,d1
@@ -1273,6 +1507,9 @@ txt_space:      dc.b    " ",0
 fbuf:           ds.l    1                       ; the text (the app's) …
 rows:           ds.l    1                       ; … its rows …
 row_off:        ds.l    1                       ; … where each starts …
+row_src:        ds.l    1               ; … and where in the text each is from (the line being read then)
+src_now:        ds.l    1               ; the line being read
+md_pictures:    ds.l    1               ; the app's routine that has the pictures (0: none)
 row_y:          ds.l    1                       ; … and its y …
 links:          ds.l    1                       ; … the links' targets …
 heads:          ds.l    1                       ; … and its headings

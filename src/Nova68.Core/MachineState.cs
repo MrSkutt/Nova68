@@ -247,7 +247,8 @@ internal static class StateFields
         while (t.IsArray) t = t.GetElementType()!;
         return typeof(Delegate).IsAssignableFrom(t) || t.IsInterface || t == typeof(FileStream)
             || t.Namespace?.StartsWith("System.Threading", StringComparison.Ordinal) == true   // (tasks, their cancelling, locks)
-            || t == typeof(object) || t == typeof(HostSounds) || t == typeof(RamPages) || t == typeof(StillPicture) || t == typeof(ShownDisk);
+            || t == typeof(object) || t == typeof(HostSounds) || t == typeof(RamPages) || t == typeof(StillPicture) || t == typeof(ShownDisk)
+            || t == typeof(FetchedPictures);
     }
 
     // How deep a state's objects go, at most: deeper, it is a ring of objects (a type that should have been left out)

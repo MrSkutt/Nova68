@@ -16,6 +16,34 @@ public sealed class SshTests
             Asked.Add(url);
             return Task.FromResult(new NetPage(url, NetPageKind.Page, "# inner\n"));
         }
+
+        public readonly List<string> Pictured = [];
+        public Task<OldPicture?> PictureAsync(string url, CancellationToken cancel)
+        {
+            Pictured.Add(url);
+            return Task.FromResult<OldPicture?>(new OldPicture(2, 1, [0xFF112233, 0xFF445566], "PNG"));
+        }
+    }
+
+    [Fact]
+    public async Task A_web_pages_pictures_are_fetched_through_the_SFTP_pages_as_the_machines_window_has_them()
+    {
+        // The machine's window puts SFTP's pages round the ones that fetch the web (MachineRunner): a picture asked
+        // for must reach those, or every page is without its pictures
+        var inner = new Inner();
+        INetPages pages = new SftpPages(inner, Path.Combine(Path.GetTempPath(), $"nova68-known-{Guid.NewGuid():N}"));
+        var picture = await pages.PictureAsync("https://a.example/p.png", CancellationToken.None);
+        Assert.Equal((2, 1, 0xFF445566u), (picture!.Width, picture.Height, picture.Pixels[1]));
+        Assert.Equal(["https://a.example/p.png"], inner.Pictured);
+
+        // And so of every kind of pages there is: none leaves pictures to the interface's "none"
+        foreach (var kind in new[] { typeof(NetPages).Assembly, typeof(SftpPages).Assembly }.SelectMany(a => a.GetTypes())
+                     .Where(t => t.IsClass && !t.IsAbstract && typeof(INetPages).IsAssignableFrom(t)))
+        {
+            var map = kind.GetInterfaceMap(typeof(INetPages));
+            var at = Array.FindIndex(map.InterfaceMethods, m => m.Name == nameof(INetPages.PictureAsync));
+            Assert.True(map.TargetMethods[at].DeclaringType != typeof(INetPages), $"{kind.Name} fetches no pictures");
+        }
     }
 
     [Fact]

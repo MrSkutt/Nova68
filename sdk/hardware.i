@@ -453,6 +453,15 @@ HOST_NETDONE    equ     32              ; → 1 still being fetched, 0 there: th
                                         ;   buffer), 4 it asks for a text not to be shown (a password):
                                         ;   the page's own address written back over ARG0's
 NET_URL         equ     512
+HOST_NETPICTURE equ     81              ; ARG0 = a web page's picture's address (http://, https://), ARG1 = a
+                                        ;   buffer, ARG2 = its size, ARG3 = the most it may be: width << 16 |
+                                        ;   height → 1: it is being fetched while the program goes on (asked
+                                        ;   again, the same address, until it is not); else the bytes written:
+                                        ;   width.w, height.w, then its pixels row by row, a long each,
+                                        ;   $AARRGGBB, made smaller to fit, and to what the buffer holds, its
+                                        ;   shape kept. ERR_NOT_PICTURE: it could not be fetched, or is none that
+                                        ;   is read (a PNG, a JPEG and a GIF are); ERR_NO_NET. The host keeps
+                                        ;   the pictures it has fetched a while: one asked for again comes at once
 HOST_NETSAVE    equ     36              ; ARG0 = a path (a folder's, ending in /: the file's own name there;
                                         ;   the path used written back, 256 bytes) or 0: the file NETDONE
                                         ;   kept (3) saved or forgotten; ARG1 = a buffer, ARG2 = its size:

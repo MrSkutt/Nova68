@@ -31,6 +31,28 @@ public interface INetPages
     /// folder's page after it, or what went wrong as a page.</summary>
     Task<NetPage> PutAsync(string folder, string name, byte[] bytes, CancellationToken cancel) =>
         Task.FromResult(new NetPage(folder, NetPageKind.Page, "# Not sent\n\nFiles cannot be sent from here.\n"));
+
+    /// <summary>A picture of a web page's, fetched and read (a PNG, a JPEG or a GIF), no larger than
+    /// <see cref="NetPages.PictureMost"/> pixels across or down. Null: it could not be fetched, or is none that is read.</summary>
+    Task<OldPicture?> PictureAsync(string url, CancellationToken cancel) => Task.FromResult<OldPicture?>(null);
+}
+
+/// <summary>
+/// The pictures of web pages the host has fetched and keeps a while (<see cref="HostInterface"/>, NETPICTURE), and
+/// those being fetched. They are the computer's doing, not the machine's state: a saved state leaves them out
+/// (StateFields), and a state loaded leaves them as they are.
+/// </summary>
+internal sealed class FetchedPictures
+{
+    public sealed class Kept(Task<OldPicture?> fetched)
+    {
+        public readonly Task<OldPicture?> Fetched = fetched;
+        public long Used;                                           // when it was last asked for (Clock then)
+    }
+
+    public readonly Dictionary<string, Kept> All = new(StringComparer.Ordinal);
+    public CancellationTokenSource Cancel = new();                  // lets go of those being fetched
+    public long Clock;
 }
 
 /// <summary>
@@ -45,6 +67,12 @@ public sealed class NetPages(INetConnector connector) : INetPages
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan PutTimeout = TimeSpan.FromMinutes(5);
     public const int PutMax = 64 << 20;
+
+    /// <summary>A page's picture is kept no larger than this across or down: what a window shows is made from that.</summary>
+    public const int PictureMost = 1024;
+
+    // What a picture is asked for as: the kinds that are read (many servers have a picture in several, and send the newest unless told)
+    private const string PictureKinds = "image/png,image/jpeg,image/gif,image/*;q=0.3";
 
     /// <summary>Fetched from the computer the machine runs on.</summary>
     public NetPages() : this(new TcpConnector()) { }
@@ -113,6 +141,53 @@ public sealed class NetPages(INetConnector connector) : INetPages
                                       or PlatformNotSupportedException or InvalidOperationException or System.Net.WebSockets.WebSocketException)
         {
             return Problem(url, "Could not connect", e.Message);
+        }
+    }
+
+    public Task<OldPicture?> PictureAsync(string url, CancellationToken cancel) => Picture(connector, url, cancel);
+
+    private static async Task<OldPicture?> Picture(INetConnector net, string url, CancellationToken cancel)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        timeout.CancelAfter(Timeout);
+        try
+        {
+            for (var hop = 0; hop <= MaxRedirects; hop++)
+            {
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return null;
+                var answer = await HtmlPages.Get(net, uri, MaxBytes, timeout.Token, PictureKinds);
+                if (answer.Status is 301 or 302 or 303 or 307 or 308 && answer.Headers.TryGetValue("location", out var elsewhere))
+                {
+                    url = Resolve(uri, elsewhere) ?? "";
+                    continue;
+                }
+                if (answer.Status is < 200 or >= 300) return null;
+                var b = answer.Body;
+                // (one of a newer kind whose name tells of the older it was made from: that one, once)
+                if (!PngPicture.Is(b) && !JpegPicture.Is(b) && !GifPicture.Is(b) && HtmlPages.Older(url) is { } older && older != url)
+                {
+                    url = older;
+                    continue;
+                }
+                OldPicture picture;
+                if (PngPicture.Is(b)) picture = PngPicture.Read(b);
+                else if (JpegPicture.Is(b) || GifPicture.Is(b))
+                {
+                    // (a JPEG's and a GIF's pixels are all there, and their readers say nothing of it)
+                    var read = JpegPicture.Is(b) ? JpegPicture.Read(b) : GifPicture.Read(b);
+                    var whole = new uint[read.Width * read.Height];
+                    for (var i = 0; i < whole.Length; i++) whole[i] = read.Pixels[i] | 0xFF000000;
+                    picture = read with { Pixels = whole };
+                }
+                else return null;
+                // (its colours as they are, not a palette's: made smaller it is each pixel the mean of those it covers)
+                return OldPictures.Fit(picture with { Palette = null, Indices = null, Ranges = [], Frames = 1 }, PictureMost, PictureMost);
+            }
+            return null;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return null;                                    // (not fetched, or damaged: no picture)
         }
     }
 

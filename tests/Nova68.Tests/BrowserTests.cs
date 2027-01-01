@@ -171,7 +171,7 @@ public class BrowserTests
     }
 
     [Fact]
-    public void Links_are_whole_addresses_pictures_their_captions_and_a_search_form_a_link_that_asks()
+    public void Links_are_whole_addresses_and_a_search_form_a_link_that_asks()
     {
         var md = Web("""
             <p>Text <a href="#top">up</a>, <a href="mailto:a@b.c">mail</a>, <a href="javascript:void(0)">js</a>,
@@ -183,18 +183,15 @@ public class BrowserTests
             <ul><li><a href="/card"><img src="c.jpg" alt=""></a><h3><a href="/card2">Second</a></h3><a href="/card2">Second</a></li></ul>
             """);
         Assert.Contains("Text up, mail, js, [other](https://other.net/a%20b(1%29), [capsule](gemini://g.org/).\n", md);
-        Assert.Contains("\n[Picture: A cat](https://example.org/p/cat.png)\n", md);
-        Assert.DoesNotContain("dot.gif", md);
-        Assert.DoesNotContain("icon", md);
-        Assert.DoesNotContain("none.png", md);
-        Assert.Contains("\n[Thumb](https://example.org/big) [Our feed](https://example.org/feed)\n", md);
-        Assert.DoesNotContain("/home", md);                                     // (a picture alone that says nothing: no link)
+        Assert.DoesNotContain("icon", md);                                      // (a small picture: an ornament)
+        Assert.Contains("\n[Our feed](https://example.org/feed)\n", md);        // (a link of a drawing alone: what it is called)
         // Links with nothing between them are parted; the same one twice in a row is once; a small picture in one says nothing
         Assert.Equal("**[Home](https://example.org/h)** [New](https://example.org/n) [Old](https://example.org/o)\n",
             Web("<b><a href=\"/h\">Home</a></b><a href=\"/n\">New</a><a href=\"/o\">Old</a><a href=\"/o\">Old</a>"));
         Assert.Equal("[Read more](https://example.org/m)\n", Web("<a href=\"/m\"><img src=\"i.png\" alt=\"icon\" height=\"20\">Read more</a>"));
-        // (and a large one names the link only if the link has no text of its own)
-        Assert.Equal("[A story](https://example.org/s)\n", Web("<a href=\"/s\"><img src=\"s.jpg\" alt=\"People in a street\"><span>A story</span></a>"));
+        // (and a large one is drawn before the link's text, a press on it the link's too)
+        Assert.Equal("[![People in a street](https://example.org/dir/s.jpg)](https://example.org/s)\n\n[A story](https://example.org/s)\n",
+            Web("<a href=\"/s\"><img src=\"s.jpg\" alt=\"People in a street\"><span>A story</span></a>"));
         Assert.Contains("### [Card title](https://example.org/card)\n\n[Card text](https://example.org/card)\n", md);
         Assert.EndsWith("### [Second](https://example.org/card2)\n", md);       // (the same link again is left out)
 
@@ -213,6 +210,85 @@ public class BrowserTests
             <form action="/two"><input name="a"><input name="b"></form>
             """);
         Assert.Equal("[Search the site...](https://example.org/search?lang=en#nova-ask=q)\n", forms);
+    }
+
+    [Fact]
+    public void A_pages_pictures_are_lines_of_their_own_before_the_text_they_are_in()
+    {
+        // A picture: a line before its paragraph's text, what it shows and where it is fetched from, a press on it
+        // where its link goes (or to the picture itself). One that says nothing is drawn too; a small one is not
+        var md = Web("""
+            <h1>Story</h1>
+            <p>Before. <img src="/p/cat.png" alt="A  cat"> After.<img src="i.png" alt="icon" width="16"><img src="none.png"></p>
+            <p><a href="/big"><img src="t.jpg" alt="Thumb"></a> <a href="/home"><img src="logo.png"></a></p>
+            """);
+        Assert.Equal("""
+            # Story
+
+            [![A cat](https://example.org/p/cat.png)](https://example.org/p/cat.png)
+
+            [![](https://example.org/dir/none.png)](https://example.org/dir/none.png)
+
+            Before. After.
+
+            [![Thumb](https://example.org/dir/t.jpg)](https://example.org/big)
+
+            [![](https://example.org/dir/logo.png)](https://example.org/home)
+
+            """.ReplaceLineEndings("\n"), md);
+
+        // Where it is fetched from: what a page that loads its pictures late keeps it in; of those it has for
+        // screens of several widths, the narrowest that is wide enough; never one written into the page itself
+        Assert.Equal("[![Late](https://cdn.example.net/real.jpg)](https://cdn.example.net/real.jpg)\n",
+            Web("<img src=\"blank.gif\" data-src=\"https://cdn.example.net/real.jpg\" alt=\"Late\">"));
+        Assert.Equal("[![Widths](https://example.org/dir/s-640.jpg)](https://example.org/dir/s-640.jpg)\n",
+            Web("<img srcset=\"s-320.jpg 320w, s-640.jpg 640w, s-1280.jpg 1280w\" src=\"s-2000.jpg\" alt=\"Widths\">"));
+        Assert.Equal("[![Density](https://example.org/dir/x1.png)](https://example.org/dir/x1.png)\n",
+            Web("<img src=\"data:image/gif;base64,R0lGOD\" srcset=\"x1.png 1x, x2.png 2x\" alt=\"Density\">"));
+        Assert.DoesNotContain("](", Web("<img src=\"data:image/gif;base64,R0lGOD\" alt=\"\">"));
+
+        // The kinds that are not read stay links that fetch them, under what they show, unless their name tells of
+        // an older kind they were made from; a stand-in for a picture put there later is none
+        Assert.Equal("[Picture: A drawing](https://example.org/dir/drawing.svg) [Picture: New kind](https://example.org/dir/new.webp)\n",
+            Web("<p><img src=\"drawing.svg\" alt=\"A drawing\"> <img src=\"new.webp\" alt=\"New kind\"></p>"));
+        Assert.Equal("[![Made from a JPEG](https://example.org/dir/photo.jpg.webp)](https://example.org/dir/photo.jpg.webp)\n",
+            Web("<img src=\"photo.jpg.webp\" alt=\"Made from a JPEG\">"));
+        Assert.Equal("https://example.org/dir/photo.jpg", HtmlPages.Older("https://example.org/dir/photo.jpg.webp"));
+        Assert.Equal("https://example.org/a/b.PNG?w=2", HtmlPages.Older("https://example.org/a/b.PNG.avif?w=2"));
+        Assert.Null(HtmlPages.Older("https://example.org/dir/photo.webp"));
+        Assert.Null(HtmlPages.Older("https://example.org/dir/photo.jpg"));
+        Assert.DoesNotContain("](", Web("<img src=\"/static/grey-placeholder.png\">"));
+
+        // One the page hides is left out (a counter of readers, often); the same one again is drawn once; one cut
+        // another way for another screen, beside it in the same link, is the same one
+        Assert.Equal("One.\n", Web("<p>One. <img src=\"track.gif\" style=\"display: none\" alt=\"Tracker\"><img src=\"p.gif\" width=\"1\" height=\"1\"><img hidden src=\"h.png\" alt=\"Hidden\"></p>"));
+        Assert.Equal("[![Same](https://example.org/dir/same.png)](https://example.org/dir/same.png)\n\ntext\n",
+            Web("<p><img src=\"same.png\" alt=\"Same\"> text <img src=\"same.png\" alt=\"Same again\"></p>"));
+        Assert.Equal("[![Two men](https://example.org/dir/sq.jpg)](https://example.org/story)\n\n## [Headline](https://example.org/story)\n",
+            Web("<a href=\"/story\"><img alt=\"\" src=\"data:image/gif;base64,R0lGOD\"/><noscript><img src=\"sq.jpg\" alt=\"Two men\"><img src=\"wide.jpg\" alt=\"Two men\"></noscript><h2>Headline</h2></a>"));
+
+        // What it shows is in the line's own signs: none of those that end its parts. Its address's are made safe
+        Assert.Equal("[![Odd name here x  y](https://example.org/dir/a%5Db.png)](https://example.org/dir/a%5Db.png)\n",
+            Web("<img src=\"a]b.png\" alt=\"Odd [name] *here* `x` | y\">"));
+        // An address too long for a line the Browser reads: no picture
+        Assert.DoesNotContain("](", Web($"<img src=\"https://example.org/{new string('x', 1000)}\" alt=\"Long\">"));
+
+        // Among the page's menus, in a table of figures and in text kept as it is: a link, as a picture was before
+        var parts = Web("""
+            <nav><a href="/"><img src="/logo.png" alt="Site"></a> <a href="/a">A</a> <a href="/b">B</a> <a href="/c">C</a></nav>
+            <main><h1>Top</h1>
+            <table><tr><th>Year</th><th>Pic</th></tr><tr><td>1985</td><td><img src="cell.png" alt="In a table"></td></tr></table>
+            </main>
+            <footer><img src="/foot.png" alt="Footer mark"> <a href="/about">About</a> <a href="/terms">Terms</a> <a href="/contact">Contact</a></footer>
+            """);
+        Assert.DoesNotContain("![", parts);
+        Assert.Contains("| 1985 | [Picture: In a table](https://example.org/dir/cell.png) |\n", parts);
+        Assert.Contains("[Picture: Footer mark](https://example.org/foot.png) [About]", parts);
+
+        // No more of them than are kept: those after are links
+        var many = Web(string.Concat(Enumerable.Range(0, HtmlPages.MaxPictures + 3).Select(n => $"<p><img src=\"/p/{n}.png\" alt=\"Number {n}\"></p>")));
+        Assert.Equal(HtmlPages.MaxPictures, many.Split("[![").Length - 1);
+        Assert.EndsWith($"[Picture: Number {HtmlPages.MaxPictures + 2}](https://example.org/p/{HtmlPages.MaxPictures + 2}.png)\n", many);
     }
 
     [Fact]
@@ -489,6 +565,17 @@ public class BrowserTests
             return Task.FromResult(Answer(url, query));
         }
 
+        public readonly List<string> Pictured = [];
+        public Func<string, OldPicture?> Picture = _ => null;
+        public TaskCompletionSource? PictureGate;                       // (set: no picture comes until it is let through)
+
+        public async Task<OldPicture?> PictureAsync(string url, CancellationToken cancel)
+        {
+            lock (Pictured) Pictured.Add(url);
+            if (PictureGate is { } gate) await gate.Task.WaitAsync(cancel);
+            return Picture(url);
+        }
+
         public readonly List<(string Folder, string Name, byte[] Bytes)> Sent = [];
 
         public Task<NetPage> PutAsync(string folder, string name, byte[] bytes, CancellationToken cancel)
@@ -649,6 +736,116 @@ public class BrowserTests
             using (var w = new StreamWriter(z.CreateEntry("b.mod").Open())) w.Write("B");
         }
         return o.ToArray();
+    }
+
+    [Fact]
+    public void The_browser_draws_a_pages_pictures_in_it_and_a_press_on_one_follows_its_link()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(dir, "system", "novaos.n68"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "browser.app"), Path.Combine(dir, "system", "apps", "browser.app"));
+        // Two halves, red and blue, all there; a green one half as much there as not; one that cannot be had
+        static OldPicture Of(int w, int h, Func<int, uint> colour) => new(w, h, [.. Enumerable.Range(0, w * h).Select(i => colour(i % w))], "PNG");
+        var net = new FakeNet
+        {
+            PictureGate = new TaskCompletionSource(),
+            Answer = (u, _) => u switch
+            {
+                "a.b/x" or "https://a.b/x" => new NetPage("https://a.b/x", NetPageKind.Page,
+                    "# Pictures\n\nBefore them.\n\n[![A cat](https://a.b/cat.png)](gemini://a.b/next)\n\n![Green](https://a.b/green.png)\n\n"
+                    + "[![Gone](https://a.b/gone.png)](gemini://a.b/gone)\n\nAfter them.\n"),
+                "gemini://a.b/next" => new NetPage(u, NetPageKind.Page, "# Second\n\nText.\n"),
+                _ => new NetPage(u, NetPageKind.Page, "# Unknown\n"),
+            },
+            Picture = u => u switch
+            {
+                "https://a.b/cat.png" => Of(64, 48, x => x < 32 ? 0xFFFF0000u : 0xFF0000FFu),
+                "https://a.b/green.png" => Of(40, 40, x => x < 20 ? 0xFF00FF00u : 0x0000FF00u),
+                _ => null,
+            },
+        };
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.Net = net;
+            m.Host.Archives = new Nova68.Archives.Archives();
+            m.Host.BootPath = "system/apps/browser.app";
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(90);
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(8); }
+            void Type(string text) { foreach (var part in text.Chunk(6)) { m.Input.Text(new string(part)); Frames(4); } }
+            void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(30); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(8); }
+            var ram = m.Bus.Ram;
+            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 4, 0, 12];
+            var info = Enumerable.Range(0x100000, 0x1000000).First(i => ram[i] == 'N' && ram.AsSpan(i, 8).SequenceEqual(magic));
+            string Title() => Encoding.UTF8.GetString(ram, info + 172 + 52 + 16, 32).Split('\0')[0];
+            void Until(string title) { for (var i = 0; i < 600 && Title() != title; i++) m.RunFrame(); Assert.Equal(title, Title()); }
+            var (top, left) = NovaOSTests.FrontOrigin(m);
+            int Pictured() { lock (net.Pictured) return net.Pictured.Count; }
+            // The page's part of the window (600 × 380 at first, under its bar of 32): its pixels, and the first of a colour
+            uint At(int x, int y) => m.Screen[y * m.Video.ScreenWidth + x] & 0xFF_FFFF;
+            static bool Red(uint c) => c >> 16 >= 0xE0 && (c >> 8 & 255) <= 0x20 && (c & 255) <= 0x20;
+            static bool Green(uint c) => c >> 16 <= 0x20 && (c >> 8 & 255) >= 0xE0 && (c & 255) <= 0x20;
+            static bool Blue(uint c) => c >> 16 <= 0x20 && (c >> 8 & 255) <= 0x20 && (c & 255) >= 0xE0;
+            (int X, int Y)? First(Func<uint, bool> of)
+            {
+                for (var y = top + 32; y < top + 380; y++)
+                    for (var x = left; x < left + 600; x++)
+                        if (of(At(x, y))) return (x, y);
+                return null;
+            }
+
+            Until("Browser");
+            Type("a.b/x");
+            Key(0x28);
+            Frames(10);
+            Until("Pictures");
+            Frames(60);
+            // Not come yet: asked for (in the background: when that has begun), what they show in their place
+            for (var i = 0; i < 5000 && Pictured() < 3; i++) { m.RunFrame(); Thread.Sleep(2); }
+            Assert.Null(First(Red));
+            Assert.Equal(["https://a.b/cat.png", "https://a.b/gone.png", "https://a.b/green.png"], net.Pictured.Order());     // (in any order)
+
+            // Come: drawn in the page, in the cube's colours, the text after them further down
+            net.PictureGate.SetResult();
+            for (var i = 0; i < 3000 && (First(Red) is null || First(Green) is null); i++) { m.RunFrame(); Thread.Sleep(1); }
+            Frames(40);
+            var (x0, y0) = First(Red)!.Value;
+            Assert.Equal(left + 14, x0);                                    // (at the text's margin)
+            Assert.True(Red(At(x0 + 31, y0 + 47)) && Blue(At(x0 + 32, y0)) && Blue(At(x0 + 63, y0 + 47)));
+            Assert.False(Blue(At(x0 + 64, y0)) || Red(At(x0, y0 + 48)) || Red(At(x0, y0 - 1)));
+            var (gx, gy) = First(Green)!.Value;
+            Assert.Equal(x0, gx);
+            Assert.True(gy >= y0 + 48);
+            Assert.True(Green(At(gx + 19, gy + 39)));
+            Assert.Equal(At(left + 300, top + 40), At(gx + 30, gy + 20));   // (what is not there of it: the page's ground)
+            Assert.False(Green(At(gx, gy + 40)));
+            Assert.Equal(3, net.Pictured.Count);                            // (each asked for once, the one not to be had too)
+
+            // A press on one: where its link goes
+            Click(x0 + 40, y0 + 30);
+            Frames(10);
+            Assert.Equal(("gemini://a.b/next", (string?)null), net.Asked[^1]);
+            Until("Second");
+            Frames(20);
+            Assert.Null(First(Red));
+
+            // Back: the pictures the host has kept are there again, not fetched again
+            Key(0x2A);
+            Frames(10);
+            Until("Pictures");
+            for (var i = 0; i < 3000 && First(Red) is null; i++) { m.RunFrame(); Thread.Sleep(1); }
+            Assert.Equal((x0, y0), First(Red)!.Value);
+            Assert.Equal(3, net.Pictured.Count);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Fact]

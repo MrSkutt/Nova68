@@ -99,6 +99,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdFloppyStep = 75; // Arg0 = a buffer (the track at hand.l, the tracks in all.l, the sectors not read.l, whose disk.l: 1 Amiga, 2 Atari ST, 3 PC; why not.l), Arg1 = a buffer (256) for the image's path → 1: it is being read (or written: FLOPPYWRITE); 2: the disk shown is being written, now that all of it is read; 0: read, and its image written (its path there), or the disk written (the disk shown: shown as it is now); ErrFloppy: it could not be (why: 1 no device, 2 no drive, 3 no disk, 4 a disk not known, 5 the device gave up, 6 write-protected, 7 a track not as written, and of the disk shown 8 another disk is in the drive, 9 some of it could not be read, 10 more than it holds, 11 not a kind that is laid out again; if the disk shown was left half written it is not shown any more, and what was to be on it is kept as an image whose path is in Arg1's buffer, which is "" otherwise)
     public const uint CmdFloppyStop = 76; // the reading or the writing stopped; Arg0 = a buffer (256) or 0 → 0; or, if the disk shown was being written (FLOPPYWRITE) and is left half written, 1: what was to be on it is kept as an image, its path in the buffer, 2: and no image could be kept
     public const uint CmdFloppyWrite = 80; // Arg0 = a disk's image (of 720 KB, 880 KB or 1.44 MB: a PC's, an Atari ST's, an Amiga's), or 0 and Arg1 = a kind of disk + 1 (BlankDisks): an empty one → 0: it begins to be written to the disk in the real drive, in the background, over all that is on that disk (FLOPPYSTEP tells how far it is, FLOPPYSTOP leaves the disk half written); ErrNotArchive: not an image that is written. Arg0 = 0 and Arg1 = 0: the real disk that is shown (FLOPPYREAD with 1) is written again as its folder is now: the rest of it is read, it is laid out anew as DISKSAVE lays out an image, and only the tracks that differ are written
+    public const uint CmdNetPicture = 81; // Arg0 = a web page's picture's address (http://, https://), Arg1 = a buffer, Arg2 = its size, Arg3 = the most it may be: width << 16 | height → 1: it is being fetched, while the program goes on (asked again until it is not); else the bytes written: width.w, height.w, then its pixels row by row, a long each, $AARRGGBB, made smaller to fit and to what the buffer holds, its shape kept; ErrNotPicture: it could not be fetched, or is none that is read (a PNG, a JPEG and a GIF are)
     public const uint CmdFloppyWatch = 77; // Arg0 = 1: the real drive is watched (it is looked every few seconds whether a disk is in it), 0: not any more → 1: a disk has been put in since it was asked last, 2: the disk has been taken out, 0: neither
     public const uint CmdDiskNew = 78;    // Arg0 = a file's path, Arg1 = the kind of disk (0 a PC's of 720 KB, 1 of 1.44 MB, 2 an Atari ST's of 720 KB, 3 an Amiga's of 880 KB, 4 the same with the fast file system) → 0: the file is an empty disk of that kind, formatted; ErrExists: the path is taken (nothing is replaced). 256 added to the kind: the file is there, an empty disk, and is made anew (an Amiga's named as its file is now); ErrExists if it is anything else
     public const uint CmdDiskSave = 79;   // Arg0 = the folder a disk's image was unpacked to (ARCEXTRACT with flag 4), Arg1 = 0: told; 1: the image written from the folder if it has been changed, Arg2 = a buffer (8 bytes) or 0 → 0: the folder holds what the image does (or has been written to it, or is no disk's); 1: it has been changed, and can be written; 2: changed, but the image is not of a kind that is written; 3: changed, and more than the disk holds (the buffer: the kilobytes it takes.l, the kilobytes the disk holds.l); 4: the image is not where it was (whether changed is not known). The folder of a real disk that is shown (FLOPPYREAD): told only, 0 or 1 (FLOPPYWRITE writes it)
@@ -635,7 +636,70 @@ public sealed class HostInterface : IDevice, IDisposable
         var net = Net;
         var cancel = _netCancel.Token;
         _netTask = Task.Run(() => net.FetchAsync(url, query, cancel), cancel);
+        // (another page: the pictures still being fetched were the page's before it)
+        _netPictures.Cancel.Cancel();
+        _netPictures.Cancel = new CancellationTokenSource();
+        // (and those let go just now: one of them asked for again is fetched again)
+        foreach (var unfetched in _netPictures.All.Where(p => !p.Value.Fetched.IsCompletedSuccessfully).Select(p => p.Key).ToList()) _netPictures.All.Remove(unfetched);
         return 1;
+    }
+
+    // A page's pictures, fetched by the computer and kept a while: one asked for again (the window another width, the
+    // page gone back to) is not fetched again. They are the computer's, not the machine's: not in a saved state
+    // (see FetchedPictures)
+    private readonly FetchedPictures _netPictures = new();
+    private const int NetPicturesAtOnce = 6, NetPicturesKept = 64;
+    private const long NetPicturePixels = 20_000_000;
+
+    /// <summary>
+    /// A web page's picture: fetched in the background when it is first asked for (1), then its pixels, made
+    /// smaller to fit what is asked and what the buffer holds. No more than a few are fetched at once: the
+    /// others wait their turn (1 too).
+    /// </summary>
+    private int NetPicture(uint urlAddress, uint buffer, uint size, uint most)
+    {
+        if (Net is null) return ErrNoNet;
+        if (ReadString(urlAddress) is not { } url || url.Length == 0) return ErrBadArgument;
+        int mostWidth = (int)(most >> 16), mostHeight = (int)(most & 0xFFFF);
+        if (mostWidth is < 1 or > 4096 || mostHeight is < 1 or > 4096 || size < 8 || buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
+        if (_netPictures.All.TryGetValue(url, out var kept) && kept.Fetched.IsCanceled)
+        {
+            _netPictures.All.Remove(url);                       // (let go when another page was asked for: fetched again)
+            kept = null;
+        }
+        if (kept is null)
+        {
+            if (_netPictures.All.Values.Count(p => !p.Fetched.IsCompleted) >= NetPicturesAtOnce) return 1;
+            // (room for it: the ones not asked for for longest are let go)
+            long Pixels() => _netPictures.All.Values.Sum(p => p.Fetched.IsCompletedSuccessfully && p.Fetched.Result is { } had ? (long)had.Width * had.Height : 0);
+            while (_netPictures.All.Count >= NetPicturesKept || Pixels() > NetPicturePixels)
+            {
+                var oldest = _netPictures.All.Where(p => p.Value.Fetched.IsCompleted).OrderBy(p => p.Value.Used).Select(p => p.Key).FirstOrDefault();
+                if (oldest is null) break;
+                _netPictures.All.Remove(oldest);
+            }
+            var net = Net;
+            var cancel = _netPictures.Cancel.Token;
+            _netPictures.All[url] = kept = new FetchedPictures.Kept(Task.Run(() => net.PictureAsync(url, cancel), cancel));
+        }
+        kept.Used = ++_netPictures.Clock;
+        if (!kept.Fetched.IsCompleted) return 1;
+        if (!kept.Fetched.IsCompletedSuccessfully || kept.Fetched.Result is not { } picture) return ErrNotPicture;
+        var fit = OldPictures.Fit(picture, mostWidth, mostHeight);
+        var room = (long)(size - 4) / 4;
+        for (var side = Math.Max(fit.Width, fit.Height); (long)fit.Width * fit.Height > room && side > 1;)
+        {
+            side = Math.Max(1, Math.Min(side - 1, (int)(side * Math.Sqrt((double)room / ((long)fit.Width * fit.Height)))));
+            fit = OldPictures.Fit(picture, Math.Min(mostWidth, side), Math.Min(mostHeight, side));
+        }
+        if ((long)fit.Width * fit.Height > room) return ErrBadArgument;
+        var at = _ram.AsSpan((int)buffer);
+        BinaryPrimitives.WriteUInt16BigEndian(at, (ushort)fit.Width);
+        BinaryPrimitives.WriteUInt16BigEndian(at[2..], (ushort)fit.Height);
+        var count = fit.Width * fit.Height;
+        for (var i = 0; i < count; i++) BinaryPrimitives.WriteUInt32BigEndian(at[(4 + i * 4)..], fit.Pixels[i]);
+        Wrote(buffer, 4 + count * 4);
+        return 4 + count * 4;
     }
 
     /// <summary>A file of the drive sent into an FTP folder while the program goes on: NETDONE gives the folder's page after it.</summary>
@@ -1550,6 +1614,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdFloppyStep => FloppyStep(_arg0, _arg1),
                 CmdFloppyStop => FloppyStop(_arg0),
                 CmdFloppyWrite => FloppyWrite(_arg0, _arg1),
+                CmdNetPicture => NetPicture(_arg0, _arg1, _arg2, _arg3),
                 CmdFloppyWatch => RealDrive is null ? ErrBadCommand : RealDrive.Watch(_arg0 != 0),
                 CmdDiskNew => DiskNew(_arg0, _arg1),
                 CmdDiskSave => DiskSave(_arg0, _arg1 != 0, _arg2),
