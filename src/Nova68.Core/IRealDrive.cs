@@ -3,12 +3,12 @@ namespace Nova68.Core;
 /// <summary>
 /// How far the reading of a real disk is.
 /// </summary>
-/// <param name="State">0 nothing is underway, 1 it is being read (or written), 2 it is read (<see cref="IRealDrive.Take"/> gives it), 3 it could not be, 4 it is written.</param>
+/// <param name="State">0 nothing is underway, 1 it is being read (or written), 2 it is read (<see cref="IRealDrive.Take"/> gives it), 3 it could not be, 4 it is written, 5 it is being written after it was read (<see cref="IRealDrive.Keep"/>).</param>
 /// <param name="Track">The track at hand, both sides counted (0: the disk is still looked for).</param>
 /// <param name="Tracks">The tracks in all.</param>
 /// <param name="Bad">The sectors that could not be read so far.</param>
 /// <param name="Kind">Whose disk it is: 0 not known yet, 1 an Amiga's, 2 an Atari ST's, 3 a PC's.</param>
-/// <param name="Reason">Why it could not be read: 1 no device is on a USB port, 2 it has no disk drive, 3 no disk is in the drive, 4 the disk is of no kind that is read, 5 the device gave up, 6 the disk is write-protected (nothing was written), 7 a track did not read back as it was written.</param>
+/// <param name="Reason">Why it could not be read: 1 no device is on a USB port, 2 it has no disk drive, 3 no disk is in the drive, 4 the disk is of no kind that is read, 5 the device gave up, 6 the disk is write-protected (nothing was written), 7 a track did not read back as it was written; of <see cref="IRealDrive.Keep"/> also 8 the disk in the drive is not the one shown any more, 9 some of the disk could not be read (it is not written again), 10 what is to be on it is more than it holds, 11 it is of no kind that is laid out again.</param>
 public readonly record struct RealDriveState(int State, int Track, int Tracks, int Bad, int Kind, int Reason);
 
 /// <summary>
@@ -57,6 +57,22 @@ public interface IRealDrive
     bool Write(byte[] image);
 
     /// <summary>
+    /// The disk whose list was read (<see cref="Files"/>) begins to be written again, in the background, as
+    /// <paramref name="layout"/> makes it: the rest of it is read first (state 1), <paramref name="layout"/> is
+    /// given all of it as an image and its file's ending, and answers with the disk as it is to be (or null
+    /// and why not: 0 it is to be as it is, else <see cref="RealDriveState.Reason"/>); then only the tracks that
+    /// differ are written (state 5), each read back as <see cref="Write"/> does. When it is written (state 4)
+    /// <see cref="Files"/> and <see cref="File"/> tell of the disk as it is now. If it could not be (state 3),
+    /// <see cref="RealDriveState.Bad"/> is 1 if the disk had been written to, which then is neither what it was
+    /// nor what it was to be, and is not the one listed any more. False: no disk's list is read.
+    /// </summary>
+    bool Keep(Func<byte[], string, (byte[]? Image, int Reason)> layout);
+
+    /// <summary>The disk that <see cref="Keep"/> was writing was left half written: it failed after the first
+    /// track was written to, or was stopped then.</summary>
+    bool Spoiled { get; }
+
+    /// <summary>
     /// The drive watched, or not any more: every few seconds it is looked whether a disk is in it (its motor is
     /// heard for a moment). → 1: a disk has been put in since it was asked last; 2: the disk has been taken
     /// out (told when it is not watched too, if a file could not be read for that); 0: neither.
@@ -78,6 +94,11 @@ internal sealed class ShownDisk
     public string? Folder;                                      // FLOPPYREAD's folder …
     public bool Shown;                                          // … for the disk shown, not for its image
     public bool Writing;                                        // FLOPPYWRITE is underway: FLOPPYSTEP tells of that
+    public bool Keeping;                                        // … of the disk shown, written again as its folder is
+    // What the folder was made to hold when the disk was shown: each file's size and time, and its folders
+    public Dictionary<string, (long Size, DateTime Time, bool IsFolder)>? Listed;
+    public byte[]? Kept;                                        // … which is to be this, once it is laid out
+    public string KeptEnding = ".img";
     public Task<bool>? Fetch;                                   // a copy's file at hand is being read from the disk …
     public long Fetched;                                        // … so far
     public CancellationTokenSource? Stop;

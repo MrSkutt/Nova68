@@ -278,6 +278,7 @@ public sealed class FakeGreaseweazle : IFluxLine
     public void Ibm(byte[] image, int heads, int sectors, bool high = false)
     {
         High = high;
+        _written.Clear();                                       // (another disk: nothing has been written to this one)
         var gap = high ? 84 : sectors > 9 ? 12 : 40;
         Layout = (60 * 16, (12 + 3 + 1 + 4 + 2 + 22 + 12 + 3 + 1 + 512 + 2 + gap) * 16);
         Disk = (cylinder, head) =>
@@ -312,6 +313,7 @@ public sealed class FakeGreaseweazle : IFluxLine
     public void Amiga(byte[] image, bool high = false)
     {
         High = high;
+        _written.Clear();                                       // (another disk: nothing has been written to this one)
         var sectors = high ? 22 : 11;
         Layout = (0, 544 * 16);
         Disk = (cylinder, head) =>

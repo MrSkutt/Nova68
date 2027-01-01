@@ -105,39 +105,12 @@ public static class RealDisk
     public static void Write(Greaseweazle gw, ref (int Bus, int Unit)? known, byte[] image, Action<DiskProgress>? progress = null,
         CancellationToken stop = default)
     {
-        if (Shape(image) is not var (kind, sectors, high))
+        if (Shape(image) is null)
             throw new FloppyException(FloppyError.UnknownDisk, "the image is of no disk that is written: 720 KB, 880 KB and 1.44 MB are");
         var drive = Find(gw, ref known);
         try
         {
-            double cell = (high ? 1e-6 : 2e-6) * gw.TicksPerSecond, turn = 0.2 * gw.TicksPerSecond;
-            const int tracks = 160;
-            progress?.Invoke(new DiskProgress(kind, 0, tracks, 0));
-            for (var track = 0; track < tracks; track++)
-            {
-                if (stop.IsCancellationRequested) throw new FloppyException(FloppyError.Stopped, "stopped");
-                int cylinder = track / 2, head = track % 2;
-                if (head == 0) gw.Seek(cylinder);
-                gw.Head(head);
-                var data = image.AsSpan(track * sectors * 512, sectors * 512);
-                var cells = kind == DiskKind.Amiga ? Mfm.AmigaTrack(data, track) : Mfm.IbmTrack(data, cylinder, head, sectors, high);
-                var flux = Mfm.Flux(cells, cell);
-                var right = false;
-                for (var tries = 0; tries < 3 && !right; tries++)
-                {
-                    gw.WriteFlux(flux);
-                    var have = new Dictionary<int, byte[]>();
-                    var back = Mfm.Bits(gw.ReadFlux((uint)(turn * 1.3), 0).Flux, cell);
-                    if (kind == DiskKind.Amiga) Mfm.Amiga(back, track, have);
-                    else Mfm.Ibm(back, cylinder, have);
-                    right = true;
-                    for (var s = 0; s < sectors && right; s++)
-                        right = have.TryGetValue(kind == DiskKind.Amiga ? s : s + 1, out var read) && read.AsSpan().SequenceEqual(data.Slice(s * 512, 512));
-                }
-                if (!right)
-                    throw new FloppyException(FloppyError.NotWritten, $"cylinder {cylinder}, side {head} did not read back as it was written");
-                progress?.Invoke(new DiskProgress(kind, track + 1, tracks, 0));
-            }
+            Tracks(gw, image, null, progress, stop);
         }
         catch (TimeoutException e)
         {
@@ -150,6 +123,59 @@ public static class RealDisk
         finally
         {
             Off(gw, drive.Unit);
+        }
+    }
+
+    /// <summary>
+    /// An image's tracks written to the disk in the drive, which is selected and turning (<see cref="Find"/>):
+    /// all of them, or with <paramref name="from"/>, what is on the disk now, only those that differ from it.
+    /// Each is read back as <see cref="Write"/> tells. <paramref name="progress"/> is told the tracks written
+    /// of those that are to be; <paramref name="begun"/> when the first has been written to (a disk that is
+    /// write-protected: never).
+    /// </summary>
+    public static void Tracks(Greaseweazle gw, byte[] image, byte[]? from = null, Action<DiskProgress>? progress = null,
+        CancellationToken stop = default, Action? begun = null)
+    {
+        if (Shape(image) is not var (kind, sectors, high))
+            throw new FloppyException(FloppyError.UnknownDisk, "the image is of no disk that is written: 720 KB, 880 KB and 1.44 MB are");
+        if (from is not null && from.Length != image.Length)
+            throw new FloppyException(FloppyError.UnknownDisk, "the image is not as large as the disk is");
+        {
+            double cell = (high ? 1e-6 : 2e-6) * gw.TicksPerSecond, turn = 0.2 * gw.TicksPerSecond;
+            var size = sectors * 512;
+            var wanted = Enumerable.Range(0, 160).Where(t => from is null || !image.AsSpan(t * size, size).SequenceEqual(from.AsSpan(t * size, size))).ToList();
+            int tracks = wanted.Count, done = 0, at = -1;
+            progress?.Invoke(new DiskProgress(kind, 0, tracks, 0));
+            foreach (var track in wanted)
+            {
+                if (stop.IsCancellationRequested) throw new FloppyException(FloppyError.Stopped, "stopped");
+                int cylinder = track / 2, head = track % 2;
+                if (cylinder != at) gw.Seek(at = cylinder);
+                gw.Head(head);
+                var data = image.AsSpan(track * sectors * 512, sectors * 512);
+                var cells = kind == DiskKind.Amiga ? Mfm.AmigaTrack(data, track) : Mfm.IbmTrack(data, cylinder, head, sectors, high);
+                var flux = Mfm.Flux(cells, cell);
+                var right = false;
+                for (var tries = 0; tries < 3 && !right; tries++)
+                {
+                    gw.WriteFlux(flux);
+                    if (begun is not null)                      // (the disk is not as it was from here on)
+                    {
+                        begun();
+                        begun = null;
+                    }
+                    var have = new Dictionary<int, byte[]>();
+                    var back = Mfm.Bits(gw.ReadFlux((uint)(turn * 1.3), 0).Flux, cell);
+                    if (kind == DiskKind.Amiga) Mfm.Amiga(back, track, have);
+                    else Mfm.Ibm(back, cylinder, have);
+                    right = true;
+                    for (var s = 0; s < sectors && right; s++)
+                        right = have.TryGetValue(kind == DiskKind.Amiga ? s : s + 1, out var read) && read.AsSpan().SequenceEqual(data.Slice(s * 512, 512));
+                }
+                if (!right)
+                    throw new FloppyException(FloppyError.NotWritten, $"cylinder {cylinder}, side {head} did not read back as it was written");
+                progress?.Invoke(new DiskProgress(kind, ++done, tracks, 0));
+            }
         }
     }
 

@@ -4036,6 +4036,16 @@ public partial class NovaOSTests
         public void Stop() { Stopped++; Now = default; }
         public int Watched = -1, News;
         public int Watch(bool on) { Watched = on ? 1 : 0; var news = on ? News : 0; News = 0; return news; }
+        public Func<byte[], string, (byte[]? Image, int Reason)>? Layout;     // Keep's, for the test to call as the drive would
+        public int Keeps;
+        public bool Keep(Func<byte[], string, (byte[]? Image, int Reason)> layout)
+        {
+            if (Listed is null) return false;
+            (Layout, Now) = (layout, new RealDriveState(1, 12, 160, 0, 3, 0));
+            Keeps++;
+            return true;
+        }
+        public bool Spoiled { get; set; }
         public byte[]? Writing;
         public int Writes;
         public bool Write(byte[] image)
@@ -4044,6 +4054,185 @@ public partial class NovaOSTests
             (Writing, Now) = (image, new RealDriveState(1, 0, 160, 0, image.Length == 1760 * 512 ? 1 : 3, 0));
             Writes++;
             return true;
+        }
+    }
+
+    // A real disk shown in drive A is written to when what is in drive A has been changed: it is asked a moment
+    // after the change (Write, or Later: not asked by itself again), its icon's menu has Write Changes to Disk,
+    // and it is asked when the disk leaves drive A (Write, Don't Write, Cancel). The host reads the rest of the
+    // disk and lays it out anew (the box: read, then written), and drive A then shows the disk as it is. A
+    // write-protected disk: said, and it stays shown. Left half written: it leaves drive A, and what was to be on
+    // it is kept as an image in Disks. Taken out of its drive with that not written: it stays in drive A, said once
+    [Fact]
+    public void What_is_changed_on_a_real_disk_shown_is_asked_about_and_written_to_it()
+    {
+        var program = ArchiveWriters.Sample(30_000, 6);
+        var readMe = "Atari ST\r\n"u8.ToArray();
+        var st = ArchiveWriters.AtariSt(("README.TXT", readMe), ("GAMES/PONG.PRG", program));
+        var dir = DriveWith("note.txt", "hello"u8.ToArray());
+        var sym = NovaSymbols.Value;
+        Machine? m = null;
+        try
+        {
+            m = Boot(dir);
+            var drive = new MadeUpDrive();
+            m.Host.RealDrive = drive;
+            const int Esc = 0x29, Return = 0x28;
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(0, true); Frames(3);
+                m.Input.MouseButton(0, false); Frames(8);
+            }
+            void Right(int x, int y, int toX, int toY)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(1, true); Frames(4);
+                m.Input.MouseMove(toX, toY); Frames(2);
+                m.Input.MouseButton(1, false); Frames(20);
+            }
+            void Key(int code) { m.Input.KeyDown(code); Frames(3); m.Input.KeyUp(code); Frames(20); }
+            int In() => (short)m.Bus.Read16(0x100000 + (uint)sym["disk_in"]);
+            int Windows() => NovaWord(m, "zcount");
+            uint State(int n) => m.Bus.Read32(0x100000 + (uint)sym["rd_state"] + (uint)n * 4);
+            string A(string name) => Path.Combine(dir, ".disk-a", name);
+            var written = new DateTime(1991, 11, 22, 10, 30, 0);
+            void Show(params (string Path, byte[] Data)[] more)                // File → Show Real Disk, and the disk as the drive lists it
+            {
+                drive.Now = new RealDriveState(1, 0, 0, 0, 0, 0);
+                Click(92, 8); Click(140, 311);
+                drive.Listed = [("README.TXT", readMe.Length, written, false), ("GAMES", 0, default, true), ("GAMES/PONG.PRG", program.Length, written, false),
+                    .. more.Select(f => (f.Path, (long)f.Data.Length, written, false))];
+                drive.Contents = new() { ["README.TXT"] = readMe, ["GAMES/PONG.PRG"] = program };
+                foreach (var (path, data) in more) drive.Contents[path] = data;
+                drive.Now = new RealDriveState(2, 3, 160, 0, 2, 0);
+                Frames(40);
+            }
+            // the disk's icon: Open, Create Image, Write Changes to Disk, Eject
+            void WriteChanges() => Right(600, 110, 560, 110 + 3 + 17 * 2 + 8);
+            void Eject() => Right(600, 110, 560, 110 + 3 + 17 * 3 + 8);
+            bool Asked(int windows)                                         // the question comes by itself, within a few seconds
+            {
+                for (var n = 0; n < 40 && Windows() == windows; n++) Frames(10);
+                return Windows() == windows + 1;
+            }
+
+            Show();
+            Assert.Equal((1, 1), (In(), NovaWord(m, "rd_real")));
+            var windows = Windows();
+
+            // As it is: nothing is asked, and Write Changes to Disk says there is nothing to write
+            Frames(300);
+            Assert.Equal(windows, Windows());
+            WriteChanges();
+            Assert.Equal((windows + 1, 0), (Windows(), drive.Keeps));
+            Key(Return);
+            Assert.Equal(windows, Windows());
+
+            // A file put in drive A: asked, a moment later. Later (Esc): not asked again
+            File.WriteAllText(A("NEW.TXT"), "new");
+            Assert.True(Asked(windows));
+            Key(Esc);
+            Assert.Equal((windows, 0, 1), (Windows(), drive.Keeps, NovaWord(m, "rd_later")));
+            Frames(300);
+            Assert.Equal(windows, Windows());
+
+            // Write Changes to Disk, in the icon's menu: the host's to do. The box: the disk read, then written
+            WriteChanges();
+            Assert.Equal(1, drive.Keeps);
+            Assert.NotEqual(0, NovaWord(m, "cp_win"));
+            Assert.Equal((3, 12u, 160u), (NovaWord(m, "cp_real"), State(0), State(1)));
+            var reading = m.Screen.ToArray();
+            var (now, why) = drive.Layout!(st, ".st");                      // (the drive has read it all: the host lays it out anew)
+            Assert.Equal(0, why);
+            var laid = Path.Combine(dir, "system", "laid.st");
+            File.WriteAllBytes(laid, now!);
+            Assert.Equal(new[] { "GAMES/PONG.PRG", "NEW.TXT", "README.TXT" },
+                new Nova68.Archives.Archives().List(laid)!.Where(e => !e.IsFolder).Select(e => e.Path).Order());
+            File.Delete(laid);
+            drive.Now = new RealDriveState(5, 2, 7, 0, 2, 0);
+            Frames(5);
+            Assert.Equal((2, 2u, 7u), (NovaWord(m, "cp_real"), State(0), State(1)));
+            Assert.NotEqual(reading, m.Screen.ToArray());
+            // written: said, and drive A shows the disk as it is now (its new file listed, not read yet)
+            drive.Listed!.Add(("NEW.TXT", 3, written, false));
+            drive.Contents["NEW.TXT"] = "new"u8.ToArray();
+            drive.Now = new RealDriveState(4, 7, 7, 0, 2, 0);
+            Frames(20);
+            Assert.Equal((0, windows + 1), (NovaWord(m, "cp_win"), Windows()));
+            Key(Return);
+            Assert.Equal((windows, 1, 1, 0), (Windows(), In(), NovaWord(m, "rd_real"), NovaWord(m, "rd_later")));
+            Assert.Equal(new byte[3], File.ReadAllBytes(A("NEW.TXT")));
+            Frames(300);
+            Assert.Equal(windows, Windows());                               // (as the disk is: nothing to ask)
+
+            // A file taken away: asked again. Write (Return), and the disk is write-protected: said; it stays shown,
+            // and is not asked about by itself again
+            File.Delete(A("README.TXT"));
+            Assert.True(Asked(windows));
+            Key(Return);
+            Assert.Equal(2, drive.Keeps);
+            drive.Now = new RealDriveState(3, 0, 0, 0, 2, 6);
+            Frames(20);
+            Assert.Equal((0, windows + 1), (NovaWord(m, "cp_win"), Windows()));
+            Key(Return);
+            Assert.Equal((windows, 1, 1), (Windows(), In(), NovaWord(m, "rd_later")));
+            Frames(300);
+            Assert.Equal(windows, Windows());
+
+            // Eject asks: Cancel (Esc), and it stays. Write (Return), and a track does not read back: the disk is
+            // left half written. It leaves drive A, and what was to be on it is an image in Disks
+            Eject();
+            Assert.Equal((windows + 1, 2), (Windows(), drive.Keeps));
+            Key(Esc);
+            Assert.Equal((windows, 1), (Windows(), In()));
+            Eject();
+            Key(Return);
+            Assert.Equal(3, drive.Keeps);
+            (now, why) = drive.Layout!(st, ".st");
+            Assert.Equal(0, why);
+            (drive.Spoiled, drive.Now) = (true, new RealDriveState(3, 0, 0, 1, 2, 7));
+            Frames(30);
+            Assert.Equal(0, In());
+            Assert.False(Directory.Exists(A("")));
+            Assert.Equal(now, File.ReadAllBytes(Path.Combine(dir, "Disks", "Disk not written.st")));
+            Assert.Equal(windows, Windows());                               // (drive A's window closed, a box that says so)
+            Key(Return);
+            Assert.Equal(windows - 1, Windows());
+            drive.Spoiled = false;
+
+            // The drive watched, the disk shown anew and changed, and then taken out of its drive: it stays in drive
+            // A, and that is said once. Eject asks still; Don't Write lets it go
+            m.Bus.Write8(0x100000 + (uint)sym["disk_set"], 8);
+            Show();
+            Assert.Equal((1, 1, windows), (In(), NovaWord(m, "rd_real"), Windows()));
+            File.WriteAllText(A("MORE.TXT"), "more");
+            drive.News = 2;
+            Frames(40);
+            Assert.Equal((1, windows + 1, 1), (In(), Windows(), NovaWord(m, "rd_out")));
+            Key(Return);
+            Assert.Equal(windows, Windows());
+            drive.News = 2;
+            Frames(300);
+            Assert.Equal((1, windows), (In(), Windows()));                  // (not said again, nor asked by itself)
+            Eject();
+            Assert.Equal(windows + 1, Windows());
+            var (askTop, askLeft) = FrontOrigin(m);                         // Don't Write: its second button, where the ROM laid it out
+            const uint Second = 0x50000 + 16 + 8;
+            Click(askLeft + m.Bus.Read16(Second) + m.Bus.Read16(Second + 4) / 2, askTop + m.Bus.Read16(Second + 2) + m.Bus.Read16(Second + 6) / 2);
+            Assert.Equal((0, windows - 1, 3), (In(), Windows(), drive.Keeps));
+            Assert.False(Directory.Exists(A("")));
+            // … and with nothing changed, a disk taken out is out of drive A at once, as before
+            Show();
+            drive.News = 2;
+            Frames(40);
+            Assert.Equal((0, windows - 1), (In(), Windows()));
+        }
+        finally
+        {
+            m?.Dispose();
+            Directory.Delete(dir, true);
         }
     }
 
@@ -4343,6 +4532,8 @@ public partial class NovaOSTests
             Assert.Equal("Atari ST\r\n", File.ReadAllText(readme));
             Assert.Equal(2, Directory.GetFiles(Path.Combine(dir, ".disk-a")).Count(f => File.ReadAllText(f) == "Atari ST\r\n"));
             Assert.Equal(new byte[program.Length], File.ReadAllBytes(Path.Combine(dir, ".disk-a", "GAMES", "PONG.PRG")));
+            // (the copy away again: what is changed in a real disk's folder is asked about, which a test of its own looks at)
+            foreach (var copy in Directory.GetFiles(Path.Combine(dir, ".disk-a")).Where(f => f != readme && !Path.GetFileName(f).StartsWith('.'))) File.Delete(copy);
 
             // the icon of a real disk shown has Create Image in its menu: all of the disk is read (the box tells how
             // far it is), its image is in the folder Disks, which is opened, and drive A is as it was

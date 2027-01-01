@@ -53,7 +53,7 @@ public sealed class RealDrive(Func<Greaseweazle>? open = null) : IRealDrive, IDi
         {
             _stop = stop;
             _image = null;
-            if (list) (_live, _files) = (null, null);
+            if (list) (_live, _files, _last) = (null, null, null);
             _state = new RealDriveState(1, 0, 0, 0, 0, 0);
         }
         _reading = Task.Run(() =>
@@ -117,6 +117,7 @@ public sealed class RealDrive(Func<Greaseweazle>? open = null) : IRealDrive, IDi
         FloppyError.UnknownDisk => 4,
         FloppyError.WriteProtected => 6,
         FloppyError.NotWritten => 7,
+        FloppyError.AnotherDisk => 8,
         _ => 5,
     };
 
@@ -168,6 +169,116 @@ public sealed class RealDrive(Func<Greaseweazle>? open = null) : IRealDrive, IDi
         });
         return true;
     }
+
+    public bool Keep(Func<byte[], string, (byte[]? Image, int Reason)> layout)
+    {
+        LiveDisk? live;
+        lock (_lock) live = _live ?? _last;                     // (or the one that was taken out: it may be back)
+        if (live is null) return false;
+        Stop();
+        var stop = new CancellationTokenSource();
+        var kind = Kind(live.Kind);
+        lock (_lock)
+        {
+            _stop = stop;
+            _image = null;
+            _spoiled = false;
+            _state = new RealDriveState(1, live.Have.Count(h => h), live.Tracks, 0, kind, 0);
+        }
+        _reading = Task.Run(() =>
+        {
+            RealDriveState end;
+            var touched = false;
+            lock (_port)
+            try
+            {
+                using var gw = _open();
+                _name = gw.Name;
+                var drive = RealDisk.Find(gw, ref _known);
+                try
+                {
+                    if (!RealDisk.Same(gw, live)) throw new FloppyException(FloppyError.AnotherDisk, "the disk in the drive is not the one that is shown");
+                    // All of it: it is laid out again whole, and nothing of it may be lost
+                    RealDisk.Fetch(gw, live, Enumerable.Range(0, live.Tracks), _ =>
+                    {
+                        lock (_lock)
+                            if (_stop == stop) _state = new RealDriveState(1, live.Have.Count(h => h), live.Tracks, live.Bad.Count, kind, 0);
+                    }, stop.Token);
+                    if (live.Bad.Count > 0) end = new RealDriveState(3, 0, 0, 0, kind, 9);
+                    else
+                    {
+                        // It is the disk in the drive, and all of it is had: the one listed, also if it had left
+                        var listed = HardDisk.Files(live.Bytes.Length, (at, to) => Bytes(live, at, to), (at, count) => Ahead(live, at, count))
+                                     ?? throw new InvalidDataException("the disk is not one that is read");
+                        lock (_lock)
+                        {
+                            (_live, _files, _last) = (live, listed, null);
+                            (_present, _arrived, _left) = (true, false, false);
+                        }
+                        var was = (byte[])live.Bytes.Clone();
+                        var (image, why) = layout(was, live.Image().Ending);
+                        if (image is null) end = why == 0 ? new RealDriveState(4, 0, 0, 0, kind, 0) : new RealDriveState(3, 0, 0, 0, kind, why);
+                        else if (image.Length != was.Length || RealDisk.Shape(image) is null) end = new RealDriveState(3, 0, 0, 0, kind, 11);
+                        else
+                        {
+                            var tracks = 0;
+                            RealDisk.Tracks(gw, image, was, p =>
+                            {
+                                tracks = p.Tracks;
+                                lock (_lock)
+                                    if (_stop == stop) _state = new RealDriveState(5, p.Track, p.Tracks, 0, kind, 0);
+                            }, stop.Token, () => touched = true);
+                            // The disk as it is now: what is listed and read of it from here on
+                            image.CopyTo(live.Bytes, 0);
+                            Array.Fill(live.Have, true);
+                            live.Bad.Clear();
+                            var files = HardDisk.Files(live.Bytes.Length, (at, to) => Bytes(live, at, to), (at, count) => Ahead(live, at, count))
+                                        ?? throw new InvalidDataException("the disk written is not one that is read");
+                            lock (_lock)
+                                if (_live == live) _files = files;
+                            end = new RealDriveState(4, tracks, tracks, 0, kind, 0);
+                        }
+                    }
+                }
+                finally
+                {
+                    _device = null;
+                    RealDisk.Off(gw, drive.Unit);
+                }
+            }
+            catch (FloppyException e)
+            {
+                end = e.Error == FloppyError.Stopped ? default : new RealDriveState(3, 0, 0, touched ? 1 : 0, kind, Why(e.Error));
+            }
+            catch (InvalidDataException)
+            {
+                end = new RealDriveState(3, 0, 0, touched ? 1 : 0, kind, 11);
+            }
+            catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                end = new RealDriveState(3, 0, 0, touched ? 1 : 0, kind, 5);
+            }
+            lock (_lock)
+            {
+                if (touched && end.State != 4)                  // (half written: it is no disk that is listed)
+                {
+                    if (_live == live) (_live, _files) = (null, null);
+                    if (_last == live) _last = null;
+                }
+                _spoiled = touched && end.State != 4;
+                if (_stop == stop) _state = end;
+            }
+        });
+        return true;
+    }
+
+    /// <summary>The disk that <see cref="Keep"/> was writing was left half written (it failed, or was stopped).</summary>
+    public bool Spoiled
+    {
+        get { lock (_lock) return _spoiled; }
+    }
+
+    private bool _spoiled;
 
     // The disk in the drive told, and its list of files read: only the tracks that tell of them
     private LiveDisk Listed(Greaseweazle gw, Action<LiveDisk> progress, CancellationToken stop, out List<PackedFile> files)
@@ -275,15 +386,19 @@ public sealed class RealDrive(Func<Greaseweazle>? open = null) : IRealDrive, IDi
         lock (_lock)
         {
             if (_live != disk) return;
-            (_live, _files) = (null, null);
+            (_live, _files, _last) = (null, null, disk);
             (_arrived, _left, _present) = (false, true, false);
         }
     }
 
     public void Close()
     {
-        lock (_lock) (_live, _files) = (null, null);
+        lock (_lock) (_live, _files, _last) = (null, null, null);
     }
+
+    // The disk whose list was read, after it has left the drive: if it is put back, what was changed in its
+    // folder can still be written to it (Keep), since what was read of it is had
+    private LiveDisk? _last;
 
     private static int Kind(DiskKind kind) => kind switch { DiskKind.Amiga => 1, DiskKind.AtariSt => 2, _ => 3 };
 
@@ -374,7 +489,7 @@ public sealed class RealDrive(Func<Greaseweazle>? open = null) : IRealDrive, IDi
                     if (present != true && _present == true)
                     {
                         (_arrived, _left) = (false, true);
-                        (_live, _files) = (null, null);
+                        (_live, _files, _last) = (null, null, _live ?? _last);
                     }
                     _present = present;
                 }

@@ -417,7 +417,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_FLOPPYINFO` | `73` | ARG0 = buffer, ARG1 = its size → what the host's real disk drive is on |
 | `HOST_FLOPPYREAD` | `74` | ARG0 = a folder for the image → 0: the disk in the real drive begins to |
 | `HOST_FLOPPYSTEP` | `75` | ARG0 = buffer (20 bytes), ARG1 = buffer (256 bytes) → how far it is: |
-| `HOST_FLOPPYSTOP` | `76` | the reading is stopped (the drive's motor off) |
+| `HOST_FLOPPYSTOP` | `76` | the reading or the writing is stopped (the drive's motor off) |
 | `HOST_FLOPPYWATCH` | `77` | ARG0 = 1: the real drive is watched (every few seconds it is looked |
 | `HOST_FLOPPYWRITE` | `80` | ARG0 = a disk's image (of 720 KB, 880 KB or 1.44 MB: a PC's, an Atari |
 | `HOST_DISKNEW` | `78` | ARG0 = a file's path, ARG1 = the kind of disk (DISK_…) → 0: the file is |

@@ -539,8 +539,17 @@ HOST_FLOPPYSTEP equ     75              ; ARG0 = buffer (20 bytes), ARG1 = buffe
                                         ;   named as the disk is) and its path in ARG1's buffer. ERR_FLOPPY: it
                                         ;   could not be; why: 1 no device, 2 it has no drive, 3 no disk is in
                                         ;   it, 4 a disk of no kind that is read, 5 the device gave up. A program
-                                        ;   calls it each frame
-HOST_FLOPPYSTOP equ     76              ; the reading is stopped (the drive's motor off)
+                                        ;   calls it each frame. Of a disk shown that is written again
+                                        ;   (HOST_FLOPPYWRITE with no image): 2 when it has been read and is being
+                                        ;   written, 0 when it is written and shown as it is now; why not also 8
+                                        ;   another disk is in the drive, 9 some of it could not be read, 10 more
+                                        ;   than it holds, 11 not a kind that is laid out again. Left half written
+                                        ;   (the sectors not read are 1 then), it is not shown any more, and what
+                                        ;   was to be on it is an image in Disks, its path in ARG1's buffer
+HOST_FLOPPYSTOP equ     76              ; the reading or the writing is stopped (the drive's motor off)
+                                        ;   ARG0 = buffer (256 bytes) or 0 → 0; of a disk shown that was being
+                                        ;   written again and is left half written: 1, what was to be on it is
+                                        ;   kept as an image, its path in the buffer; 2, none could be kept
 HOST_FLOPPYWATCH equ    77              ; ARG0 = 1: the real drive is watched (every few seconds it is looked
                                         ;   whether a disk is in it: its motor is heard for a moment), 0: not any
                                         ;   more → 1: a disk has been put in since it was asked last, 2: the disk
@@ -553,7 +562,11 @@ HOST_FLOPPYWRITE equ    80              ; ARG0 = a disk's image (of 720 KB, 880 
                                         ;   when it is written; why not, in its buffer, also 6: the disk is
                                         ;   write-protected, 7: a track did not read back as it was written);
                                         ;   HOST_FLOPPYSTOP leaves the disk half written. ERR_NOT_ARCHIVE: not an
-                                        ;   image that is written. Ask the user first
+                                        ;   image that is written. ARG0 = 0 and ARG1 = 0: the real disk that is
+                                        ;   shown (HOST_FLOPPYREAD with 1) is written again as its folder is now:
+                                        ;   the rest of it is read, it is laid out anew as HOST_DISKSAVE lays out
+                                        ;   an image, and only the tracks that differ are written (ERR_FLOPPY at
+                                        ;   once: the drive has not that disk). Ask the user first
 HOST_DISKNEW    equ     78              ; ARG0 = a file's path, ARG1 = the kind of disk (DISK_…) → 0: the file is
                                         ;   an empty disk of that kind, formatted as its computer does it, no
                                         ;   files on it. ERR_EXISTS: the path is taken (nothing is replaced)
@@ -575,7 +588,9 @@ HOST_DISKSAVE   equ     79              ; ARG0 = the folder a disk's image was u
                                         ;   plain images are: .img, .ima, .st, .adf); 3: changed, and more than
                                         ;   the disk holds (the buffer: the kilobytes it takes.l, the kilobytes
                                         ;   the disk has for files.l); 4: the image is not where it was (moved,
-                                        ;   renamed or deleted: whether the folder has been changed is not known)
+                                        ;   renamed or deleted: whether the folder has been changed is not known).
+                                        ;   The folder of a real disk that is shown (HOST_FLOPPYREAD): only told
+                                        ;   of, 0 or 1 (HOST_FLOPPYWRITE writes it)
 HOST_DIRSIZE    equ     65              ; ARG0 = folder, ARG1 = buffer (16 bytes) → how much is in it, and in the
                                         ;   folders in it, of what HOST_DIRINFO tells of: files.l, folders.l,
                                         ;   bytes.l (2 GB - 1 if there are more), kilobytes.l. The result 0, or 1

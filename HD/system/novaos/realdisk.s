@@ -2,7 +2,7 @@
 ; A real disk, in a real drive
 ; ════════════════════════════════════════════════════════════════════════
 ; The disk in a real drive on the host (a Greaseweazle on a USB port: HOST_FLOPPYREAD): a PC's of 720 KB or
-; 1.44 MB, an Atari ST's, an Amiga's. Nothing is written to it.
+; 1.44 MB, an Atari ST's, an Amiga's.
 ; File → Show Real Disk: only what tells of its files is read (a few tracks), and it is in drive A at once, its
 ; files listed; a file's own bytes are read from the disk when it is first used (the host does that: opened,
 ; or copied, when the copy's box tells how far the drive is).
@@ -15,6 +15,11 @@
 ; With the real drive watched (the Control Panel's Drives: A Real Disk Is Read: When Put In), the host looks
 ; every few seconds whether a disk is in it (disk_watch): one put in is shown at once, and when it is taken
 ; out again it is taken out of drive A too.
+; A real disk shown in drive A is written to when what is in drive A has been changed (a file put there, taken
+; away, changed): it is asked a moment after the change, and again when the disk leaves drive A; its icon's menu
+; has Write Changes to Disk. The host reads the rest of the disk, lays it out anew, and writes the tracks that
+; differ, each read back (keep_real). Nothing else is written to a disk but by Write to Real Disk... and Format
+; Real Disk..., further down.
 ; At the end of the code, as the copy's box is: called by jsr.
 
 show_disk:
@@ -89,6 +94,9 @@ rd_go:  jsr     copy_clear
         jsr     disk_flag                       ; shown: its files are listed in drive A's folder already
         move.w  #1,(a1)
         move.w  #1,rd_real
+        clr.w   rd_later                        ; (what is changed on it is asked about)
+        clr.w   rd_seen
+        clr.w   rd_out
         jsr     disk_look                       ; (its own icon, if it has one: read from the disk)
         jsr     render_desktop
         jsr     disk_dir
@@ -255,13 +263,14 @@ disk_watch:
 .on:    movem.l d0/d4,-(sp)
         move.l  frame,d0
         and.w   #31,d0
-        bne.s   .done
+        bne     .done
         tst.w   menu_open                       ; (−1: none is)
-        bpl.s   .done
+        bpl     .done
         tst.w   dragging
-        bne.s   .done
+        bne     .done
         btst    #0,INP+INP_MOUSE_BTN+1
-        bne.s   .done
+        bne     .done
+        bsr     rk_look                         ; (what was changed on the real disk shown: asked about)
         moveq   #0,d0
         btst    #3,disk_set
         beq.s   .ask
@@ -278,9 +287,175 @@ disk_watch:
         bne.s   .done
         tst.w   rd_real
         beq.s   .done
-        moveq   #0,d4
+        cmp.w   #1,rd_real                      ; shown as it is, and what is in drive A changed: it stays there,
+        bne.s   .away                           ; so that the disk can be put back and written (said, once)
+        bsr     rk_changed
+        bne.s   .away
+        tst.w   rd_out
+        bne.s   .done
+        move.w  #1,rd_out
+        move.w  #1,rd_later
+        move.w  #23,disk_why
+        bra.s   .done
+.away:  moveq   #0,d4
         jsr     eject_drive
 .done:  movem.l (sp)+,d0/d4
+        rts
+
+; From disk_watch, now and then: a real disk shown in drive A whose folder has been changed is asked about,
+; once it has been so for a while (a copy of several files is let finish): Write, or Later (not asked by
+; itself again; the disk's menu has Write Changes to Disk, and it is asked when the disk leaves drive A)
+rk_look:
+        cmp.w   #1,rd_real
+        bne.s   .no
+        tst.w   rd_later
+        bne.s   .no
+        move.l  frame,d0
+        and.w   #127,d0
+        bne.s   .no
+        bsr     rk_changed
+        beq.s   .is
+        clr.w   rd_seen
+.no:    rts
+.is:    tst.w   rd_seen
+        bne.s   .ask
+        move.w  #1,rd_seen
+        rts
+.ask:   movem.l d1-d7/a0-a6,-(sp)
+        lea     txt_rk_changed,a0
+        lea     txt_rk_buttons,a1
+        lea     txt_dk_title,a2
+        moveq   #ALERT_QUESTION,d1
+        rom     ROM_ALERT
+        movem.l (sp)+,d1-d7/a0-a6
+        cmp.l   #1,d0
+        beq.s   keep_now
+        move.w  #1,rd_later
+        rts
+
+; What was changed on the real disk shown is written to it now. If it could not be, it is not asked about by
+; itself again; left half written, it is no disk to show, and leaves drive A
+keep_now:
+        movem.l d0/d4,-(sp)
+        bsr     keep_real
+        clr.w   rd_seen
+        tst.w   d0
+        bne.s   .not
+        clr.w   rd_later
+        clr.w   rd_out
+        bra.s   .done
+.not:   move.w  #1,rd_later
+        cmp.w   #2,d0
+        bne.s   .done
+        moveq   #0,d4
+        jsr     disk_out
+        clr.w   desk_sel
+        jsr     render_desktop
+        st      dirty
+.done:  movem.l (sp)+,d0/d4
+        rts
+
+; Write Changes to Disk, in the menu on a real disk shown in drive A
+write_changes:
+        movem.l d0-d7/a0-a6,-(sp)
+        bsr     rk_changed
+        beq.s   .go
+        lea     txt_rk_same,a0
+        sub.l   a1,a1                           ; (OK)
+        lea     txt_rd_title,a2
+        moveq   #ALERT_INFO,d1
+        rom     ROM_ALERT
+        bra.s   .done
+.go:    bsr     keep_now
+.done:  movem.l (sp)+,d0-d7/a0-a6
+        rts
+
+; Has what is in drive A been changed from what the real disk shown there holds? → Z set: it has (the host holds
+; the folder against the list it made it from: HOST_DISKSAVE)
+rk_changed:
+        movem.l d0/d4/a0,-(sp)
+        moveq   #0,d4
+        jsr     disk_top
+        move.l  a0,HOST+HOST_ARG0
+        clr.l   HOST+HOST_ARG1
+        clr.l   HOST+HOST_ARG2
+        move.l  #HOST_DISKSAVE,HOST+HOST_CMD
+        cmp.l   #1,HOST+HOST_RESULT
+        movem.l (sp)+,d0/d4/a0
+        rts
+
+; What has been changed in drive A written to the real disk that is shown there (HOST_FLOPPYWRITE with no
+; image): the host reads the rest of the disk, lays it out anew with what drive A's folder holds, and writes
+; only the tracks that differ, each read back. The box tells of the reading and then of the writing, with Stop.
+; → D0 = 0: written, and drive A shows the disk as it is now; 1: not written, and the disk as it was (why is
+; said by the main loop: disk_why; nothing is, if it was stopped); 2: left half written: the host shows it no
+; more, and has kept what was to be on it as an image in the folder Disks (said likewise)
+keep_real:
+        movem.l d1-d7/a0-a6,-(sp)
+        jsr     copy_clear
+        clr.l   HOST+HOST_ARG0
+        clr.l   HOST+HOST_ARG1
+        move.l  #HOST_FLOPPYWRITE,HOST+HOST_CMD
+        moveq   #18,d1                          ; (the drive has not that disk any more)
+        tst.l   HOST+HOST_RESULT
+        bne     .not
+        clr.w   rd_list
+        lea     rd_state,a0
+        moveq   #4,d0
+.clear: clr.l   (a0)+
+        dbra    d0,.clear
+.step:  move.l  #rd_state,HOST+HOST_ARG0
+        move.l  #dst_buf,HOST+HOST_ARG1
+        move.l  #HOST_FLOPPYSTEP,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .failed
+        beq     .written
+        moveq   #3,d1                           ; (3: it is read, before it is written; 2: it is written)
+        cmp.l   #1,d0
+        beq.s   .look
+        moveq   #2,d1
+.look:  move.w  d1,cp_real
+        jsr     cp_show
+        jsr     cp_frame                        ; → D0 = 1 Stop
+        cmp.w   #1,d0
+        bne.s   .step
+        move.l  #dst_buf,HOST+HOST_ARG0
+        move.l  #HOST_FLOPPYSTOP,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d7
+        jsr     copy_done
+        moveq   #1,d0                           ; stopped while it was read: as it was, and nothing to say
+        tst.l   d7
+        beq.s   .out
+        bra.s   .half                           ; … while it was written
+.failed:
+        jsr     copy_done
+        tst.l   rd_state+8                      ; (it had been written to)
+        bne.s   .half
+        move.l  rd_state+16,d0                  ; why: 1–3 → 5–7, 5 → 9, 6 → 12, 8–11 → 18–21, else 16
+        moveq   #16,d1
+        tst.l   d0
+        beq.s   .not
+        cmp.l   #11,d0
+        bhi.s   .not
+        lea     rk_whys-1,a0
+        moveq   #0,d1
+        move.b  (a0,d0.w),d1
+.not:   move.w  d1,disk_why
+        moveq   #1,d0
+        bra.s   .out
+.half:  move.w  #22,disk_why
+        moveq   #2,d0
+        bra.s   .out
+.written:
+        jsr     copy_done
+        lea     txt_rk_done,a0
+        sub.l   a1,a1                           ; (OK)
+        lea     txt_rd_title,a2
+        moveq   #ALERT_INFO,d1
+        rom     ROM_ALERT
+        jsr     refresh_folders                 ; (drive A's folder was made anew, as the disk is now)
+        moveq   #0,d0
+.out:   movem.l (sp)+,d1-d7/a0-a6
         rts
 
 ; The box drawn while a real disk is read, on its window A3's inside (cp_draw's)
@@ -332,12 +507,16 @@ rd_draw:
         jsr     copy_str
         move.l  rd_state+4,d0
         jsr     put_number
+        clr.b   (a1)                            ; (a number ends no text by itself: what was there before showed)
         lea     cp_text,a0
         moveq   #CP_X,d0
         moveq   #CP_FILE_Y,d1
         moveq   #C_TEXT,d2
         moveq   #0,d3
         jsr     draw_text
+        lea     txt_rk_first,a0                 ; (read, before it is written)
+        cmp.w   #3,cp_real
+        beq.s   .bad
         lea     txt_rw_back,a0                  ; (written: each track is read back)
         cmp.w   #2,cp_real
         beq.s   .bad
@@ -382,8 +561,10 @@ rd_draw:
 rd_kinds:       dc.l    txt_rd_look,txt_rd_amiga,txt_rd_st,txt_rd_pc
 rd_whys:        dc.l    txt_rd_nodev,txt_rd_nodrive,txt_rd_nodisk,txt_rd_unknown,txt_rd_gaveup,txt_rd_nohost,rd_text
                 dc.l    txt_rw_protected,txt_rw_wrong,txt_rw_kind,txt_rw_stopped,txt_rw_gaveup,txt_rw_noimage
+                dc.l    txt_rk_other,txt_rk_unread,txt_rk_full,txt_rk_kind,txt_rk_half,txt_rk_out
 rw_kinds:       dc.l    txt_rw_look,txt_rw_amiga,txt_rw_st,txt_rw_pc
 rf_kinds:       dc.b    DISK_PC1440+1,DISK_PC720+1,DISK_AMIGA+1,0
+rk_whys:        dc.b    5,6,7,16,9,12,13,18,19,20,21    ; keep_real's: the host's reason 1–11 → what is said
 
 txt_rd_title:   dc.b    "Real Disk",0
 txt_rd_write:   dc.b    "Write to Real Disk...",0
@@ -405,6 +586,18 @@ txt_rw_kind:    dc.b    "This image is of no disk that is written to a real one.
 txt_rw_noimage: dc.b    "The image could not be read, so nothing was written to the disk.",0
 txt_rw_stopped: dc.b    "The writing was stopped. What is on the disk now is part old, part new: write it or format it again before it is used.",0
 txt_rw_gaveup:  dc.b    "The disk could not be written: the Greaseweazle did not answer as it should. Plug it in again and try once more. What is on the disk now may be part old, part new.",0
+txt_rk_item:    dc.b    "Write Changes to Disk",0
+txt_rk_changed: dc.b    "What is in drive A has been changed. Write it to the real disk?",0
+txt_rk_buttons: dc.b    "Write|Later",0
+txt_rk_same:    dc.b    "Nothing in drive A has been changed: the real disk holds what is shown.",0
+txt_rk_done:    dc.b    "The real disk is written. Every track that was changed was read back and is as it should be.",0
+txt_rk_first:   dc.b    "It is read before it is written",0
+txt_rk_other:   dc.b    "The disk in the real drive is not the one shown in drive A, so nothing was written to it. Put the right disk in and try once more: Write Changes to Disk, in drive A's menu.",0
+txt_rk_unread:  dc.b    "Some of the disk could not be read, so it is not written again: what cannot be read would be lost. Nothing was written.",0
+txt_rk_full:    dc.b    "What is in drive A is more than the disk holds. Nothing was written: take something away and try once more.",0
+txt_rk_kind:    dc.b    "This disk is laid out in a way that NovaOS does not write, so nothing was written to it.",0
+txt_rk_half:    dc.b    "The disk was not written through: it is part old, part new now, and out of drive A. What was to be on it is kept as an image in the folder Disks: Write to Real Disk... in its menu writes it.",0
+txt_rk_out:     dc.b    "The disk was taken out of the real drive before what was changed in drive A was written to it. Put it back and choose Write Changes to Disk in drive A's menu, or eject drive A.",0
 txt_rd_show:    dc.b    "Show Real Disk",0
 txt_rd_image:   dc.b    "Read Real Disk to an Image...",0
 txt_rd_list:    dc.b    "Its list of files: ",0

@@ -50,6 +50,13 @@ do_action:
         bsr     save_desktop
         bra     .done
 .notsavedesk:
+        cmp.w   #ACT_WRITEDISK,d0               ; what was changed on the real disk shown, written to it: in its
+        bne.s   .notkept                        ; icon's menu (in a window's it is an image that is written)
+        cmp.l   #ctx_real,ctx_items
+        bne.s   .notkept
+        jsr     write_changes
+        bra     .done
+.notkept:
         cmp.w   #ACT_SHOWDISK,d0                ; the disk in a real drive shown in drive A
         bne.s   .notshown
         jsr     show_disk

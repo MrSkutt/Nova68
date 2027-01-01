@@ -269,7 +269,9 @@ eject_drive:
 ; Drive D4's disk before it leaves the drive. Drive A's, if what is on it has been changed: its image is written
 ; from it, if that is wanted (the host compares the folder with the image and lays the image out anew:
 ; HOST_DISKSAVE), and the drive is heard → Z set: it may leave. Z clear: it stays in (Cancel; more on it than it
-; holds; the image could not be written). Return writes and Esc cancels; only a button leaves without writing
+; holds; the image could not be written). Return writes and Esc cancels; only a button leaves without writing.
+; A real drive's disk that is shown as it is (rd_real = 1) is asked about in the same way, and written to the
+; disk itself (keep_real, in realdisk.s)
 disk_keep:
         movem.l d0-d2/a0-a2,-(sp)
         moveq   #0,d2                           ; (D2 = 1: it stays)
@@ -278,6 +280,8 @@ disk_keep:
         bsr     disk_flag
         tst.w   (a1)
         beq     .out
+        cmp.w   #1,rd_real                      ; (a real drive's disk, shown as it is: written to the disk itself)
+        beq     .real
         moveq   #0,d1
         bsr     .host
         cmp.l   #2,d0
@@ -340,6 +344,21 @@ disk_keep:
 .out:   tst.w   d2
         movem.l (sp)+,d0-d2/a0-a2
         rts
+.real:  moveq   #0,d1                           ; what is in its folder is not what its list of files tells?
+        bsr     .host
+        cmp.l   #1,d0
+        bne     .out
+        lea     txt_rk_changed,a0
+        lea     txt_dk_write,a1
+        bsr     .ask
+        cmp.l   #2,d0                           ; Don't Write: it leaves, and the disk is as it was
+        beq     .out
+        cmp.l   #1,d0
+        bne     .stay                           ; (Cancel)
+        jsr     keep_real                       ; → D0 = 1: not written, and as it was: it stays (why is said)
+        cmp.w   #1,d0
+        beq     .stay
+        bra     .out
 .host:  bsr     disk_top                        ; → D0: HOST_DISKSAVE told (D1 = 0) or the image written (1)
         move.l  a0,HOST+HOST_ARG0
         move.l  d1,HOST+HOST_ARG1
@@ -791,6 +810,8 @@ ctx_real:                                       ; … a real drive's, shown in d
         dc.l    txt_i_open
         dc.w    ACT_IMAGEDISK
         dc.l    txt_rd_make
+        dc.w    ACT_WRITEDISK                   ; (here: what was changed in drive A, written to the disk)
+        dc.l    txt_rk_item
         dc.w    ACT_EJECT
         dc.l    txt_i_eject
         dc.w    -1

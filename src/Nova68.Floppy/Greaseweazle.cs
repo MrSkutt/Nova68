@@ -21,6 +21,8 @@ public enum FloppyError
     WriteProtected,
     /// <summary>A track did not read back as it was written (the disk is worn, or the drive does not write).</summary>
     NotWritten,
+    /// <summary>The disk in the drive is not the one that is shown any more.</summary>
+    AnotherDisk,
 }
 
 public sealed class FloppyException(FloppyError error, string message) : Exception(message)

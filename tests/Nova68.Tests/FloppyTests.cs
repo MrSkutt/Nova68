@@ -600,6 +600,224 @@ public class FloppyTests
 
     // The host's FLOPPYWRITE: a disk's image on the drive, or an empty disk of a kind, begins to be written to
     // the real disk in the background; FLOPPYSTEP tells how far it is and then that it is done, or why not
+    // A real disk that is shown (FLOPPYREAD with 1) is a folder: what is changed in the folder is told by DISKSAVE
+    // and written to the disk by FLOPPYWRITE with no image. The rest of the disk is read first, it is laid out anew
+    // with what the folder holds, and only the tracks that differ are written, each read back; the disk is then
+    // shown as it is now. Nothing is written to a disk that is write-protected, that is another one, or that has no
+    // room for it. A disk left half written is not shown any more, and what was to be on it is kept as an image
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void What_is_changed_in_the_folder_of_a_real_disk_shown_is_written_to_the_disk(bool amiga)
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-fk").FullName;
+        try
+        {
+            var big = ArchiveWriters.Sample(60_000, 3);
+            var text = "Read me first\r\n"u8.ToArray();
+            var image = amiga
+                ? ArchiveWriters.Adf("Work", true, ("Read Me", text), ("Tools/big", big))
+                : ArchiveWriters.AtariSt(("README.TXT", text), ("TOOLS/BIG.PRG", big));
+            var (readMe, tool, added, ending) = amiga ? ("Read Me", "Tools/big", "New file", ".adf") : ("README.TXT", "TOOLS/BIG.PRG", "NEW.TXT", ".st");
+            var fake = new FakeGreaseweazle();
+            if (amiga) fake.Amiga(image); else fake.Ibm(image, 2, 9);
+            using var drive = new RealDrive(() => new Greaseweazle(fake));
+            var archives = new Nova68.Archives.Archives();
+            var ram = new byte[1 << 12];
+            using var h = new HostInterface(ram) { RealDrive = drive, Archives = archives };
+            h.Mount(dir);
+            int Do(uint command, uint a0, uint a1 = 0, uint a2 = 0)
+            {
+                h.Write(HostInterface.Arg0, a0, 4);
+                h.Write(HostInterface.Arg1, a1, 4);
+                h.Write(HostInterface.Arg2, a2, 4);
+                h.Write(HostInterface.Command, command, 4);
+                return (int)h.Read(HostInterface.Result, 4);
+            }
+            uint Text(string s) { System.Text.Encoding.UTF8.GetBytes(s + "\0").CopyTo(ram, 0x100); return 0x100; }
+            int Long(int at) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(ram.AsSpan(0x400 + at));
+            string Kept() => System.Text.Encoding.UTF8.GetString(ram, 0x500, Array.IndexOf(ram, (byte)0, 0x500) - 0x500);
+            var wrote = false;
+            int Done()                                          // FLOPPYSTEP till it is no longer underway
+            {
+                wrote = false;
+                for (var n = 0; n < 6000; n++)
+                {
+                    var step = Do(HostInterface.CmdFloppyStep, 0x400, 0x500);
+                    if (step is not (1 or 2)) return step;
+                    wrote |= step == 2;
+                    Assert.True(!wrote || step == 2);           // (read, then written: never read again)
+                    Thread.Sleep(2);
+                }
+                throw new TimeoutException("it never ended");
+            }
+            int Changed() => Do(HostInterface.CmdDiskSave, Text(".disk-a"));
+            int Write() => Do(HostInterface.CmdFloppyWrite, 0, 0);
+            // The disk in the drive, read by another reader: its files and their bytes
+            Dictionary<string, byte[]> OnDisk()
+            {
+                byte[] bytes;
+                using (var gw = new Greaseweazle(fake)) bytes = RealDisk.Read(gw).Bytes;
+                var file = Path.Combine(dir, "ondisk" + ending);
+                File.WriteAllBytes(file, bytes);
+                var to = Path.Combine(dir, "ondisk");
+                if (Directory.Exists(to)) Directory.Delete(to, true);
+                archives.Extract(file, to, null, true);
+                File.Delete(file);
+                return Directory.EnumerateFiles(to, "*", SearchOption.AllDirectories)
+                    .ToDictionary(f => Path.GetRelativePath(to, f).Replace(Path.DirectorySeparatorChar, '/'), File.ReadAllBytes);
+            }
+            var a = Path.Combine(dir, ".disk-a");
+            string In(string path) => Path.Combine([a, .. path.Split('/')]);
+
+            Assert.Equal(0, Do(HostInterface.CmdFloppyRead, Text(".disk-a"), 1));
+            Assert.Equal(0, Done());
+            Assert.Equal(text.Length, new FileInfo(In(readMe)).Length);
+            Assert.Equal(big.Length, new FileInfo(In(tool)).Length);
+
+            // As it is: told so, and written so: not a track
+            Assert.Equal(0, Changed());
+            Assert.Equal(HostInterface.ErrBadCommand, Do(HostInterface.CmdDiskSave, Text(".disk-a"), 1));      // (an image's way of writing is not a real disk's)
+            Assert.Equal(0, Write());
+            Assert.Equal(0, Done());
+            Assert.Equal(0, fake.Writes);
+            Assert.False(fake.MotorOn);
+
+            // A file put in: told, and written. The disk holds the three, each as it is; far from every track is written
+            var more = ArchiveWriters.Sample(20_000, 5);
+            File.WriteAllBytes(In(added), more);
+            Assert.Equal(1, Changed());
+            Assert.Equal(0, Write());
+            Assert.Equal(0, Done());
+            Assert.True(wrote);
+            Assert.Equal("", Kept());
+            Assert.False(fake.MotorOn);
+            var first = fake.WrittenTracks.Count;
+            Assert.InRange(first, 2, 159);
+            Assert.Equal(first, fake.WrittenTracks.Distinct().Count());
+            var now = OnDisk();
+            Assert.Equal(new[] { readMe, tool, added }.Order(), now.Keys.Order());
+            Assert.Equal(text, now[readMe]);
+            Assert.Equal(big, now[tool]);
+            Assert.Equal(more, now[added]);
+            // … and is shown as it is now: nothing of it changed, its files read without the drive
+            Assert.Equal(0, Changed());
+            Assert.Equal(more.Length, new FileInfo(In(added)).Length);
+            var reads = fake.Reads;
+            Assert.Equal(more, drive.File(added));
+            Assert.Equal(reads, fake.Reads);
+
+            // One taken away and one written anew: only a few tracks are written this time, since the disk is known whole
+            File.Delete(In(readMe));
+            File.WriteAllBytes(In(added), "Shorter now\n"u8.ToArray());
+            Assert.Equal(1, Changed());
+            reads = fake.Reads;
+            Assert.Equal(0, Write());
+            Assert.Equal(0, Done());
+            Assert.InRange(fake.WrittenTracks.Count - first, 1, 40);
+            Assert.InRange(fake.Reads - reads, 1, 45);          // (a track to see the disk is the same, and each written one read back)
+            now = OnDisk();
+            Assert.Equal(new[] { tool, added }.Order(), now.Keys.Order());
+            Assert.Equal("Shorter now\n"u8.ToArray(), now[added]);
+            Assert.Equal(big, now[tool]);
+
+            // More than the disk holds: said (10), nothing written, and it stays shown as it is in the folder
+            var writes = fake.Writes;
+            File.WriteAllBytes(In("HUGE.BIN"), new byte[900_000]);
+            Assert.Equal(1, Changed());
+            Assert.Equal(0, Write());
+            Assert.Equal(HostInterface.ErrFloppy, Done());
+            Assert.Equal(10, Long(16));
+            Assert.Equal((writes, ""), (fake.Writes, Kept()));
+            File.Delete(In("HUGE.BIN"));
+            Assert.Equal(0, Changed());
+
+            // A write-protected disk: said (6), nothing written; with its tab shut again it is written
+            File.WriteAllBytes(In(amiga ? "Third" : "THIRD.TXT"), [1, 2, 3]);
+            fake.Protected = true;
+            Assert.Equal(0, Write());
+            Assert.Equal(HostInterface.ErrFloppy, Done());
+            Assert.Equal(6, Long(16));
+            Assert.Equal((writes, "", 1), (fake.Writes, Kept(), Changed()));
+            fake.Protected = false;
+            Assert.Equal(0, Write());
+            Assert.Equal(0, Done());
+            Assert.Equal(new byte[] { 1, 2, 3 }, OnDisk()[amiga ? "Third" : "THIRD.TXT"]);
+
+            // A track that never reads back as written: the disk is left half written. It is not shown any more, and
+            // what was to be on it is kept as an image, which holds it all
+            File.WriteAllBytes(In(amiga ? "Fourth" : "FOURTH.TXT"), ArchiveWriters.Sample(5000, 8));
+            for (var c = 0; c < 80; c++)                        // (every track: the first written that holds more than zeroes fails)
+                (fake.Spoiled[(c, 0)], fake.Spoiled[(c, 1)]) = (3, 3);
+            Assert.Equal(0, Write());
+            Assert.Equal(HostInterface.ErrFloppy, Done());
+            Assert.True(wrote);
+            Assert.Equal(7, Long(16));
+            Assert.Equal("/Disks/Disk not written" + ending, Kept());
+            var kept = archives.List(Path.Combine(dir, "Disks", "Disk not written" + ending))!;
+            Assert.Equal(new[] { tool, added, amiga ? "Third" : "THIRD.TXT", amiga ? "Fourth" : "FOURTH.TXT" }.Order(),
+                kept.Where(e => !e.IsFolder).Select(e => e.Path).Order());
+            Assert.Null(drive.Files());
+            Assert.Equal(0, Changed());                         // (no real disk's folder now)
+            Assert.Equal(HostInterface.ErrBadCommand, Write());
+
+            // Another disk in the drive than the one shown: said (8), and nothing written to it
+            fake.Spoiled.Clear();
+            if (amiga) fake.Amiga(image); else fake.Ibm(image, 2, 9);
+            Assert.Equal(0, Do(HostInterface.CmdFloppyRead, Text(".disk-a"), 1));
+            Assert.Equal(0, Done());
+            File.WriteAllBytes(In(added), more);
+            var other = amiga
+                ? ArchiveWriters.Adf("Other", true, ("Read Me", "Another disk!!\r\n"u8.ToArray()))
+                : ArchiveWriters.AtariSt(("README.TXT", "Another disk!!\r\n"u8.ToArray()), ("X.TXT", [1, 2, 3]));
+            if (amiga) fake.Amiga(other); else fake.Ibm(other, 2, 9);
+            writes = fake.Writes;
+            Assert.Equal(0, Write());
+            Assert.Equal(HostInterface.ErrFloppy, Done());
+            Assert.Equal(8, Long(16));
+            Assert.Equal((writes, ""), (fake.Writes, Kept()));
+            using (var gw = new Greaseweazle(fake)) Assert.Equal(other, RealDisk.Read(gw).Bytes);
+            Assert.Equal(1, Changed());                         // (it stays shown, as changed as it was)
+
+            // The right disk back in the drive: written, though the drive had seen it leave (a file of it asked for
+            // with the other one in the drive told it so)
+            Assert.Null(drive.File(tool));
+            Assert.Null(drive.Files());
+            if (amiga) fake.Amiga(image); else fake.Ibm(image, 2, 9);
+            Assert.Equal(0, Write());
+            Assert.Equal(0, Done());
+            Assert.True(wrote);
+            now = OnDisk();
+            Assert.Equal(new[] { readMe, tool, added }.Order(), now.Keys.Order());
+            Assert.Equal(more, now[added]);
+            Assert.Equal(big, now[tool]);
+            Assert.NotNull(drive.Files());
+            Assert.Equal(0, Changed());
+
+            // No disk in the drive: said (3), and it stays shown. A sector of it that cannot be read: it is not
+            // written again (9), since what was in that sector would be lost
+            File.WriteAllBytes(In(added), [9, 9]);
+            var disk = fake.Disk;
+            fake.Disk = null;
+            Assert.Equal(0, Write());
+            Assert.Equal(HostInterface.ErrFloppy, Done());
+            Assert.Equal(3, Long(16));
+            Assert.Equal(1, Changed());
+            if (amiga) fake.Amiga(image); else fake.Ibm(image, 2, 9);
+            Assert.Equal(0, Do(HostInterface.CmdFloppyRead, Text(".disk-a"), 1));
+            Assert.Equal(0, Done());
+            File.WriteAllBytes(In(added), more);
+            fake.Faults[(60, 1, amiga ? 4 : 5)] = 99;
+            writes = fake.Writes;
+            Assert.Equal(0, Write());
+            Assert.Equal(HostInterface.ErrFloppy, Done());
+            Assert.Equal(9, Long(16));
+            Assert.Equal((writes, "", 1), (fake.Writes, Kept(), Changed()));
+            Assert.False(fake.MotorOn);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void The_host_writes_an_image_or_an_empty_disk_to_the_real_disk_in_the_background()
     {
@@ -663,7 +881,7 @@ public class FloppyTests
             Assert.Equal(HostInterface.ErrNotFound, Do(HostInterface.CmdFloppyWrite, Text("none.img")));
             Assert.Equal(HostInterface.ErrNotArchive, Do(HostInterface.CmdFloppyWrite, Text("odd.st")));
             Assert.Equal(HostInterface.ErrNotArchive, Do(HostInterface.CmdFloppyWrite, Text("large.img")));
-            Assert.Equal(HostInterface.ErrBadArgument, Do(HostInterface.CmdFloppyWrite, 0, 0));
+            Assert.Equal(HostInterface.ErrBadCommand, Do(HostInterface.CmdFloppyWrite, 0, 0));            // (the disk shown: none is)
             Assert.Equal(HostInterface.ErrBadArgument, Do(HostInterface.CmdFloppyWrite, 0, BlankDisks.Kinds + 1));
             Assert.Equal(HostInterface.ErrAccess, Do(HostInterface.CmdFloppyWrite, Text("../a.adf")));
             Assert.Equal(writes, fake.Writes);
