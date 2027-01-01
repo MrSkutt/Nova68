@@ -738,6 +738,153 @@ public class BrowserTests
         return o.ToArray();
     }
 
+    private sealed class FakeViews : IPageViews
+    {
+        public readonly List<(string Url, int Width)> Asked = [];
+        public Func<string, int, PageView?> View = (_, _) => null;
+
+        public Task<PageView?> ViewAsync(string url, int width, CancellationToken cancel)
+        {
+            lock (Asked) Asked.Add((url, width));
+            return Task.FromResult(View(url, width));
+        }
+    }
+
+    [Fact]
+    public void The_browser_shows_a_web_page_as_it_looks_where_the_computer_can_and_a_press_is_the_link_there()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(dir, "system", "novaos.n68"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "browser.app"), Path.Combine(dir, "system", "apps", "browser.app"));
+        // A page as it looks, 900 rows of a colour, each with its own number written in it: four squares across from
+        // x = 300, each a digit of it in base six as a colour. Its link is at rows 100 to 139
+        uint[] digits = [0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFF00, 0xFFFF00FF, 0xFF00FFFF];
+        PageView Page(string url, string title, int w, uint colour) => new(url, title, w, 900,
+            [.. Enumerable.Range(0, w * 900).Select(i => (i % w - 300) / 8 is var k && i % w >= 300 && k < 4 ? digits[i / w / (k switch { 0 => 216, 1 => 36, 2 => 6, _ => 1 }) % 6] : colour)],
+            [new PageLink(20, 100, 200, 40, "https://a.b/next")]);
+        var views = new FakeViews
+        {
+            View = (u, w) => u switch
+            {
+                "https://a.b/x" => Page(u, "As it looks", w, 0xFFFF0000),
+                "https://a.b/next" => Page("https://a.b/next/ended", "The next", w, 0xFFFFFF00),
+                _ => null,
+            },
+        };
+        var net = new FakeNet { Answer = (u, _) => new NetPage(u, NetPageKind.Page, u.Contains("file") ? "# A file's page\n" : "# As text\n\nText.\n") };
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.Net = net;
+            m.Host.PageViews = views;
+            m.Host.Archives = new Nova68.Archives.Archives();
+            m.Host.BootPath = "system/apps/browser.app";
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(90);
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(8); }
+            void Type(string text) { foreach (var part in text.Chunk(6)) { m.Input.Text(new string(part)); Frames(4); } }
+            void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(30); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(8); }
+            var ram = m.Bus.Ram;
+            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 4, 0, 12];
+            var info = Enumerable.Range(0x100000, 0x1000000).First(i => ram[i] == 'N' && ram.AsSpan(i, 8).SequenceEqual(magic));
+            string Title() => Encoding.UTF8.GetString(ram, info + 172 + 52 + 16, 32).Split('\0')[0];
+            void Until(string title)
+            {
+                for (var i = 0; i < 3000 && Title() != title; i++) { m.RunFrame(); Thread.Sleep(1); }       // (laid out in the background)
+                Assert.Equal(title, Title());
+                Frames(10);
+            }
+            var (top, left) = NovaOSTests.FrontOrigin(m);
+            // The page's part of the window: 600 × 380 at first, under its bar of 32, a scroll bar of 8 at its right
+            uint At(int x, int y) => m.Screen[(top + 32 + y) * m.Video.ScreenWidth + left + x] & 0xFF_FFFF;
+            const uint Red = 0xFF0000, Yellow = 0xFFFF00;
+            // The page's row at a row of the window (−1: none of its rows is there)
+            int RowAt(int y)
+            {
+                var row = 0;
+                for (var k = 0; k < 4; k++)
+                {
+                    var digit = Array.IndexOf(digits, At(300 + k * 8 + 4, y) | 0xFF000000);
+                    if (digit < 0) return -1;
+                    row = row * 6 + digit;
+                }
+                return row;
+            }
+
+            // Text | Page is there, Text chosen: a page is its text
+            Until("Browser");
+            Type("a.b/x");
+            Key(0x28);
+            Until("As text");
+            Assert.Empty(views.Asked);
+
+            // Page chosen: the page had again as it looks, laid out for the window's width less its scroll bar
+            Click(left + 184 + 44 + 22, top + 5 + 11);
+            Until("As it looks");
+            Assert.Equal([("https://a.b/x", 592)], views.Asked);
+            Assert.Equal((Red, Red, Red), (At(0, 0), At(591, 0), At(299, 150)));
+            Assert.NotEqual(Red, At(592, 0));                               // (where it is in the page: its bar)
+            Assert.Equal([0, 1, 57, 150], new[] { 0, 1, 57, 150 }.Select(RowAt));       // (a row of it at each of the window's)
+
+            // Scrolled by the keys: a page down is all but two lines of what the window holds, End its last row at the
+            // window's last, Home its first (the window is lower than the screen here, so what it holds is worked out)
+            Key(0x4E);
+            var paged = RowAt(0);
+            Key(0x4D);
+            var holds = 900 - RowAt(0);
+            Assert.InRange(holds, 100, 348);
+            Assert.Equal(holds - 26, paged);
+            Assert.Equal(900 - holds + 150, RowAt(150));
+            Key(0x4A);
+            Assert.Equal(0, RowAt(0));
+            // The wheel: three lines of text a step
+            m.Input.MouseMove(left + 300, top + 100); Frames(5);
+            m.Input.Wheel(-1); Frames(10);
+            if (RowAt(0) == 0) { m.Input.Wheel(1); Frames(10); }            // (whichever way is down)
+            Assert.Equal(39, RowAt(0));
+            Key(0x4A);
+            Assert.Equal(0, RowAt(0));
+
+            // A press where there is no link: nothing; on the link: gone to, its page where it ended
+            Click(left + 250, top + 32 + 60);
+            Frames(20);
+            Assert.Equal("As it looks", Title());
+            Click(left + 50, top + 32 + 120);
+            Until("The next");
+            Assert.Equal(("https://a.b/next", 592), views.Asked[^1]);
+            Assert.Equal((Yellow, 0), (At(5, 0), RowAt(0)));
+            // Back: the one before, as it looks
+            Key(0x2A);
+            Until("As it looks");
+            Assert.Equal(("https://a.b/x", 592), views.Asked[^1]);
+            Assert.Equal(Red, At(5, 0));
+
+            // What cannot be shown as it looks (a file, no answer) is fetched as the text view fetches it
+            var asked = net.Asked.Count;
+            Type("a.b/file");
+            Key(0x28);
+            Until("A file's page");
+            Assert.Equal("https://a.b/file", views.Asked[^1].Url);
+            Assert.Equal(asked + 1, net.Asked.Count);
+            Assert.NotEqual(Red, At(5, 0));
+
+            // Text chosen: what is shown had again as its text; its own page is the same in both
+            Key(0x2A);
+            Until("As it looks");
+            Click(left + 184 + 22, top + 5 + 11);
+            Until("As text");
+            Assert.Equal(asked + 2, net.Asked.Count);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [Fact]
     public void The_browser_draws_a_pages_pictures_in_it_and_a_press_on_one_follows_its_link()
     {

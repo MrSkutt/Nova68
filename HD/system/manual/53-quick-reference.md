@@ -398,6 +398,10 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_NETDONE` | `32` | → 1 still being fetched, 0 there: the page as Markdown in the buffer |
 | `NET_URL` | `512` |  |
 | `HOST_NETPICTURE` | `81` | ARG0 = a web page's picture's address (http://, https://), ARG1 = a |
+| `HOST_NETVIEW` | `82` | ARG0 = a web page's address (as NETGET takes it), ARG3 = how wide it |
+| `HOST_NETVIEWDONE` | `83` | ARG1 = a buffer, ARG2 = its size → 1 while that page is still coming; |
+| `HOST_NETVIEWROWS` | `84` | ARG0 = the first row, ARG1 = where, ARG2 = how many, ARG3 = bytes a |
+| `HOST_NETVIEWLINK` | `85` | ARG0 = x, ARG3 = y in the page, ARG1 = a buffer, ARG2 = its size → 0: |
 | `HOST_NETSAVE` | `36` | ARG0 = a path (a folder's, ending in /: the file's own name there; |
 | `HOST_ARCLIST` | `33` | ARG0 = an archive (zip, lha, tar, tgz, gz, 7z, rar, arc, arj …), ARG1 = a |
 | `HOST_ARCEXTRACT` | `34` | ARG0 = an archive, ARG1 = a folder (made), ARG2 = the entries to take |

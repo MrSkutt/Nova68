@@ -24,6 +24,12 @@
 ; is laid out again with it (markdown.s asks pic_hook at each picture's line), and what is seen stays
 ; where it is. Until it is there, and if it cannot be had, what it shows stands for it.
 ;
+; Where the computer can lay a web page out as it looks (HOST_NETVIEW: a Mac's own WebKit, the page's scripts
+; not run), Text | Page beside the buttons chooses how web pages are shown. A page as it looks is the host's
+; picture of it: the rows seen are written by the host straight into the window's pixels as it is scrolled
+; (HOST_NETVIEWROWS), and a press is the link at that place (HOST_NETVIEWLINK). It is laid out for the window's width, again when
+; that has been another for a while. What cannot be shown so (a file, no answer) is fetched as text.
+;
 ; Build:  rmac -p -m68040 -i../../../sdk -o browser.app browser.s
 
         include "nova68.i"
@@ -34,7 +40,12 @@ H               equ     380
 BAR_H           equ     32                      ; its buttons and the address
 BTN_Y           equ     5
 BTN_H           equ     22
-FIELD_X         equ     186
+FIELD_X         equ     186                     ; the address: after the buttons …
+SEG_X           equ     184                     ; … or after Text | Page
+SEG_W           equ     44
+VIEW_INFO       equ     8+NET_URL+256           ; what the host tells of it: width.w, rows.l, address, title
+VIEW_WAIT       equ     30                      ; frames the window is another width before it is laid out for it
+K_VIEW          equ     1                       ; in the keep block: 1 the page view chosen
 FILE_MAX        equ     $200000                 ; a page's Markdown, at most
 HIST_N          equ     32                      ; the way back: each an address and its scroll
 HIST_SIZE       equ     (NET_URL+4)
@@ -119,6 +130,24 @@ open:   move.l  d1,d7
         clr.w   hist_n
         clr.w   editing
         clr.w   loading
+        clr.w   viewing
+        clr.w   view_lost
+        clr.w   view_skip
+        clr.w   page_mode
+        clr.w   view_can
+        move.l  #FIELD_X,field_x
+        clr.l   HOST+HOST_ARG0                  ; can pages be shown as they look here? (asked for none:
+        move.l  #HOST_NETVIEW,HOST+HOST_CMD     ; a bad argument where they can)
+        cmp.l   #ERR_BAD_ARG,HOST+HOST_RESULT
+        bne.s   .views
+        move.w  #1,view_can
+        move.l  #SEG_X+(SEG_W*2)+8,field_x
+        tst.l   d7                              ; (NovaOS starting again: the view it had)
+        beq.s   .views
+        cmp.b   #1,keep+K_VIEW
+        bne.s   .views
+        move.w  #1,page_mode
+.views: move.b  page_mode+1,keep+K_VIEW
         tst.l   d7
         beq.s   .home
         tst.b   keep+K_URL
@@ -156,6 +185,7 @@ show_text:
         bsr     copy_str
         clr.b   (a1)
         clr.w   loading
+        clr.w   viewing
         bsr     pics_forget
         bsr     layout
         clr.l   scroll
@@ -164,6 +194,28 @@ show_text:
 
 ; The page at url fetched, with the search's text A1 (or 0): the host fetches it while NovaOS goes on
 fetch:  movem.l d0/a0,-(sp)
+        tst.w   view_skip                       ; (it could not be shown as it looks: as text)
+        bne     .text
+        tst.w   page_mode                       ; the page as it looks, where that is chosen: asked for
+        beq     .text                           ; first (a search's text goes with the text's fetch)
+        move.l  a1,d0
+        bne     .text
+        move.l  #url,HOST+HOST_ARG0
+        moveq   #0,d0
+        move.w  win_w,d0
+        sub.l   #SB_W,d0
+        move.l  d0,HOST+HOST_ARG3
+        move.l  #HOST_NETVIEW,HOST+HOST_CMD
+        cmp.l   #1,HOST+HOST_RESULT
+        bne     .text                           ; (no address of the web's: as text)
+        move.w  d0,view_asked
+        move.w  d0,view_want
+        clr.w   view_wait
+        move.w  #2,loading
+        lea     txt_loading,a0
+        bsr     set_title
+        bra     .done
+.text:  clr.w   view_skip
         move.l  #url,HOST+HOST_ARG0
         move.l  fbuf,HOST+HOST_ARG1
         move.l  #FILE_MAX,HOST+HOST_ARG2
@@ -189,12 +241,15 @@ fetch:  movem.l d0/a0,-(sp)
 
 ; Each frame: the page asked for, if it is there
 tick:   tst.w   loading
-        beq     pics_tick
+        beq     idle_tick
+        cmp.w   #2,loading
+        beq     view_tick
         move.l  #HOST_NETDONE,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
         cmp.l   #1,d0
         beq     none                            ; (still coming)
         clr.w   loading
+        clr.w   viewing
         tst.l   d0
         bmi     .fail
         move.l  d0,d7
@@ -231,6 +286,81 @@ tick:   tst.w   loading
         bra     redraw
 .fail:  lea     txt_bad,a0
         bsr     show_text
+        bra     redraw
+
+; Nothing is asked for: a text's pictures; or a page as it looks had again, when the host has it no more
+; (a state loaded) or the window has been another width for a while
+idle_tick:
+        tst.w   viewing
+        beq     pics_tick
+        tst.w   view_lost
+        bne.s   .again
+        moveq   #0,d0
+        move.w  win_w,d0
+        sub.w   #SB_W,d0
+        cmp.w   view_asked,d0
+        beq.s   .same
+        cmp.w   view_want,d0                    ; (still being made another: not yet)
+        beq.s   .waited
+        move.w  d0,view_want
+.same:  clr.w   view_wait
+        bra     none
+.waited:
+        addq.w  #1,view_wait
+        cmp.w   #VIEW_WAIT,view_wait
+        blo     none
+.again: clr.w   view_lost
+        move.l  scroll,want_scroll
+        sub.l   a1,a1
+        bsr     fetch
+        bra     redraw
+
+; A page asked for as it looks: there, or not to be had so (then as text)
+view_tick:
+        move.l  #view_info,HOST+HOST_ARG1
+        move.l  #VIEW_INFO,HOST+HOST_ARG2
+        move.l  #HOST_NETVIEWDONE,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        cmp.l   #1,d0
+        beq     none                            ; (still coming)
+        tst.l   d0
+        bmi     .text
+        clr.w   loading
+        bsr     pics_forget                     ; (the text's pictures go with the text)
+        move.w  #1,viewing
+        clr.w   view_lost
+        clr.w   save_as
+        clr.w   secret
+        lea     view_info,a0
+        move.w  (a0)+,view_w
+        move.l  (a0)+,d0
+        move.l  d0,view_rows
+        sub.l   #MARGIN,d0                      ; (its end counted as the text's is)
+        move.l  d0,total_h
+        tst.b   (a0)                            ; its address, where it ended (none: too long, the one asked for)
+        beq.s   .asked
+        lea     url,a1
+.addr:  move.b  (a0)+,(a1)+
+        bne.s   .addr
+        bra.s   .title
+.asked: addq.l  #1,a0
+.title: tst.b   (a0)                            ; its title, or its address
+        bne.s   .named
+        lea     url,a0
+.named: bsr     set_title
+        move.l  want_scroll,scroll
+        bsr     clamp_scroll
+        lea     url,a0                          ; its address kept with the window, if it fits
+        bsr     length
+        clr.b   keep+K_URL
+        cmp.l   #APP_KEEPSIZE-K_URL-1,d0
+        bhs     redraw
+        lea     keep+K_URL,a1
+        bsr     copy_str
+        bra     redraw
+.text:  move.w  #1,view_skip
+        sub.l   a1,a1
+        bsr     fetch
         bra     redraw
 
 ; To the address A0 (from a link, or typed), with the search's text A1 (or 0): where it was kept to
@@ -898,10 +1028,12 @@ cube_tabs:
 
 ; ── Drawn ───────────────────────────────────────────────────────────────────
 
-draw:   bsr     md_size                         ; (another width: laid out again, at the same row)
+draw:   tst.w   viewing
+        bne     view_draw
+        bsr     md_size                         ; (another width: laid out again, at the same row)
         bsr     draw_bar
         bsr     md_draw
-        tst.w   loading
+badge:  tst.w   loading
         beq     none
         moveq   #0,d1                           ; Loading…: at the top right of the page
         move.w  win_w,d1
@@ -919,13 +1051,80 @@ draw:   bsr     md_size                         ; (another width: laid out again
         rom     ROM_GFXTEXT
         bra     none
 
-; Its buttons, the address (or what is typed), a line under them
+; A page as it looks: the rows seen, written by the host straight into the window's pixels (it keeps the
+; page; HOST_NETVIEWROWS), white where the page is not (beyond its end, the window made wider since), and
+; where it is in it
+view_draw:
+        move.w  d1,win_w
+        move.w  d2,win_h
+        bsr     clamp_scroll
+        bsr     draw_bar
+        moveq   #0,d1                           ; the window's pixels, their bytes a line
+        rom     ROM_GFXCANVASGET
+        move.l  d0,view_at
+        moveq   #1,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,view_line
+        moveq   #2,d1                           ; the pixels of a row: the window's, less its bar at the right
+        rom     ROM_GFXCANVASGET
+        moveq   #0,d3
+        move.w  win_w,d3
+        cmp.l   d0,d3
+        bls     .wide
+        move.l  d0,d3
+.wide:  subq.l  #SB_W,d3
+        ble     .drawn
+        move.l  d3,view_px
+        moveq   #3,d1                           ; the rows: the window's, under its buttons
+        rom     ROM_GFXCANVASGET
+        moveq   #0,d4
+        move.w  win_h,d4
+        cmp.l   d0,d4
+        bls     .high
+        move.l  d0,d4
+.high:  sub.l   #BAR_H,d4
+        ble     .drawn
+        move.l  view_line,d0                    ; where: under the buttons
+        mulu.w  #BAR_H,d0
+        add.l   view_at,d0
+        move.l  scroll,HOST+HOST_ARG0
+        move.l  d0,HOST+HOST_ARG1
+        move.l  d4,HOST+HOST_ARG2
+        move.l  view_line,d0                    ; bytes a line << 16 | pixels a row
+        swap    d0
+        clr.w   d0
+        or.l    view_px,d0
+        move.l  d0,HOST+HOST_ARG3
+        move.l  #HOST_NETVIEWROWS,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        bpl     .drawn
+        move.w  #1,view_lost                    ; (the host has it no more: had again, by the tick; white
+        moveq   #0,d1                           ; until then)
+        moveq   #BAR_H,d2
+        move.l  view_px,d3
+        move.l  #C_ONACCENT,d5
+        rom     ROM_GFXFILL
+.drawn: bsr     draw_place
+        bra     badge
+
+; Its buttons, Text | Page where both can be had, the address (or what is typed), a line under them
 draw_bar:
         moveq   #2,d7
 .btn:   bsr     button_place                    ; → D1 … D4, A0
         moveq   #0,d5
         rom     ROM_GUIBUTTON
         dbf     d7,.btn
+        tst.w   view_can
+        beq.s   .oneview
+        lea     txt_views,a0
+        move.l  #SEG_X,d1
+        moveq   #BTN_Y,d2
+        moveq   #SEG_W,d3
+        moveq   #BTN_H,d4
+        moveq   #0,d5
+        move.w  page_mode,d5
+        rom     ROM_GUISEGMENTS
+.oneview:
         lea     url,a0                          ; the address, or what is typed: as much of its end
         moveq   #-1,d6                          ; as fits
         tst.w   editing
@@ -959,7 +1158,7 @@ draw_bar:
         cmp.b   #$80,d0
         beq.s   .next
         bra.s   .fit
-.fits:  move.l  #FIELD_X,d1
+.fits:  move.l  field_x,d1
         moveq   #BTN_Y,d2
         moveq   #BTN_H,d4
         move.l  d6,d5
@@ -974,7 +1173,8 @@ draw_bar:
         bsr     hint                            ; → A0, or 0: nothing typed, what to type
         cmp.l   #0,a0
         beq.s   .line
-        move.l  #FIELD_X+6,d1
+        move.l  field_x,d1
+        addq.l  #6,d1
         moveq   #BTN_Y+6,d2
         tst.w   editing
         beq.s   .at
@@ -1014,7 +1214,8 @@ hint:   sub.l   a0,a0
 field_w:
         moveq   #0,d3
         move.w  win_w,d3
-        sub.l   #FIELD_X+8,d3
+        sub.l   field_x,d3
+        subq.l  #8,d3
         rts
 
 ; Button D7 (0 Home, 1 Back, 2 Reload) → D1 … D4 its place, A0 its label
@@ -1044,9 +1245,22 @@ press:  move.l  d1,d5
 .btn:   bsr     button_place
         rom     ROM_GUIHIT
         tst.l   d0
-        bne.s   .button
+        bne     .button
         dbf     d7,.btn
-        move.l  #FIELD_X,d1                     ; the address: edited
+        tst.w   view_can                        ; Text | Page: the other view
+        beq.s   .field
+        moveq   #1,d7
+.seg:   move.w  d7,d1
+        mulu.w  #SEG_W,d1
+        add.l   #SEG_X,d1
+        moveq   #BTN_Y,d2
+        moveq   #SEG_W,d3
+        moveq   #BTN_H,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne     .view
+        dbf     d7,.seg
+.field: move.l  field_x,d1                      ; the address: edited
         moveq   #BTN_Y,d2
         bsr     field_w
         moveq   #BTN_H,d4
@@ -1061,7 +1275,7 @@ press:  move.l  d1,d5
         tst.w   secret
         beq.s   .typed
         lea     mask_buf,a0
-.typed: move.l  #FIELD_X,d1
+.typed: move.l  field_x,d1
         move.l  d5,d2
         bsr     field_w
         move.l  fcur,d5                         ; (as it is drawn: −1 at its end)
@@ -1076,18 +1290,50 @@ press:  move.l  d1,d5
         cmp.w   #1,d7
         beq     back
         bra     reload
-.link:  bsr     md_link_at
+.view:  cmp.w   page_mode,d7                    ; the other view chosen: the page had again, in it
+        beq     none
+        move.w  d7,page_mode
+        move.b  d7,keep+K_VIEW
+        clr.w   editing
+        tst.b   url                             ; (its own page is the same in both)
+        beq     redraw
+        clr.l   want_scroll
+        sub.l   a1,a1
+        bsr     fetch
+        bra     redraw
+.link:  tst.w   viewing
+        bne.s   .place
+        bsr     md_link_at
         tst.l   d0
         bpl     follow
+.nolink:
         cmp.w   #1,editing                      ; (elsewhere: the address left as it was)
         bne     none
         clr.w   editing
         bra     redraw
+.place: move.l  d5,HOST+HOST_ARG0               ; a page as it looks: the link at that place in it
+        move.l  #view_link,HOST+HOST_ARG1
+        move.l  #NET_URL,HOST+HOST_ARG2
+        move.l  d6,d0
+        sub.l   #BAR_H,d0
+        add.l   scroll,d0
+        move.l  d0,HOST+HOST_ARG3
+        move.l  #HOST_NETVIEWLINK,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        ble.s   .nolink
+        clr.w   editing
+        lea     view_link,a0
+        sub.l   a1,a1
+        bsr     go_to
+        bra     redraw
 
 ; The right button (or Ctrl+click): a link's menu (Open, Download As..., Copy Address), or the page's
 right_press:
+        moveq   #-1,d0                          ; (a page as it looks: the page's menu)
+        tst.w   viewing
+        bne.s   .have
         bsr     md_link_at                      ; → D0
-        move.w  d0,menu_link
+.have:  move.w  d0,menu_link
         lea     popup_link,a0
         tst.l   d0
         bpl.s   .popup
@@ -1348,6 +1594,8 @@ popup_page:
         dc.w    -1
 
 ; Its buttons: x.w, width.w, label.l
+txt_views:      dc.b    "Text",0,"Page",0,0
+                even
 buttons:
         dc.w    8,56
         dc.l    txt_b_home
@@ -1371,7 +1619,8 @@ txt_home:       dc.b    "# Browser",10,10
                 dc.b    "gemini://, gopher:// or ftp:// it is taken as a web page's), or start here:",10,10
                 dc.b    "## The web",10,10
                 dc.b    "A web page is read as its text and its pictures: its headings, its paragraphs and its links, "
-                dc.b    "the menus after the text. No scripts are run, so a page that is made by them is empty here.",10,10
+                dc.b    "the menus after the text. No scripts are run, so a page that is made by them is empty here. "
+                dc.b    "Where **Text** and **Page** are at the top, **Page** shows a web page as it looks.",10,10
                 dc.b    "- [Search the web (DuckDuckGo)...](https://lite.duckduckgo.com/lite/#nova-ask=q)",10
                 dc.b    "- [Wikipedia](https://en.wikipedia.org/wiki/Main_Page)",10
                 dc.b    "- [Search Wikipedia...](https://en.wikipedia.org/w/index.php#nova-ask=search)",10
@@ -1430,7 +1679,23 @@ pic_bayer:      dc.b    5,128,32,160,8,136,40,168,192,64,224,96,200,72,232,104
 
         bss
 
-loading:        ds.w    1                       ; a page asked for, not yet there
+loading:        ds.w    1                       ; a page asked for, not yet there: 1 as text, 2 as it looks
+view_can:       ds.w    1                       ; this computer can show a page as it looks
+page_mode:      ds.w    1                       ; 1: web pages are shown as they look (Text | Page)
+viewing:        ds.w    1                       ; what is shown is a page as it looks
+view_skip:      ds.w    1                       ; the next fetch is the text's
+view_lost:      ds.w    1                       ; the host has the page no more: to be had again
+view_w:         ds.w    1                       ; the page's width …
+view_asked:     ds.w    1                       ; … the width it was asked for …
+view_want:      ds.w    1                       ; … the width the window has had …
+view_wait:      ds.w    1                       ; … for so many frames
+view_rows:      ds.l    1                       ; its rows
+view_at:        ds.l    1                       ; the window's pixels, their bytes a line, the pixels of a row
+view_line:      ds.l    1
+view_px:        ds.l    1
+field_x:        ds.l    1                       ; where the address is
+view_info:      ds.b    VIEW_INFO
+view_link:      ds.b    NET_URL
 editing:        ds.w    1                       ; 1 the address, 2 a search's text typed
 secret:         ds.w    1                       ; what is typed for the page not shown (a password)
 hist_n:         ds.w    1

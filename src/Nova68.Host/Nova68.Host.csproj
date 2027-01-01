@@ -32,4 +32,21 @@
     <None Include="..\..\sdk\basic\*.s" Link="sdk\basic\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The Browser's page view on a Mac: its helper (mac/webpage, the Mac's own WebKit) is built beside the program
+       where there is a Swift compiler; without it the Browser has its text view only -->
+  <PropertyGroup>
+    <WebPageSource>$(MSBuildThisFileDirectory)../../mac/webpage/webpage.swift</WebPageSource>
+    <WebPageTarget Condition="'$(RuntimeIdentifier)' == 'osx-arm64'">-target arm64-apple-macos12</WebPageTarget>
+    <WebPageTarget Condition="'$(RuntimeIdentifier)' == 'osx-x64'">-target x86_64-apple-macos12</WebPageTarget>
+  </PropertyGroup>
+  <Target Name="BuildWebPageHelper" AfterTargets="Build" Inputs="$(WebPageSource)" Outputs="$(OutDir)nova68-webpage"
+          Condition="$([MSBuild]::IsOSPlatform('OSX')) And Exists('/usr/bin/swiftc') And Exists('$(WebPageSource)')">
+    <!-- (asked of xcode-select first: without the developer tools, swiftc is a stand-in that asks to install them) -->
+    <Exec Command="if /usr/bin/xcode-select -p &gt;/dev/null 2&gt;&amp;1; then /usr/bin/swiftc -O $(WebPageTarget) -o &quot;$(OutDir)nova68-webpage&quot; &quot;$(WebPageSource)&quot;; fi"
+          ContinueOnError="true" IgnoreStandardErrorWarningFormat="true" StandardOutputImportance="low" StandardErrorImportance="low" />
+  </Target>
+  <Target Name="PublishWebPageHelper" AfterTargets="Publish" Condition="Exists('$(OutDir)nova68-webpage')">
+    <Copy SourceFiles="$(OutDir)nova68-webpage" DestinationFolder="$(PublishDir)" />
+  </Target>
+
 </Project>

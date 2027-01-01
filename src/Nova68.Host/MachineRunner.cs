@@ -45,6 +45,7 @@ public static class MachineRunner
         var netFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Nova68", "net.json");
         var knownHosts = Path.Combine(Path.GetDirectoryName(netFile)!, "known_hosts");      // ssh:// too: the host keys trusted
         machine.Host.Net = new Nova68.Ssh.SftpPages(new NetPages(), knownHosts);   // NovaOS's browser's pages: Gemini, Gopher, FTP, SFTP
+        machine.Host.PageViews = WebKitPages.Find();                              // … and web pages as they look, where the Mac's WebKit lays them out
         var links = new AskingLinks(new Nova68.Ssh.SshLinks(new NetLinks(), knownHosts), NetPermissions.Load(netFile));
         links.PermissionsChanged += () => links.Permissions.Save(netFile);
         machine.Host.Links = links;

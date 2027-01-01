@@ -100,6 +100,10 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdFloppyStop = 76; // the reading or the writing stopped; Arg0 = a buffer (256) or 0 → 0; or, if the disk shown was being written (FLOPPYWRITE) and is left half written, 1: what was to be on it is kept as an image, its path in the buffer, 2: and no image could be kept
     public const uint CmdFloppyWrite = 80; // Arg0 = a disk's image (of 720 KB, 880 KB or 1.44 MB: a PC's, an Atari ST's, an Amiga's), or 0 and Arg1 = a kind of disk + 1 (BlankDisks): an empty one → 0: it begins to be written to the disk in the real drive, in the background, over all that is on that disk (FLOPPYSTEP tells how far it is, FLOPPYSTOP leaves the disk half written); ErrNotArchive: not an image that is written. Arg0 = 0 and Arg1 = 0: the real disk that is shown (FLOPPYREAD with 1) is written again as its folder is now: the rest of it is read, it is laid out anew as DISKSAVE lays out an image, and only the tracks that differ are written
     public const uint CmdNetPicture = 81; // Arg0 = a web page's picture's address (http://, https://), Arg1 = a buffer, Arg2 = its size, Arg3 = the most it may be: width << 16 | height → 1: it is being fetched, while the program goes on (asked again until it is not); else the bytes written: width.w, height.w, then its pixels row by row, a long each, $AARRGGBB, made smaller to fit and to what the buffer holds, its shape kept; ErrNotPicture: it could not be fetched, or is none that is read (a PNG, a JPEG and a GIF are)
+    public const uint CmdNetView = 82;    // Arg0 = a web page's address (as NETGET takes it; http://, https://), Arg3 = how wide it is to be laid out (200–2048) → 1: the computer lays it out as it looks while the program goes on (NETVIEWDONE tells); ErrBadArgument: no address of the web's; ErrBadCommand: web pages cannot be shown as they look on this computer
+    public const uint CmdNetViewDone = 83; // Arg1 = a buffer, Arg2 = its size → 1 while the page NETVIEW asked for is still coming; else the bytes written: its width.w, its rows.l, its address (where it ended; empty if it is too long for the buffer) and its title, each ending with 0; ErrNotPicture: it could not be shown as a page (no answer, a file that is no page), or none was asked for
+    public const uint CmdNetViewRows = 84; // Arg0 = the first row, Arg1 = where, Arg2 = how many rows, Arg3 = bytes a line << 16 | pixels a row (0: the page's width, its rows one after another) → the pixels written: so many rows of the page there (NETVIEWDONE), a byte a pixel, NovaOS's colours for pictures (the cube's, 76–255), white beyond its end and its right edge; so a window's own pixels can be given (ROM_GFXCANVASGET); ErrNotPicture: there is no page
+    public const uint CmdNetViewLink = 85; // Arg0 = x, Arg3 = y in the page there, Arg1 = a buffer, Arg2 = its size → 0: no link there; else the bytes written: the address the link there goes to, ending with 0
     public const uint CmdFloppyWatch = 77; // Arg0 = 1: the real drive is watched (it is looked every few seconds whether a disk is in it), 0: not any more → 1: a disk has been put in since it was asked last, 2: the disk has been taken out, 0: neither
     public const uint CmdDiskNew = 78;    // Arg0 = a file's path, Arg1 = the kind of disk (0 a PC's of 720 KB, 1 of 1.44 MB, 2 an Atari ST's of 720 KB, 3 an Amiga's of 880 KB, 4 the same with the fast file system) → 0: the file is an empty disk of that kind, formatted; ErrExists: the path is taken (nothing is replaced). 256 added to the kind: the file is there, an empty disk, and is made anew (an Amiga's named as its file is now); ErrExists if it is anything else
     public const uint CmdDiskSave = 79;   // Arg0 = the folder a disk's image was unpacked to (ARCEXTRACT with flag 4), Arg1 = 0: told; 1: the image written from the folder if it has been changed, Arg2 = a buffer (8 bytes) or 0 → 0: the folder holds what the image does (or has been written to it, or is no disk's); 1: it has been changed, and can be written; 2: changed, but the image is not of a kind that is written; 3: changed, and more than the disk holds (the buffer: the kilobytes it takes.l, the kilobytes the disk holds.l); 4: the image is not where it was (whether changed is not known). The folder of a real disk that is shown (FLOPPYREAD): told only, 0 or 1 (FLOPPYWRITE writes it)
@@ -700,6 +704,115 @@ public sealed class HostInterface : IDevice, IDisposable
         for (var i = 0; i < count; i++) BinaryPrimitives.WriteUInt32BigEndian(at[(4 + i * 4)..], fit.Pixels[i]);
         Wrote(buffer, 4 + count * 4);
         return 4 + count * 4;
+    }
+
+    /// <summary>Web pages as they look, for the Browser's page view (NETVIEW …); null where the computer cannot lay one out.</summary>
+    public IPageViews? PageViews { get; set; }
+
+    // The page being laid out, or laid out, for the page view: the computer's, not the machine's (see ShownPage)
+    private readonly ShownPage _page = new();
+
+    /// <summary>A web page asked for as it looks: laid out in the background, anew each time it is asked for.</summary>
+    private int NetView(uint urlAddress, uint width)
+    {
+        if (PageViews is not { } views) return ErrBadCommand;
+        if (urlAddress == 0 || ReadString(urlAddress) is not { } typed || typed.Trim().Length == 0 || width is < 200 or > 2048) return ErrBadArgument;
+        var url = NetPages.Normalise(typed);
+        if (!(url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))) return ErrBadArgument;
+        _page.Cancel?.Cancel();                                     // (one still coming is let go; the one there stays until this one is)
+        var stop = _page.Cancel = new CancellationTokenSource();
+        _page.Coming = Task.Run(async () =>
+        {
+            var view = await views.ViewAsync(url, (int)width, stop.Token);
+            if (view is not { Width: >= 1 and <= 2048, Rows: >= 1 and <= 65535 } || view.Pixels.Length < view.Width * view.Rows) return ((PageView, byte[])?)null;
+            return (view with { Pixels = [] }, view.ToCube());
+        }, stop.Token);
+        return 1;
+    }
+
+    /// <summary>The page NETVIEW asked for, when it is there: what it is; from then on it is the one NETVIEWROWS and NETVIEWLINK give.</summary>
+    private int NetViewDone(uint buffer, uint size)
+    {
+        if (_page.Coming is not { } coming) return ErrNotPicture;
+        if (!coming.IsCompleted) return 1;
+        if (size < 16 || buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
+        if (!ReferenceEquals(_page.Taken, coming))
+        {
+            if (!coming.IsCompletedSuccessfully || coming.Result is not { } come)
+            {
+                _page.Coming = null;
+                return ErrNotPicture;
+            }
+            (_page.View, _page.Cube, _page.Taken) = (come.View, come.Cube, coming);
+        }
+        var page = _page.View!;
+        static byte[] Fitted(string text, int most)                 // (cut between letters, not in one)
+        {
+            var bytes = Encoding.UTF8.GetBytes(text.ReplaceLineEndings(" "));
+            if (bytes.Length <= most) return bytes;
+            var end = most;
+            while (end > 0 && (bytes[end] & 0xC0) == 0x80) end--;
+            return bytes[..end];
+        }
+        var address = Encoding.UTF8.GetBytes(page.Address);
+        if (address.Length > NetUrlSize - 1 || 6 + address.Length + 2 > size) address = [];
+        var title = Fitted(page.Title, (int)Math.Min(200, size - 6 - address.Length - 2));
+        var at = _ram.AsSpan((int)buffer);
+        BinaryPrimitives.WriteUInt16BigEndian(at, (ushort)page.Width);
+        BinaryPrimitives.WriteUInt32BigEndian(at[2..], (uint)page.Rows);
+        address.CopyTo(at[6..]);
+        at[6 + address.Length] = 0;
+        title.CopyTo(at[(7 + address.Length)..]);
+        at[7 + address.Length + title.Length] = 0;
+        var wrote = 8 + address.Length + title.Length;
+        Wrote(buffer, wrote);
+        return wrote;
+    }
+
+    /// <summary>
+    /// Rows of the page there, a byte a pixel (NovaOS's colours for pictures), white beyond its end and its right
+    /// edge: so many pixels of each, each row so many bytes after the one before (a window's own pixels, say).
+    /// </summary>
+    private int NetViewRows(uint first, uint buffer, uint rows, uint shape)
+    {
+        if (_page.View is not { } page || _page.Cube is not { } cube) return ErrNotPicture;
+        int width = (int)(shape & 0xFFFF), line = (int)(shape >> 16);
+        if (shape == 0) width = line = page.Width;
+        if (rows is < 1 or > 4096 || width < 1 || line < width) return ErrBadArgument;
+        var need = (long)line * (rows - 1) + width;
+        if (buffer > _ram.Length || need > _ram.Length - buffer) return ErrBadArgument;
+        var have = Math.Min(width, page.Width);
+        for (var i = 0; i < rows; i++)
+        {
+            var row = _ram.AsSpan((int)(buffer + (long)i * line), width);
+            if ((long)first + i < page.Rows)
+            {
+                cube.AsSpan(((int)first + i) * page.Width, have).CopyTo(row);
+                row[have..].Fill(PageView.White);
+            }
+            else row.Fill(PageView.White);
+        }
+        Wrote(buffer, need);
+        return width * (int)rows;
+    }
+
+    /// <summary>The link at a place in the page there: the smallest of those around it (a link in a box that is one too).</summary>
+    private int NetViewLink(uint x, uint y, uint buffer, uint size)
+    {
+        if (_page.View is not { } page) return ErrNotPicture;
+        if (size < 2 || buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
+        PageLink? found = null;
+        foreach (var link in page.Links)
+            if (x >= link.X && x < (long)link.X + link.Width && y >= link.Y && y < (long)link.Y + link.Height
+                && (found is not { } had || (long)link.Width * link.Height < (long)had.Width * had.Height))
+                found = link;
+        if (found is not { } there) return 0;
+        var address = Encoding.UTF8.GetBytes(there.Address);
+        if (address.Length + 1 > size) return 0;
+        address.CopyTo(_ram.AsSpan((int)buffer));
+        _ram[buffer + address.Length] = 0;
+        Wrote(buffer, address.Length + 1);
+        return address.Length + 1;
     }
 
     /// <summary>A file of the drive sent into an FTP folder while the program goes on: NETDONE gives the folder's page after it.</summary>
@@ -1615,6 +1728,10 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdFloppyStop => FloppyStop(_arg0),
                 CmdFloppyWrite => FloppyWrite(_arg0, _arg1),
                 CmdNetPicture => NetPicture(_arg0, _arg1, _arg2, _arg3),
+                CmdNetView => NetView(_arg0, _arg3),
+                CmdNetViewDone => NetViewDone(_arg1, _arg2),
+                CmdNetViewRows => NetViewRows(_arg0, _arg1, _arg2, _arg3),
+                CmdNetViewLink => NetViewLink(_arg0, _arg3, _arg1, _arg2),
                 CmdFloppyWatch => RealDrive is null ? ErrBadCommand : RealDrive.Watch(_arg0 != 0),
                 CmdDiskNew => DiskNew(_arg0, _arg1),
                 CmdDiskSave => DiskSave(_arg0, _arg1 != 0, _arg2),

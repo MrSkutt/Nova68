@@ -462,6 +462,23 @@ HOST_NETPICTURE equ     81              ; ARG0 = a web page's picture's address 
                                         ;   shape kept. ERR_NOT_PICTURE: it could not be fetched, or is none that
                                         ;   is read (a PNG, a JPEG and a GIF are); ERR_NO_NET. The host keeps
                                         ;   the pictures it has fetched a while: one asked for again comes at once
+HOST_NETVIEW    equ     82              ; ARG0 = a web page's address (as NETGET takes it), ARG3 = how wide it
+                                        ;   is to be laid out (200–2048) → 1: the computer lays it out as it
+                                        ;   looks, as a web browser does, its own scripts not run, while the
+                                        ;   program goes on. ERR_BAD_ARG: no address of the web's;
+                                        ;   ERR_BAD_CMD: pages cannot be shown as they look on this computer
+HOST_NETVIEWDONE equ    83              ; ARG1 = a buffer, ARG2 = its size → 1 while that page is still coming;
+                                        ;   else the bytes written: its width.w, its rows.l, its address
+                                        ;   (where it ended) and its title, each ending with 0.
+                                        ;   ERR_NOT_PICTURE: it cannot be shown as a page (a file, no answer)
+HOST_NETVIEWROWS equ    84              ; ARG0 = the first row, ARG1 = where, ARG2 = how many, ARG3 = bytes a
+                                        ;   line << 16 | pixels a row (0: the page's width, row after row) →
+                                        ;   the pixels written: those rows of the page, a byte a pixel (the
+                                        ;   colours for pictures, 76–255), white beyond its end and its right
+                                        ;   edge: a window's own pixels can be given (ROM_GFXCANVASGET).
+                                        ;   The host keeps the page; ERR_NOT_PICTURE: it has none
+HOST_NETVIEWLINK equ    85              ; ARG0 = x, ARG3 = y in the page, ARG1 = a buffer, ARG2 = its size → 0:
+                                        ;   no link there; else the bytes written: where the link there goes
 HOST_NETSAVE    equ     36              ; ARG0 = a path (a folder's, ending in /: the file's own name there;
                                         ;   the path used written back, 256 bytes) or 0: the file NETDONE
                                         ;   kept (3) saved or forgotten; ARG1 = a buffer, ARG2 = its size:
