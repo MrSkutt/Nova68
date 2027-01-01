@@ -14,6 +14,7 @@
     <ProjectReference Include="..\Nova68.Ssh\Nova68.Ssh.csproj" />
     <ProjectReference Include="../Nova68.Printer/Nova68.Printer.csproj" />
     <ProjectReference Include="../Nova68.Voice/Nova68.Voice.csproj" />
+    <ProjectReference Include="../Nova68.Floppy/Nova68.Floppy.csproj" />
     <ProjectReference Include="..\Nova68.Assembler\Nova68.Assembler.csproj" />
     <ProjectReference Include="..\Nova68.Basic\Nova68.Basic.csproj" />
   </ItemGroup>

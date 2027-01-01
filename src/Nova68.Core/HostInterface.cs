@@ -94,6 +94,11 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdCopyStart = 70;  // Arg0 = path, Arg1 = the copy's path, Arg2 = a buffer (16 bytes) or 0 → a copy as COPY makes, begun and not yet made: what there is to copy as DIRSIZE tells it (files.l, folders.l, bytes.l, kilobytes.l; here every file, those DIRINFO leaves out too); 0, or COPY's errors. One at a time: one begun before and not ended is stopped. Arg1 = 0: nothing is begun, only counted
     public const uint CmdCopyStep = 71;   // Arg0 = the most bytes to copy now, Arg1 = a buffer (16 bytes) or 0, Arg2 = a buffer (64 bytes) or 0 for the name of the file at hand → the copy begun goes on: files done.l, files in all.l, bytes done.l, bytes in all.l (2 GB − 1 at most); 1 there is more, 0 all of it is copied, or an error (and the copy is stopped)
     public const uint CmdCopyStop = 72;   // the copy begun is ended, and what was made of it removed → 0
+    public const uint CmdFloppyInfo = 73; // Arg0 = a buffer, Arg1 = its size → what the real disk drive is on ("Greaseweazle F1, firmware 1.6"), its length; ErrNotFound: none is there
+    public const uint CmdFloppyRead = 74; // Arg0 = a folder, Arg1 = 0: for the image (made if it is not there); 1: the disk is shown in that folder (made anew), its files only listed, each read from the disk when it is used → 0: the disk in the real drive begins to be read, in the background
+    public const uint CmdFloppyStep = 75; // Arg0 = a buffer (the track at hand.l, the tracks in all.l, the sectors not read.l, whose disk.l: 1 Amiga, 2 Atari ST, 3 PC; why not.l), Arg1 = a buffer (256) for the image's path → 1: it is being read; 0: read, and its image written (its path there); ErrFloppy: it could not be (why: 1 no device, 2 no drive, 3 no disk, 4 a disk not known, 5 the device gave up)
+    public const uint CmdFloppyStop = 76; // the reading stopped
+    public const uint CmdFloppyWatch = 77; // Arg0 = 1: the real drive is watched (it is looked every few seconds whether a disk is in it), 0: not any more → 1: a disk has been put in since it was asked last, 2: the disk has been taken out, 0: neither
     public const uint CmdDirStamp = 67;   // Arg0 = a folder's path, Arg1 = 1: looked at anew → a number for what DIRINFO tells of it now (another one when that changes)
     public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
@@ -125,6 +130,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const int ErrNotPicture = -25; // PICREAD: not one of the old computers' pictures (or damaged)
     public const int ErrNotDocument = -26; // DOCREAD: not a Calamus document (or damaged)
     public const int ErrNotFont = -27;     // FONTREAD: not a Calamus font (or damaged)
+    public const int ErrFloppy = -29;      // FLOPPYSTEP: the real disk could not be read (why is in its buffer)
     public const int ErrFull = -28;        // ARCEXTRACT: what is in a CD's or a hard disk's image is more than the drive has room for
     public const int ErrDamaged = -24;    // ARCEXTRACT: the archive is damaged, or packed in a way that cannot be read    // SONG: not a song that can be read (as the ROM's ERR_NOT_SONG)
 
@@ -1373,6 +1379,15 @@ public sealed class HostInterface : IDevice, IDisposable
     {
         CloseAll();
         _root = folder is null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        LiveEnd();
+        try
+        {
+            // (a real disk shown when the machine was last on: its files were only listed, so it is gone)
+            if (_root is not null && Directory.Exists(_root))
+                foreach (var left in Directory.GetDirectories(_root, ".*"))
+                    if (System.IO.File.Exists(Path.Combine(left, LiveMark))) Directory.Delete(left, recursive: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         _cwd = "";
         _listed = null;
         _stamps.Clear();
@@ -1423,7 +1438,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private int Execute(uint command)
     {
         // what changes files: the folders listed are listed again
-        if (command is CmdMakeDir or CmdRename or CmdCopy or CmdCopyStart or CmdCopyStep or CmdCopyStop or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd or CmdPrnPrint or CmdMapWrite or CmdSfxWrite or CmdSfxInst
+        if (command is CmdMakeDir or CmdRename or CmdCopy or CmdCopyStart or CmdCopyStep or CmdCopyStop or CmdFloppyStep or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd or CmdPrnPrint or CmdMapWrite or CmdSfxWrite or CmdSfxInst
             || command == CmdTrackMake && (_arg2 is TrackKeep or TrackForget)
             || command == CmdWrite && Link(_arg0) is null
             || command == CmdOpen && _arg1 != 0 && !IsLinkAddress(_arg0))
@@ -1502,6 +1517,11 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdCopyStart => CopyStart(_arg0, _arg1, _arg2),
                 CmdCopyStep => CopyStep(_arg0, _arg1, _arg2),
                 CmdCopyStop => CopyStop(),
+                CmdFloppyInfo => FloppyInfo(_arg0, _arg1),
+                CmdFloppyRead => FloppyRead(_arg0, _arg1 != 0),
+                CmdFloppyStep => FloppyStep(_arg0, _arg1),
+                CmdFloppyStop => FloppyStop(),
+                CmdFloppyWatch => RealDrive is null ? ErrBadCommand : RealDrive.Watch(_arg0 != 0),
                 CmdDirStamp => DirStamp(_arg0, _arg1 != 0),
                 CmdPrnScroll => PrnScroll((int)_arg0, _arg1, _arg2),
                 CmdArcList => ArcList(_arg0, _arg1, _arg2),
@@ -1829,6 +1849,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (ReadOnly(to) || !copy && ReadOnly(from)) return ErrAccess;
         var (fromThere, toThere) = (InRemote(from), InRemote(to));
         if (fromThere && !toThere) Remote!.Fetch(from, all: true);          // (a folder of the server's: all in it)
+        if (_shown.Files is not null && !LiveFetch(from, all: true)) return ErrIo; // (a real disk's: read from it first)
         var isFolder = Directory.Exists(from);
         if (!isFolder && !System.IO.File.Exists(from)) return ErrNotFound;
         if (!Directory.Exists(Path.GetDirectoryName(to))) return ErrNotFound;
@@ -1901,6 +1922,8 @@ public sealed class HostInterface : IDevice, IDisposable
     {
         if (_copying is not { } c) return;
         _copying = null;
+        _shown.Stop?.Cancel();                                  // (a file of a real disk being read for it)
+        (_shown.Stop, _shown.Fetch, _shown.Fetched) = (null, null, 0);
         c.In?.Dispose();
         c.Out?.Dispose();
         if (!remove) return;
@@ -1919,7 +1942,10 @@ public sealed class HostInterface : IDevice, IDisposable
         if (_root is null) return ErrNoDrive;
         if (buffer != 0 && buffer > _ram.Length - 16) return ErrBadArgument;
         if (ReadString(fromAddress) is not { } fromPath) return ErrBadArgument;
-        if (Resolve(fromPath) is not { } from) return ErrAccess;
+        _shown.NoFetch = true;                                        // (a real disk's file: read step by step, by COPYSTEP)
+        var from = Resolve(fromPath);
+        _shown.NoFetch = false;
+        if (from is null) return ErrAccess;
         var to = from;
         if (!only)
         {
@@ -1998,6 +2024,22 @@ public sealed class HostInterface : IDevice, IDisposable
             while (c.File < c.Files.Count)
             {
                 var (from, to, _) = c.Files[c.File];
+                if (c.In is null && (_shown.Fetch is not null || LivePending(from)))    // a real disk's file, only listed yet: read from the disk first
+                {
+                    if (_shown.Fetch is null)
+                    {
+                        var stop = _shown.Stop = new CancellationTokenSource();
+                        _shown.Fetch = Task.Run(() => LiveFetch(from, false, n => _shown.Fetched = n, stop.Token));
+                    }
+                    if (!_shown.Fetch.IsCompleted) break;
+                    var fetched = _shown.Fetch.Result;
+                    (_shown.Fetch, _shown.Fetched, _shown.Stop) = (null, 0, null);
+                    if (!fetched)
+                    {
+                        CopyEnd(remove: true);
+                        return ErrIo;
+                    }
+                }
                 c.In ??= new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read);
                 c.Out ??= new FileStream(to, FileMode.CreateNew, FileAccess.Write);
                 var read = left > 0 ? c.In.Read(chunk, 0, (int)Math.Min(chunk.Length, left)) : -1;
@@ -2025,7 +2067,7 @@ public sealed class HostInterface : IDevice, IDisposable
             var at = _ram.AsSpan((int)buffer);
             BinaryPrimitives.WriteInt32BigEndian(at, c.File);
             BinaryPrimitives.WriteInt32BigEndian(at[4..], c.Files.Count);
-            BinaryPrimitives.WriteInt32BigEndian(at[8..], (int)Math.Min(c.Done, int.MaxValue));
+            BinaryPrimitives.WriteInt32BigEndian(at[8..], (int)Math.Min(c.Done + _shown.Fetched, int.MaxValue));
             BinaryPrimitives.WriteInt32BigEndian(at[12..], (int)Math.Min(c.All, int.MaxValue));
             Wrote(buffer, 16);
         }
@@ -2050,6 +2092,167 @@ public sealed class HostInterface : IDevice, IDisposable
         return 0;
     }
 
+    /// <summary>A real disk drive (FLOPPYINFO, FLOPPYREAD, FLOPPYSTEP, FLOPPYSTOP): a Greaseweazle on a USB port; null: none (a web page).</summary>
+    public IRealDrive? RealDrive { get; set; }
+
+    // A real disk shown as it is in the drive (FLOPPYREAD, Arg1 = 1): its files are made in a folder, each
+    // with its size and time but without its bytes, which are read from the disk when the file is first used.
+    // What the host keeps of that is the computer's doing, not the machine's state (see ShownDisk)
+    private readonly ShownDisk _shown = new();
+    private const string LiveMark = ".real-disk";
+
+    // What is at a path, or (all) all under it, read from the real disk if it is only listed yet → false: it could not be
+    private bool LiveFetch(string full, bool all = false, Action<long>? progress = null, CancellationToken stop = default)
+    {
+        List<string> wanted;
+        lock (_shown.Lock)
+        {
+            if (_shown.Files is null) return true;
+            wanted = !all ? _shown.Files.ContainsKey(full) ? [full] : []
+                : [.. _shown.Files.Keys.Where(k => k.Length > full.Length && k.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || k.Equals(full, StringComparison.OrdinalIgnoreCase))];
+        }
+        long before = 0;
+        foreach (var file in wanted)
+        {
+            string? diskPath;
+            lock (_shown.Lock)
+                if (_shown.Files is null || !_shown.Files.TryGetValue(file, out diskPath)) continue;
+            var start = before;
+            var bytes = RealDrive?.File(diskPath, progress is null ? null : n => progress(start + n), stop);
+            if (bytes is null) return false;
+            lock (_shown.Lock)
+            {
+                if (_shown.Files is null || !_shown.Files.Remove(file)) continue;
+                try
+                {
+                    var time = System.IO.File.GetLastWriteTimeUtc(file);
+                    System.IO.File.WriteAllBytes(file, bytes);
+                    System.IO.File.SetLastWriteTimeUtc(file, time);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+            }
+            before += bytes.Length;
+        }
+        return true;
+    }
+
+    private bool LivePending(string full)
+    {
+        lock (_shown.Lock) return _shown.Files is not null && _shown.Files.ContainsKey(full);
+    }
+
+    private void LiveEnd()
+    {
+        lock (_shown.Lock) (_shown.Files, _shown.Root) = (null, null);
+        RealDrive?.Close();
+    }
+
+    // The disk's files made in the folder, without their bytes
+    private int LiveShow(string folder)
+    {
+        if (RealDrive!.Files() is not { } files) return ErrFloppy;
+        try
+        {
+            lock (_shown.Lock) (_shown.Files, _shown.Root) = (null, null);     // (the drive keeps the disk it has just listed)
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            Directory.CreateDirectory(folder);
+            var live = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in files)
+            {
+                var parts = f.Path.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries).Select(LiveName).ToArray();
+                if (parts.Length == 0 || parts.Any(p => p.Length == 0)) continue;
+                var full = Path.GetFullPath(Path.Combine([folder, .. parts]));
+                if (!full.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal)) continue;
+                if (f.IsFolder)
+                {
+                    Directory.CreateDirectory(full);
+                    continue;
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                if (System.IO.File.Exists(full) || Directory.Exists(full)) continue;            // (two names that are one here)
+                using (var made = System.IO.File.Create(full)) made.SetLength(Math.Max(0, f.Size));
+                if (f.Time.Year is >= 1980 and <= 2107) System.IO.File.SetLastWriteTime(full, f.Time);
+                if (f.Size > 0) live[full] = f.Path;
+            }
+            System.IO.File.WriteAllBytes(Path.Combine(folder, LiveMark), []);
+            lock (_shown.Lock) (_shown.Files, _shown.Root) = (live, folder);
+            return 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
+    }
+
+    // A name on the disk as one a file may have here
+    private static string LiveName(string name)
+    {
+        var clean = new string([.. name.Select(c => c < ' ' || c is ':' or '/' or '\\' or '\0' ? '_' : c)]).Trim();
+        return clean is "." or ".." || clean.StartsWith('.') ? "_" + clean.TrimStart('.') : clean;
+    }
+
+    private int FloppyInfo(uint buffer, uint size)
+    {
+        if (RealDrive is null) return ErrBadCommand;
+        return RealDrive.Device() is { } name ? WriteString(name, buffer, size) : ErrNotFound;
+    }
+
+    private int FloppyRead(uint folderAddress, bool shown)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (RealDrive is null) return ErrBadCommand;
+        if (ReadString(folderAddress) is not { } folder) return ErrBadArgument;
+        if (Resolve(folder) is not { } full) return ErrAccess;
+        if (ReadOnly(full)) return ErrAccess;
+        if (System.IO.File.Exists(full)) return ErrExists;
+        _shown.Folder = full;
+        _shown.Shown = shown;
+        RealDrive.Start(shown);
+        return 0;
+    }
+
+    private int FloppyStep(uint buffer, uint pathBuffer)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (RealDrive is null || _shown.Folder is null) return ErrBadCommand;
+        if (buffer > _ram.Length - 20) return ErrBadArgument;
+        var state = RealDrive.State();
+        var at = _ram.AsSpan((int)buffer);
+        BinaryPrimitives.WriteInt32BigEndian(at, state.Track);
+        BinaryPrimitives.WriteInt32BigEndian(at[4..], state.Tracks);
+        BinaryPrimitives.WriteInt32BigEndian(at[8..], state.Bad);
+        BinaryPrimitives.WriteInt32BigEndian(at[12..], state.Kind);
+        BinaryPrimitives.WriteInt32BigEndian(at[16..], state.Reason);
+        Wrote(buffer, 20);
+        switch (state.State)
+        {
+            case 1: return 1;
+            case 3: RealDrive.Stop(); return ErrFloppy;
+            case 2: break;
+            default: return ErrBadCommand;                      // (none was begun, or it was stopped)
+        }
+        if (_shown.Shown)
+        {
+            RealDrive.Stop();                                   // (its state: none underway)
+            return LiveShow(_shown.Folder);
+        }
+        if (RealDrive.Take() is not var (image, name, ending)) return ErrBadCommand;
+        try
+        {
+            Directory.CreateDirectory(_shown.Folder);
+            var path = Path.Combine(_shown.Folder, name + ending);
+            for (var n = 2; System.IO.File.Exists(path) || Directory.Exists(path); n++) path = Path.Combine(_shown.Folder, $"{name} {n}{ending}");
+            SafeFile.WriteAllBytes(path, image);
+            var drivePath = "/" + Path.GetRelativePath(_root, path).Replace(Path.DirectorySeparatorChar, '/');
+            if (WriteString(drivePath, pathBuffer, 256) < 0) return ErrBadArgument;
+            return Sent(path) is var sent && sent != 0 ? sent : 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
+    }
+
+    private int FloppyStop()
+    {
+        RealDrive?.Stop();
+        return 0;
+    }
+
     /// <summary>
     /// An Amiga's icon (<see cref="AmigaIcon"/>) as pixels into the buffer: its width and height, a word each,
     /// then a long a pixel. A name is found whatever its capitals (a disk's is "Disk.info", or "disk.info").
@@ -2071,6 +2274,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 var same = Directory.EnumerateFiles(folder).FirstOrDefault(f => string.Equals(Path.GetFileName(f), Path.GetFileName(full), StringComparison.OrdinalIgnoreCase));
                 if (same is null) return ErrNotFound;
                 full = same;
+                if (!LiveFetch(full)) return ErrIo;             // (a real disk's, under another spelling: read from it first)
             }
             if (new FileInfo(full).Length > 1 << 20) return ErrNotPicture;
             if (AmigaIcon.Read(System.IO.File.ReadAllBytes(full), mostWidth, mostHeight) is not var (width, height, pixels)) return ErrNotPicture;
@@ -2099,6 +2303,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (Resolve(path) is not { } full) return ErrAccess;
         if (ReadOnly(full)) return ErrAccess;
         if (InRemote(full)) return Directory.Exists(full) || System.IO.File.Exists(full) ? Remote!.Remove(full) : ErrNotFound;
+        if (_shown.Root is { } shown && (shown == full || shown.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.Ordinal))) LiveEnd();
         if (Directory.Exists(full)) Directory.Delete(full, recursive: true);
         else if (System.IO.File.Exists(full)) System.IO.File.Delete(full);
         else return ErrNotFound;
@@ -2559,6 +2764,7 @@ public sealed class HostInterface : IDevice, IDisposable
         var full = Path.GetFullPath(Parts(_root, parts));
         if (!full.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return null;
         if (InRemote(full)) Remote!.Fetch(full);           // (the server's: there before it is used)
+        if (_shown.Files is not null && !_shown.NoFetch && !LiveFetch(full)) return null;       // (a real disk's: read from it first)
         return full;
 
         static string Parts(string top, string[] parts) =>

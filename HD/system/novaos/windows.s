@@ -684,7 +684,7 @@ window_title:
 .notprint:
         cmp.w   #ALERT_COPY,W_VIEW(a3)           ; a copy's box
         bne.s   .notcopy
-        lea     txt_cp_title,a0
+        jsr     cp_title
         bra     .done
 .notcopy:
         cmp.w   #ALERT_BUILD,W_VIEW(a3)

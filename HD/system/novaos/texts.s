@@ -65,6 +65,12 @@ items_file:
         dc.l    txt_i_up
         dc.w    ACT_DRIVE
         dc.l    txt_i_drive
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_SHOWDISK                    ; (the disk in a real drive: realdisk.s)
+        dc.l    txt_rd_show
+        dc.w    ACT_READDISK
+        dc.l    txt_rd_image
         dc.w    -1
 items_new:                                      ; New: in the folder in front
         dc.w    ACT_NEWFOLDER
@@ -345,6 +351,8 @@ ctx_desk:                                       ; the desktop
         dc.l    0
         dc.w    ACT_DRIVE
         dc.l    txt_i_drive
+        dc.w    ACT_SHOWDISK
+        dc.l    txt_rd_show
         dc.w    -1
 ctx_drive:
         dc.w    ACT_OPENDESK
@@ -517,8 +525,7 @@ txt_p_drives:   dc.b    "Drives",0
 txt_p_dsound:   dc.b    "Drive Sounds",0
 txt_p_dspeed:   dc.b    "Disk and CD Speed",0
 txt_p_hspeed:   dc.b    "Hard Drive Speed",0
-txt_p_dnote:    dc.b    "As it was: 12 KB a second from a disk, 150 from a CD,",0
-txt_p_dnote2:   dc.b    "500 from the hard drive. A copy's box has Full Speed.",0
+txt_p_dreal:    dc.b    "A Real Disk Is Read",0
 txt_p_picture:  dc.b    "Picture",0
 txt_p_drag:     dc.b    "Drag a picture here:",0
 txt_p_drag2:    dc.b    "a PNG or a .n68i",0
@@ -542,6 +549,8 @@ txt_s_off:      dc.b    "Off",0
 txt_s_on:       dc.b    "On",0
 txt_s_dfast:    dc.b    "Full Speed",0
 txt_s_dslow:    dc.b    "As It Was",0
+txt_s_dasked:   dc.b    "When Asked",0
+txt_s_dputin:   dc.b    "When Put In",0
 txt_s_standard: dc.b    "Standard",0
 txt_s_subtle:   dc.b    "Subtle",0
 txt_s_arcade:   dc.b    "Arcade",0

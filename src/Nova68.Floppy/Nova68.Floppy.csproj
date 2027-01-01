@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A real disk drive for NovaOS: a Greaseweazle on a USB port reads a disk's flux, made an image here. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Nova68.Core\Nova68.Core.csproj" />
+    <ProjectReference Include="..\Nova68.Archives\Nova68.Archives.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="System.IO.Ports" Version="10.0.0" />
+  </ItemGroup>
+
+</Project>

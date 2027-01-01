@@ -302,6 +302,8 @@ ACT_MIXER       equ     92                      ; … and the mixer opened
 DISK_ROOM       equ     64000                   ; the disk drive's recordings: the longest, at most (bytes)
 ACT_INSERT      equ     88                      ; a disk's image put in its drive (disks.s)
 ACT_EJECT       equ     89                      ; the disk taken out
+ACT_READDISK    equ     87                      ; the disk in a real drive read into an image (realdisk.s)
+ACT_SHOWDISK    equ     86                      ; … or shown in drive A as it is, its files read when they are used
 ACT_DOCKINFO    equ     90                      ; (the Dock's menus) Info for the drive or the Trash
 ACT_INFO        equ     94                      ; what the file or folder chosen is, in a box (info.s)
 ACT_INPAINT     equ     95                      ; the picture chosen opened in Paint, to be changed
@@ -443,6 +445,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         jsr     check_reload
         jsr     folder_watch                    ; (a folder shown whose files changed: read again)
         jsr     disk_sound                      ; (the disk drive, while it is heard)
+        jsr     disk_watch                      ; (a real drive that is watched: a disk put in it is read)
         jsr     power_check                     ; (the machine's window closed: Shut Down asked about)
         jsr     cannot_check                    ; (an app that could not be opened: why, in a box)
         bsr     check_bar
@@ -503,6 +506,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         include "novaos/power.s"                   ; the machine's power button, and Shut Down
         include "novaos/info.s"                    ; Info: what a file or a folder is
         include "novaos/disks.s"                   ; a disk's image in drive A, and how the drive sounds
+        include "novaos/realdisk.s"                ; a real disk read in a real drive (a Greaseweazle), into an image
         include "novaos/copying.s"                 ; a copy a step each frame, and the box that tells how far it is
         include "novaos/refresh.s"                 ; Refresh, and folders read again when their files change
         include "novaos/whole_picture.s"           ; a picture on the whole screen, in all its colours (whole.s)

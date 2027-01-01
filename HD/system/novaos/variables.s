@@ -333,9 +333,17 @@ disk_snd:   ds.w    1                           ; the frames the recording heard
 disk_turn:  ds.w    1                           ; the recording of the drive reading that was heard last
 disk_queue: ds.b    4                           ; those that wait (DISK_…), 0 after them
 disk_set:   ds.b    1                           ; the Control Panel's Drives: bit 0 the drives are not heard,
-            ds.b    1                           ; bit 1 a disk's and a CD's are as slow as they were, bit 2 the hard drive
+            ds.b    1                           ; bit 1 a disk's and a CD's are as slow as they were, bit 2 the hard drive,
+                                                ; bit 3 a real drive is watched: a disk put in it is read
 disk_why:   ds.w    1                           ; a disk could not be read (1; 2 a hard disk's image), or there is no
-                                                ; room for it (3, 4): said by the main loop (disk_sound)
+                                                ; room for it (3, 4); 5 and on: a real disk's (realdisk.s): said by
+                                                ; the main loop (disk_sound)
+cp_real:    ds.w    1                           ; the copy's box tells of a real disk being read (realdisk.s)
+rd_state:   ds.l    5                           ; … as HOST_FLOPPYSTEP tells it: track, tracks, bad sectors, kind, why
+rd_text:    ds.b    160                         ; what is said of it afterwards
+rd_real:    ds.w    1                           ; drive A's disk is the one in the real drive
+rd_list:    ds.w    1                           ; only its list of files is being read (Show Real Disk)
+rd_watch:   ds.w    1                           ; the host has been told to watch the real drive
 disk_own:   ds.w    2                           ; drive A's disk has an icon of its own (an Amiga's): its width and
 disk_pic:   ds.b    DICON_W*DICON_H             ; height (0: none), and its picture in NovaOS's colours
 dicon_w:    ds.w    1                           ; desk_icon: its picture's width …

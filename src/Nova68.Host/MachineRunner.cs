@@ -50,6 +50,8 @@ public static class MachineRunner
         machine.Host.Links = links;
         machine.Host.Archives = new Nova68.Archives.Archives();                    // zip, lha, tar … for NovaOS
         machine.Host.Printer = new Nova68.Printer.DotMatrixPrinter();             // printouts as PDF
+        using var realDrive = new Nova68.Floppy.RealDrive();                      // a real disk drive: a Greaseweazle on a USB port
+        machine.Host.RealDrive = realDrive;
         using var voice = new Nova68.Voice.ModernVoice();                         // SAY's modern voice, fetched when it is asked for
         machine.Host.Voice = voice;
         var title = "Nova 68";

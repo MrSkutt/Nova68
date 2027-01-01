@@ -79,6 +79,7 @@ copy_clear:
         clr.w   cp_win
         clr.w   cp_stop
         clr.w   cp_fast
+        clr.w   cp_real
         rts
 
 ; A copy of src_buf as dst_buf (try_names'), a step each frame, with the box if it is not made at once
@@ -159,6 +160,8 @@ cp_speed:
 .from:  lea     txt_disk_dir,a1
         bsr.s   .under
         bne.s   .cd
+        tst.w   rd_real                         ; (a real disk: it is as slow as it is, and heard for itself)
+        bne.s   .done
         moveq   #1,d0
         move.l  #DISK_FRAME,d1
         bra.s   .disk
@@ -190,7 +193,26 @@ cp_speed:
         rts
 
 ; → D0 = how far the copies are, 0–100 (by their bytes), D1 = the file at hand (from 1), D2 = the files in all
-cp_far: move.l  cp_done+4,d0
+cp_far: tst.w   cp_real                         ; (a real disk: by its tracks; D1 = all that the box tells)
+        beq.s   .copy
+        move.l  rd_state,d0
+        move.l  rd_state+4,d2
+        bne.s   .tracks
+        moveq   #1,d2
+.tracks:
+        mulu.w  #100,d0
+        divu.w  d2,d0
+        and.l   #$FFFF,d0
+        cmp.w   #100,d0
+        bls.s   .whole
+        moveq   #100,d0
+.whole: move.l  rd_state+12,d1
+        ror.l   #4,d1
+        add.l   rd_state+8,d1
+        lsl.l   #8,d1
+        add.l   rd_state,d1
+        rts
+.copy:  move.l  cp_done+4,d0
         add.l   cp_now+8,d0
         move.l  cp_all+4,d2
         lsr.l   #7,d0                           ; (so that a hundred times as much is a long still)
@@ -328,7 +350,10 @@ cp_frame:
 
 ; The box drawn, on its window A3's inside (render_alert's)
 cp_draw:
-        movem.l d0-d7/a0-a2,-(sp)
+        tst.w   cp_real
+        beq.s   .copy
+        jmp     rd_draw
+.copy:  movem.l d0-d7/a0-a2,-(sp)
         jsr     app_canvas
         lea     cp_text,a1                      ; the file at hand
         lea     txt_cp_copying,a0
@@ -360,39 +385,11 @@ cp_draw:
         moveq   #C_TEXT,d2
         moveq   #1,d3
         jsr     draw_text
-        moveq   #CP_X,d0                        ; the bar
-        moveq   #CP_BAR_Y,d1
-        move.w  #CP_BAR_W,d2
-        moveq   #CP_BAR_H,d3
-        moveq   #C_TRACK,d4
-        jsr     fill_rect
-        moveq   #C_BORDERDARK,d4
-        jsr     frame_rect
         bsr     cp_far
         move.l  d0,d6                           ; D6 = how far, D7 = the file, D5 = of so many
         move.l  d1,d7
         move.l  d2,d5
-        mulu.w  #CP_BAR_W-2,d0
-        divu.w  #100,d0
-        move.w  d0,d2
-        beq.s   .empty
-        moveq   #CP_X+1,d0
-        moveq   #CP_BAR_Y+1,d1
-        moveq   #CP_BAR_H-2,d3
-        moveq   #C_ACCENT,d4
-        jsr     fill_rect
-.empty: lea     cp_text,a1
-        move.l  d6,d0
-        jsr     put_number
-        move.b  #' ',(a1)+
-        move.b  #'%',(a1)+
-        clr.b   (a1)
-        lea     cp_text,a0
-        move.w  #CP_X+CP_BAR_W+8,d0
-        moveq   #CP_BAR_Y+1,d1
-        moveq   #C_TEXT,d2
-        moveq   #0,d3
-        jsr     draw_text
+        bsr     cp_bar
         lea     cp_text,a1                      ; which file of how many, and how many are left
         lea     txt_cp_file,a0
         jsr     copy_str
@@ -449,6 +446,49 @@ cp_draw:
         rom     ROM_GUIBUTTON
 .done:  movem.l (sp)+,d0-d7/a0-a2
         rts
+
+; The bar, filled as far as D6 (0–100), and that in percent after it
+cp_bar: movem.l d0-d4/a0-a1,-(sp)
+        moveq   #CP_X,d0                        ; the bar
+        moveq   #CP_BAR_Y,d1
+        move.w  #CP_BAR_W,d2
+        moveq   #CP_BAR_H,d3
+        moveq   #C_TRACK,d4
+        jsr     fill_rect
+        moveq   #C_BORDERDARK,d4
+        jsr     frame_rect
+        move.l  d6,d0
+        mulu.w  #CP_BAR_W-2,d0
+        divu.w  #100,d0
+        move.w  d0,d2
+        beq.s   .empty
+        moveq   #CP_X+1,d0
+        moveq   #CP_BAR_Y+1,d1
+        moveq   #CP_BAR_H-2,d3
+        moveq   #C_ACCENT,d4
+        jsr     fill_rect
+.empty: lea     cp_text,a1
+        move.l  d6,d0
+        jsr     put_number
+        move.b  #' ',(a1)+
+        move.b  #'%',(a1)+
+        clr.b   (a1)
+        lea     cp_text,a0
+        move.w  #CP_X+CP_BAR_W+8,d0
+        moveq   #CP_BAR_Y+1,d1
+        moveq   #C_TEXT,d2
+        moveq   #0,d3
+        jsr     draw_text
+        movem.l (sp)+,d0-d4/a0-a1
+        rts
+
+; → A0 = the box's title
+cp_title:
+        lea     txt_cp_title,a0
+        tst.w   cp_real
+        beq.s   .copy
+        lea     txt_rd_title,a0
+.copy:  rts
 
 CP_NAMES        equ     34                      ; a name's bytes shown, at most
 

@@ -29,10 +29,26 @@ public static class HardDisk
 
     /// <summary>The files and folders of the disk's partitions; null if it is not a disk this reads.</summary>
     /// <exception cref="InvalidDataException">A disk, but damaged.</exception>
-    public static List<PackedFile>? Files(string fullPath)
+    public static List<PackedFile>? Files(string fullPath) => Disk.Open(fullPath) is { } disk ? Files(disk) : null;
+
+    /// <summary>A disk's bytes read where they are asked for.</summary>
+    public delegate void ReadAt(long at, Span<byte> to);
+
+    /// <summary>
+    /// The files and folders of a disk that is read where it is asked for (a real disk, a track at a time): to
+    /// list them only what tells of them is read, and a file's own bytes when its <see cref="PackedFile.Bytes"/>
+    /// are asked for. Null if it is not a disk this reads.
+    /// </summary>
+    public static List<PackedFile>? Files(long length, ReadAt read) => length < 512 ? null : Files(new Asked(length, read));
+
+    private sealed class Asked(long length, ReadAt read) : Disk
     {
-        var disk = Disk.Open(fullPath);
-        if (disk is null) return null;
+        public override long Length => length;
+        protected override void ReadAt(long at, Span<byte> to) => read(at, to);
+    }
+
+    private static List<PackedFile>? Files(Disk disk)
+    {
         var volumes = new List<(string Name, List<PackedFile> Files)>();
         foreach (var (name, files) in Amiga(disk)) volumes.Add((name, files));
         if (volumes.Count == 0)

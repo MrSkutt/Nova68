@@ -414,6 +414,11 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_COPYSTART` | `70` | ARG0 = path, ARG1 = the copy's path, ARG2 = buffer (16 bytes) or 0 → a |
 | `HOST_COPYSTEP` | `71` | ARG0 = the most bytes to copy now, ARG1 = buffer (16 bytes) or 0, ARG2 |
 | `HOST_COPYSTOP` | `72` | the copy begun is ended, and what was made of it removed |
+| `HOST_FLOPPYINFO` | `73` | ARG0 = buffer, ARG1 = its size → what the host's real disk drive is on |
+| `HOST_FLOPPYREAD` | `74` | ARG0 = a folder for the image → 0: the disk in the real drive begins to |
+| `HOST_FLOPPYSTEP` | `75` | ARG0 = buffer (20 bytes), ARG1 = buffer (256 bytes) → how far it is: |
+| `HOST_FLOPPYSTOP` | `76` | the reading is stopped (the drive's motor off) |
+| `HOST_FLOPPYWATCH` | `77` | ARG0 = 1: the real drive is watched (every few seconds it is looked |
 | `HOST_DIRSIZE` | `65` | ARG0 = folder, ARG1 = buffer (16 bytes) → how much is in it, and in the |
 | `HOST_POWER` | `64` | The machine's power button: closing its window. ARG0 = POWER_BUTTON |
 | `POWER_BUTTON` | `0` |  |
@@ -490,6 +495,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ERR_NOT_PICTURE` | `-25` | HOST_PICREAD: not one of the old computers' pictures |
 | `ERR_NOT_DOCUMENT` | `-26` | HOST_DOCREAD: not a Calamus document |
 | `ERR_NOT_FONT` | `-27` | HOST_FONTREAD: not a Calamus font |
+| `ERR_FLOPPY` | `-29` | HOST_FLOPPYSTEP: the real disk could not be read (why: in its buffer) |
 | `ERR_FULL` | `-28` | HOST_ARCEXTRACT: a CD's or a hard disk's image holds more than the drive has room for |
 
 ## The system ROM and the SDK

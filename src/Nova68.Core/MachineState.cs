@@ -229,7 +229,7 @@ public sealed partial class Machine
 /// arrays shared by all (the RAM and the ROM), the open files (see HostInterface), the sounds the
 /// host decodes (HostSounds: a state loaded plays none), and what the computer does for the
 /// machine: a page being fetched (a task, its cancelling), what is behind an interface (a
-/// connection, a printout watched). Those are the framework's own, not the machine's, and a walk
+/// connection, a printout watched), a real disk shown (ShownDisk). Those are the framework's own, not the machine's, and a walk
 /// through them would not end.
 /// </summary>
 internal static class StateFields
@@ -247,7 +247,7 @@ internal static class StateFields
         while (t.IsArray) t = t.GetElementType()!;
         return typeof(Delegate).IsAssignableFrom(t) || t.IsInterface || t == typeof(FileStream)
             || t.Namespace?.StartsWith("System.Threading", StringComparison.Ordinal) == true   // (tasks, their cancelling, locks)
-            || t == typeof(object) || t == typeof(HostSounds) || t == typeof(RamPages) || t == typeof(StillPicture);
+            || t == typeof(object) || t == typeof(HostSounds) || t == typeof(RamPages) || t == typeof(StillPicture) || t == typeof(ShownDisk);
     }
 
     // How deep a state's objects go, at most: deeper, it is a ring of objects (a type that should have been left out)

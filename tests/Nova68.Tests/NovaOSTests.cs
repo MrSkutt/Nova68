@@ -3757,6 +3757,223 @@ public partial class NovaOSTests
         }
     }
 
+    private sealed class MadeUpDrive : IRealDrive
+    {
+        public RealDriveState Now;
+        public (byte[] Image, string Name, string Ending)? Image;
+        public int Started, Stopped;
+        public string? Device() => "Greaseweazle F1, firmware 1.6";
+        public void Start(bool list = false) { Started++; Listing = list; }
+        public bool Listing;
+        public List<(string Path, long Size, DateTime Time, bool IsFolder)>? Listed;
+        public Dictionary<string, byte[]> Contents = [];
+        public int Fetched, Closed;
+        public IReadOnlyList<(string Path, long Size, DateTime Time, bool IsFolder)>? Files() => Listed;
+        public byte[]? File(string path, Action<long>? progress = null, CancellationToken stop = default)
+        {
+            Fetched++;
+            return Listed is null ? null : Contents.GetValueOrDefault(path);
+        }
+        public void Close() { Closed++; Listed = null; }
+        public RealDriveState State() => Now;
+        public (byte[] Image, string Name, string Ending)? Take() { var image = Image; Image = null; Now = default; return image; }
+        public void Stop() { Stopped++; Now = default; }
+        public int Watched = -1, News;
+        public int Watch(bool on) { Watched = on ? 1 : 0; var news = on ? News : 0; News = 0; return news; }
+    }
+
+    // File → Read Real Disk...: the disk in the host's real drive is read in the background, and a box tells how
+    // far it is (whose disk, the track, the sectors not read) with Stop; its image is written in the folder Disks,
+    // named as the disk is, and put in drive A; sectors that could not be read are told of afterwards; what is
+    // wrong (no disk) is said in a box; an .img no larger than a disk goes in drive A, not among the hard disks
+    [Fact]
+    public void A_real_disk_is_read_into_an_image_and_put_in_drive_A()
+    {
+        var st = ArchiveWriters.AtariSt(("README.TXT", "Atari ST\r\n"u8.ToArray()), ("GAMES/PONG.PRG", ArchiveWriters.Sample(40_000, 6)));
+        var dir = DriveWith("note.txt", "hello"u8.ToArray());
+        var sym = NovaSymbols.Value;
+        Machine? m = null;
+        try
+        {
+            m = Boot(dir);
+            var drive = new MadeUpDrive();
+            m.Host.RealDrive = drive;
+            const int Esc = 0x29, Return = 0x28;
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(0, true); Frames(3);
+                m.Input.MouseButton(0, false); Frames(8);
+            }
+            void Right(int x, int y, int toX, int toY)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(1, true); Frames(4);
+                m.Input.MouseMove(toX, toY); Frames(2);
+                m.Input.MouseButton(1, false); Frames(20);
+            }
+            void Key(int code) { m.Input.KeyDown(code); Frames(3); m.Input.KeyUp(code); Frames(8); }
+            void ReadRealDisk() { Click(92, 8); Click(140, 328); }        // File → Read Real Disk to an Image...
+            int In(int d) => (short)m.Bus.Read16(0x100000 + (uint)sym["disk_in"] + (uint)d * 2);
+            uint State(int n) => m.Bus.Read32(0x100000 + (uint)sym["rd_state"] + (uint)n * 4);
+            string Front()
+            {
+                var front = m.Bus.Read8(0x100000 + (uint)sym["zorder"] + (uint)NovaWord(m, "zcount") - 1);
+                var at = 0x100000 + (uint)sym["wins"] + front * (uint)sym["W_SIZE"] + (uint)sym["W_PATH"];
+                var b = new List<byte>();
+                for (byte c; (c = m.Bus.Read8(at++)) != 0 && b.Count < 200;) b.Add(c);
+                return System.Text.Encoding.UTF8.GetString([.. b]);
+            }
+            var windows = NovaWord(m, "zcount");
+
+            drive.Now = new RealDriveState(1, 0, 0, 0, 0, 0);               // the disk is looked for
+            ReadRealDisk();
+            Assert.Equal(1, drive.Started);
+            Assert.NotEqual(0, NovaWord(m, "cp_win"));                      // the box
+            Assert.Equal(1, NovaWord(m, "cp_real"));
+            Assert.Equal(windows + 1, NovaWord(m, "zcount"));
+            var looking = m.Screen.ToArray();
+            drive.Now = new RealDriveState(1, 57, 160, 2, 2, 0);            // an Atari ST's, track 57, two sectors not read
+            Frames(5);
+            Assert.Equal((57u, 160u, 2u, 2u), (State(0), State(1), State(2), State(3)));
+            Assert.NotEqual(looking, m.Screen.ToArray());                   // (the box says so)
+            Assert.False(Directory.Exists(Path.Combine(dir, "Disks")));
+            drive.Image = (st, "GAMES", ".st");                             // read: its image in Disks, and in drive A
+            drive.Now = new RealDriveState(2, 160, 160, 2, 2, 0);
+            Frames(40);
+            Assert.Equal(st, File.ReadAllBytes(Path.Combine(dir, "Disks", "GAMES.st")));
+            Assert.Equal(0, NovaWord(m, "cp_win"));
+            Assert.Equal(0, NovaWord(m, "cp_real"));
+            Assert.Equal((1, 0, 0), (In(0), In(1), In(2)));
+            Assert.Equal("Atari ST\r\n", File.ReadAllText(Path.Combine(dir, ".disk-a", "README.TXT")));
+            var text = new List<byte>();
+            for (var at = 0x100000 + (uint)sym["rd_text"]; m.Bus.Read8(at) != 0; at++) text.Add(m.Bus.Read8(at));
+            Assert.StartsWith("2 of the disk's sectors could not be read", System.Text.Encoding.UTF8.GetString([.. text]));
+            Assert.Equal(windows + 2, NovaWord(m, "zcount"));               // drive A's window, and the box that tells of them
+            Key(Return);
+            Frames(20);
+            Assert.Equal(windows + 1, NovaWord(m, "zcount"));
+
+            // once more: a name of its own beside the first; Stop (Esc) ends the reading, and nothing is written
+            drive.Now = new RealDriveState(1, 3, 160, 0, 2, 0);
+            ReadRealDisk();
+            drive.Image = (st, "GAMES", ".st");
+            drive.Now = new RealDriveState(2, 160, 160, 0, 2, 0);
+            Frames(40);
+            Assert.True(File.Exists(Path.Combine(dir, "Disks", "GAMES 2.st")));
+            Assert.Equal(windows + 1, NovaWord(m, "zcount"));               // (every sector read: no box)
+            drive.Now = new RealDriveState(1, 3, 160, 0, 3, 0);
+            ReadRealDisk();
+            Assert.NotEqual(0, NovaWord(m, "cp_win"));
+            var stopped = drive.Stopped;
+            Key(Esc);
+            Frames(10);
+            Assert.Equal(stopped + 1, drive.Stopped);
+            Assert.Equal(0, NovaWord(m, "cp_win"));
+            Assert.Equal(2, Directory.GetFiles(Path.Combine(dir, "Disks")).Length);
+            Assert.Equal(windows + 1, NovaWord(m, "zcount"));
+
+            // no disk in the drive: said in a box; and where there is no real drive at all
+            drive.Now = new RealDriveState(3, 0, 0, 0, 0, 3);
+            ReadRealDisk();
+            Frames(20);
+            Assert.Equal(0, NovaWord(m, "cp_win"));
+            Assert.Equal(windows + 2, NovaWord(m, "zcount"));
+            Key(Return);
+            Frames(20);
+            Assert.Equal(windows + 1, NovaWord(m, "zcount"));
+            m.Host.RealDrive = null;
+            ReadRealDisk();
+            Frames(20);
+            Assert.Equal(windows + 2, NovaWord(m, "zcount"));
+            Key(Return);
+            Frames(20);
+            Assert.Equal(windows + 1, NovaWord(m, "zcount"));
+
+            // the real drive watched (the Control Panel's Drives): the host is told; a disk put in is shown at once:
+            // only its list of files is read, and they are in drive A with their sizes and times, but not their
+            // bytes; a file is read from the disk when it is used (here: duplicated); taken out, the disk is out
+            // of drive A too
+            m.Host.RealDrive = drive;
+            Assert.Equal(0, drive.Watched);                                 // (asked of, for the disk in drive A: not watched)
+            m.Bus.Write8(0x100000 + (uint)sym["disk_set"], 8);
+            Frames(40);
+            Assert.Equal(1, drive.Watched);
+            Assert.Equal(1, In(0));                                         // (the disk read before is still there)
+            var started = drive.Started;
+            drive.Now = new RealDriveState(1, 0, 0, 0, 0, 0);
+            drive.News = 1;
+            Frames(40);
+            Assert.Equal(started + 1, drive.Started);
+            Assert.True(drive.Listing);
+            Assert.NotEqual(0, NovaWord(m, "cp_win"));
+            Assert.Equal(1, NovaWord(m, "rd_list"));
+            Assert.Equal(0, In(0));                                         // (drive A is empty while it is looked at)
+            var program = ArchiveWriters.Sample(40_000, 6);
+            var written = new DateTime(1991, 11, 22, 10, 30, 0);
+            drive.Listed = [("README.TXT", 10, written, false), ("GAMES", 0, default, true), ("GAMES/PONG.PRG", program.Length, written, false)];
+            drive.Contents = new() { ["README.TXT"] = "Atari ST\r\n"u8.ToArray(), ["GAMES/PONG.PRG"] = program };
+            drive.Now = new RealDriveState(2, 3, 160, 0, 2, 0);
+            Frames(40);
+            Assert.Equal(0, NovaWord(m, "cp_win"));
+            Assert.Equal(1, In(0));
+            Assert.Equal(1, NovaWord(m, "rd_real"));
+            Assert.Equal(".disk-a/", Front());
+            var readme = Path.Combine(dir, ".disk-a", "README.TXT");
+            Assert.Equal(new byte[10], File.ReadAllBytes(readme));          // (listed: its size, not its bytes yet)
+            Assert.Equal(written, File.GetLastWriteTime(readme));
+            Assert.Equal(program.Length, new FileInfo(Path.Combine(dir, ".disk-a", "GAMES", "PONG.PRG")).Length);
+            Assert.Equal(0, drive.Fetched);
+            Frames(150);                                                    // (its window shown, watched: nothing is read for that)
+            Assert.Equal(0, drive.Fetched);
+            var shown = 0x100000 + (uint)sym["wins"] + m.Bus.Read8(0x100000 + (uint)sym["zorder"] + (uint)NovaWord(m, "zcount") - 1) * (uint)sym["W_SIZE"];
+            Assert.Equal(2, m.Bus.Read16(shown + (uint)sym["W_COUNT"]));    // GAMES, README.TXT
+            Click(m.Bus.Read16(shown + (uint)sym["W_X"]) + 87 + 84, m.Bus.Read16(shown + (uint)sym["W_Y"]) + 48);
+            foreach (var key in new[] { 0xE3, 0x07 }) m.Input.KeyDown(key); // Cmd+D
+            Frames(4);
+            foreach (var key in new[] { 0x07, 0xE3 }) m.Input.KeyUp(key);
+            Frames(60);
+            Assert.Equal(1, drive.Fetched);
+            Assert.Equal("Atari ST\r\n", File.ReadAllText(readme));
+            Assert.Equal(2, Directory.GetFiles(Path.Combine(dir, ".disk-a")).Count(f => File.ReadAllText(f) == "Atari ST\r\n"));
+            Assert.Equal(new byte[program.Length], File.ReadAllBytes(Path.Combine(dir, ".disk-a", "GAMES", "PONG.PRG")));
+            drive.News = 2;
+            Frames(40);
+            Assert.Equal(0, In(0));
+            Assert.False(Directory.Exists(Path.Combine(dir, ".disk-a")));
+            Assert.True(drive.Closed > 0);
+            Assert.Equal(windows, NovaWord(m, "zcount"));                   // (its window closed)
+            m.Bus.Write8(0x100000 + (uint)sym["disk_set"], 0);
+            Frames(3);
+            Assert.Equal(0, drive.Watched);
+            // (drive A with a disk again, its window in front, for what follows)
+            drive.Now = new RealDriveState(1, 3, 160, 0, 2, 0);
+            ReadRealDisk();
+            drive.Image = (st, "GAMES", ".st");
+            drive.Now = new RealDriveState(2, 160, 160, 0, 2, 0);
+            Frames(40);
+            Assert.Equal(windows + 1, NovaWord(m, "zcount"));
+
+            // a PC's disk as an .img: no larger than a disk, so it goes in drive A (Insert Disk), not among the
+            // hard disks (the drive's window now: Disks/, system/, note.txt, pc.img)
+            File.WriteAllBytes(Path.Combine(dir, "pc.img"), st);
+            foreach (var key in new[] { 0xE3, 0x1A }) m.Input.KeyDown(key);
+            Frames(4);
+            foreach (var key in new[] { 0x1A, 0xE3 }) m.Input.KeyUp(key);   // (drive A's window closed: the drive's in front)
+            Frames(150);                                                    // (and it has seen the new file)
+            Right(390, 90, 410, 90 + 3 + 17 + 8);
+            Assert.Equal((1, 0, 0), (In(0), In(1), In(2)));
+            Assert.Equal(".disk-a/", Front());
+            Assert.False(Directory.Exists(Path.Combine(dir, ".disk-hd")));
+        }
+        finally
+        {
+            m?.Dispose();
+            Directory.Delete(dir, true);
+        }
+    }
+
     // A hard disk's image, as the emulators keep them, is a third drive: Mount Drive on it, an icon HD: on the
     // desktop and its window, its partitions as folders; nothing is heard. One that cannot be read, or that
     // holds more than the drive has room for, is said so in a box and not mounted. A copy from it comes at the

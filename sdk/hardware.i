@@ -525,6 +525,26 @@ HOST_COPYSTEP   equ     71              ; ARG0 = the most bytes to copy now, ARG
                                         ;   all.l. 1 there is more, 0 all of it is copied, or an error (and the
                                         ;   copy is stopped). A program calls it each frame, and shows how far
 HOST_COPYSTOP   equ     72              ; the copy begun is ended, and what was made of it removed
+HOST_FLOPPYINFO equ     73              ; ARG0 = buffer, ARG1 = its size → what the host's real disk drive is on
+                                        ;   ("Greaseweazle F1, firmware 1.6"), its length. ERR_NOT_FOUND: none is
+                                        ;   plugged in; ERR_BAD_CMD: this host has none (a browser)
+HOST_FLOPPYREAD equ     74              ; ARG0 = a folder for the image → 0: the disk in the real drive begins to
+                                        ;   be read, in the background (a PC's of 720 KB or 1.44 MB, an Atari
+                                        ;   ST's, an Amiga's). Nothing is written to the disk
+HOST_FLOPPYSTEP equ     75              ; ARG0 = buffer (20 bytes), ARG1 = buffer (256 bytes) → how far it is:
+                                        ;   the track at hand.l (both sides counted; 0: the disk is looked for),
+                                        ;   the tracks in all.l, the sectors that could not be read.l, whose disk
+                                        ;   it is.l (1 Amiga, 2 Atari ST, 3 PC), why not.l. 1: it is being read.
+                                        ;   0: it is read, its image written in the folder (.adf, .st or .img,
+                                        ;   named as the disk is) and its path in ARG1's buffer. ERR_FLOPPY: it
+                                        ;   could not be; why: 1 no device, 2 it has no drive, 3 no disk is in
+                                        ;   it, 4 a disk of no kind that is read, 5 the device gave up. A program
+                                        ;   calls it each frame
+HOST_FLOPPYSTOP equ     76              ; the reading is stopped (the drive's motor off)
+HOST_FLOPPYWATCH equ    77              ; ARG0 = 1: the real drive is watched (every few seconds it is looked
+                                        ;   whether a disk is in it: its motor is heard for a moment), 0: not any
+                                        ;   more → 1: a disk has been put in since it was asked last, 2: the disk
+                                        ;   has been taken out, 0: neither
 HOST_DIRSIZE    equ     65              ; ARG0 = folder, ARG1 = buffer (16 bytes) → how much is in it, and in the
                                         ;   folders in it, of what HOST_DIRINFO tells of: files.l, folders.l,
                                         ;   bytes.l (2 GB - 1 if there are more), kilobytes.l. The result 0, or 1
@@ -688,4 +708,5 @@ ERR_DAMAGED     equ     -24             ; HOST_ARCEXTRACT: damaged, or packed in
 ERR_NOT_PICTURE equ     -25             ; HOST_PICREAD: not one of the old computers' pictures
 ERR_NOT_DOCUMENT equ    -26             ; HOST_DOCREAD: not a Calamus document
 ERR_NOT_FONT    equ     -27             ; HOST_FONTREAD: not a Calamus font
+ERR_FLOPPY      equ     -29             ; HOST_FLOPPYSTEP: the real disk could not be read (why: in its buffer)
 ERR_FULL        equ     -28             ; HOST_ARCEXTRACT: a CD's or a hard disk's image holds more than the drive has room for

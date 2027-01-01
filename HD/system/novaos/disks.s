@@ -80,10 +80,14 @@ disk_name:
         lea     txt_hd,a0
 .a:     rts
 
-; Z set if the name A0 is a disk's image, by its ending; is_hard: a hard disk's
+; Z set if the name A0 is a disk's image, by its ending; is_hard: a hard disk's, A0 an entry's name (its size
+; before it): an .img or .ima no larger than a disk (2 MB) is a disk's, as a PC's disk read into one
 is_hard:
         movem.l a1,-(sp)
         lea     ext_hards,a1
+        cmp.l   #(2048*1024)+1,-8(a0)
+        bhs.s   in_exts
+        lea     ext_never,a1
         bra.s   in_exts
 is_image:
         movem.l a1,-(sp)
@@ -162,10 +166,23 @@ insert_disk:
         bne.s   .hard
         moveq   #1,d4
         bra.s   .drive
-.hard:  bsr     is_hard
+.hard:  move.w  W_SEL(a3),d0
+        jsr     entry_name
+        bsr     is_hard
         bne.s   .drive
         moveq   #2,d4
-.drive: bsr     disk_out
+.drive: bsr     disk_put
+        bra.s   .done
+.cannot:
+        jsr     beep
+.done:  movem.l (sp)+,d0-d4/a0-a1
+        rts
+
+; The image src_buf put in the drive D4 (0 drive A, 1 the CD's, 2 the hard disk's): unpacked, shown on the
+; desktop and opened; if it cannot be, that is said by the main loop (disk_why)
+disk_put:
+        movem.l d0-d4/a0-a1,-(sp)
+        bsr     disk_out
         move.w  #1,busy
         jsr     draw_pointer
         rom     ROM_WAITVBL
@@ -203,9 +220,6 @@ insert_disk:
         bne.s   .why
         addq.w  #2,d1
 .why:   move.w  d1,disk_why
-        bra.s   .done
-.cannot:
-        jsr     beep
 .done:  movem.l (sp)+,d0-d4/a0-a1
         rts
 
@@ -217,6 +231,13 @@ eject_disk:
         bmi.s   .done
         cmp.w   #DRIVES,d4
         bhs.s   .done
+        bsr     eject_drive
+.done:  movem.l (sp)+,d0/d4/a1
+        rts
+
+; The disk in drive D4 taken out, if one is in it
+eject_drive:
+        movem.l d0/a1,-(sp)
         bsr     disk_flag
         tst.w   (a1)
         beq.s   .done
@@ -226,12 +247,16 @@ eject_disk:
         clr.w   desk_sel
         jsr     render_desktop
         st      dirty
-.done:  movem.l (sp)+,d0/d4/a1
+.done:  movem.l (sp)+,d0/a1
         rts
 
 ; Drive D4's folder away, and the windows on it closed
 disk_out:
         movem.l d0/d2/a0-a1/a3,-(sp)
+        tst.w   d4                              ; (drive A's: not the real drive's disk any more)
+        bne.s   .other
+        clr.w   rd_real
+.other:
         moveq   #MAX_WIN-1,d2
 .win:   move.l  d2,d0
         jsr     win_ptr
@@ -547,7 +572,15 @@ disk_tell:
         movem.l d0-d1/a0-a2,-(sp)
         move.w  disk_why,d0
         clr.w   disk_why
-        lea     txt_i_insert,a2
+        cmp.w   #5,d0                           ; (5 and on: a real disk's)
+        blo.s   .image
+        lea     txt_rd_title,a2
+        subq.w  #5,d0
+        lsl.w   #2,d0
+        lea     rd_whys,a0
+        move.l  (a0,d0.w),a0
+        bra.s   .say
+.image: lea     txt_i_insert,a2
         btst    #0,d0                           ; (2 and 4: a hard disk's)
         bne.s   .title
         lea     txt_i_mount,a2
@@ -587,6 +620,7 @@ txt_i_mount:    dc.b    "Mount Drive",0
 txt_i_eject:    dc.b    "Eject",0
 ext_images:     dc.b    "st",0,"msa",0,"adf",0,"dms",0,"iso",0
 ext_hards:      dc.b    "hdf",0,"hda",0,"img",0,"ima",0,"hd",0,"vhd",0,0
+ext_never:      dc.b    "hdf",0,"hda",0,"hd",0,"vhd",0,0       ; (those that are never a disk's)
         even
 ctx_hard:                                       ; a hard disk's image: as any file's, and Mount Drive
         dc.w    ACT_OPEN

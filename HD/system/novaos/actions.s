@@ -50,6 +50,16 @@ do_action:
         bsr     save_desktop
         bra     .done
 .notsavedesk:
+        cmp.w   #ACT_SHOWDISK,d0                ; the disk in a real drive shown in drive A
+        bne.s   .notshown
+        jsr     show_disk
+        bra     .done
+.notshown:
+        cmp.w   #ACT_READDISK,d0                ; … or read into an image, and that put in drive A
+        bne.s   .notreal
+        jsr     read_disk
+        bra     .done
+.notreal:
         cmp.w   #ACT_EJECT,d0                   ; the disk taken out of drive A
         bne.s   .noteject
         jsr     eject_disk

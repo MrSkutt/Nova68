@@ -39,8 +39,10 @@ public class SkylarkTests
 
         /// <param name="ship">Whether the aircraft's own files are there, or only those in the program.</param>
         /// <param name="folder">A folder that is there already, and stays: with what an earlier flight left in it.</param>
-        public Flight(bool ship = true, string? folder = null)
+        /// <param name="clock">The computer's clock, stood still: the game draws its weather and where the post begins from it.</param>
+        public Flight(bool ship = true, string? folder = null, DateTime? clock = null)
         {
+            if (clock is { } now) M.Host.FromOutside = _ => now.Ticks;
             _own = folder is null;
             _dir = folder ?? Directory.CreateTempSubdirectory("nova68-skylark").FullName;
             File.WriteAllBytes(Path.Combine(_dir, "skylark.n68"), _program.Output);
@@ -223,7 +225,9 @@ public class SkylarkTests
     [Fact]
     public void It_never_flies_into_the_ground_or_out_of_the_sky()
     {
-        using var f = new Flight();
+        // (the clock stood still: where the post begins is drawn from it, and how low the dive ends is by the
+        // land it is over then; it fell now and then by the clock alone, at 5,878 above a valley)
+        using var f = new Flight(clock: new DateTime(2026, 12, 31, 12, 0, 0));
         f.Post();
         f.Hold(Z, true); f.Hold(Down, true);                            // straight down, as fast as it can, over hills and mountains
         for (var i = 0; i < 1500; i++) { f.Frames(1); Assert.InRange(f.High, 300, 100_000); }

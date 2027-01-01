@@ -1,0 +1,332 @@
+using Nova68.Core;
+using Nova68.Floppy;
+
+namespace Nova68.Tests;
+
+/// <summary>
+/// A real disk read through a Greaseweazle: the reader against a made-up device (<see cref="FakeGreaseweazle"/>)
+/// whose drive gives the flux of a disk image's tracks.
+/// </summary>
+public class FloppyTests
+{
+    private static byte[] PcDisk(int sectors, int total, int seed)
+    {
+        var d = ArchiveWriters.Sample(total * 512, seed);
+        d[0] = 0xEB; d[1] = 0x3C; d[2] = 0x90;
+        d[11] = 0; d[12] = 2; d[19] = (byte)total; d[20] = (byte)(total >> 8); d[24] = (byte)sectors; d[25] = 0; d[26] = 2; d[27] = 0;
+        d[510] = 0x55; d[511] = 0xAA;
+        return d;
+    }
+
+    // A PC's disks, 720 KB and 1.44 MB: every sector as it is in the image, the kind and the shape told; the
+    // device says what it is; the drive's motor is off and the drive let go when it is done
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_PCs_disk_is_read_sector_for_sector(bool high)
+    {
+        var disk = PcDisk(high ? 18 : 9, high ? 2880 : 1440, 3);
+        var fake = new FakeGreaseweazle();
+        fake.Ibm(disk, 2, high ? 18 : 9, high);
+        using var gw = new Greaseweazle(fake);
+        Assert.Equal("Greaseweazle F1, firmware 1.6", gw.Name);
+        Assert.Equal(72e6, gw.TicksPerSecond);
+        var tracks = new List<int>();
+        var image = RealDisk.Read(gw, p => tracks.Add(p.Track));
+        Assert.Equal((DiskKind.Pc, 80, 2, high ? 18 : 9, high, ".img"), (image.Kind, image.Cylinders, image.Heads, image.Sectors, image.HighDensity, image.Ending));
+        Assert.Empty(image.Bad);
+        Assert.Equal(disk, image.Bytes);
+        Assert.Equal(Enumerable.Range(1, 160), tracks);
+        Assert.InRange(image.Rpm, 302, 305);                    // (the made-up drive turns 1.2 % too fast)
+        Assert.False(fake.MotorOn);
+        Assert.False(fake.Selected);
+    }
+
+    // An Amiga's disk: 880 KB, and 1.76 MB with 22 sectors a track
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_Amigas_disk_is_read_sector_for_sector(bool high)
+    {
+        var disk = high ? ArchiveWriters.Sample(3520 * 512, 5) : ArchiveWriters.Adf("Work", true, ("S/Startup-Sequence", "echo hello\n"u8.ToArray()), ("big", ArchiveWriters.Sample(300_000, 4)));
+        var fake = new FakeGreaseweazle();
+        fake.Amiga(disk, high);
+        using var gw = new Greaseweazle(fake);
+        var image = RealDisk.Read(gw);
+        Assert.Equal((DiskKind.Amiga, 80, 2, high ? 22 : 11, ".adf"), (image.Kind, image.Cylinders, image.Heads, image.Sectors, image.Ending));
+        Assert.Empty(image.Bad);
+        Assert.Equal(disk, image.Bytes);
+    }
+
+    // An Atari ST's disks: its boot sector has no PC's mark; one whose boot sector says nothing that makes
+    // sense (a game's) has as many sectors as are found and a second side if that has sectors: 10 a track on
+    // one side here; one with 82 cylinders told is read to the 82nd
+    [Fact]
+    public void An_Atari_STs_disk_is_read_by_what_its_boot_sector_says_or_by_what_is_found()
+    {
+        var st = ArchiveWriters.AtariSt(("README.TXT", "Atari ST\r\n"u8.ToArray()), ("GAMES/PONG.PRG", ArchiveWriters.Sample(40_000, 6)));
+        var fake = new FakeGreaseweazle();
+        fake.Ibm(st, 2, 9);
+        using (var gw = new Greaseweazle(fake))
+        {
+            var image = RealDisk.Read(gw);
+            Assert.Equal((DiskKind.AtariSt, 80, 2, 9, ".st"), (image.Kind, image.Cylinders, image.Heads, image.Sectors, image.Ending));
+            Assert.Equal(st, image.Bytes);
+        }
+
+        var game = ArchiveWriters.Sample(80 * 10 * 512, 7);     // (its boot sector: noise)
+        fake = new FakeGreaseweazle();
+        fake.Ibm(game, 1, 10);
+        using (var gw = new Greaseweazle(fake))
+        {
+            var image = RealDisk.Read(gw);
+            Assert.Equal((DiskKind.AtariSt, 80, 1, 10), (image.Kind, image.Cylinders, image.Heads, image.Sectors));
+            Assert.Equal(game, image.Bytes);
+        }
+
+        var long82 = ArchiveWriters.Sample(82 * 2 * 9 * 512, 8);
+        long82[0] = 0x60; long82[11] = 0; long82[12] = 2; long82[19] = 1476 & 0xFF; long82[20] = 1476 >> 8; long82[24] = 9; long82[25] = 0; long82[26] = 2; long82[27] = 0;
+        fake = new FakeGreaseweazle();
+        fake.Ibm(long82, 2, 9);
+        using (var gw = new Greaseweazle(fake))
+        {
+            var image = RealDisk.Read(gw);
+            Assert.Equal((DiskKind.AtariSt, 82, 2, 9), (image.Kind, image.Cylinders, image.Heads, image.Sectors));
+            Assert.Equal(long82, image.Bytes);
+        }
+    }
+
+    // A sector that reads wrong is read again: right the third time, it is whole in the image; wrong every
+    // time, it is zeros and told as bad, after six readings of its track and a step away and back
+    [Fact]
+    public void A_sector_that_reads_wrong_is_read_again_and_told_if_it_never_reads_right()
+    {
+        var disk = PcDisk(9, 1440, 9);
+        var fake = new FakeGreaseweazle();
+        fake.Ibm(disk, 2, 9);
+        fake.Faults[(12, 1, 4)] = 2;                            // (cylinder 12, the second side, its fifth sector: twice)
+        fake.Faults[(40, 0, 0)] = 99;
+        using var gw = new Greaseweazle(fake);
+        var bad = 0;
+        var image = RealDisk.Read(gw, p => bad = p.Bad);
+        Assert.Equal([(40, 0, 1)], image.Bad);
+        Assert.Equal(1, bad);
+        var expected = (byte[])disk.Clone();
+        Array.Clear(expected, 40 * 2 * 9 * 512, 512);
+        Assert.Equal(expected, image.Bytes);
+        Assert.Equal(1 + 160 + 2 + 5, fake.Reads);              // (the first look, each track, and those again)
+        Assert.Equal(80 + 2 + 2, fake.Seeks);                   // (to track 0 twice, to each, and the step away and back)
+
+        var amiga = ArchiveWriters.Sample(1760 * 512, 2);
+        fake = new FakeGreaseweazle();
+        fake.Amiga(amiga);
+        fake.Faults[(79, 1, 10)] = 99;
+        fake.Faults[(3, 0, 5)] = 1;
+        using var gw2 = new Greaseweazle(fake);
+        image = RealDisk.Read(gw2);
+        Assert.Equal([(79, 1, 10)], image.Bad);
+        expected = (byte[])amiga.Clone();
+        Array.Clear(expected, (159 * 11 + 10) * 512, 512);
+        Assert.Equal(expected, image.Bytes);
+    }
+
+    // The drive is found wherever it is wired; with none, with no disk in it, with a disk of no kind that is
+    // read, and when it is stopped, it is said which; the motor is off after each
+    [Fact]
+    public void What_is_wrong_is_told_no_drive_no_disk_an_unknown_disk_stopped()
+    {
+        var disk = PcDisk(9, 1440, 1);
+        foreach (var wired in new[] { (1, 1), (2, 0), (2, 1) })
+        {
+            var there = new FakeGreaseweazle { Drive = wired };
+            there.Ibm(disk, 2, 9);
+            using var gw = new Greaseweazle(there);
+            Assert.Equal(disk, RealDisk.Read(gw).Bytes);
+        }
+
+        FloppyError Error(FakeGreaseweazle fake, CancellationToken stop = default)
+        {
+            using var gw = new Greaseweazle(fake);
+            var e = Assert.Throws<FloppyException>(() => RealDisk.Read(gw, null, stop));
+            Assert.False(fake.MotorOn);
+            return e.Error;
+        }
+        Assert.Equal(FloppyError.NoDrive, Error(new FakeGreaseweazle { Drive = (1, -1) }));
+        Assert.Equal(FloppyError.NoDisk, Error(new FakeGreaseweazle()));
+        var blank = new FakeGreaseweazle { Disk = (_, _) => new byte[100_000] };        // (never formatted: no flux)
+        Assert.Equal(FloppyError.UnknownDisk, Error(blank));
+        var noise = new FakeGreaseweazle();
+        var random = new Random(4);
+        noise.Disk = (_, _) => [.. Enumerable.Range(0, 100_000).Select(i => (byte)(random.Next(3) == 0 ? 1 : 0))];
+        Assert.Equal(FloppyError.UnknownDisk, Error(noise));
+
+        using var stopper = new CancellationTokenSource();
+        var stopped = new FakeGreaseweazle();
+        stopped.Ibm(disk, 2, 9);
+        stopped.OnRead = () => { if (stopped.Reads == 30) stopper.Cancel(); };
+        Assert.Equal(FloppyError.Stopped, Error(stopped, stopper.Token));
+        Assert.InRange(stopped.Reads, 30, 31);
+
+        // a port with nothing on it that answers: no device
+        var silent = new FakeGreaseweazle();
+        var dead = new Dead();
+        Assert.Equal(FloppyError.NoDevice, Assert.Throws<FloppyException>(() => new Greaseweazle(dead)).Error);
+    }
+
+    private sealed class Dead : IFluxLine
+    {
+        public void Dispose() { }
+        public void Reset() { }
+        public void Write(ReadOnlySpan<byte> bytes) { }
+        public int Read(Span<byte> bytes) => throw new TimeoutException("nothing");
+    }
+
+    // The drive as NovaOS has it: a disk read in the background, how far it is told, its image given once with
+    // the disk's own name; watched, it tells once that a disk has been put in, and once that it has been
+    // taken out; a disk that was read while it was watched is not a new one
+    [Fact]
+    public void The_drive_reads_in_the_background_and_tells_when_a_disk_is_put_in()
+    {
+        var st = ArchiveWriters.AtariSt(("README.TXT", "Atari ST\r\n"u8.ToArray()));
+        var fake = new FakeGreaseweazle();
+        using var drive = new RealDrive(() => new Greaseweazle(fake)) { Empty = TimeSpan.FromMilliseconds(5), Full = TimeSpan.FromMilliseconds(5) };
+        Assert.Equal("Greaseweazle F1, firmware 1.6", drive.Device());
+        int News()
+        {
+            for (var i = 0; i < 400; i++)
+            {
+                if (drive.Watch(true) is var news and not 0) return news;
+                Thread.Sleep(5);
+            }
+            return 0;
+        }
+        RealDriveState Done()
+        {
+            for (var i = 0; i < 2000 && drive.State().State == 1; i++) Thread.Sleep(5);
+            return drive.State();
+        }
+
+        drive.Start();                                          // no disk in it: why is told
+        Assert.Equal((3, 3), (Done().State, Done().Reason));
+        Assert.Null(drive.Take());
+
+        Assert.Equal(0, drive.Watch(true));
+        Thread.Sleep(60);
+        Assert.Equal(0, drive.Watch(true));                     // (still none)
+        var seeks = fake.Seeks;
+        fake.Ibm(st, 2, 9);                                     // a disk is put in: told once
+        Assert.Equal(1, News());
+        Thread.Sleep(60);
+        Assert.Equal(0, drive.Watch(true));
+        Assert.Equal(seeks, fake.Seeks);                        // (looked for without moving the head)
+        drive.Start();
+        var done = Done();
+        Assert.Equal((2, 160, 160, 0, 2), (done.State, done.Track, done.Tracks, done.Bad, done.Kind));
+        var taken = drive.Take()!.Value;
+        Assert.Equal(st, taken.Image);
+        Assert.Equal(("Disk", ".st"), (taken.Name, taken.Ending));
+        Assert.Null(drive.Take());
+        Assert.Equal(0, drive.State().State);
+        Thread.Sleep(60);
+        Assert.Equal(0, drive.Watch(true));                     // (the same disk)
+        fake.Disk = null;                                       // taken out: told once
+        Assert.Equal(2, News());
+        Thread.Sleep(60);
+        Assert.Equal(0, drive.Watch(true));
+        fake.Ibm(st, 2, 9);
+        Assert.Equal(1, News());
+        Assert.Equal(0, drive.Watch(false));                    // not watched any more: the drive is left alone
+        Thread.Sleep(60);
+        var reads = fake.Reads;
+        Thread.Sleep(60);
+        Assert.Equal(reads, fake.Reads);
+        Assert.False(fake.MotorOn);
+    }
+
+    // A disk shown: only the tracks that tell of its files are read, and then a file's own when it is asked for;
+    // what was read is not read again; another disk put in its place is found out before anything is read
+    // from it, and told as the disk taken out
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_disks_list_of_files_is_read_and_a_file_when_it_is_asked_for(bool amiga)
+    {
+        var big = ArchiveWriters.Sample(60_000, 3);
+        var text = "Read me first\r\n"u8.ToArray();
+        var image = amiga
+            ? ArchiveWriters.Adf("Work", true, ("Read Me", text), ("Tools/big", big), ("later", ArchiveWriters.Sample(30_000, 9)))
+            : ArchiveWriters.AtariSt(("README.TXT", text), ("TOOLS/BIG.PRG", big), ("LATER.BIN", ArchiveWriters.Sample(30_000, 9)));
+        var (readMe, tool, later) = amiga ? ("Read Me", "Tools/big", "later") : ("README.TXT", "TOOLS/BIG.PRG", "LATER.BIN");
+        var fake = new FakeGreaseweazle();
+        if (amiga) fake.Amiga(image); else fake.Ibm(image, 2, 9);
+        using var drive = new RealDrive(() => new Greaseweazle(fake));
+        RealDriveState Done()
+        {
+            for (var i = 0; i < 2000 && drive.State().State == 1; i++) Thread.Sleep(5);
+            return drive.State();
+        }
+
+        Assert.Null(drive.Files());
+        drive.Start(list: true);
+        var done = Done();
+        Assert.Equal((2, 160, amiga ? 1 : 2), (done.State, done.Tracks, done.Kind));
+        Assert.InRange(done.Track, 1, 12);                      // (the tracks read: a few)
+        Assert.Null(drive.Take());                              // (no image of it)
+        var files = drive.Files()!;
+        Assert.Equal(new[] { (readMe, (long)text.Length, false), (tool[..5], 0L, true), (tool, (long)big.Length, false), (later, 30_000L, false) }.OrderBy(f => f.Item1),
+            files.Select(f => (f.Path, f.Size, f.IsFolder)).OrderBy(f => f.Path));
+        var listed = fake.Reads;
+        Assert.InRange(listed, 2, 16);
+
+        var told = new List<long>();
+        Assert.Equal(big, drive.File(tool, told.Add));          // its tracks read: more than one, far fewer than all
+        Assert.InRange(fake.Reads - listed, 5, 20);
+        Assert.NotEmpty(told);
+        Assert.Equal(told.Order(), told);
+        Assert.True(told[^1] <= big.Length);
+        var read = fake.Reads;
+        Assert.Equal(big, drive.File(tool));                    // once more: nothing is read for it
+        Assert.Equal(read, fake.Reads);
+        Assert.False(fake.MotorOn);
+        Assert.Null(drive.File("No such file"));
+
+        // another disk in the drive: not read as if it were the first; told as the disk taken out (what was read
+        // of the first before is still that)
+        var other = amiga
+            ? ArchiveWriters.Adf("Other", true, ("Read Me", "Another disk!!\r\n"u8.ToArray()))
+            : ArchiveWriters.AtariSt(("README.TXT", "Another disk!!\r\n"u8.ToArray()), ("X.TXT", [1, 2, 3]));
+        if (amiga) fake.Amiga(other); else fake.Ibm(other, 2, 9);
+        Assert.Equal(big, drive.File(tool));
+        Assert.Null(drive.File(later));
+        Assert.Equal(2, drive.Watch(false));
+        Assert.Equal(0, drive.Watch(false));
+        Assert.Null(drive.Files());
+        Assert.False(fake.MotorOn);
+    }
+
+    // A disk's own name, for its image: an Amiga's from its root block, a PC's its label
+    [Fact]
+    public void An_image_is_named_as_the_disk_is()
+    {
+        var adf = ArchiveWriters.Adf("Work: 1/2", true, ("a", [1]));
+        Assert.Equal("Work 1 2", RealDrive.NameOf(new RealDiskImage(DiskKind.Amiga, adf, 80, 2, 11, false, [], 300)));
+        var pc = PcDisk(9, 1440, 1);
+        pc[14] = 1; pc[15] = 0; pc[16] = 2; pc[17] = 112; pc[18] = 0; pc[22] = 3; pc[23] = 0;
+        Array.Clear(pc, 7 * 512, 112 * 32);
+        "INSTALL  1 "u8.CopyTo(pc.AsSpan(7 * 512));
+        pc[7 * 512 + 11] = 0x08;
+        Assert.Equal("INSTALL 1", RealDrive.NameOf(new RealDiskImage(DiskKind.Pc, pc, 80, 2, 9, false, [], 300)));
+        Array.Clear(pc, 7 * 512, 32);
+        Assert.Equal("Disk", RealDrive.NameOf(new RealDiskImage(DiskKind.Pc, pc, 80, 2, 9, false, [], 300)));
+    }
+
+    // The flux stream's own encoding: short times, long ones, a space, an index pulse
+    [Fact]
+    public void A_flux_stream_is_times_and_index_pulses()
+    {
+        byte[] stream = [100, 249, 250, 1, 250, 255, 251, 1, 255, 2, 1 | 500 << 1 & 255, 1 | 500 >> 6, 1, 1, 10, 255, 1, 1 | 40 << 1, 1, 1, 1, 50, 0];
+        var track = Greaseweazle.Decode(stream, 72e6);
+        Assert.Equal([100u, 249, 250, 504, 505, 510, 50], track.Flux);
+        Assert.Equal([100L + 249 + 250 + 504 + 505 + 510 + 40], track.Index);
+    }
+}

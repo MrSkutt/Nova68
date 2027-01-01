@@ -1,0 +1,272 @@
+namespace Nova68.Floppy;
+
+/// <summary>Whose disk it is.</summary>
+public enum DiskKind { Amiga, AtariSt, Pc }
+
+/// <summary>How far a disk's reading is: the track at hand of how many (both sides counted), and the sectors that could not be read so far.</summary>
+public sealed record DiskProgress(DiskKind Kind, int Track, int Tracks, int Bad);
+
+/// <summary>
+/// A disk as read from a real drive: its sectors one after the other as an image file has them (an Amiga's:
+/// an .adf; an Atari ST's: an .st; a PC's: an .img), a sector that could not be read all zeros and told in
+/// <see cref="Bad"/>.
+/// </summary>
+public sealed record RealDiskImage(DiskKind Kind, byte[] Bytes, int Cylinders, int Heads, int Sectors, bool HighDensity,
+    IReadOnlyList<(int Cylinder, int Head, int Sector)> Bad, double Rpm)
+{
+    public string Ending => Kind switch { DiskKind.Amiga => ".adf", DiskKind.AtariSt => ".st", _ => ".img" };
+}
+
+/// <summary>
+/// A whole disk read through a Greaseweazle. The drive is found by trying the ways it may be wired (IBM PC's
+/// bus: drive A, then B; Shugart's: units 0 and 1): the first whose heads find track 0. A disk is in it if an
+/// index pulse comes. What disk it is shows on its first track: an Amiga's sectors (11 a track, 22 on a disk
+/// of 1.76 MB) or IBM's (9 on one of 720 KB, 18 on one of 1.44 MB; an Atari ST's may have 10 or 11). IBM's
+/// is a PC's if its boot sector ends with 55 AA and begins with a PC's jump, else an Atari ST's; how many
+/// sides and cylinders it has is its boot sector's to say, when that makes sense, else what is found.
+/// Each track is read for a turn and a quarter (so every sector comes whole once); one with sectors missing
+/// is read again, longer, up to five times more, with a step away and back before the fourth.
+/// Nothing is written to the disk.
+/// </summary>
+public static class RealDisk
+{
+    private static readonly (int Bus, int Unit)[] Drives = [(1, 0), (1, 1), (2, 0), (2, 1)];
+
+    public static RealDiskImage Read(Greaseweazle gw, Action<DiskProgress>? progress = null, CancellationToken stop = default)
+    {
+        (int Bus, int Unit)? known = null;
+        var drive = Find(gw, ref known);
+        try
+        {
+            var disk = Identify(gw);
+            Fetch(gw, disk, Enumerable.Range(0, disk.Tracks), t => progress?.Invoke(new DiskProgress(disk.Kind, t + 1, disk.Tracks, disk.Bad.Count)), stop);
+            return disk.Image();
+        }
+        catch (TimeoutException e)
+        {
+            throw new FloppyException(FloppyError.Device, "the Greaseweazle stopped answering: " + e.Message);
+        }
+        catch (IOException e)
+        {
+            throw new FloppyException(FloppyError.Device, "the Greaseweazle's port: " + e.Message);
+        }
+        finally
+        {
+            Off(gw, drive.Unit);
+        }
+    }
+
+    /// <summary>
+    /// The drive selected and its motor started: the one known, or the first that answers (its heads are then
+    /// at track 0), which is kept in <paramref name="known"/>.
+    /// </summary>
+    public static (int Bus, int Unit) Find(Greaseweazle gw, ref (int Bus, int Unit)? known)
+    {
+        if (known is { } k)
+        {
+            gw.SetBus(k.Bus);
+            gw.Select(k.Unit);
+            gw.Motor(k.Unit, true);
+            return k;
+        }
+        foreach (var d in Drives)
+        {
+            try
+            {
+                gw.SetBus(d.Bus);
+                gw.Select(d.Unit);
+                gw.Motor(d.Unit, true);
+                gw.Seek(0);
+                known = d;
+                return d;
+            }
+            catch (FloppyException e) when (e.Error is FloppyError.NoDrive or FloppyError.Device)
+            {
+                Off(gw, d.Unit);
+            }
+        }
+        throw new FloppyException(FloppyError.NoDrive, "no disk drive answers on the Greaseweazle's cable");
+    }
+
+    /// <summary>
+    /// Is a disk in the drive? Its motor is started for a moment and its head listened to for a quarter of a
+    /// second, where it stands: a disk that turns gives an index pulse. Null: no drive answers. The drive found
+    /// is kept in <paramref name="known"/>, so that its head is not moved the next time.
+    /// </summary>
+    public static bool? Present(Greaseweazle gw, ref (int Bus, int Unit)? known)
+    {
+        try { Find(gw, ref known); }
+        catch (FloppyException e) when (e.Error == FloppyError.NoDrive) { return null; }
+        try
+        {
+            return gw.ReadFlux((uint)(gw.TicksPerSecond * 0.25), 0).Index.Length > 0;
+        }
+        catch (FloppyException e) when (e.Error == FloppyError.NoDisk)
+        {
+            return false;
+        }
+        finally
+        {
+            Off(gw, known!.Value.Unit);
+        }
+    }
+
+    /// <summary>The drive's motor off, and the drive let go.</summary>
+    public static void Off(Greaseweazle gw, int unit)
+    {
+        try { gw.Motor(unit, false); } catch (Exception e) when (e is FloppyException or TimeoutException or IOException) { }
+        try { gw.Deselect(); } catch (Exception e) when (e is FloppyException or TimeoutException or IOException) { }
+    }
+
+    /// <summary>
+    /// The disk in the drive that is selected, its motor on: whose it is and its shape, by its first track.
+    /// None of its tracks is kept yet.
+    /// </summary>
+    public static LiveDisk Identify(Greaseweazle gw)
+    {
+        gw.Seek(0);
+        gw.Head(0);
+        var first = gw.ReadFlux(0, 3);                          // (two whole turns; no index pulse: no disk)
+        if (first.Index.Length < 2) throw new FloppyException(FloppyError.NoDisk, "no disk is in the drive");
+        double turn = first.Index[^1] - first.Index[^2];
+        var rpm = 60 * gw.TicksPerSecond / turn;
+        var (cell, high) = Mfm.Cell(first.Flux, gw.TicksPerSecond);
+        var bits = Mfm.Bits(first.Flux, cell);
+        var found = new Dictionary<int, byte[]>();
+        Mfm.Amiga(bits, 0, found);
+        var kind = DiskKind.Amiga;
+        int cylinders = 80, heads = 2, sectors = high ? 22 : 11;
+        if (found.Count == 0)
+        {
+            Mfm.Ibm(bits, 0, found);
+            if (found.Count == 0) throw new FloppyException(FloppyError.UnknownDisk, "the disk is not one that is read (a PC's, an Atari ST's, an Amiga's); it may be unformatted, or load its own way");
+            sectors = found.Keys.Max();
+            if (sectors > (high ? 21 : 11)) throw new FloppyException(FloppyError.UnknownDisk, "the disk has sectors numbered as no disk read here has them");
+            kind = DiskKind.AtariSt;
+            heads = 0;
+            if (found.TryGetValue(1, out var boot))
+            {
+                if (boot[510] == 0x55 && boot[511] == 0xAA && boot[0] is 0xEB or 0xE9) kind = DiskKind.Pc;
+                // what the boot sector says of itself, if it says of this track what was found on it
+                int perTrack = boot[24] | boot[25] << 8, sides = boot[26] | boot[27] << 8, total = boot[19] | boot[20] << 8;
+                if ((boot[11] | boot[12] << 8) == 512 && perTrack == sectors && sides is 1 or 2 && total > 0)
+                {
+                    heads = sides;
+                    var told = (total + perTrack * sides - 1) / (perTrack * sides);
+                    if (told is >= 70 and <= 84) cylinders = told;
+                }
+            }
+            if (heads == 0)                                     // (it says nothing: a second side is there if it has sectors)
+            {
+                gw.Head(1);
+                var other = new Dictionary<int, byte[]>();
+                Mfm.Ibm(Mfm.Bits(gw.ReadFlux((uint)(turn * 1.25), 0).Flux, cell), 0, other);
+                heads = other.Count > 0 ? 2 : 1;
+            }
+        }
+
+        return new LiveDisk(kind, cylinders, heads, sectors, high, rpm, turn, cell);
+    }
+
+    /// <summary>
+    /// Tracks of the disk read (a track: a cylinder's side, cylinder × sides + side), those not read yet: each
+    /// up to six times, with a step away and back before the fourth; a sector that never reads right is zeros
+    /// and is told as bad. <paramref name="read"/> is told each track as it is done.
+    /// </summary>
+    public static void Fetch(Greaseweazle gw, LiveDisk disk, IEnumerable<int> tracks, Action<int>? read = null, CancellationToken stop = default)
+    {
+        var (kind, heads, sectors) = (disk.Kind, disk.Heads, disk.Sectors);
+        foreach (var wanted in tracks.Where(t => t >= 0 && t < disk.Tracks && !disk.Have[t]).Distinct().Order().GroupBy(t => t / heads))
+        {
+            var cylinder = wanted.Key;
+            gw.Seek(cylinder);
+            foreach (var track in wanted)
+            {
+                var head = track % heads;
+                gw.Head(head);
+                var have = new Dictionary<int, byte[]>();
+                int Whole() => kind == DiskKind.Amiga ? have.Count : have.Keys.Count(n => n >= 1 && n <= sectors);
+                for (var tries = 0; tries < 6 && Whole() < sectors; tries++)
+                {
+                    if (stop.IsCancellationRequested) throw new FloppyException(FloppyError.Stopped, "stopped");
+                    if (tries == 2 && have.Count == 0 && cylinder >= 80) break;     // (past the 80th: not there)
+                    if (tries == 3)                             // (a step away and back: the heads anew)
+                    {
+                        gw.Seek(cylinder > 0 ? cylinder - 1 : 1);
+                        gw.Seek(cylinder);
+                        gw.Head(head);
+                    }
+                    var flux = gw.ReadFlux((uint)(disk.Turn * (tries == 0 ? 1.25 : 2.25)), 0).Flux;
+                    Decode(disk, flux, cylinder, head, have);
+                }
+                for (var s = 0; s < sectors; s++)
+                {
+                    if (have.TryGetValue(kind == DiskKind.Amiga ? s : s + 1, out var data))
+                        data.CopyTo(disk.Bytes, (track * sectors + s) * 512);
+                    else disk.Bad.Add((cylinder, head, kind == DiskKind.Amiga ? s : s + 1));
+                }
+                disk.Have[track] = true;
+                read?.Invoke(track);
+            }
+        }
+    }
+
+    private static void Decode(LiveDisk disk, uint[] flux, int cylinder, int head, Dictionary<int, byte[]> have)
+    {
+        var cells = Mfm.Bits(flux, disk.Cell);
+        if (disk.Kind == DiskKind.Amiga) Mfm.Amiga(cells, cylinder * 2 + head, have);
+        else Mfm.Ibm(cells, cylinder, have);
+    }
+
+    /// <summary>
+    /// Is the disk in the drive still the one that was read from? A track that tells disks apart is read once
+    /// more (an Amiga's root, else the first, if it has been read) and held against what was read of it then.
+    /// </summary>
+    public static bool Same(Greaseweazle gw, LiveDisk disk)
+    {
+        var track = disk.Kind == DiskKind.Amiga && disk.Tracks > 80 && disk.Have[80] ? 80 : 0;
+        if (!disk.Have[track]) return true;
+        gw.Seek(track / disk.Heads);
+        gw.Head(track % disk.Heads);
+        var have = new Dictionary<int, byte[]>();
+        for (var tries = 0; tries < 2 && have.Count < disk.Sectors / 2; tries++)
+            Decode(disk, gw.ReadFlux((uint)(disk.Turn * 1.25), 0).Flux, track / disk.Heads, track % disk.Heads, have);
+        if (have.Count == 0) return false;
+        foreach (var (number, data) in have)
+        {
+            var s = disk.Kind == DiskKind.Amiga ? number : number - 1;
+            if (s < 0 || s >= disk.Sectors) return false;
+            if (disk.Bad.Contains((track / disk.Heads, track % disk.Heads, number))) continue;
+            if (!data.AsSpan().SequenceEqual(disk.Bytes.AsSpan((track * disk.Sectors + s) * 512, 512))) return false;
+        }
+        return true;
+    }
+}
+
+/// <summary>What is known so far of the disk in the drive: whose it is, its shape, and the tracks read of it.</summary>
+public sealed class LiveDisk(DiskKind kind, int cylinders, int heads, int sectors, bool highDensity, double rpm, double turn, double cell)
+{
+    public DiskKind Kind => kind;
+    public int Cylinders => cylinders;
+    public int Heads => heads;
+    public int Sectors => sectors;
+    public bool HighDensity => highDensity;
+    public double Rpm => rpm;
+
+    /// <summary>A turn of the disk and a bit cell, in the device's ticks.</summary>
+    public double Turn => turn;
+    public double Cell => cell;
+
+    public int Tracks => cylinders * heads;
+    public int TrackBytes => sectors * 512;
+
+    /// <summary>The disk's image so far: what has not been read is zeros.</summary>
+    public byte[] Bytes { get; } = new byte[cylinders * heads * sectors * 512];
+
+    /// <summary>The tracks read, a track a cylinder's side.</summary>
+    public bool[] Have { get; } = new bool[cylinders * heads];
+
+    public List<(int Cylinder, int Head, int Sector)> Bad { get; } = [];
+
+    public RealDiskImage Image() => new(kind, Bytes, cylinders, heads, sectors, highDensity, Bad, rpm);
+}

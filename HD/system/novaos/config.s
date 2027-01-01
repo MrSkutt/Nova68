@@ -291,7 +291,7 @@ load_cfg:
         beq.s   .nohide
         move.w  d0,d1                           ; (and in its high byte the drives' settings)
         lsr.w   #8,d1
-        and.b   #7,d1
+        and.b   #15,d1
         move.b  d1,disk_set
         and.w   #1,d0
         move.w  d0,dock_hide

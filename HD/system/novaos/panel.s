@@ -110,6 +110,8 @@ dsound_names:
         dc.l    txt_s_on,txt_s_off
 dspeed_names:
         dc.l    txt_s_dfast,txt_s_dslow
+dreal_names:
+        dc.l    txt_s_dasked,txt_s_dputin
 way_names:
         dc.l    txt_s_look,txt_s_shown,txt_s_held
 screen_names:
@@ -805,18 +807,22 @@ render_panel:
         and.w   #1,d4
         lea     dspeed_names(pc),a0
         bsr     draw_segments
-        lea     txt_p_dnote,a0
-        moveq   #20,d0
+        lea     txt_p_dreal,a0                  ; a real drive: its disk read when that is asked for, or when
+        moveq   #20,d0                          ; it is put in
         move.w  #ROW5_Y,d1
-        moveq   #C_TEXTDIM,d2
-        moveq   #0,d3
+        moveq   #C_TEXT,d2
+        moveq   #1,d3
         jsr     draw_text
-        lea     txt_p_dnote2,a0
         moveq   #20,d0
-        move.w  #ROW5_Y+14,d1
-        moveq   #C_TEXTDIM,d2
-        moveq   #0,d3
-        jsr     draw_text
+        move.w  #ROW5_Y+16,d1
+        moveq   #DRIVE_SEG,d2
+        moveq   #2,d3
+        moveq   #0,d4
+        btst    #3,disk_set
+        sne     d4
+        and.w   #1,d4
+        lea     dreal_names(pc),a0
+        bsr     draw_segments
         bra     .done
 .general:
         ; the double-click: slow, medium, fast
@@ -1179,11 +1185,23 @@ panel_press:
         move.w  #2*DRIVE_SEG,d4
         moveq   #22,d5
         bsr     in_box
-        bne     .done
+        bne.s   .notreal
         bclr    #2,disk_set
         cmp.w   #20+DRIVE_SEG,d0
         blo     .changed
         bset    #2,disk_set
+        bra     .changed
+.notreal:
+        moveq   #20,d2                          ; a real disk read when it is put in?
+        move.w  #ROW5_Y+16,d3
+        move.w  #2*DRIVE_SEG,d4
+        moveq   #22,d5
+        bsr     in_box
+        bne     .done
+        bclr    #3,disk_set
+        cmp.w   #20+DRIVE_SEG,d0
+        blo     .changed
+        bset    #3,disk_set
 .changed:
         bsr     save_cfg
 .drawn: move.l  a3,a0
