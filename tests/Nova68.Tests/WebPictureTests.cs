@@ -6,6 +6,7 @@ using Nova68.Core;
 namespace Nova68.Tests;
 
 /// <summary>A web page's pictures: the PNG reader, and what the host gives the Browser of one.</summary>
+[Collection(nameof(CpuCollection))]
 public class WebPictureTests
 {
     // A PNG as the programs write them: greys (0), colours (2), a palette's (3), greys and colours with how much of

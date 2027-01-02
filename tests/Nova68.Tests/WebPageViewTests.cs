@@ -5,6 +5,7 @@ using Nova68.Core;
 namespace Nova68.Tests;
 
 /// <summary>A web page as it looks (the Browser's page view): what the host gives of one, and the helper's answer read.</summary>
+[Collection(nameof(CpuCollection))]
 public class WebPageViewTests
 {
     private sealed class Views : IPageViews
