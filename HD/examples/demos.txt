@@ -9,6 +9,7 @@ Greenwood=/examples/asm/greenwood/greenwood.n68
 Neon Drive=/examples/asm/neondrive/neondrive.n68
 Nova Blaster=/examples/basic/blaster/blaster.n68
 Skylark=/examples/asm/skylark/skylark.n68
+Switchback=/examples/asm/switchback/switchback.n68
 Three Moons=/examples/asm/threemoons/threemoons.n68
 Updraft=/examples/asm/updraft/updraft.n68
 Wick=/examples/asm/wick/wick.n68

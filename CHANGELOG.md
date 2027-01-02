@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Switchback, a race up a mountain
+
+- *Apps → Games → Switchback*: a race on a road up a mountain and down again, seen from above and behind. The land is in three dimensions, so the road climbs, falls and crosses crests: a car slows up the hills, runs away down them, and flies where the road drops away under it.
+- Three laps against five others, from the back of the grid: a count, places, lap times, and the best lap and the best race kept (`switchback.rec`). A car far from the road is put back on it.
+- A little map of the road in the corner, with a dot where each car is: yours in a white frame.
+- The engine with its gears, the tyres, the wind and the nearest other car are heard.
+- A setup sheet, opened under the title by the other games' code (← → ← → ↑ ↑ ↓): the engine, the tyres, the gravity, how many other cars and how hard they drive, the laps, how far off it is seen from, whether the others wait and hurry, the sound, and how sharply a controller's stick steers. Kept in `switchback.cfg`; a record is one driven with the engine, the tyres and the gravity the game came with.
+- The car is an object from Solid: open `car.n68m` there and change it. The program makes its pictures from 128 sides at the start (`solid.i`), and the blitter puts them on the page.
+
 ### The web in the Browser
 
 - **Browser reads web pages** (`https://`, `http://`), as their text: the computer Nova 68 runs on fetches the page and makes its HTML the Markdown the Browser lays out. Headings, paragraphs, lists, quotes, code and tables of figures; each link a whole address. The page's own text comes first, and its menus and footers after it, under a line. A form that searches is a link that asks for the text. No scripts are run, no styles followed, no cookies kept. An address typed with no `gemini://` or the like before it is now a web page's.

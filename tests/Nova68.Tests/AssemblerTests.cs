@@ -71,6 +71,7 @@ public class AssemblerTests
     [InlineData("silverbox")]
     [InlineData("acidbox")]
     [InlineData("skylark")]
+    [InlineData("switchback")]
     [InlineData("dots")]
     [InlineData("orbs")]
     [InlineData("printer")]
